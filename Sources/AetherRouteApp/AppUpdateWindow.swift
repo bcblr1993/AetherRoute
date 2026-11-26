@@ -704,6 +704,8 @@ enum AppUpdateWindowLayoutGeometry {
 
 // MARK: - SwiftUI Native Update View
 
+// Mirrors AetherTextStyle in AetherRouteVisualSystem.swift because AppUpdateWindow.swift
+// compiles standalone in Tests/SparkleAutoUpdateDebounce and MacFuncLifecycleAndV3FixTests.
 private struct UpdateReadableTextStyle: ShapeStyle {
     let light: Double
     let dark: Double
@@ -1238,16 +1240,6 @@ private struct AppUpdateWindowView: View {
                 .keyboardShortcut(.defaultAction)
 
             case .upToDate, .error:
-                Button {
-                    model.triggerSecondaryAction()
-                } label: {
-                    EmptyView()
-                }
-                .keyboardShortcut(.cancelAction)
-                .frame(width: 0, height: 0)
-                .opacity(0)
-                .accessibilityHidden(true)
-
                 Button(AppLocalization.string("Done")) {
                     model.triggerPrimaryAction()
                 }

@@ -378,6 +378,12 @@ enum MacFuncLifecycleAndV3FixTests {
             ("testV314_SYS14_FlushPendingLatencyBatchesTenGroupsIntoSingleWrites", testV314_SYS14_FlushPendingLatencyBatchesTenGroupsIntoSingleWrites),
             ("testV320_TunnelManagerInitDefersKeychainAndUIReviewSkipsIt", testV320_TunnelManagerInitDefersKeychainAndUIReviewSkipsIt),
             ("testMenuNodeSelectorResolvesAutomaticGroupAndSubgroupLeafDeterministically", testMenuNodeSelectorResolvesAutomaticGroupAndSubgroupLeafDeterministically),
+            // MARK: Wave 1-4 Regression Guards
+            ("testWave1_DNSLookupResolutionSourceAndRecentQueryTruthfulness", testWave1_DNSLookupResolutionSourceAndRecentQueryTruthfulness),
+            ("testWave1_GatewaySubnetCIDRMatchingAndValidation", testWave1_GatewaySubnetCIDRMatchingAndValidation),
+            ("testWave2_GlobalOverridePreservesScenarioPresetsAndChainedProxies", testWave2_GlobalOverridePreservesScenarioPresetsAndChainedProxies),
+            ("testWave2_CancelProxyLatencyCancelsActiveGroupTest", testWave2_CancelProxyLatencyCancelsActiveGroupTest),
+            ("testWave1And3_VMessRoundtripAndMITMHAREncoder", testWave1And3_VMessRoundtripAndMITMHAREncoder),
         ]
 
         var passed = 0
@@ -2544,6 +2550,311 @@ enum MacFuncLifecycleAndV3FixTests {
             tunnel.resolvedMenuSelectedMember(for: fallbackGroup) == "首尔-Hysteria2-优化",
             "fallback group without live telemetry must pick first responsive candidate"
         )
+    }
+
+    @MainActor
+    private static func testWave1_DNSLookupResolutionSourceAndRecentQueryTruthfulness() async throws {
+        let yaml = """
+        dns:
+          enable: true
+          enhanced-mode: fake-ip
+          nameserver:
+            - 223.5.5.5
+        proxies:
+          - {name: Edge-HK, type: direct}
+        proxy-groups:
+          - {name: Proxy, type: select, proxies: [Edge-HK]}
+        rules:
+          - DOMAIN-SUFFIX,example.com,Proxy
+          - MATCH,DIRECT
+        """
+        let summary = ProfileConfigurationInspector.inspect(yaml: yaml)
+        let customHosts = [CustomHostMapping(domain: "override.internal", ip: "10.20.30.40", isEnabled: true)]
+
+        let hostReport = try expectUnwrap(
+            DNSLookupInspector.evaluate(
+                query: "override.internal",
+                summary: summary,
+                customHosts: customHosts,
+                isTunnelConnected: false,
+                engineMode: .transparent
+            ),
+            "Expected host override report"
+        )
+        try expect(hostReport.resolutionSource == .customHostOverride, "Expected .customHostOverride")
+
+        let disconnectedReport = try expectUnwrap(
+            DNSLookupInspector.evaluate(
+                query: "api.example.com",
+                summary: summary,
+                customHosts: customHosts,
+                resolvedAddresses: ["93.184.216.34"],
+                isTunnelConnected: false,
+                engineMode: .tun
+            ),
+            "Expected disconnected DNS lookup report"
+        )
+        try expect(
+            disconnectedReport.resolutionSource == .systemResolverWhileDisconnected,
+            "Disconnected lookup must report .systemResolverWhileDisconnected"
+        )
+
+        let transparentReport = try expectUnwrap(
+            DNSLookupInspector.evaluate(
+                query: "api.example.com",
+                summary: summary,
+                customHosts: customHosts,
+                resolvedAddresses: ["93.184.216.34"],
+                isTunnelConnected: true,
+                engineMode: .transparent
+            ),
+            "Expected transparent proxy DNS lookup report"
+        )
+        try expect(
+            transparentReport.resolutionSource == .systemResolverInTransparentProxy,
+            "Connected Transparent Proxy lookup must report .systemResolverInTransparentProxy"
+        )
+
+        let tunReport = try expectUnwrap(
+            DNSLookupInspector.evaluate(
+                query: "api.example.com",
+                summary: summary,
+                customHosts: customHosts,
+                resolvedAddresses: ["198.18.0.15"],
+                isTunnelConnected: true,
+                engineMode: .tun
+            ),
+            "Expected TUN DNS lookup report"
+        )
+        try expect(tunReport.resolutionSource == .tunnelResolver, "Connected TUN lookup must report .tunnelResolver")
+
+        var store = DNSRecentQueryStore()
+        let proxiedConn = ConnectionTelemetry(
+            transport: .tcp,
+            destination: "claude.ai",
+            destinationPort: 443,
+            uploadTotal: 128,
+            downloadTotal: 512,
+            startedAtUnixMilliseconds: 1_700_000_001_000,
+            rule: "DOMAIN-SUFFIX",
+            rulePayload: "claude.ai",
+            proxyChain: "Proxy → HK",
+            dnsDurationMilliseconds: 3,
+            connectDurationMilliseconds: 20
+        )
+        store.ingestConnections(
+            [proxiedConn],
+            runtimePolicy: DNSRuntimePolicy(resolutionMode: .normal),
+            engineMode: .tun
+        )
+        let record = try expectUnwrap(store.entries.first, "Expected ingested DNS query entry")
+        try expect(
+            record.resolvedValue == "Remote Resolved" && record.resolvedValue != "Proxy → HK",
+            "Proxied domain must not leak proxyChain into resolvedValue (got \(record.resolvedValue))"
+        )
+        try expect(record.matchedRouteTarget == "Proxy → HK", "Expected matchedRouteTarget to preserve Proxy → HK")
+    }
+
+    @MainActor
+    private static func testWave1_GatewaySubnetCIDRMatchingAndValidation() async throws {
+        let ipv4Rule = try NetworkAutomationRule(
+            triggerKind: .gatewaySubnetCIDR,
+            matchValue: "192.168.50.0/24",
+            action: .setRoutingMode(.rule)
+        ).validated()
+        let ipv6Rule = try NetworkAutomationRule(
+            triggerKind: .gatewaySubnetCIDR,
+            matchValue: "fd00:1234::/64",
+            action: .setRoutingMode(.direct)
+        ).validated()
+
+        let matchingGatewayEnv = NetworkEnvironmentSnapshot(
+            interfaceName: "en0",
+            isEthernet: false,
+            wifiSSID: nil,
+            gatewayAddress: "192.168.50.1",
+            interfaceAddresses: ["192.168.50.42"]
+        )
+        let matchingInterfaceOnlyEnv = NetworkEnvironmentSnapshot(
+            interfaceName: "en0",
+            isEthernet: true,
+            wifiSSID: nil,
+            gatewayAddress: nil,
+            interfaceAddresses: ["192.168.50.88", "fd00:1234::9"]
+        )
+        let nonMatchingEnv = NetworkEnvironmentSnapshot(
+            interfaceName: "en0",
+            isEthernet: false,
+            wifiSSID: nil,
+            gatewayAddress: "10.0.0.1",
+            interfaceAddresses: ["10.0.0.25"]
+        )
+
+        try expect(ipv4Rule.matches(matchingGatewayEnv), "Expected IPv4 CIDR to match gatewayAddress")
+        try expect(ipv4Rule.matches(matchingInterfaceOnlyEnv), "Expected IPv4 CIDR to match interfaceAddresses")
+        try expect(ipv6Rule.matches(matchingInterfaceOnlyEnv), "Expected IPv6 CIDR to match interfaceAddresses")
+        try expect(!ipv4Rule.matches(nonMatchingEnv), "Expected non-matching IPv4 environment to return false")
+        try expect(!ipv6Rule.matches(nonMatchingEnv), "Expected non-matching IPv6 environment to return false")
+
+        for invalidCIDR in ["", "not-a-cidr", "192.168.1.0/33", "fd00::/129"] {
+            var threw = false
+            do {
+                _ = try NetworkAutomationRule(
+                    triggerKind: .gatewaySubnetCIDR,
+                    matchValue: invalidCIDR,
+                    action: .connect
+                ).validated()
+            } catch {
+                threw = true
+            }
+            try expect(threw, "Invalid CIDR '\(invalidCIDR)' must fail validation")
+        }
+    }
+
+    @MainActor
+    private static func testWave2_GlobalOverridePreservesScenarioPresetsAndChainedProxies() async throws {
+        let (tunnel, _, suiteName) = makeTestTunnel(reviewState: "disconnected")
+        defer { cleanupDefaults(suiteName) }
+
+        let chain = ChainedProxyOverride(
+            name: "RelayChain",
+            dialerProxy: "HongKong",
+            target: .existingNode(name: "Tokyo")
+        )
+        let presets = [
+            ScenarioRulePresetState(id: .aiDeveloperSuite, isEnabled: true, target: .direct),
+            ScenarioRulePresetState(id: .adAndTrackerBlock, isEnabled: true, target: .reject),
+        ]
+        let initial = ProfileOverride(
+            groups: [
+                CustomProxyGroup(
+                    name: "AutoHK",
+                    regions: ["HK"],
+                    groupKind: .urlTest(interval: 300, tolerance: 50)
+                ),
+            ],
+            hiddenNodeKeywords: ["Expired"],
+            chainedProxies: [chain],
+            customHosts: [CustomHostMapping(domain: "nas.local", ip: "192.168.1.10")],
+            scenarioPresets: presets
+        )
+        let savedInitial = await tunnel.saveGlobalProfileOverride(initial)
+        try expect(savedInitial, "Expected initial saveGlobalProfileOverride to succeed")
+
+        let loadedBefore = tunnel.loadGlobalProfileOverride()
+        try expect(loadedBefore.chainedProxies == [chain], "Expected chainedProxies to persist")
+        try expect(loadedBefore.scenarioPresets == presets, "Expected scenarioPresets to persist")
+
+        // Simulate GlobalOverrideSheet save preserving chainedProxies and scenarioPresets from initialOverride
+        let updated = ProfileOverride(
+            groups: loadedBefore.groups,
+            hiddenNodeKeywords: ["Traffic", "Reset"],
+            chainedProxies: loadedBefore.chainedProxies,
+            customHosts: [CustomHostMapping(domain: "router.local", ip: "192.168.1.1")],
+            scenarioPresets: loadedBefore.scenarioPresets
+        )
+        let savedUpdated = await tunnel.saveGlobalProfileOverride(updated)
+        try expect(savedUpdated, "Expected updated saveGlobalProfileOverride to succeed")
+
+        let loadedAfter = tunnel.loadGlobalProfileOverride()
+        try expect(loadedAfter.chainedProxies == [chain], "Updated global override wiped chainedProxies")
+        try expect(loadedAfter.scenarioPresets == presets, "Updated global override wiped scenarioPresets")
+        try expect(loadedAfter.hiddenNodeKeywords == ["Traffic", "Reset"], "Expected updated hiddenNodeKeywords")
+    }
+
+    @MainActor
+    private static func testWave2_CancelProxyLatencyCancelsActiveGroupTest() async throws {
+        let (tunnel, _, suiteName) = makeTestTunnel(reviewState: "connected")
+        defer { cleanupDefaults(suiteName) }
+
+        let groupName = try expectUnwrap(
+            tunnel.activeProfileSummary?.proxyGroups.first?.name,
+            "Expected at least one proxy group in review profile"
+        )
+        let task = Task { @MainActor in
+            await tunnel.testProxyLatency(group: groupName)
+        }
+        try await Task.sleep(for: .milliseconds(25))
+        try expect(
+            tunnel.proxyLatencyRequests.contains(groupName),
+            "Expected group latency test to mark proxyLatencyRequests active before cancel"
+        )
+
+        tunnel.cancelProxyLatency(group: groupName)
+        try expect(
+            !tunnel.proxyLatencyRequests.contains(groupName),
+            "cancelProxyLatency(group:) must clear proxyLatencyRequests immediately"
+        )
+        await task.value
+        try expect(
+            !tunnel.proxyLatencyRequests.contains(groupName),
+            "Cancelled group latency test must leave proxyLatencyRequests clean"
+        )
+    }
+
+    @MainActor
+    private static func testWave1And3_VMessRoundtripAndMITMHAREncoder() async throws {
+        // 1. VMess URI roundtrip preserves alterID, SNI, ALPN, clientFingerprint, skipCertificateVerification
+        let node = AetherNode(
+            name: "VMess-Roundtrip",
+            protocolID: .vmess,
+            server: "vmess.example.com",
+            port: 8443,
+            uuid: "b831381d-6324-4d53-ad4f-8cda48b30811",
+            cipher: "aes-128-gcm",
+            alterID: 16,
+            tls: AetherNodeTLS(
+                enabled: true,
+                serverName: "sni.vmess.example.com",
+                skipCertificateVerification: true,
+                clientFingerprint: "firefox"
+            ),
+            transport: AetherNodeTransportOptions(
+                kind: .webSocket,
+                path: "/ws",
+                host: "cdn.vmess.example.com"
+            ),
+            alpn: ["h2", "http/1.1"]
+        )
+        let uri = try AetherNodeURIParser.format(node)
+        try expect(uri.hasPrefix("vmess://"), "Expected vmess:// URI")
+        let reparsed = try AetherNodeURIParser.parse(uri)
+        try expect(reparsed.alterID == 16, "Expected alterID=16 after vmess:// roundtrip")
+        try expect(reparsed.tls.serverName == "sni.vmess.example.com", "Expected SNI preserved after vmess:// roundtrip")
+        try expect(reparsed.alpn == ["h2", "http/1.1"], "Expected ALPN preserved after vmess:// roundtrip")
+        try expect(reparsed.tls.clientFingerprint == "firefox", "Expected clientFingerprint preserved after vmess:// roundtrip")
+        try expect(reparsed.tls.skipCertificateVerification, "Expected allowInsecure preserved after vmess:// roundtrip")
+
+        // 2. MITMHAREncoder serializes valid HAR 1.2 JSON
+        let entry = MITMHTTPCaptureEntry(
+            id: 7,
+            timestampUnixMs: 1_795_400_000_250,
+            method: "POST",
+            url: "https://api.example.com/v1/echo?verbose=1",
+            host: "api.example.com",
+            statusCode: 201,
+            durationMs: 42,
+            requestHeaders: ["Content-Type": "application/json"],
+            responseHeaders: ["Content-Type": "application/json"],
+            requestBodyPreview: "{\"hello\":\"world\"}",
+            responseBodyPreview: "{\"ok\":true}",
+            appliedRules: ["header-rewrite"]
+        )
+        let harData = try MITMHAREncoder.encode(entries: [entry])
+        let rootObj = try expectUnwrap(
+            try JSONSerialization.jsonObject(with: harData) as? [String: Any],
+            "Expected HAR JSON dictionary"
+        )
+        let log = try expectUnwrap(rootObj["log"] as? [String: Any], "Expected HAR log object")
+        try expect((log["version"] as? String) == "1.2", "Expected HAR version 1.2")
+        let creator = try expectUnwrap(log["creator"] as? [String: Any], "Expected HAR creator")
+        try expect((creator["name"] as? String) == "AetherRoute", "Expected HAR creator AetherRoute")
+        let entries = try expectUnwrap(log["entries"] as? [[String: Any]], "Expected HAR entries array")
+        try expect(entries.count == 1, "Expected 1 HAR entry")
+        let req = try expectUnwrap(entries[0]["request"] as? [String: Any], "Expected HAR request")
+        try expect((req["method"] as? String) == "POST", "Expected POST method in HAR")
+        let postData = try expectUnwrap(req["postData"] as? [String: Any], "Expected postData in HAR")
+        try expect((postData["text"] as? String) == "{\"hello\":\"world\"}", "Expected postData body in HAR")
     }
 
     private static func expectUnwrap<T>(_ value: T?, _ message: String) throws -> T {

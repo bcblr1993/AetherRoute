@@ -90,6 +90,7 @@ struct AboutAetherRouteView: View {
                         .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("licenses-done")
                 }
+                .controlSize(.large)
                 .padding(AetherVisual.s3)
             }
             .onExitCommand { isLicensesPresented = false }

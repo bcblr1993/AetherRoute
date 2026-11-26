@@ -100,6 +100,16 @@ struct AppUninstallSheet: View {
         .padding(AetherVisual.dialogPadding)
         .aetherSheetFrame()
         .interactiveDismissDisabled(isRunning)
+        .onExitCommand {
+            guard !isRunning else { return }
+            if let report {
+                if report.networkRemovalFailed || !report.failures.isEmpty {
+                    recoverAndDismiss()
+                }
+            } else {
+                dismiss()
+            }
+        }
         .confirmationDialog(
             AppLocalization.string("Move AetherRoute to Trash despite cleanup failures?"),
             isPresented: $isConfirmingPartialTrash,

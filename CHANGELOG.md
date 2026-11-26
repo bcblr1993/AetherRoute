@@ -6,6 +6,45 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **独立浮动悬浮控制面板与 `Cmd+K` 全局命令面板（`DetachedMenuPanelController.swift` / `AetherRouteApp.swift` / `CommandPaletteView.swift` / `ContentView.swift`）**：
+  - 菜单栏弹窗顶部新增图钉按钮，可将菜单栏控制中心一键固定/取消固定为常驻置顶的非激活浮动窗（`NSPanel` 记忆窗口位置），无须切换当前应用焦点即可实时查看速率、切换路由模式、网络引擎与节点。
+  - 在 `Navigate` 主菜单注册 `⌘K` 快捷键触发全应用 `Command Palette…` 命令面板，支持 IME 安全的 `.onSubmit` 回车执行。
+- **概览页「快捷诊断与热门应用」折叠卡片（`OverviewQuickDiagnosticsCard.swift` / `ContentView.swift`）**：
+  - 支持在概览页按需展开单域/单 IP 快速路由测试（对齐引擎 `traceRoute` 与静态规则匹配评估）及实时带宽占用前 5 名的活跃应用排行；默认折叠且仅在展开时挂载遥测观察器，零切页开销。
+- **节点分享链接、二维码导出与批量多选操作（`QRCodeShareSheet.swift` / `ProxiesPageView.swift` / `ProfilesPageView.swift` / `ManualNodeEditorView.swift`）**：
+  - 新增 `QRCodeShareSheet`（基于 `CoreImage` 矢量生成高清二维码并支持导出 PNG），覆盖节点右键菜单（`复制分享链接`、`显示二维码…`、`隐藏此节点`）及配置页订阅链接二维码分享；`ShareLinkImportSheet` 支持多行链接预览、自定义配置名称与追加导入已有配置。
+  - 代理页工具栏新增`选择`批量多选模式，支持多选节点批量测速、批量复制分享链接、批量隐藏节点以及一键从所选节点创建自定义策略组。
+- **运行时 YAML 与覆写差异预览（`ProfileYAMLPreviewSheet.swift` / `ProfilesPageView.swift`）**：
+  - 配置页新增`查看运行时 YAML 与覆写差异…`只读检查面板，按需异步编译并对比「编译后运行时」、「原始配置」与逐行「覆写变更」差异（支持关键词搜索与大图保护阈值）。
+- **HTTP 捕获工作台：请求重放、HAR 1.2 导出与 CA 信任检测（`MITMHTTPWorkbenchSheet.swift` / `MITMSettingsView.swift` / `TunnelManager+MITM.swift` / `MITMConfiguration.swift` / `MITMCertificateAuthority.swift`）**：
+  - 连接页工具栏新增`HTTP 捕获`独立工作台（打开期间每 1.5 秒自动轮询 `tunnel.refreshHTTPCaptures()`），支持主机/路径/方法/状态码过滤、请求重放（编辑方法/URL/请求头/正文后经本地代理或 `URLSession` 重发，响应预览上限 2 MiB）、复制 cURL（附截断提示）以及标准 HAR 1.2（`MITMHAREncoder`）导出。
+  - MITM 设置新增无弹窗只读 Keychain 根证书信任状态检测（`MITMCertificateAuthority.isRootCATrusted()` + 一键打开“钥匙串访问”与重新检查），并支持按 ID 原地编辑已配置的 URL 重写、Header/Body 改写与 QuickJS 脚本。
+- **DNS 一键建规、IPv6 泄露检测与真实解析来源标识（`DNSPageView.swift` / `RulesPageView.swift` / `ApplicationRulesSection.swift`）**：
+  - DNS 页新增按需「IPv6 连通性与泄露检测」（分别探测代理与本机直连 IPv4/IPv6 可见性及本地公网 IPv6 网卡状态，识别潜在 IPv6 旁路泄露）；并在 DNS 查询、近期记录与路由模拟器新增一键「创建域名/IP 规则」、「添加到自定义 Hosts」及「在路由模拟器中测试」快捷操作与右键菜单。
+  - 规则页`CustomRuleRow` 支持拖拽排序与上下移动（350 ms 防抖保存并热重载），新增规则类型筛选（`全部`/`域名`/`GeoSite`/`IP/CIDR`/`进程`/`规则集`）；`RouteTesterCard` 升级支持端口、`TCP`/`UDP` 与进程路径模拟。
+- **Apple Shortcuts 快捷指令、独立 `aetherroute` CLI 与事件驱动子网自动化（`AetherRouteShortcuts.swift` / `Tools/aetherroute/main.swift` / `AppAutomationController.swift` / `AppAutomationPreferences.swift` / `PhysicalUplinkDetector.swift`）**：
+  - 新增原生 `AppIntents` 快捷指令支持（连接/断开、查询状态、切换路由模式、切换网络引擎、选择策略组节点，带完整 `en`/`zh-Hans` 短语与参数摘要）。
+  - 新增独立 Swift 6 命令行工具 `aetherroute`（支持 `status` / `proxies` / `select` / `mode` / `latency` / `connections` / `close-all` / `connect` / `disconnect` 与 `--json` / `--url-scheme` 模式，集成 `Tests/CLI/run.sh` 端到端验证）。
+  - 接入 `CoreWLAN` 实时 Wi-Fi SSID 读取与 `NWPathMonitor` 300 ms 防抖事件驱动网络监控（取代 10 秒轮询），新增 `.gatewaySubnetCIDR`（IPv4/IPv6 子网 CIDR 匹配与“使用当前子网”一键填入）、自动化规则优先级上移/下移排序，以及菜单栏 `curl`/`git`/`ssh` 快捷复制预设（`TerminalProxyEnvGenerator.swift`）。
+
+### Fixed & Improved
+- **菜单栏图标双态区分、实时速率进位与面板交互修复（`AppMenuBarIconController.swift` / `MenuBarTrafficController.swift` / `AetherRouteApp.swift`）**：
+  - 修复 41 款菜单栏图标中 8 款连接/未连接状态 SF Symbol 相同的问题，确保全量 41 款图标均具备可区分的未连接/已连接双态图标；修复 `MenuBarTrafficFormatter` 边界格式化可能输出 `"1024.0 KB/s"` 导致 28 pt 列宽裁剪的问题，使其平滑进位为 `"1.0 MB/s"` / `"1.00 GB/s"`。
+  - 菜单栏节点选择器切换分组时自动重置 `searchText` 防止 ≤6 节点分组卡死在空搜索态；主控制面板接管 `proxySelectionMessages` 展示测速错误与 `cancelProxyLatency(group:)` 一键取消；区分 `.failover` 首选/备选与 `load-balance` 状态表达；限制菜单栏列表最大高度避免小屏溢出并确保打开主窗口/设置时正确激活进程；弹出层点击切换模式后稳定回焦。
+- **P0 级功能与数据真实性修复（`ConnectionAndDNSInspector.swift` / `DNSRecentQueryStore.swift` / `AetherNode.swift` / `LANAddressResolver.swift` / `ProfilesPageView.swift`）**：
+  - 修复 `DNSLookupInspector` 显式区分 `Tunnel DNS`、`System DNS (Transparent Proxy)`、`System DNS (Disconnected)` 与 `Custom Host Override` 四类解析来源，避免将宿主机 `getaddrinfo()` 误标为 Fake-IP；修复 `DNSRecentQueryStore` 将代理链 `proxyChain` 误填入 `resolvedValue` 的问题（代理流量真实标记为 `"Remote Resolved"` 并单独保留 `matchedRouteTarget` 与 `matchedRuleSummary`），同时在 DNS 策略区对“开启 IPv6 解析但当前配置未放行 `ipv6`/`dns.ipv6`”给出显式提示。
+  - 修复 `GlobalOverrideSheet` 保存全局覆写时丢弃 `scenarioPresets` 与 `chainedProxies` 的 P0 数据抹除缺陷，并完善 `ProxyGroupOverrideSheets` `testURL` / `position` / 预设 URL 与地区排序逻辑。
+  - 补全 `AetherNodeURIParser` `vmess://` 导出字段（`aid`、`sni`、`alpn`、`fp`、`allowInsecure`）与双向往返解析；`LANAddressResolver` 增补 `vmenet*` 与 `feth*` 虚拟网卡过滤，并在 TUN 已连接态更改「允许局域网」时提供自动重连 TUN 确认闭环。
+- **全应用页面体验、性能与弹窗细节打磨（`ContentView.swift` / `ProxiesPageView.swift` / `ConnectionsPageView.swift` / `RulesPageView.swift` / `SupportDiagnosticsView.swift` / `DiagnosticLogViewer.swift` / `AboutAetherRouteView.swift` / `ThirdPartyLicensesView.swift` / `AppUpdateWindow.swift` / `AppUninstallView.swift` / `Localizable.xcstrings`）**：
+  - 修复 `ConnectionHero` 在 `.recovering` 与切换引擎时副标题文案重复、`.direct` 模式下自动触发无效出口探测以及全应用切换语言时根节点 `.id(language.preference)` 销毁导航状态的问题；统一 `.fastest` 模式点击切换至手动并支持跨入口 `cancelProxyLatency(group:)` 取消。
+  - 优化 `ConnectionsPageView` 120 ms 搜索防抖、并发流关闭后行 ID 与选中态稳定性、端口/协议/进程搜索与升/降序切换、`ConnectionInspector` 实时决策链路刷新及 `TrafficStatisticsSheet` 懒加载与采样周期说明；优化 `RulesPageView` 缓存小写规则列表并移除多余外层 `VStack`，解耦自定义规则与配置规则搜索筛选，支持应用分流独立目标策略选择及伴随 `PROCESS-PATH`/`PROCESS-NAME` 联动删除。
+  - 增强 `SupportDiagnosticsView`（Direct/透明代理模式准确诊断、Apple 直连端点优先、取消重跑令牌隔离）、`DiagnosticLogViewer`（跳到最新、本地/UTC 时区切换、清空/导出 `.log`、关闭录制历史提示）与 `ExternalControllerSettingsSection`（仅 TUN 生效说明、复制 API URL、Safari 混杂内容提示）。
+  - 完成本地化词条审计（补齐 `"Command"` → `"命令符"`，修正 `"Showing %lld of %lld lines"` 等长句与窄窗/菜单栏术语一致性）；清理 `ThirdPartyLicensesView` 弹窗内冗余 `.navigationTitle` 与重复 `.bar` 背景、统一 `AboutAetherRouteView` 许可底部操作区尺寸、移除 `AppUpdateWindow` `.upToDate`/`.error` 阶段与 `.onExitCommand` 重复的 `0×0` 隐藏按钮，并完善 `AppUninstallView` 失败态 Esc 恢复退出与窗口前置激活。
+
+### Verification & Qualification
+- 待 Wave 5 全量回归、协议互通与 `vm:macos27` 隔离验收完成后填入实测指标。
+
 ## [3.2.2] - 2026-11-25
 
 ### Fixed & Improved

@@ -40,6 +40,7 @@ struct MacUISmoothnessAndPolishTests {
         try testSourceAndDesignTokenGuards(rootURL: rootURL)
         try testV312UIRegressionGuards(rootURL: rootURL)
         try testV313UIAuditRegressionGuards(rootURL: rootURL)
+        try testWave1To4RegressionGuards(rootURL: rootURL)
 
         print("All MacUISmoothnessAndPolishTests passed.")
     }
@@ -2146,5 +2147,89 @@ struct MacUISmoothnessAndPolishTests {
         }
 
         return v
+    }
+
+    private static func testWave1To4RegressionGuards(rootURL: URL) throws {
+        // 1. All 41 menu bar icon options must have distinct disconnected vs connected SF Symbols.
+        let icons = AppMenuBarIconOption.allCases
+        precondition(icons.count == 41, "Expected 41 menu bar icon options, got \(icons.count)")
+        for option in icons {
+            precondition(
+                !option.unconnectedSymbol.isEmpty && !option.connectedSymbol.isEmpty,
+                "Menu bar icon \(option.rawValue) has empty symbol"
+            )
+            precondition(
+                option.unconnectedSymbol != option.connectedSymbol,
+                "Menu bar icon \(option.rawValue) must use distinct symbols for disconnected (\(option.unconnectedSymbol)) and connected (\(option.connectedSymbol))"
+            )
+        }
+
+        // 2. MenuBarTrafficFormatter must promote "1024.0" / >=1000.0 boundaries cleanly to the next unit.
+        let formatterBoundaries: [(UInt64, String, String)] = [
+            (1_048_525, "1.0", "MB/s"),
+            (1_048_575, "1.0", "MB/s"),
+            (1_073_689_396, "1.00", "GB/s"),
+            (100 * 1024 * 1024 * 1024, "100", "GB/s"),
+        ]
+        for (bytes, expectedValue, expectedUnit) in formatterBoundaries {
+            let actual = MenuBarTrafficFormatter.rateComponents(bytes)
+            precondition(
+                actual.value == expectedValue && actual.unit == expectedUnit,
+                "MenuBarTrafficFormatter boundary \(bytes) expected (\(expectedValue), \(expectedUnit)), got (\(actual.value), \(actual.unit))"
+            )
+        }
+
+        var v: [String] = []
+        let profilesView = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProfilesPageView.swift")
+        let aetherApp = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteApp.swift")
+        let contentView = try readRepoFile(rootURL, "Sources/AetherRouteApp/ContentView.swift")
+        let licensesView = try readRepoFile(rootURL, "Sources/AetherRouteApp/ThirdPartyLicensesView.swift")
+        let updateWindow = try readRepoFile(rootURL, "Sources/AetherRouteApp/AppUpdateWindow.swift")
+
+        // 3. GlobalOverrideSheet must preserve scenarioPresets & chainedProxies from initialOverride.
+        if let globalSlice = slice(in: profilesView, from: "private struct GlobalOverrideSheet: View", maxChars: 28_000) {
+            if !globalSlice.contains("chainedProxies: initialOverride.chainedProxies")
+                || !globalSlice.contains("scenarioPresets: initialOverride.scenarioPresets") {
+                v.append("[W1-PROF] GlobalOverrideSheet must preserve initialOverride.chainedProxies and initialOverride.scenarioPresets on save")
+            }
+        } else {
+            v.append("[W1-PROF] Could not locate GlobalOverrideSheet in ProfilesPageView.swift")
+        }
+
+        // 4. Cmd+K Command Palette shortcut must be wired in Navigate CommandMenu and handled in ContentView.
+        if let navigateSlice = slice(in: aetherApp, from: "CommandMenu(AppLocalization.string(\"Navigate\"))", maxChars: 900) {
+            if !navigateSlice.contains(".keyboardShortcut(\"k\", modifiers: .command)")
+                || !navigateSlice.contains(".aetherRouteToggleCommandPalette") {
+                v.append("[W2-PALETTE] Navigate CommandMenu must bind Cmd+K to .aetherRouteToggleCommandPalette")
+            }
+        } else {
+            v.append("[W2-PALETTE] Could not locate Navigate CommandMenu in AetherRouteApp.swift")
+        }
+        if !contentView.contains(".onReceive(NotificationCenter.default.publisher(for: .aetherRouteToggleCommandPalette))") {
+            v.append("[W2-PALETTE] ContentView must observe .aetherRouteToggleCommandPalette")
+        }
+
+        // 5. MenuNodeSelectorPane must reset searchText when switching proxy groups.
+        if let paneSlice = slice(in: aetherApp, from: "private struct MenuNodeSelectorPane:", maxChars: 20_000),
+           let changeSlice = slice(in: paneSlice, from: ".onChange(of: selectedGroupName)", maxChars: 250) {
+            if !changeSlice.contains("searchText = \"\"") {
+                v.append("[W2-MENU] MenuNodeSelectorPane .onChange(of: selectedGroupName) must reset searchText = \"\"")
+            }
+        } else {
+            v.append("[W2-MENU] Could not locate MenuNodeSelectorPane .onChange(of: selectedGroupName)")
+        }
+
+        // 6. Polish cleanups: ThirdPartyLicensesView omits redundant .navigationTitle in sheet; AppUpdateWindow omits 0x0 .cancelAction button.
+        if licensesView.contains(".navigationTitle(") {
+            v.append("[W4-POLISH] ThirdPartyLicensesView must not set redundant .navigationTitle inside modal sheet")
+        }
+        if updateWindow.contains(".frame(width: 0, height: 0)") {
+            v.append("[W4-POLISH] AppUpdateWindow must not retain redundant 0x0 .cancelAction button alongside .onExitCommand")
+        }
+
+        precondition(
+            v.isEmpty,
+            "Wave 1-4 UI regression guard failures (\(v.count)):\n - " + v.joined(separator: "\n - ")
+        )
     }
 }

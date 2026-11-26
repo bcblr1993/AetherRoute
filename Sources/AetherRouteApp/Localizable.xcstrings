@@ -6043,7 +6043,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已复制清除环境变量命令"
+            "value": "已复制清除命令"
           }
         }
       }
@@ -6491,7 +6491,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Command"
+            "value": "命令符"
           }
         }
       }
@@ -7330,7 +7330,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拷贝链接"
+            "value": "复制链接"
           }
         }
       }
@@ -7453,7 +7453,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拷贝订阅链接"
+            "value": "复制订阅链接"
           }
         }
       }
@@ -26307,7 +26307,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "显示第 %1$lld 行（共 %2$lld 行）"
+            "value": "显示 %1$lld / 共 %2$lld 行"
           }
         }
       }
@@ -27235,7 +27235,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已拷贝订阅链接。"
+            "value": "已复制订阅链接。"
           }
         }
       }
@@ -28498,7 +28498,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "测试域名或 IP 路由规则，并查看实时带宽占用最高的 5 个应用。"
+            "value": "测试域名或 IP 路由，并查看热门带宽应用。"
           }
         }
       }
@@ -28620,7 +28620,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在测试系统 DNS 解析..."
+            "value": "正在测试系统 DNS 解析…"
           }
         }
       }
@@ -30886,7 +30886,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "该链接过长，超出二维码容量限制，请改用“拷贝链接”。"
+            "value": "该链接过长，超出二维码容量限制，请改用“复制链接”。"
           }
         }
       }

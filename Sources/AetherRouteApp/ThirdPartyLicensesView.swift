@@ -285,26 +285,27 @@ struct ThirdPartyLicensesView: View {
         filteredCount: Int
     ) -> some View {
         let hasQuery = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return VStack(alignment: .leading, spacing: AetherVisual.s1) {
+        return VStack(alignment: .leading, spacing: 0) {
             Divider()
-            Text(
-                hasQuery
-                    ? AppLocalization.format(
-                        "%lld of %lld components",
-                        Int64(filteredCount),
-                        Int64(report.components.count)
-                    )
-                    : AppLocalization.format("%lld components", Int64(report.components.count))
-            )
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Color(nsColor: .labelColor))
-            Text(localizedSurfaceTitle(report.surface))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Color(nsColor: .labelColor))
+            VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                Text(
+                    hasQuery
+                        ? AppLocalization.format(
+                            "%lld of %lld components",
+                            Int64(filteredCount),
+                            Int64(report.components.count)
+                        )
+                        : AppLocalization.format("%lld components", Int64(report.components.count))
+                )
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text(localizedSurfaceTitle(report.surface))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AetherVisual.secondaryText)
+            }
+            .padding(.horizontal, AetherVisual.s3)
+            .padding(.vertical, AetherVisual.s2)
         }
-        .padding(.horizontal, AetherVisual.s3)
-        .padding(.bottom, AetherVisual.s2)
-        .background(.bar)
     }
 
     private func localizedSurfaceTitle(_ surface: String) -> String {
@@ -372,7 +373,6 @@ private struct ComponentLicenseDetail: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(AetherVisual.s6)
         }
-        .navigationTitle(component.name)
         .background(Color(nsColor: .textBackgroundColor))
     }
 
