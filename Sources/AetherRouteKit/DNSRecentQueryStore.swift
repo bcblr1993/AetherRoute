@@ -365,7 +365,8 @@ public struct DNSRecentQueryStore: Equatable, Sendable {
     public mutating func ingestConnections(
         _ connections: [ConnectionTelemetry],
         runtimePolicy: DNSRuntimePolicy? = nil,
-        now: Date = Date()
+        now: Date = Date(),
+        engineMode: NetworkEngineMode? = nil
     ) {
         var currentActiveKeys: Set<String> = []
         currentActiveKeys.reserveCapacity(connections.count)
@@ -411,16 +412,22 @@ public struct DNSRecentQueryStore: Equatable, Sendable {
                 .direct
             }
 
+            let literalDestinationIP = Self.literalIPAddress(destination)
+            let literalPayloadIP = Self.literalIPAddress(payloadTrimmed)
+            let isDirectChain = chainUpper == "DIRECT" || chainTrimmed.isEmpty
+
             let resolvedValue: String = if let payloadFakeIP {
                 payloadFakeIP
             } else if let destFakeIP {
                 destFakeIP
             } else if isRejected {
                 chainUpper == "REJECT-DROP" ? "REJECT-DROP" : "REJECT"
-            } else if !chainTrimmed.isEmpty {
-                chainUpper == "DIRECT" ? "DIRECT" : chainTrimmed
-            } else {
+            } else if let literalIP = literalDestinationIP ?? literalPayloadIP {
+                literalIP
+            } else if isDirectChain {
                 "DIRECT"
+            } else {
+                "Remote Resolved"
             }
 
             let domain: String = {
@@ -447,13 +454,22 @@ public struct DNSRecentQueryStore: Equatable, Sendable {
                 if kind == .fakeIP {
                     return "Fake-IP"
                 }
+                if !isDirectChain && literalDestinationIP == nil {
+                    return "Proxy Remote DNS"
+                }
+                if isDirectChain && runtimePolicy != nil && engineMode != .transparent {
+                    return "Tunnel DNS"
+                }
                 return "System DNS"
             }()
+
+            let isIPv6Query = (literalDestinationIP?.contains(":") == true)
+                || (literalPayloadIP?.contains(":") == true)
 
             let record = DNSRecentQueryRecord(
                 timestamp: timestamp,
                 domain: domain,
-                queryType: destFakeIP != nil ? .ptr : .a,
+                queryType: destFakeIP != nil ? .ptr : (isIPv6Query ? .aaaa : .a),
                 resolvedValue: resolvedValue,
                 kind: kind,
                 upstreamLabel: upstreamLabel,
@@ -476,6 +492,33 @@ public struct DNSRecentQueryStore: Equatable, Sendable {
             }
         }
         activeConnectionKeys = currentActiveKeys
+    }
+
+    private static func literalIPAddress(_ raw: String) -> String? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix("["), trimmed.hasSuffix("]"), trimmed.count >= 2 {
+            trimmed = String(trimmed.dropFirst().dropLast())
+        }
+        var ipv4 = in_addr()
+        if trimmed.withCString({ inet_pton(AF_INET, $0, &ipv4) }) == 1 {
+            var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            if inet_ntop(AF_INET, &ipv4, &buffer, socklen_t(INET_ADDRSTRLEN)) != nil {
+                let end = buffer.firstIndex(of: 0) ?? buffer.endIndex
+                return String(decoding: buffer[..<end].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            }
+            return trimmed
+        }
+        var ipv6 = in6_addr()
+        if trimmed.withCString({ inet_pton(AF_INET6, $0, &ipv6) }) == 1 {
+            var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+            if inet_ntop(AF_INET6, &ipv6, &buffer, socklen_t(INET6_ADDRSTRLEN)) != nil {
+                let end = buffer.firstIndex(of: 0) ?? buffer.endIndex
+                return String(decoding: buffer[..<end].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            }
+            return trimmed
+        }
+        return nil
     }
 
     private mutating func appendInactiveConnectionKey(_ key: String) {

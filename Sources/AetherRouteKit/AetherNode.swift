@@ -2146,13 +2146,13 @@ public enum AetherNodeURIParser {
             case .grpc: netValue = "grpc"
             case .xhttp: netValue = "xhttp"
             }
-            let payload: [String: String] = [
+            var payload: [String: String] = [
                 "v": "2",
                 "ps": node.name,
                 "add": node.server,
                 "port": String(node.port),
                 "id": node.uuid,
-                "aid": "0",
+                "aid": String(node.alterID),
                 "scy": node.cipher.isEmpty ? "auto" : node.cipher,
                 "net": netValue,
                 "type": "none",
@@ -2160,7 +2160,14 @@ public enum AetherNodeURIParser {
                 "path": node.transport.kind == .grpc ? node.transport.grpcServiceName : node.transport.path,
                 "tls": node.tls.enabled ? "tls" : "",
                 "sni": node.tls.serverName,
+                "allowInsecure": node.tls.skipCertificateVerification ? "1" : "0",
             ]
+            if !node.alpn.isEmpty {
+                payload["alpn"] = node.alpn.joined(separator: ",")
+            }
+            if !node.tls.clientFingerprint.isEmpty {
+                payload["fp"] = node.tls.clientFingerprint
+            }
             let jsonData = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
             return "vmess://\(jsonData.base64EncodedString())"
 
@@ -2850,12 +2857,26 @@ public enum AetherNodeURIParser {
             throw AetherNodeURIError.unsupportedTransport(net)
         }
 
+        let alterID = UInt16(str("aid")) ?? 0
+        let alpnList = str("alpn")
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let insecureRaw = str("allowInsecure").isEmpty
+            ? (str("allowinsecure").isEmpty ? str("insecure") : str("allowinsecure"))
+            : str("allowInsecure")
+        let skipVerify = flagValue(insecureRaw)
+        let fpRaw = str("fp").isEmpty ? str("fingerprint") : str("fp")
+        let clientFingerprint = fpRaw.isEmpty ? "chrome" : fpRaw
+
         let tlsField = str("tls").lowercased()
         let tlsEnabled = (tlsField == "tls" || tlsField == "true" || tlsField == "1")
         let sni = str("sni").isEmpty ? (wsHost.isEmpty ? host : wsHost) : str("sni")
         let tls = AetherNodeTLS(
             enabled: tlsEnabled,
-            serverName: tlsEnabled ? sni : ""
+            serverName: tlsEnabled ? sni : "",
+            skipCertificateVerification: skipVerify,
+            clientFingerprint: clientFingerprint
         )
 
         let node = AetherNode(
@@ -2865,8 +2886,10 @@ public enum AetherNodeURIParser {
             port: port,
             uuid: uuid,
             cipher: cipher,
+            alterID: alterID,
             tls: tls,
-            transport: transport
+            transport: transport,
+            alpn: alpnList
         )
         return try node.validated()
     }

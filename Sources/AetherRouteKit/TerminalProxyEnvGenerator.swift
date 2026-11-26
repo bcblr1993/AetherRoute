@@ -121,6 +121,44 @@ public struct TerminalProxyEnvGenerator: Sendable {
         }
     }
 
+    public static func curlCommand(
+        httpPort: Int = 7_890,
+        socksPort: Int = 7_891
+    ) -> String? {
+        if httpPort > 0 {
+            let port = min(httpPort, 65_535)
+            return "curl -x http://127.0.0.1:\(port) https://example.com"
+        }
+        if socksPort > 0 {
+            let port = min(socksPort, 65_535)
+            return "curl -x socks5h://127.0.0.1:\(port) https://example.com"
+        }
+        return nil
+    }
+
+    public static func gitProxyCommand(
+        httpPort: Int = 7_890,
+        socksPort: Int = 7_891
+    ) -> String? {
+        let proxyURL: String
+        if httpPort > 0 {
+            proxyURL = "http://127.0.0.1:\(min(httpPort, 65_535))"
+        } else if socksPort > 0 {
+            proxyURL = "socks5h://127.0.0.1:\(min(socksPort, 65_535))"
+        } else {
+            return nil
+        }
+        return "git config --global http.proxy \(proxyURL) && git config --global https.proxy \(proxyURL)"
+    }
+
+    public static func sshProxyCommand(
+        socksPort: Int = 7_891
+    ) -> String? {
+        guard socksPort > 0 else { return nil }
+        let port = min(socksPort, 65_535)
+        return "ssh -o ProxyCommand=\"nc -X 5 -x 127.0.0.1:\(port) %h %p\""
+    }
+
     public static func pacScript(
         host: String = "127.0.0.1",
         httpPort: Int = 7_890,

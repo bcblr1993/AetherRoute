@@ -89,7 +89,7 @@ public enum LANAddressResolver: Sendable {
         }
     }
 
-    private static func isIgnoredInterface(_ name: String) -> Bool {
+    public static func isIgnoredInterface(_ name: String) -> Bool {
         let ignoredPrefixes = [
             "lo",      // Loopback
             "utun",    // VPN/TUN tunnels
@@ -101,7 +101,9 @@ public enum LANAddressResolver: Sendable {
             "gif",     // Generic tunnel
             "stf",     // 6to4 tunnel
             "ap",      // Access point virtual interfaces
-            "anpi"     // Apple network provisioning
+            "anpi",    // Apple network provisioning
+            "vmenet",  // Virtualization / Tart VM interfaces
+            "feth"     // Fake Ethernet / virtual pair interfaces
         ]
         return ignoredPrefixes.any { name.hasPrefix($0) }
     }

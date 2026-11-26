@@ -339,6 +339,13 @@ public struct ConnectionRouteDecisionTrace: Equatable, Sendable {
     }
 }
 
+public enum DNSLookupResolutionSource: String, Codable, Equatable, Sendable {
+    case tunnelResolver
+    case systemResolverWhileDisconnected
+    case systemResolverInTransparentProxy
+    case customHostOverride
+}
+
 public struct DNSLookupReport: Equatable, Sendable {
     public let query: String
     public let normalizedHost: String
@@ -351,6 +358,7 @@ public struct DNSLookupReport: Equatable, Sendable {
     public let resolvedAddresses: [String]
     public let containsFakeIPAddress: Bool
     public let latencyMilliseconds: Int?
+    public let resolutionSource: DNSLookupResolutionSource
 
     public init(
         query: String,
@@ -363,7 +371,8 @@ public struct DNSLookupReport: Equatable, Sendable {
         matchedRuleSummary: String?,
         resolvedAddresses: [String],
         containsFakeIPAddress: Bool,
-        latencyMilliseconds: Int?
+        latencyMilliseconds: Int?,
+        resolutionSource: DNSLookupResolutionSource = .tunnelResolver
     ) {
         self.query = query
         self.normalizedHost = normalizedHost
@@ -376,6 +385,7 @@ public struct DNSLookupReport: Equatable, Sendable {
         self.resolvedAddresses = resolvedAddresses
         self.containsFakeIPAddress = containsFakeIPAddress
         self.latencyMilliseconds = latencyMilliseconds
+        self.resolutionSource = resolutionSource
     }
 }
 
@@ -430,7 +440,9 @@ public enum DNSLookupInspector {
         dnsModeOverride: DNSResolutionMode? = nil,
         geoSiteData: Data? = nil,
         resolvedAddresses: [String] = [],
-        latencyMilliseconds: Int? = nil
+        latencyMilliseconds: Int? = nil,
+        isTunnelConnected: Bool = false,
+        engineMode: NetworkEngineMode? = nil
     ) -> DNSLookupReport? {
         guard let host = normalizeHost(query) else { return nil }
         let activeHosts = Dictionary(
@@ -480,6 +492,17 @@ public enum DNSLookupInspector {
             : resolvedAddresses
         let hasFakeIP = effectiveAddresses.contains(where: isFakeIPAddress)
 
+        let resolutionSource: DNSLookupResolutionSource
+        if matchedCustomIP != nil {
+            resolutionSource = .customHostOverride
+        } else if !isTunnelConnected {
+            resolutionSource = .systemResolverWhileDisconnected
+        } else if engineMode == .transparent {
+            resolutionSource = .systemResolverInTransparentProxy
+        } else {
+            resolutionSource = .tunnelResolver
+        }
+
         return DNSLookupReport(
             query: query,
             normalizedHost: host,
@@ -491,7 +514,8 @@ public enum DNSLookupInspector {
             matchedRuleSummary: matchedRuleSummary,
             resolvedAddresses: effectiveAddresses,
             containsFakeIPAddress: hasFakeIP,
-            latencyMilliseconds: latencyMilliseconds
+            latencyMilliseconds: latencyMilliseconds,
+            resolutionSource: resolutionSource
         )
     }
 
