@@ -2,7 +2,7 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-SRC="$ROOT/Tools/aetherroute/main.swift"
+SRC="$ROOT/Sources/AetherRouteCLI/main.swift"
 
 TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/aetherroute-cli-test.XXXXXX")
 SERVER_PID=""

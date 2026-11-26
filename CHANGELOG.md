@@ -23,7 +23,7 @@ All notable changes to AetherRoute are recorded here. The format follows
 - **DNS 一键建规、IPv6 泄露检测与真实解析来源标识（`DNSPageView.swift` / `RulesPageView.swift` / `ApplicationRulesSection.swift`）**：
   - DNS 页新增按需「IPv6 连通性与泄露检测」（分别探测代理与本机直连 IPv4/IPv6 可见性及本地公网 IPv6 网卡状态，识别潜在 IPv6 旁路泄露）；并在 DNS 查询、近期记录与路由模拟器新增一键「创建域名/IP 规则」、「添加到自定义 Hosts」及「在路由模拟器中测试」快捷操作与右键菜单。
   - 规则页`CustomRuleRow` 支持拖拽排序与上下移动（350 ms 防抖保存并热重载），新增规则类型筛选（`全部`/`域名`/`GeoSite`/`IP/CIDR`/`进程`/`规则集`）；`RouteTesterCard` 升级支持端口、`TCP`/`UDP` 与进程路径模拟。
-- **Apple Shortcuts 快捷指令、独立 `aetherroute` CLI 与事件驱动子网自动化（`AetherRouteShortcuts.swift` / `Tools/aetherroute/main.swift` / `AppAutomationController.swift` / `AppAutomationPreferences.swift` / `PhysicalUplinkDetector.swift`）**：
+- **Apple Shortcuts 快捷指令、独立 `aetherroute` CLI 与事件驱动子网自动化（`AetherRouteShortcuts.swift` / `Sources/AetherRouteCLI/main.swift` / `AppAutomationController.swift` / `AppAutomationPreferences.swift` / `PhysicalUplinkDetector.swift`）**：
   - 新增原生 `AppIntents` 快捷指令支持（连接/断开、查询状态、切换路由模式、切换网络引擎、选择策略组节点，带完整 `en`/`zh-Hans` 短语与参数摘要）。
   - 新增独立 Swift 6 命令行工具 `aetherroute`（支持 `status` / `proxies` / `select` / `mode` / `latency` / `connections` / `close-all` / `connect` / `disconnect` 与 `--json` / `--url-scheme` 模式，集成 `Tests/CLI/run.sh` 端到端验证）。
   - 接入 `CoreWLAN` 实时 Wi-Fi SSID 读取与 `NWPathMonitor` 300 ms 防抖事件驱动网络监控（取代 10 秒轮询），新增 `.gatewaySubnetCIDR`（IPv4/IPv6 子网 CIDR 匹配与“使用当前子网”一键填入）、自动化规则优先级上移/下移排序，以及菜单栏 `curl`/`git`/`ssh` 快捷复制预设（`TerminalProxyEnvGenerator.swift`）。
