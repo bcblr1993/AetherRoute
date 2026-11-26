@@ -540,6 +540,22 @@
         }
       }
     },
+    "%lld captures": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld captures"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 条捕获"
+          }
+        }
+      }
+    },
     "%lld chained proxies": {
       "localizations": {
         "en": {
@@ -3937,6 +3953,22 @@
         }
       }
     },
+    "Applied Rules": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applied Rules"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已应用规则"
+          }
+        }
+      }
+    },
     "Applied automatically before per-profile overrides across all profiles.": {
       "extractionState": "manual",
       "localizations": {
@@ -4035,6 +4067,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "档案密码"
+          }
+        }
+      }
+    },
+    "Ascending": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ascending"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "升序"
           }
         }
       }
@@ -5041,6 +5089,22 @@
         }
       }
     },
+    "Capture Detail Tab": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture Detail Tab"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "捕获详情标签页"
+          }
+        }
+      }
+    },
     "Captures all traffic through a virtual network interface and can offer a local proxy for Terminal.": {
       "extractionState": "manual",
       "localizations": {
@@ -5548,6 +5612,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择应用…"
+          }
+        }
+      }
+    },
+    "Choose an HTTP capture from the list to inspect headers, bodies, or replay the request.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose an HTTP capture from the list to inspect headers, bodies, or replay the request."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从列表中选择一条 HTTP 捕获记录以查看请求头、消息体或重放请求。"
           }
         }
       }
@@ -6515,6 +6595,22 @@
         }
       }
     },
+    "Connect the tunnel to stream decrypted MITM HTTP captures.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect the tunnel to stream decrypted MITM HTTP captures."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接隧道以实时获取解密后的 MITM HTTP 捕获。"
+          }
+        }
+      }
+    },
     "Connect to measure": {
       "localizations": {
         "zh-Hans": {
@@ -6927,6 +7023,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "已复制 %lld 条链接"
+          }
+        }
+      }
+    },
+    "Copied cURL command to clipboard.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied cURL command to clipboard."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制 cURL 命令到剪贴板。"
+          }
+        }
+      }
+    },
+    "Copied cURL command. Note: request body preview was truncated at 4,096 bytes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied cURL command. Note: request body preview was truncated at 4,096 bytes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制 cURL 命令。注意：请求体预览已在 4,096 字节处截断。"
           }
         }
       }
@@ -8604,6 +8732,22 @@
         }
       }
     },
+    "Descending": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descending"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "降序"
+          }
+        }
+      }
+    },
     "Destination": {
       "localizations": {
         "zh-Hans": {
@@ -9635,6 +9779,22 @@
         }
       }
     },
+    "Duration: %@ ms": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duration: %@ ms"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "耗时：%@ 毫秒"
+          }
+        }
+      }
+    },
     "EDNS subnet": {
       "localizations": {
         "zh-Hans": {
@@ -9850,6 +10010,22 @@
         }
       }
     },
+    "Edit script": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit script"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑脚本"
+          }
+        }
+      }
+    },
     "Edit the profile and choose a dialer from its own nodes.": {
       "extractionState": "manual",
       "localizations": {
@@ -9857,6 +10033,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "请编辑该配置，从它自己的节点中选择前置代理。"
+          }
+        }
+      }
+    },
+    "Editing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在编辑"
           }
         }
       }
@@ -9949,6 +10141,22 @@
         }
       }
     },
+    "Empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空"
+          }
+        }
+      }
+    },
     "Enable External Controller": {
       "extractionState": "manual",
       "localizations": {
@@ -9979,6 +10187,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "启用 HTTPS 解密（MITM）"
+          }
+        }
+      }
+    },
+    "Enable HTTPS Decryption (MITM) in Settings → Network and add target hostname patterns to capture decrypted HTTP traffic.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable HTTPS Decryption (MITM) in Settings → Network and add target hostname patterns to capture decrypted HTTP traffic."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“设置 → 网络”中启用 HTTPS 解密（MITM）并添加目标域名规则以捕获解密后的 HTTP 流量。"
           }
         }
       }
@@ -10536,6 +10760,22 @@
         }
       }
     },
+    "Enter a valid http:// or https:// URL to replay.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a valid http:// or https:// URL to replay."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入有效的 http:// 或 https:// URL 以重放请求。"
+          }
+        }
+      }
+    },
     "Enter a valid http:// or https:// health-check URL.": {
       "localizations": {
         "en": {
@@ -10919,6 +11159,54 @@
         }
       }
     },
+    "Export HAR…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export HAR…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出 HAR…"
+          }
+        }
+      }
+    },
+    "Export HTTP Archive (HAR 1.2)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export HTTP Archive (HAR 1.2)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出 HTTP 归档（HAR 1.2）"
+          }
+        }
+      }
+    },
+    "Export PEM, double-click it to import into Keychain Access, and set SSL trust to Always Trust.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export PEM, double-click it to import into Keychain Access, and set SSL trust to Always Trust."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出 PEM 文件后双击导入“钥匙串访问”，并将 SSL 信任设为“始终信任”。"
+          }
+        }
+      }
+    },
     "Export PEM...": {
       "extractionState": "manual",
       "localizations": {
@@ -10969,6 +11257,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 个节点的可导出链接"
+          }
+        }
+      }
+    },
+    "Exported %lld captures to HAR 1.2.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exported %lld captures to HAR 1.2."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已将 %lld 条捕获导出为 HAR 1.2。"
           }
         }
       }
@@ -11156,6 +11460,22 @@
         }
       }
     },
+    "Failed to export HAR: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to export HAR: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出 HAR 失败：%@"
+          }
+        }
+      }
+    },
     "Failed to export MITM Root CA certificate: %@": {
       "extractionState": "manual",
       "localizations": {
@@ -11334,6 +11654,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "筛选"
+          }
+        }
+      }
+    },
+    "Filter by host, path, method, or status": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter by host, path, method, or status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按主机、路径、方法或状态码筛选"
           }
         }
       }
@@ -12017,6 +12353,22 @@
         }
       }
     },
+    "Global mode (Loopback DIRECT)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global mode (Loopback DIRECT)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局模式（回环直连）"
+          }
+        }
+      }
+    },
     "Global mode does not match rules; all traffic goes through the proxy.": {
       "localizations": {
         "zh-Hans": {
@@ -12290,6 +12642,38 @@
         }
       }
     },
+    "HTTP Capture Workbench": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP Capture Workbench"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP 捕获工作台"
+          }
+        }
+      }
+    },
+    "HTTP Captures": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP Captures"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP 捕获"
+          }
+        }
+      }
+    },
     "HTTP Inspection (MITM)": {
       "extractionState": "manual",
       "localizations": {
@@ -12394,6 +12778,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "HTTPS 解密（MITM）"
+          }
+        }
+      }
+    },
+    "HTTPS Decryption (MITM) is Off": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTPS Decryption (MITM) is Off"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTPS 解密（MITM）已关闭"
           }
         }
       }
@@ -12568,6 +12968,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Headers 与正文预览"
+          }
+        }
+      }
+    },
+    "Headers (Key: Value)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Headers (Key: Value)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求头（Key: Value）"
           }
         }
       }
@@ -12940,6 +13356,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hosts 映射"
+          }
+        }
+      }
+    },
+    "Hosts & Rewrites": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hosts & Rewrites"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "域名与重写"
           }
         }
       }
@@ -13742,6 +14174,38 @@
         }
       }
     },
+    "Inspect decrypted MITM HTTP captures, replay requests, and export HAR": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect decrypted MITM HTTP captures, replay requests, and export HAR"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看解密的 MITM HTTP 捕获、重放请求并导出 HAR"
+          }
+        }
+      }
+    },
+    "Inspect decrypted MITM HTTP captures, replay requests, and export HAR 1.2 logs.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect decrypted MITM HTTP captures, replay requests, and export HAR 1.2 logs."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看解密的 MITM HTTP 捕获、重放请求并导出 HAR 1.2 日志。"
+          }
+        }
+      }
+    },
     "Inspect end-to-end network health or generate a bounded support report.": {
       "localizations": {
         "en": {
@@ -13984,6 +14448,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "无效 · 连接前需要替换"
+          }
+        }
+      }
+    },
+    "JS Scripts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JS Scripts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JS 脚本"
           }
         }
       }
@@ -14778,6 +15258,22 @@
         }
       }
     },
+    "Live · 1.5s": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live · 1.5s"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时 · 1.5 秒"
+          }
+        }
+      }
+    },
     "Load Balance": {
       "extractionState": "manual",
       "localizations": {
@@ -14791,6 +15287,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "负载均衡 (load-balance)"
+          }
+        }
+      }
+    },
+    "Load Selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load Selected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "载入选中项"
           }
         }
       }
@@ -15156,6 +15668,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "低验证码与风控风险"
+          }
+        }
+      }
+    },
+    "MITM Configuration Section": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MITM Configuration Section"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MITM 配置分区"
           }
         }
       }
@@ -15601,6 +16129,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "预览模式下不支持创建组合订阅。"
+          }
+        }
+      }
+    },
+    "Method": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Method"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方法"
           }
         }
       }
@@ -16327,6 +16871,38 @@
         }
       }
     },
+    "No HTTP Captures Yet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No HTTP Captures Yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无 HTTP 捕获"
+          }
+        }
+      }
+    },
+    "No Matching Captures": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Matching Captures"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有匹配的捕获记录"
+          }
+        }
+      }
+    },
     "No Matching Lines": {
       "localizations": {
         "en": {
@@ -17019,6 +17595,22 @@
         }
       }
     },
+    "No scripts configured yet. Add a script below to mutate decrypted requests or responses.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No scripts configured yet. Add a script below to mutate decrypted requests or responses."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未配置脚本。在下方添加脚本以修改解密后的请求或响应。"
+          }
+        }
+      }
+    },
     "No staged providers yet": {
       "extractionState": "manual",
       "localizations": {
@@ -17293,6 +17885,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "普通：返回域名的真实 IP 地址，兼容性最好。"
+          }
+        }
+      }
+    },
+    "Not Yet Trusted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not Yet Trusted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未受信任"
           }
         }
       }
@@ -17962,6 +18570,22 @@
         }
       }
     },
+    "Open Keychain Access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Keychain Access"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开钥匙串访问"
+          }
+        }
+      }
+    },
     "Open MetaCubeXD": {
       "extractionState": "manual",
       "localizations": {
@@ -18266,6 +18890,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "原始配置"
+          }
+        }
+      }
+    },
+    "Original captured request body was truncated at 4,096 bytes. Edit the body below before replaying if needed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original captured request body was truncated at 4,096 bytes. Edit the body below before replaying if needed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原始捕获的请求体已在 4,096 字节处截断；如需完整重放，请在下方编辑请求体。"
           }
         }
       }
@@ -18811,6 +19451,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂停列表"
+          }
+        }
+      }
+    },
+    "Paused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已暂停"
           }
         }
       }
@@ -21751,12 +22407,76 @@
         }
       }
     },
+    "Replay": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replay"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重放"
+          }
+        }
+      }
+    },
+    "Replay Request": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replay Request"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重放请求"
+          }
+        }
+      }
+    },
+    "Replay response preview capped at 2 MiB.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replay response preview capped at 2 MiB."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重放响应预览上限为 2 MiB。"
+          }
+        }
+      }
+    },
     "Reported by the provider %@": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "服务商于 %@ 提供的数据"
+          }
+        }
+      }
+    },
+    "Request": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求"
           }
         }
       }
@@ -21808,6 +22528,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "请求头"
+          }
+        }
+      }
+    },
+    "Request URL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求 URL"
+          }
+        }
+      }
+    },
+    "Request body preview is truncated at 4,096 bytes. Copied cURL commands include only the preview.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request body preview is truncated at 4,096 bytes. Copied cURL commands include only the preview."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求体预览已在 4,096 字节处截断，复制的 cURL 命令仅包含预览内容。"
+          }
+        }
+      }
+    },
+    "Requests matching your MITM host patterns appear here automatically every 1.5 seconds.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requests matching your MITM host patterns appear here automatically every 1.5 seconds."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匹配 MITM 域名规则的请求每 1.5 秒自动刷新显示在此处。"
           }
         }
       }
@@ -22067,6 +22835,22 @@
         }
       }
     },
+    "Response": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Response"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "响应"
+          }
+        }
+      }
+    },
     "Response Body": {
       "extractionState": "manual",
       "localizations": {
@@ -22114,6 +22898,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "响应头"
+          }
+        }
+      }
+    },
+    "Response body preview is truncated at 4,096 bytes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Response body preview is truncated at 4,096 bytes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "响应体预览已在 4,096 字节处截断。"
           }
         }
       }
@@ -22199,6 +22999,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢复列表"
+          }
+        }
+      }
+    },
+    "Retained up to %lld days · %lld recorded": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retained up to %lld days · %lld recorded"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多保留 %lld 天 · 已记录 %lld 天"
           }
         }
       }
@@ -22532,6 +23348,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "线路已校验"
+          }
+        }
+      }
+    },
+    "Route: Local HTTP Proxy (127.0.0.1:%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route: Local HTTP Proxy (127.0.0.1:%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由：本地 HTTP 代理（127.0.0.1:%@）"
+          }
+        }
+      }
+    },
+    "Route: System URLSession (Local HTTP Proxy inactive)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route: System URLSession (Local HTTP Proxy inactive)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由：系统 URLSession（本地 HTTP 代理未启用）"
           }
         }
       }
@@ -23428,6 +24276,38 @@
         }
       }
     },
+    "Sampling period: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sampling period: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "统计周期：%@"
+          }
+        }
+      }
+    },
+    "Sampling period: %@ – %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sampling period: %@ – %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "统计周期：%1$@ – %2$@"
+          }
+        }
+      }
+    },
     "Sandboxed HTTP JS Scripts": {
       "extractionState": "manual",
       "localizations": {
@@ -23504,6 +24384,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存二维码图片…"
+          }
+        }
+      }
+    },
+    "Save Rewrite Rule": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save Rewrite Rule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存重写规则"
+          }
+        }
+      }
+    },
+    "Save Script": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save Script"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存脚本"
+          }
+        }
+      }
+    },
+    "Save URL Rewrite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save URL Rewrite"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存 URL 重写"
           }
         }
       }
@@ -23884,6 +24812,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择代理节点"
+          }
+        }
+      }
+    },
+    "Select a Capture": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a Capture"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择一条捕获记录"
           }
         }
       }
@@ -25087,6 +26031,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "排序"
+          }
+        }
+      }
+    },
+    "Sort Order": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sort Order"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "排序方向"
           }
         }
       }
@@ -29106,6 +30066,22 @@
         }
       }
     },
+    "This connection uses a synthetic Fake-IP address (198.18.0.0/15) without an associated domain name, so a domain or IP rule cannot be created from this row.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This connection uses a synthetic Fake-IP address (198.18.0.0/15) without an associated domain name, so a domain or IP rule cannot be created from this row."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此连接使用 Fake-IP 虚拟地址（198.18.0.0/15）且未关联域名，因此无法直接从此行创建域名或 IP 规则。"
+          }
+        }
+      }
+    },
     "This copy of AetherRoute is damaged or incorrectly signed. Download a fresh official copy and try again.": {
       "localizations": {
         "zh-Hans": {
@@ -29534,6 +30510,22 @@
         }
       }
     },
+    "Totals come from the network engine, sampled every 60s in the background and every 3s while traffic views are open. The split by app and node is estimated from the connection list, so the parts can add up to less than the total.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Totals come from the network engine, sampled every 60s in the background and every 3s while traffic views are open. The split by app and node is estimated from the connection list, so the parts can add up to less than the total."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "总流量来自网络引擎（后台每 60 秒采样一次，打开流量或连接页面时每 3 秒采样一次）。按应用和节点的分项根据连接列表估算，因此分项之和可能小于总计。"
+          }
+        }
+      }
+    },
     "Totals come from the network engine. The split by app and node is estimated from the connection list, so the parts can add up to less than the total.": {
       "extractionState": "manual",
       "localizations": {
@@ -29837,6 +30829,22 @@
         }
       }
     },
+    "Trusted in Keychain": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trusted in Keychain"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "钥匙串已信任"
+          }
+        }
+      }
+    },
     "Try a different filter keyword or clear the search field.": {
       "localizations": {
         "en": {
@@ -29849,6 +30857,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "请尝试其他关键词或清空搜索框。"
+          }
+        }
+      }
+    },
+    "Try a different host, path, method, or status filter.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try a different host, path, method, or status filter."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请尝试更换主机、路径、方法或状态码筛选条件。"
           }
         }
       }
@@ -30042,6 +31066,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "UDP 转发模式（可选）"
+          }
+        }
+      }
+    },
+    "URL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL"
           }
         }
       }
@@ -31082,6 +32122,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "版本：%lld"
+          }
+        }
+      }
+    },
+    "Via URLSession": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via URLSession"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "经由 URLSession"
+          }
+        }
+      }
+    },
+    "Via proxy :%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via proxy :%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "经由代理 :%@"
           }
         }
       }

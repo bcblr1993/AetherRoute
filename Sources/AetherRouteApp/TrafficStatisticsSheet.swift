@@ -85,7 +85,21 @@ struct TrafficStatisticsSheet: View {
                     title: AppLocalization.string("Upload"),
                     value: summary.total.upload
                 )
-                Spacer(minLength: 0)
+                Spacer(minLength: AetherVisual.s2)
+                VStack(alignment: .trailing, spacing: AetherVisual.sMicro) {
+                    Text(samplingPeriodRangeText)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.primary)
+                    Text(
+                        AppLocalization.format(
+                            "Retained up to %lld days · %lld recorded",
+                            Int64(TrafficStatisticsLedger.retainedDays),
+                            Int64(statistics.ledger.days.count)
+                        )
+                    )
+                    .font(.caption2)
+                    .foregroundStyle(AetherVisual.secondaryText)
+                }
             }
             .padding(AetherVisual.cardPadding)
             .aetherPanel()
@@ -104,7 +118,7 @@ struct TrafficStatisticsSheet: View {
                         total: summary.total.total,
                         showsAll: $showsAllNodes
                     )
-                    Text(AppLocalization.string("Totals come from the network engine. The split by app and node is estimated from the connection list, so the parts can add up to less than the total."))
+                    Text(AppLocalization.string("Totals come from the network engine, sampled every 60s in the background and every 3s while traffic views are open. The split by app and node is estimated from the connection list, so the parts can add up to less than the total."))
                         .font(.caption)
                         .foregroundStyle(AetherVisual.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -161,6 +175,17 @@ struct TrafficStatisticsSheet: View {
         statistics.ledger.summary(lastDays: range.days)
     }
 
+    private var samplingPeriodRangeText: String {
+        let now = Date()
+        let endKey = TrafficStatisticsLedger.dayKey(for: now)
+        if range == .today {
+            return AppLocalization.format("Sampling period: %@", endKey)
+        }
+        let startDate = Calendar.current.date(byAdding: .day, value: -(range.days - 1), to: now) ?? now
+        let startKey = TrafficStatisticsLedger.dayKey(for: startDate)
+        return AppLocalization.format("Sampling period: %@ – %@", startKey, endKey)
+    }
+
     private struct Entry: Identifiable {
         let id: String
         let name: String
@@ -201,18 +226,29 @@ struct TrafficStatisticsSheet: View {
         let visibleEntries = showsAll.wrappedValue ? entries : Array(entries.prefix(Self.listedEntries))
         VStack(alignment: .leading, spacing: AetherVisual.s2) {
             AetherSectionHeader(title: title, count: entries.isEmpty ? nil : entries.count)
-            VStack(spacing: 0) {
+            Group {
                 if entries.isEmpty {
                     Text(AppLocalization.string("No traffic recorded for this period."))
                         .font(.subheadline)
                         .foregroundStyle(AetherVisual.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(AetherVisual.cardPadding)
+                } else if showsAll.wrappedValue {
+                    LazyVStack(spacing: 0) {
+                        ForEach(visibleEntries) { entry in
+                            StatisticsRow(name: entry.name, volume: entry.volume, total: total)
+                            if entry.id != visibleEntries.last?.id {
+                                Divider().padding(.leading, AetherVisual.s4)
+                            }
+                        }
+                    }
                 } else {
-                    ForEach(visibleEntries) { entry in
-                        StatisticsRow(name: entry.name, volume: entry.volume, total: total)
-                        if entry.id != visibleEntries.last?.id {
-                            Divider().padding(.leading, AetherVisual.s4)
+                    VStack(spacing: 0) {
+                        ForEach(visibleEntries) { entry in
+                            StatisticsRow(name: entry.name, volume: entry.volume, total: total)
+                            if entry.id != visibleEntries.last?.id {
+                                Divider().padding(.leading, AetherVisual.s4)
+                            }
                         }
                     }
                 }

@@ -305,6 +305,41 @@ public struct MITMHTTPCaptureEntry: Identifiable, Codable, Equatable, Sendable {
         self.appliedRules = appliedRules
     }
 
+    public static let maxBodyPreviewBytes = 4_096
+
+    public var hasTruncatedRequestBody: Bool {
+        if requestBodyPreview.utf8.count >= Self.maxBodyPreviewBytes {
+            return true
+        }
+        if let contentLength = Self.headerIntValue("content-length", in: requestHeaders),
+           contentLength > requestBodyPreview.utf8.count {
+            return true
+        }
+        return false
+    }
+
+    public var hasTruncatedResponseBody: Bool {
+        if responseBodyPreview.utf8.count >= Self.maxBodyPreviewBytes {
+            return true
+        }
+        let contentEncoding = Self.headerValue("content-encoding", in: responseHeaders)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let isIdentityEncoding = contentEncoding == nil
+            || contentEncoding?.isEmpty == true
+            || contentEncoding == "identity"
+        if isIdentityEncoding,
+           let contentLength = Self.headerIntValue("content-length", in: responseHeaders),
+           contentLength > responseBodyPreview.utf8.count {
+            return true
+        }
+        return false
+    }
+
+    public var hasTruncatedBody: Bool {
+        hasTruncatedRequestBody || hasTruncatedResponseBody
+    }
+
     public func cURLCommand() -> String {
         var parts: [String] = ["curl -X \(Self.sanitizeToken(method))", Self.shellSingleQuote(url)]
         for key in requestHeaders.keys.sorted() {
@@ -316,7 +351,26 @@ public struct MITMHTTPCaptureEntry: Identifiable, Codable, Equatable, Sendable {
         if !requestBodyPreview.isEmpty {
             parts.append("--data-raw \(Self.shellSingleQuote(requestBodyPreview))")
         }
-        return parts.joined(separator: " ")
+        var command = parts.joined(separator: " ")
+        if hasTruncatedRequestBody {
+            command += " # Note: request body preview truncated at \(Self.maxBodyPreviewBytes) bytes"
+        }
+        return command
+    }
+
+    static func headerValue(_ name: String, in headers: [String: String]) -> String? {
+        for (key, value) in headers where key.caseInsensitiveCompare(name) == .orderedSame {
+            return value
+        }
+        return nil
+    }
+
+    static func headerIntValue(_ name: String, in headers: [String: String]) -> Int? {
+        guard let raw = headerValue(name, in: headers)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return nil
+        }
+        return Int(raw)
     }
 
     private static func sanitizeToken(_ raw: String) -> String {
@@ -330,5 +384,187 @@ public struct MITMHTTPCaptureEntry: Identifiable, Codable, Equatable, Sendable {
         let s = String(String.UnicodeScalarView(stripped))
         let escaped = s.replacingOccurrences(of: "'", with: "'\"'\"'")
         return "'\(escaped)'"
+    }
+}
+
+/// Encodes `MITMHTTPCaptureEntry` snapshots into HAR 1.2 JSON (`log.version = "1.2"`).
+public enum MITMHAREncoder {
+    private struct Document: Encodable {
+        let log: Log
+    }
+
+    private struct Log: Encodable {
+        let version: String
+        let creator: Creator
+        let entries: [Entry]
+    }
+
+    private struct Creator: Encodable {
+        let name: String
+        let version: String
+    }
+
+    private struct NameValue: Encodable {
+        let name: String
+        let value: String
+    }
+
+    private struct PostData: Encodable {
+        let mimeType: String
+        let text: String
+        let comment: String?
+    }
+
+    private struct Request: Encodable {
+        let method: String
+        let url: String
+        let httpVersion: String
+        let cookies: [NameValue]
+        let headers: [NameValue]
+        let queryString: [NameValue]
+        let headersSize: Int
+        let bodySize: Int
+        let postData: PostData?
+    }
+
+    private struct Content: Encodable {
+        let size: Int
+        let mimeType: String
+        let text: String
+        let comment: String?
+    }
+
+    private struct Response: Encodable {
+        let status: Int
+        let statusText: String
+        let httpVersion: String
+        let cookies: [NameValue]
+        let headers: [NameValue]
+        let content: Content
+        let redirectURL: String
+        let headersSize: Int
+        let bodySize: Int
+    }
+
+    private struct Cache: Encodable {}
+
+    private struct Timings: Encodable {
+        let send: Double
+        let wait: Double
+        let receive: Double
+    }
+
+    private struct Entry: Encodable {
+        let startedDateTime: String
+        let time: Double
+        let request: Request
+        let response: Response
+        let cache: Cache
+        let timings: Timings
+        let comment: String?
+    }
+
+    public static func encode(
+        entries: [MITMHTTPCaptureEntry],
+        creatorName: String = "AetherRoute",
+        creatorVersion: String = "3.3",
+        prettyPrinted: Bool = true
+    ) throws -> Data {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+
+        let harEntries = entries.map { entry -> Entry in
+            let startedDate = Date(timeIntervalSince1970: Double(entry.timestampUnixMs) / 1_000.0)
+            let startedDateTime = formatter.string(from: startedDate)
+            let queryItems = URLComponents(string: entry.url)?.queryItems ?? []
+            let queryString = queryItems.map { NameValue(name: $0.name, value: $0.value ?? "") }
+
+            let reqHeaders = sortedHeaderPairs(entry.requestHeaders)
+            let respHeaders = sortedHeaderPairs(entry.responseHeaders)
+
+            let reqBodyBytes = MITMHTTPCaptureEntry.headerIntValue("content-length", in: entry.requestHeaders)
+                ?? entry.requestBodyPreview.utf8.count
+            let reqMime = MITMHTTPCaptureEntry.headerValue("content-type", in: entry.requestHeaders)
+                ?? "application/octet-stream"
+            let postData: PostData? = entry.requestBodyPreview.isEmpty
+                ? nil
+                : PostData(
+                    mimeType: reqMime,
+                    text: entry.requestBodyPreview,
+                    comment: entry.hasTruncatedRequestBody
+                        ? "Preview truncated at \(MITMHTTPCaptureEntry.maxBodyPreviewBytes) bytes"
+                        : nil
+                )
+
+            let respBodyBytes = MITMHTTPCaptureEntry.headerIntValue("content-length", in: entry.responseHeaders)
+                ?? entry.responseBodyPreview.utf8.count
+            let respMime = MITMHTTPCaptureEntry.headerValue("content-type", in: entry.responseHeaders)
+                ?? "application/octet-stream"
+            let redirectURL = MITMHTTPCaptureEntry.headerValue("location", in: entry.responseHeaders) ?? ""
+            let statusText = HTTPURLResponse.localizedString(forStatusCode: Int(entry.statusCode))
+
+            return Entry(
+                startedDateTime: startedDateTime,
+                time: Double(entry.durationMs),
+                request: Request(
+                    method: entry.method,
+                    url: entry.url,
+                    httpVersion: "HTTP/1.1",
+                    cookies: [],
+                    headers: reqHeaders,
+                    queryString: queryString,
+                    headersSize: -1,
+                    bodySize: reqBodyBytes,
+                    postData: postData
+                ),
+                response: Response(
+                    status: Int(entry.statusCode),
+                    statusText: statusText,
+                    httpVersion: "HTTP/1.1",
+                    cookies: [],
+                    headers: respHeaders,
+                    content: Content(
+                        size: respBodyBytes,
+                        mimeType: respMime,
+                        text: entry.responseBodyPreview,
+                        comment: entry.hasTruncatedResponseBody
+                            ? "Preview truncated at \(MITMHTTPCaptureEntry.maxBodyPreviewBytes) bytes"
+                            : nil
+                    ),
+                    redirectURL: redirectURL,
+                    headersSize: -1,
+                    bodySize: respBodyBytes
+                ),
+                cache: Cache(),
+                timings: Timings(
+                    send: 0,
+                    wait: Double(entry.durationMs),
+                    receive: 0
+                ),
+                comment: entry.appliedRules.isEmpty
+                    ? nil
+                    : "Applied rules: \(entry.appliedRules.joined(separator: ", "))"
+            )
+        }
+
+        let document = Document(
+            log: Log(
+                version: "1.2",
+                creator: Creator(name: creatorName, version: creatorVersion),
+                entries: harEntries
+            )
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = prettyPrinted
+            ? [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            : [.sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(document)
+    }
+
+    private static func sortedHeaderPairs(_ headers: [String: String]) -> [NameValue] {
+        headers.keys.sorted().compactMap { key in
+            guard let value = headers[key] else { return nil }
+            return NameValue(name: key, value: value)
+        }
     }
 }

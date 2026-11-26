@@ -128,6 +128,61 @@ public final class MITMCertificateAuthority: @unchecked Sendable {
         try delete()
     }
 
+    /// Non-prompting read-only check inspecting macOS Keychain trust settings
+    /// across user and admin domains for the stored Root CA certificate.
+    public func isRootCATrusted() -> Bool {
+        guard let bundle = try? loadIfPresent() else {
+            return false
+        }
+        return Self.isCertificateTrusted(bundle.certificateDER)
+    }
+
+    /// Non-prompting read-only check inspecting macOS Keychain trust settings
+    /// across user and admin domains for a DER-encoded X.509 certificate.
+    public static func isCertificateTrusted(_ certificateDER: Data) -> Bool {
+        guard !certificateDER.isEmpty,
+              let certificate = SecCertificateCreateWithData(nil, certificateDER as CFData) else {
+            return false
+        }
+        return isSecCertificateTrusted(certificate)
+    }
+
+    private static func isSecCertificateTrusted(_ certificate: SecCertificate) -> Bool {
+        for domain in [SecTrustSettingsDomain.user, SecTrustSettingsDomain.admin] {
+            var rawSettings: CFArray?
+            let status = SecTrustSettingsCopyTrustSettings(certificate, domain, &rawSettings)
+            guard status == errSecSuccess else { continue }
+            let rules = (rawSettings as? [[String: Any]]) ?? []
+            if rules.isEmpty {
+                // An empty trust settings array means "Always Trust".
+                return true
+            }
+            var hasExplicitDeny = false
+            var hasTrust = false
+            for rule in rules {
+                let rawResult = rule[kSecTrustSettingsResult as String] as? UInt32
+                let result = rawResult.flatMap(SecTrustSettingsResult.init(rawValue:)) ?? .trustRoot
+                switch result {
+                case .deny:
+                    hasExplicitDeny = true
+                case .trustRoot, .trustAsRoot:
+                    hasTrust = true
+                case .invalid, .unspecified:
+                    break
+                @unknown default:
+                    break
+                }
+            }
+            if hasExplicitDeny {
+                return false
+            }
+            if hasTrust {
+                return true
+            }
+        }
+        return false
+    }
+
     // MARK: - ECDSA P-256 Self-Signed X.509 v3 Root CA Generator
 
     public static func generateECDSAP256RootCA(

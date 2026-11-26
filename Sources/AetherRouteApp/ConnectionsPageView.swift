@@ -138,6 +138,7 @@ private final class ConnectionsRowsModel: ObservableObject {
         let displayedConnections: [ConnectionTelemetry]
         let filter: ConnectionOutletFilter
         let sort: ConnectionSort
+        let sortAscending: Bool
         let searchText: String
         let isPaused: Bool
         let showsRecentlyClosed: Bool
@@ -147,7 +148,12 @@ private final class ConnectionsRowsModel: ObservableObject {
         let groupingDimension: ConnectionTrafficDimension?
 
         @MainActor
-        init(telemetry: NetworkTelemetryViewModel, drafts: ConnectionsPageDraftState) {
+        init(
+            telemetry: NetworkTelemetryViewModel,
+            drafts: ConnectionsPageDraftState,
+            searchText: String,
+            sortAscending: Bool
+        ) {
             let usesLive = drafts.pausedConnections == nil && !drafts.showsRecentlyClosed
             self.snapshot = usesLive ? telemetry.snapshot : nil
             if let paused = drafts.pausedConnections {
@@ -159,7 +165,8 @@ private final class ConnectionsRowsModel: ObservableObject {
             }
             self.filter = drafts.filter
             self.sort = drafts.sort
-            self.searchText = drafts.searchText
+            self.sortAscending = sortAscending
+            self.searchText = searchText
             self.isPaused = drafts.pausedConnections != nil
             self.showsRecentlyClosed = drafts.showsRecentlyClosed
             self.appFilter = drafts.appFilter
@@ -173,23 +180,57 @@ private final class ConnectionsRowsModel: ObservableObject {
     private var lastInputs: InputsKey
     private var frozenCache = FrozenConnectionSnapshotCache()
 
-    init(telemetry: NetworkTelemetryViewModel, drafts: ConnectionsPageDraftState) {
+    init(
+        telemetry: NetworkTelemetryViewModel,
+        drafts: ConnectionsPageDraftState,
+        searchText: String,
+        sortAscending: Bool
+    ) {
         var initialCache = FrozenConnectionSnapshotCache()
-        self.lastInputs = InputsKey(telemetry: telemetry, drafts: drafts)
-        self.data = Self.build(telemetry: telemetry, drafts: drafts, frozenCache: &initialCache)
+        self.lastInputs = InputsKey(
+            telemetry: telemetry,
+            drafts: drafts,
+            searchText: searchText,
+            sortAscending: sortAscending
+        )
+        self.data = Self.build(
+            telemetry: telemetry,
+            drafts: drafts,
+            searchText: searchText,
+            sortAscending: sortAscending,
+            frozenCache: &initialCache
+        )
         self.frozenCache = initialCache
     }
 
-    func refresh(telemetry: NetworkTelemetryViewModel, drafts: ConnectionsPageDraftState) {
-        let inputs = InputsKey(telemetry: telemetry, drafts: drafts)
+    func refresh(
+        telemetry: NetworkTelemetryViewModel,
+        drafts: ConnectionsPageDraftState,
+        searchText: String,
+        sortAscending: Bool
+    ) {
+        let inputs = InputsKey(
+            telemetry: telemetry,
+            drafts: drafts,
+            searchText: searchText,
+            sortAscending: sortAscending
+        )
         guard inputs != lastInputs else { return }
         lastInputs = inputs
-        data = Self.build(telemetry: telemetry, drafts: drafts, frozenCache: &frozenCache)
+        data = Self.build(
+            telemetry: telemetry,
+            drafts: drafts,
+            searchText: searchText,
+            sortAscending: sortAscending,
+            frozenCache: &frozenCache
+        )
     }
 
     private static func build(
         telemetry: NetworkTelemetryViewModel,
         drafts: ConnectionsPageDraftState,
+        searchText: String,
+        sortAscending: Bool,
         frozenCache: inout FrozenConnectionSnapshotCache
     ) -> SnapshotData {
         let displayedConnections: [ConnectionTelemetry]
@@ -228,11 +269,19 @@ private final class ConnectionsRowsModel: ObservableObject {
             usesLiveSnapshot: usesLiveSnapshot,
             telemetry: telemetry,
             drafts: drafts,
+            searchText: searchText,
+            sortAscending: sortAscending,
             frozenCache: &frozenCache
         )
 
         let computedAppRows: [ConnectionAppRow] = drafts.groupsByApp
-            ? computeAppRows(rows: rows, usesLiveSnapshot: usesLiveSnapshot, telemetry: telemetry, sort: drafts.sort)
+            ? computeAppRows(
+                rows: rows,
+                usesLiveSnapshot: usesLiveSnapshot,
+                telemetry: telemetry,
+                sort: drafts.sort,
+                sortAscending: sortAscending
+            )
             : []
 
         let leaderboardEntries: [ConnectionTrafficEntry] = {
@@ -241,11 +290,20 @@ private final class ConnectionsRowsModel: ObservableObject {
                   dimension != .application else {
                 return []
             }
-            return ConnectionTrafficAggregator.summarize(
+            let summary = ConnectionTrafficAggregator.summarize(
                 connections: rows.map(\.connection),
                 dimension: dimension,
                 limit: 100
-            ).entries
+            )
+            return sortLeaderboardEntries(
+                summary.entries,
+                rows: rows,
+                dimension: dimension,
+                usesLiveSnapshot: usesLiveSnapshot,
+                telemetry: telemetry,
+                sort: drafts.sort,
+                sortAscending: sortAscending
+            )
         }()
 
         return SnapshotData(
@@ -267,17 +325,22 @@ private final class ConnectionsRowsModel: ObservableObject {
         usesLiveSnapshot: Bool,
         telemetry: NetworkTelemetryViewModel,
         drafts: ConnectionsPageDraftState,
+        searchText: String,
+        sortAscending: Bool,
         frozenCache: inout FrozenConnectionSnapshotCache
     ) -> [ConnectionTableItem] {
+        let trimmedSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasActiveFilter = drafts.filter != .all
             || drafts.appFilter != nil
             || drafts.dimensionFilter != nil
-            || !drafts.searchText.isEmpty
+            || !trimmedSearch.isEmpty
         if usesLiveSnapshot && !hasActiveFilter && drafts.sort == .traffic {
-            return telemetry.trafficSortedSnapshotConnections()
+            let base = telemetry.trafficSortedSnapshotConnections()
+            return sortAscending ? Array(base.reversed()) : base
         }
         if usesLiveSnapshot && !hasActiveFilter && drafts.sort == .speed {
-            return telemetry.speedSortedSnapshotConnections()
+            let base = telemetry.speedSortedSnapshotConnections()
+            return sortAscending ? Array(base.reversed()) : base
         }
         let identified = usesLiveSnapshot
             ? telemetry.identifiedSnapshotConnections()
@@ -291,7 +354,7 @@ private final class ConnectionsRowsModel: ObservableObject {
             filtered = identified
         } else {
             let directory = SourceAppDirectory.shared
-            let needsAppPresentation = drafts.appFilter != nil || !drafts.searchText.isEmpty
+            let needsAppPresentation = drafts.appFilter != nil || !trimmedSearch.isEmpty
             filtered = identified.filter { item in
                 guard ConnectionOutlet.matches(proxyChain: item.connection.proxyChain, filter: drafts.filter) else {
                     return false
@@ -311,15 +374,21 @@ private final class ConnectionsRowsModel: ObservableObject {
                 if let appFilter = drafts.appFilter, appFilter.key != app.groupingKey {
                     return false
                 }
-                guard !drafts.searchText.isEmpty else {
+                guard !trimmedSearch.isEmpty else {
                     return true
                 }
-                return app.displayName.localizedCaseInsensitiveContains(drafts.searchText)
-                    || item.connection.destination.localizedCaseInsensitiveContains(drafts.searchText)
-                    || item.connection.rule.localizedCaseInsensitiveContains(drafts.searchText)
-                    || item.connection.ruleSummary.localizedCaseInsensitiveContains(drafts.searchText)
-                    || item.connection.rulePayload.localizedCaseInsensitiveContains(drafts.searchText)
-                    || item.connection.proxyChain.localizedCaseInsensitiveContains(drafts.searchText)
+                let transportName = item.connection.transport == .tcp ? "TCP" : "UDP"
+                return app.displayName.localizedCaseInsensitiveContains(trimmedSearch)
+                    || item.connection.destination.localizedCaseInsensitiveContains(trimmedSearch)
+                    || item.connection.destinationAddress.localizedCaseInsensitiveContains(trimmedSearch)
+                    || String(item.connection.destinationPort).localizedCaseInsensitiveContains(trimmedSearch)
+                    || transportName.localizedCaseInsensitiveContains(trimmedSearch)
+                    || item.connection.sourceAppIdentifier.localizedCaseInsensitiveContains(trimmedSearch)
+                    || item.connection.sourceAppPath.localizedCaseInsensitiveContains(trimmedSearch)
+                    || item.connection.rule.localizedCaseInsensitiveContains(trimmedSearch)
+                    || item.connection.ruleSummary.localizedCaseInsensitiveContains(trimmedSearch)
+                    || item.connection.rulePayload.localizedCaseInsensitiveContains(trimmedSearch)
+                    || item.connection.proxyChain.localizedCaseInsensitiveContains(trimmedSearch)
             }
         }
         return filtered.sorted { lhs, rhs in
@@ -328,24 +397,27 @@ private final class ConnectionsRowsModel: ObservableObject {
                 let lhsSpeed = usesLiveSnapshot ? (telemetry.connectionRates[lhs.id]?.totalBytesPerSecond ?? 0) : 0
                 let rhsSpeed = usesLiveSnapshot ? (telemetry.connectionRates[rhs.id]?.totalBytesPerSecond ?? 0) : 0
                 if lhsSpeed != rhsSpeed {
-                    return lhsSpeed > rhsSpeed
+                    return sortAscending ? lhsSpeed < rhsSpeed : lhsSpeed > rhsSpeed
                 }
-                return lhs.connection.downloadTotal + lhs.connection.uploadTotal
-                    > rhs.connection.downloadTotal + rhs.connection.uploadTotal
+                let lhsBytes = lhs.connection.downloadTotal + lhs.connection.uploadTotal
+                let rhsBytes = rhs.connection.downloadTotal + rhs.connection.uploadTotal
+                return sortAscending ? lhsBytes < rhsBytes : lhsBytes > rhsBytes
             case .traffic:
-                return lhs.connection.downloadTotal + lhs.connection.uploadTotal
-                    > rhs.connection.downloadTotal + rhs.connection.uploadTotal
+                let lhsBytes = lhs.connection.downloadTotal + lhs.connection.uploadTotal
+                let rhsBytes = rhs.connection.downloadTotal + rhs.connection.uploadTotal
+                return sortAscending ? lhsBytes < rhsBytes : lhsBytes > rhsBytes
             case .newest:
                 if lhs.connection.startedAtUnixMilliseconds != rhs.connection.startedAtUnixMilliseconds {
-                    return lhs.connection.startedAtUnixMilliseconds > rhs.connection.startedAtUnixMilliseconds
+                    return sortAscending
+                        ? lhs.connection.startedAtUnixMilliseconds < rhs.connection.startedAtUnixMilliseconds
+                        : lhs.connection.startedAtUnixMilliseconds > rhs.connection.startedAtUnixMilliseconds
                 }
-                return lhs.connection.downloadTotal + lhs.connection.uploadTotal
-                    > rhs.connection.downloadTotal + rhs.connection.uploadTotal
+                let lhsBytes = lhs.connection.downloadTotal + lhs.connection.uploadTotal
+                let rhsBytes = rhs.connection.downloadTotal + rhs.connection.uploadTotal
+                return sortAscending ? lhsBytes < rhsBytes : lhsBytes > rhsBytes
             case .destination:
-                return lhs.connection.destination.localizedStandardCompare(
-                    rhs.connection.destination
-                )
-                    == .orderedAscending
+                let order = lhs.connection.destination.localizedStandardCompare(rhs.connection.destination)
+                return sortAscending ? order == .orderedAscending : order == .orderedDescending
             }
         }
     }
@@ -354,7 +426,8 @@ private final class ConnectionsRowsModel: ObservableObject {
         rows: [ConnectionTableItem],
         usesLiveSnapshot: Bool,
         telemetry: NetworkTelemetryViewModel,
-        sort: ConnectionSort
+        sort: ConnectionSort,
+        sortAscending: Bool
     ) -> [ConnectionAppRow] {
         let directory = SourceAppDirectory.shared
         var groups: [String: ConnectionAppRow] = [:]
@@ -368,19 +441,79 @@ private final class ConnectionsRowsModel: ObservableObject {
             switch sort {
             case .speed:
                 if lhs.liveBytesPerSecond != rhs.liveBytesPerSecond {
-                    return lhs.liveBytesPerSecond > rhs.liveBytesPerSecond
+                    return sortAscending
+                        ? lhs.liveBytesPerSecond < rhs.liveBytesPerSecond
+                        : lhs.liveBytesPerSecond > rhs.liveBytesPerSecond
                 }
-                return lhs.downloadTotal + lhs.uploadTotal
-                    > rhs.downloadTotal + rhs.uploadTotal
+                let lhsBytes = lhs.downloadTotal + lhs.uploadTotal
+                let rhsBytes = rhs.downloadTotal + rhs.uploadTotal
+                return sortAscending ? lhsBytes < rhsBytes : lhsBytes > rhsBytes
             case .traffic:
-                return lhs.downloadTotal + lhs.uploadTotal
-                    > rhs.downloadTotal + rhs.uploadTotal
+                let lhsBytes = lhs.downloadTotal + lhs.uploadTotal
+                let rhsBytes = rhs.downloadTotal + rhs.uploadTotal
+                return sortAscending ? lhsBytes < rhsBytes : lhsBytes > rhsBytes
             case .newest:
-                return lhs.latestStartedAtUnixMilliseconds > rhs.latestStartedAtUnixMilliseconds
+                return sortAscending
+                    ? lhs.latestStartedAtUnixMilliseconds < rhs.latestStartedAtUnixMilliseconds
+                    : lhs.latestStartedAtUnixMilliseconds > rhs.latestStartedAtUnixMilliseconds
             case .destination:
-                return lhs.app.displayName.localizedStandardCompare(
-                    rhs.app.displayName
-                ) == .orderedAscending
+                let order = lhs.app.displayName.localizedStandardCompare(rhs.app.displayName)
+                return sortAscending ? order == .orderedAscending : order == .orderedDescending
+            }
+        }
+    }
+
+    private static func sortLeaderboardEntries(
+        _ entries: [ConnectionTrafficEntry],
+        rows: [ConnectionTableItem],
+        dimension: ConnectionTrafficDimension,
+        usesLiveSnapshot: Bool,
+        telemetry: NetworkTelemetryViewModel,
+        sort: ConnectionSort,
+        sortAscending: Bool
+    ) -> [ConnectionTrafficEntry] {
+        guard !entries.isEmpty else { return [] }
+        var liveRatesByKey: [String: UInt64] = [:]
+        if sort == .speed && usesLiveSnapshot {
+            for row in rows {
+                let speed = telemetry.connectionRates[row.id]?.totalBytesPerSecond ?? 0
+                guard speed > 0 else { continue }
+                let key: String
+                switch dimension {
+                case .host:
+                    key = ConnectionTrafficAggregator.normalizedHost(from: row.connection.destination)
+                case .outbound:
+                    key = ConnectionTrafficAggregator.terminalOutbound(from: row.connection.proxyChain)
+                case .application:
+                    key = ConnectionTrafficAggregator.defaultApplicationIdentity(for: row.connection).key
+                }
+                liveRatesByKey[key, default: 0] &+= speed
+            }
+        }
+        return entries.sorted { lhs, rhs in
+            switch sort {
+            case .speed:
+                let lhsSpeed = liveRatesByKey[lhs.key, default: 0]
+                let rhsSpeed = liveRatesByKey[rhs.key, default: 0]
+                if lhsSpeed != rhsSpeed {
+                    return sortAscending ? lhsSpeed < rhsSpeed : lhsSpeed > rhsSpeed
+                }
+                return sortAscending ? lhs.totalBytes < rhs.totalBytes : lhs.totalBytes > rhs.totalBytes
+            case .traffic:
+                if lhs.totalBytes != rhs.totalBytes {
+                    return sortAscending ? lhs.totalBytes < rhs.totalBytes : lhs.totalBytes > rhs.totalBytes
+                }
+                return lhs.displayName.localizedStandardCompare(rhs.displayName) == .orderedAscending
+            case .newest:
+                if lhs.latestStartedAtUnixMilliseconds != rhs.latestStartedAtUnixMilliseconds {
+                    return sortAscending
+                        ? lhs.latestStartedAtUnixMilliseconds < rhs.latestStartedAtUnixMilliseconds
+                        : lhs.latestStartedAtUnixMilliseconds > rhs.latestStartedAtUnixMilliseconds
+                }
+                return sortAscending ? lhs.totalBytes < rhs.totalBytes : lhs.totalBytes > rhs.totalBytes
+            case .destination:
+                let order = lhs.displayName.localizedStandardCompare(rhs.displayName)
+                return sortAscending ? order == .orderedAscending : order == .orderedDescending
             }
         }
     }
@@ -427,6 +560,8 @@ private struct ConnectionsBodyView: View {
     @State private var showingCloseAllConfirmation = false
     @State private var closeConnectionsError: String?
     @State private var inspectedConnection: ConnectionTableItem?
+    @State private var sortAscending = false
+    @State private var isHTTPWorkbenchPresented = false
 
     private var displayedConnections: [ConnectionTelemetry] {
         if let pausedConnections = drafts.pausedConnections {
@@ -462,6 +597,7 @@ private struct ConnectionsBodyView: View {
             ConnectionsListSection(
                 telemetry: telemetry,
                 drafts: drafts,
+                sortAscending: sortAscending,
                 inspectedConnection: $inspectedConnection,
                 onCloseRequest: close,
                 onCloseConnectionsOfApp: closeConnections(of:),
@@ -491,6 +627,13 @@ private struct ConnectionsBodyView: View {
                 telemetry: telemetry
             )
             .environmentObject(tunnel)
+        }
+        .sheet(isPresented: $isHTTPWorkbenchPresented) {
+            MITMHTTPWorkbenchSheet()
+                .environmentObject(tunnel)
+        }
+        .onChange(of: drafts.sort) { _, newSort in
+            sortAscending = (newSort == .destination)
         }
         .onChange(of: tunnel.isConnected) { _, connected in
             if !connected {
@@ -558,6 +701,13 @@ private struct ConnectionsBodyView: View {
             }
             .pickerStyle(.inline)
             .accessibilityIdentifier("connections-sort-picker")
+            Divider()
+            Picker(AppLocalization.string("Sort Order"), selection: $sortAscending) {
+                Label(AppLocalization.string("Descending"), systemImage: "arrow.down").tag(false)
+                Label(AppLocalization.string("Ascending"), systemImage: "arrow.up").tag(true)
+            }
+            .pickerStyle(.inline)
+            .accessibilityIdentifier("connections-sort-order-picker")
         } label: {
             Label(
                 AppLocalization.string("View"),
@@ -571,6 +721,16 @@ private struct ConnectionsBodyView: View {
         .fixedSize()
         .help(AppLocalization.string("Group and sort connections"))
         .accessibilityIdentifier("connections-view-menu")
+
+        Button {
+            isHTTPWorkbenchPresented = true
+        } label: {
+            Label(AppLocalization.string("HTTP Captures"), systemImage: "doc.text.magnifyingglass")
+        }
+        .aetherButton()
+        .fixedSize()
+        .help(AppLocalization.string("Inspect decrypted MITM HTTP captures, replay requests, and export HAR"))
+        .accessibilityIdentifier("connections-http-captures-button")
 
         if drafts.showsRecentlyClosed {
             ConnectionsClearRecentlyClosedButton(model: telemetry)
@@ -774,6 +934,7 @@ private struct ConnectionsListSection: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @ObservedObject var telemetry: NetworkTelemetryViewModel
     @ObservedObject var drafts: ConnectionsPageDraftState
+    let sortAscending: Bool
     @Binding var inspectedConnection: ConnectionTableItem?
     let onCloseRequest: (ConnectionCloseRequest) -> Void
     let onCloseConnectionsOfApp: (SourceAppPresentation) -> Void
@@ -781,10 +942,14 @@ private struct ConnectionsListSection: View {
 
     @StateObject private var rowsModel: ConnectionsRowsModel
     @State private var filterBarWidth: CGFloat = 0
+    @State private var debouncedSearchText: String
+    @State private var searchDebounceTask: Task<Void, Never>?
+    @State private var lastSelectedItem: ConnectionTableItem?
 
     init(
         telemetry: NetworkTelemetryViewModel,
         drafts: ConnectionsPageDraftState,
+        sortAscending: Bool,
         inspectedConnection: Binding<ConnectionTableItem?>,
         onCloseRequest: @escaping (ConnectionCloseRequest) -> Void,
         onCloseConnectionsOfApp: @escaping (SourceAppPresentation) -> Void,
@@ -792,15 +957,48 @@ private struct ConnectionsListSection: View {
     ) {
         self.telemetry = telemetry
         self.drafts = drafts
+        self.sortAscending = sortAscending
         self._inspectedConnection = inspectedConnection
         self.onCloseRequest = onCloseRequest
         self.onCloseConnectionsOfApp = onCloseConnectionsOfApp
         self.onCloseGroupConnections = onCloseGroupConnections
-        _rowsModel = StateObject(wrappedValue: ConnectionsRowsModel(telemetry: telemetry, drafts: drafts))
+        _debouncedSearchText = State(initialValue: drafts.searchText)
+        _rowsModel = StateObject(
+            wrappedValue: ConnectionsRowsModel(
+                telemetry: telemetry,
+                drafts: drafts,
+                searchText: drafts.searchText,
+                sortAscending: sortAscending
+            )
+        )
     }
 
     private func refreshRows() {
-        rowsModel.refresh(telemetry: telemetry, drafts: drafts)
+        rowsModel.refresh(
+            telemetry: telemetry,
+            drafts: drafts,
+            searchText: debouncedSearchText,
+            sortAscending: sortAscending
+        )
+        reconcileSelection(in: rowsModel.data.rows)
+    }
+
+    private func reconcileSelection(in rows: [ConnectionTableItem]) {
+        guard let selectedID = drafts.selectedConnectionID else {
+            lastSelectedItem = nil
+            return
+        }
+        if let exact = rows.first(where: { $0.id == selectedID }) {
+            lastSelectedItem = exact
+            return
+        }
+        if let previous = lastSelectedItem,
+           let matched = ConnectionTableItem.disambiguatedMatch(for: previous, in: rows) {
+            lastSelectedItem = matched
+            drafts.selectedConnectionID = matched.id
+        } else {
+            lastSelectedItem = nil
+        }
     }
 
     var body: some View {
@@ -828,6 +1026,10 @@ private struct ConnectionsListSection: View {
         .onAppear {
             refreshRows()
         }
+        .onDisappear {
+            searchDebounceTask?.cancel()
+            searchDebounceTask = nil
+        }
         .onChange(of: telemetry.snapshot) { _, _ in
             guard drafts.pausedConnections == nil && !drafts.showsRecentlyClosed else { return }
             refreshRows()
@@ -838,7 +1040,32 @@ private struct ConnectionsListSection: View {
         }
         .onChange(of: drafts.filter) { _, _ in refreshRows() }
         .onChange(of: drafts.sort) { _, _ in refreshRows() }
-        .onChange(of: drafts.searchText) { _, _ in refreshRows() }
+        .onChange(of: sortAscending) { _, _ in refreshRows() }
+        .onChange(of: drafts.searchText) { _, newValue in
+            searchDebounceTask?.cancel()
+            if newValue.isEmpty {
+                debouncedSearchText = ""
+                refreshRows()
+            } else {
+                searchDebounceTask = Task { @MainActor in
+                    do {
+                        try await Task.sleep(for: .milliseconds(120))
+                    } catch {
+                        return
+                    }
+                    guard !Task.isCancelled else { return }
+                    debouncedSearchText = newValue
+                    refreshRows()
+                }
+            }
+        }
+        .onChange(of: drafts.selectedConnectionID) { _, newID in
+            if let newID {
+                lastSelectedItem = rowsModel.data.rows.first(where: { $0.id == newID })
+            } else {
+                lastSelectedItem = nil
+            }
+        }
         .onChange(of: drafts.pausedConnections) { _, _ in refreshRows() }
         .onChange(of: drafts.showsRecentlyClosed) { _, _ in refreshRows() }
         .onChange(of: drafts.appFilter) { _, _ in refreshRows() }
@@ -1243,6 +1470,51 @@ private struct ConnectionsListSection: View {
         .accessibilityLabel(AppLocalization.string("Apps"))
         .accessibilityIdentifier("connections-app-table")
         .scrollIndicators(.hidden, axes: .horizontal)
+        .onKeyPress(.return) {
+            guard inspectedConnection == nil, let selected = selectedAppRow(in: apps) else {
+                return .ignored
+            }
+            showOnly(selected.app)
+            return .handled
+        }
+        .onKeyPress(keys: [.delete, .deleteForward]) { _ in
+            guard inspectedConnection == nil,
+                  tunnel.isConnected,
+                  !drafts.showsRecentlyClosed,
+                  let selected = selectedAppRow(in: apps) else {
+                return .ignored
+            }
+            onCloseConnectionsOfApp(selected.app)
+            return .handled
+        }
+        .onDeleteCommand {
+            guard inspectedConnection == nil,
+                  tunnel.isConnected,
+                  !drafts.showsRecentlyClosed,
+                  let selected = selectedAppRow(in: apps) else {
+                return
+            }
+            onCloseConnectionsOfApp(selected.app)
+        }
+        .onCopyCommand {
+            guard let selected = selectedAppRow(in: apps) else { return [] }
+            return [NSItemProvider(object: selected.app.displayName as NSString)]
+        }
+        .onKeyPress(characters: CharacterSet(charactersIn: "cC")) { press in
+            guard inspectedConnection == nil,
+                  press.modifiers.contains(.command),
+                  let selected = selectedAppRow(in: apps) else {
+                return .ignored
+            }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(selected.app.displayName, forType: .string)
+            return .handled
+        }
+    }
+
+    private func selectedAppRow(in apps: [ConnectionAppRow]) -> ConnectionAppRow? {
+        guard let selectedKey = drafts.selectedAppKey else { return nil }
+        return apps.first(where: { $0.id == selectedKey })
     }
 
     private func leaderboardTable(
@@ -1317,6 +1589,51 @@ private struct ConnectionsListSection: View {
         .accessibilityLabel(primaryColumnTitle)
         .accessibilityIdentifier("connections-leaderboard-table")
         .scrollIndicators(.hidden, axes: .horizontal)
+        .onKeyPress(.return) {
+            guard inspectedConnection == nil, let selected = selectedLeaderboardEntry(in: entries) else {
+                return .ignored
+            }
+            showOnlyDimension(selected)
+            return .handled
+        }
+        .onKeyPress(keys: [.delete, .deleteForward]) { _ in
+            guard inspectedConnection == nil,
+                  tunnel.isConnected,
+                  !drafts.showsRecentlyClosed,
+                  let selected = selectedLeaderboardEntry(in: entries) else {
+                return .ignored
+            }
+            onCloseGroupConnections(selected, dimension, rows)
+            return .handled
+        }
+        .onDeleteCommand {
+            guard inspectedConnection == nil,
+                  tunnel.isConnected,
+                  !drafts.showsRecentlyClosed,
+                  let selected = selectedLeaderboardEntry(in: entries) else {
+                return
+            }
+            onCloseGroupConnections(selected, dimension, rows)
+        }
+        .onCopyCommand {
+            guard let selected = selectedLeaderboardEntry(in: entries) else { return [] }
+            return [NSItemProvider(object: selected.displayName as NSString)]
+        }
+        .onKeyPress(characters: CharacterSet(charactersIn: "cC")) { press in
+            guard inspectedConnection == nil,
+                  press.modifiers.contains(.command),
+                  let selected = selectedLeaderboardEntry(in: entries) else {
+                return .ignored
+            }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(selected.displayName, forType: .string)
+            return .handled
+        }
+    }
+
+    private func selectedLeaderboardEntry(in entries: [ConnectionTrafficEntry]) -> ConnectionTrafficEntry? {
+        guard let selectedKey = drafts.selectedDimensionKey else { return nil }
+        return entries.first(where: { $0.id == selectedKey })
     }
 
     @ViewBuilder
@@ -2040,6 +2357,8 @@ private struct ConnectionInspector: View {
     @State private var cachedDecisionTrace: ConnectionRouteDecisionTrace?
     @State private var httpCaptures: [MITMHTTPCaptureEntry] = []
     @State private var isLoadingHTTPCaptures = false
+    @State private var isClosingConnection = false
+    @State private var closeConnectionError: String?
 
     init(
         initialItem: ConnectionTableItem,
@@ -2204,6 +2523,12 @@ private struct ConnectionInspector: View {
                 maxHeight: AetherVisual.sheetFormMaxHeight
             )
 
+            if let closeConnectionError {
+                AetherInlineMessage(text: closeConnectionError, kind: .failure, isCompact: true)
+                    .padding(.horizontal, AetherVisual.dialogPadding)
+                    .padding(.top, AetherVisual.s2)
+            }
+
             HStack(spacing: AetherVisual.s2) {
                 AetherCopyButton(title: Text(AppLocalization.string("Copy destination"))) {
                     NSPasteboard.general.clearContents()
@@ -2221,6 +2546,28 @@ private struct ConnectionInspector: View {
                 }
                 .aetherButton()
                 .accessibilityIdentifier("connection-inspector-locate-in-rules")
+
+                if !isClosed {
+                    Button(role: .destructive) {
+                        isClosingConnection = true
+                        closeConnectionError = nil
+                        Task {
+                            let closed = await tunnel.closeConnections(.init(row: connection))
+                            isClosingConnection = false
+                            if closed {
+                                dismiss()
+                            } else {
+                                closeConnectionError = AppLocalization.string("Could not close the connection. Refresh or try again.")
+                            }
+                        }
+                    } label: {
+                        Label(AppLocalization.string("Close Connection"), systemImage: "xmark.circle")
+                    }
+                    .aetherButton()
+                    .disabled(isClosingConnection)
+                    .accessibilityIdentifier("connection-inspector-close-connection")
+                }
+
                 Spacer()
                 Button(AppLocalization.string("Done")) { dismiss() }
                     .aetherButton(prominent: true)
@@ -2247,6 +2594,7 @@ private struct ConnectionInspector: View {
         .onChange(of: currentLive) { _, latest in
             if let latest {
                 lastSeenConnection = latest
+                cachedDecisionTrace = computeDecisionTrace(for: latest)
             } else if !initiallyClosed,
                       let closedMatch = model.recentlyClosed.connections.first(where: {
                           $0.transport == initialItem.connection.transport
@@ -2255,6 +2603,7 @@ private struct ConnectionInspector: View {
                               && $0.startedAtUnixMilliseconds == initialItem.connection.startedAtUnixMilliseconds
                       }) {
                 lastSeenConnection = closedMatch
+                cachedDecisionTrace = computeDecisionTrace(for: closedMatch)
             }
         }
     }
@@ -2281,8 +2630,20 @@ private struct ConnectionInspector: View {
     private func quickRulesSection(connection: ConnectionTelemetry, app: SourceAppPresentation) -> some View {
         let candidates = ConnectionDestinationRulePlanner.candidates(for: connection.destination)
         let appSubject = SourceAppDirectory.shared.ruleSubject(for: app)
-        if !candidates.isEmpty || appSubject != nil {
+        let normalizedDestinationHost = ConnectionTrafficAggregator.normalizedHost(from: connection.destination)
+        let isFakeIPDestination = FakeIPAddressMatcher.isFakeIP(normalizedDestinationHost)
+            || DNSLookupInspector.isFakeIPAddress(normalizedDestinationHost)
+        if !candidates.isEmpty || isFakeIPDestination || appSubject != nil {
             Section(AppLocalization.string("Quick rule actions")) {
+                if candidates.isEmpty && isFakeIPDestination {
+                    AetherInlineMessage(
+                        text: AppLocalization.string(
+                            "This connection uses a synthetic Fake-IP address (198.18.0.0/15) without an associated domain name, so a domain or IP rule cannot be created from this row."
+                        ),
+                        kind: .info,
+                        isCompact: true
+                    )
+                }
                 ForEach(candidates, id: \.self) { candidate in
                     let existing = tunnel.destinationRule(kind: candidate.kind, value: candidate.value)
                     LabeledContent {
@@ -2571,6 +2932,24 @@ private struct ConnectionRoutePipelineView: View {
         let tint: Color
     }
 
+    private var parsedOutboundHops: [String] {
+        let normalized = trace.outboundHops
+            .flatMap { hop in
+                hop.replacingOccurrences(of: "->", with: "→")
+                    .components(separatedBy: "→")
+            }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if !normalized.isEmpty {
+            return normalized
+        }
+        return connection.proxyChain
+            .replacingOccurrences(of: "->", with: "→")
+            .components(separatedBy: "→")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
     private var hops: [PipelineHop] {
         var result: [PipelineHop] = []
         let timing = ConnectionTimingBreakdown.resolve(for: connection)
@@ -2617,8 +2996,13 @@ private struct ConnectionRoutePipelineView: View {
             ruleValue = AppLocalization.string("Direct mode")
             ruleDetail = AppLocalization.string("Routing mode")
         } else if routingMode == .global {
-            ruleValue = trace.steps.first(where: { $0.stage == .routingMode })?.summary
-                ?? AppLocalization.string("Global mode")
+            let rawSummary = trace.steps.first(where: { $0.stage == .routingMode })?.summary
+            switch rawSummary {
+            case "Global mode (Loopback DIRECT)":
+                ruleValue = AppLocalization.string("Global mode (Loopback DIRECT)")
+            default:
+                ruleValue = AppLocalization.string("Global mode")
+            }
             ruleDetail = AppLocalization.string("Routing mode")
         } else if let appRule = trace.matchedApplicationRule {
             ruleValue = "\(appName) → \(appRule.target.rawString)"
@@ -2640,9 +3024,11 @@ private struct ConnectionRoutePipelineView: View {
             tint: .green
         ))
 
+        let hops = parsedOutboundHops
+
         // 4. Proxy Group (intermediate selector / relay hops when present)
-        if trace.outboundHops.count > 1 {
-            let groupChain = trace.outboundHops.dropLast().joined(separator: " → ")
+        if hops.count > 1 {
+            let groupChain = hops.dropLast().joined(separator: " → ")
             result.append(PipelineHop(
                 id: "group",
                 stageTitle: AppLocalization.string("Proxy Group"),
@@ -2654,7 +3040,7 @@ private struct ConnectionRoutePipelineView: View {
         }
 
         // 5. Exit Node
-        let rawExitName = trace.outboundHops.last
+        let rawExitName = hops.last
             ?? (connection.proxyChain.isEmpty ? "DIRECT" : connection.proxyChain)
         let exitKind = ConnectionOutletClassifier.classify(rawExitName)
         let exitName: String

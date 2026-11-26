@@ -11,6 +11,11 @@ struct ConnectionTableItem: Identifiable {
         let destination: String
         let destinationPort: UInt16
         let startedAtUnixMilliseconds: UInt64
+        let rule: String
+        let rulePayload: String
+        let proxyChain: String
+        let sourceAppIdentifier: String
+        let sourceAppPath: String
         let occurrence: Int
     }
 
@@ -63,6 +68,11 @@ struct ConnectionTableItem: Identifiable {
                 destination: connection.destination,
                 destinationPort: connection.destinationPort,
                 startedAtUnixMilliseconds: connection.startedAtUnixMilliseconds,
+                rule: connection.rule,
+                rulePayload: connection.rulePayload,
+                proxyChain: connection.proxyChain,
+                sourceAppIdentifier: connection.sourceAppIdentifier,
+                sourceAppPath: connection.sourceAppPath,
                 occurrence: 0
             )
             let occurrence = occurrences[key, default: 0]
@@ -73,6 +83,11 @@ struct ConnectionTableItem: Identifiable {
                     destination: key.destination,
                     destinationPort: key.destinationPort,
                     startedAtUnixMilliseconds: key.startedAtUnixMilliseconds,
+                    rule: key.rule,
+                    rulePayload: key.rulePayload,
+                    proxyChain: key.proxyChain,
+                    sourceAppIdentifier: key.sourceAppIdentifier,
+                    sourceAppPath: key.sourceAppPath,
                     occurrence: occurrence
                 ),
                 connection: connection

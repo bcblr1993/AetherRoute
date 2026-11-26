@@ -1,0 +1,905 @@
+import AetherRouteKit
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct MITMHTTPWorkbenchSheet: View {
+    private enum DetailTab: Hashable, CaseIterable {
+        case request
+        case response
+        case replay
+
+        var title: String {
+            switch self {
+            case .request:
+                AppLocalization.string("Request")
+            case .response:
+                AppLocalization.string("Response")
+            case .replay:
+                AppLocalization.string("Replay")
+            }
+        }
+    }
+
+    private struct PollingKey: Equatable {
+        let isConnected: Bool
+        let isMITMEnabled: Bool
+        let isPaused: Bool
+    }
+
+    private struct ReplayHeader: Equatable, Sendable {
+        let name: String
+        let value: String
+    }
+
+    private struct ReplayResponse: Equatable, Sendable {
+        let statusCode: Int
+        let elapsedMs: Int
+        let usedLocalProxyPort: UInt16?
+        let headers: [ReplayHeader]
+        let bodyPreview: String
+        let byteCount: Int
+        let wasTruncatedAtLimit: Bool
+    }
+
+    nonisolated private static let maxReplayPreviewBytes = 2 * 1024 * 1024
+    private static let pollIntervalMilliseconds = 1_500
+
+    @EnvironmentObject private var tunnel: TunnelManager
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var captures: [MITMHTTPCaptureEntry] = []
+    @State private var selectedCaptureID: UInt64?
+    @State private var searchText = ""
+    @State private var isPaused = false
+    @State private var isRefreshing = false
+    @State private var detailTab: DetailTab = .request
+
+    @State private var statusMessage: String?
+    @State private var statusIsWarningOrError = false
+
+    @State private var replayMethod = "GET"
+    @State private var replayURL = ""
+    @State private var replayHeadersText = ""
+    @State private var replayBodyText = ""
+    @State private var isReplaying = false
+    @State private var replayError: String?
+    @State private var replayResponse: ReplayResponse?
+    @State private var replayTask: Task<Void, Never>?
+
+    private var filteredCaptures: [MITMHTTPCaptureEntry] {
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return captures }
+        return captures.filter { entry in
+            entry.host.localizedCaseInsensitiveContains(trimmed)
+                || entry.url.localizedCaseInsensitiveContains(trimmed)
+                || entry.method.localizedCaseInsensitiveContains(trimmed)
+                || String(entry.statusCode).localizedCaseInsensitiveContains(trimmed)
+                || entry.appliedRules.contains(where: { $0.localizedCaseInsensitiveContains(trimmed) })
+        }
+    }
+
+    private var selectedCapture: MITMHTTPCaptureEntry? {
+        guard let selectedCaptureID else { return filteredCaptures.first }
+        return captures.first(where: { $0.id == selectedCaptureID }) ?? filteredCaptures.first
+    }
+
+    private var pollingKey: PollingKey {
+        PollingKey(
+            isConnected: tunnel.isConnected,
+            isMITMEnabled: tunnel.mitmConfiguration.isEnabled,
+            isPaused: isPaused
+        )
+    }
+
+    private var activeLocalHTTPProxyPort: UInt16? {
+        guard tunnel.isConnected else { return nil }
+        let settings = tunnel.localProxySettings
+        guard (settings.isEnabled || settings.allowLAN || settings.setAsSystemProxy),
+              settings.httpPort > 0 else {
+            return nil
+        }
+        return UInt16(exactly: settings.httpPort)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s3) {
+            AetherSheetHeader(
+                symbol: "doc.text.magnifyingglass",
+                title: AppLocalization.string("HTTP Capture Workbench"),
+                subtitle: AppLocalization.string("Inspect decrypted MITM HTTP captures, replay requests, and export HAR 1.2 logs."),
+                tint: AppSection.connections.tileColor
+            ) {
+                HStack(spacing: AetherVisual.s2) {
+                    Button {
+                        isPaused.toggle()
+                    } label: {
+                        Label(
+                            AppLocalization.string(isPaused ? "Resume" : "Pause"),
+                            systemImage: isPaused ? "play.fill" : "pause.fill"
+                        )
+                    }
+                    .aetherButton()
+                    .controlSize(.small)
+                    .disabled(!tunnel.isConnected || !tunnel.mitmConfiguration.isEnabled)
+                    .accessibilityIdentifier("mitm-workbench-pause")
+
+                    Button {
+                        Task { await refreshOnce() }
+                    } label: {
+                        Label(AppLocalization.string("Refresh"), systemImage: "arrow.clockwise")
+                    }
+                    .aetherButton()
+                    .controlSize(.small)
+                    .disabled(isRefreshing || !tunnel.isConnected || !tunnel.mitmConfiguration.isEnabled)
+                    .accessibilityIdentifier("mitm-workbench-refresh")
+
+                    Button {
+                        Task { await exportHAR() }
+                    } label: {
+                        Label(AppLocalization.string("Export HAR…"), systemImage: "square.and.arrow.up")
+                    }
+                    .aetherButton()
+                    .controlSize(.small)
+                    .disabled(filteredCaptures.isEmpty)
+                    .accessibilityIdentifier("mitm-workbench-export-har")
+
+                    Button(AppLocalization.string("Done")) {
+                        dismiss()
+                    }
+                    .aetherButton(prominent: true)
+                    .controlSize(.small)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("mitm-workbench-done")
+                }
+            }
+
+            HStack(spacing: AetherVisual.s3) {
+                AetherSearchField(
+                    text: $searchText,
+                    prompt: AppLocalization.string("Filter by host, path, method, or status"),
+                    accessibilityIdentifier: "mitm-workbench-search"
+                )
+
+                Text(
+                    AppLocalization.format(
+                        "%lld captures",
+                        Int64(filteredCaptures.count)
+                    )
+                )
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(AetherVisual.secondaryText)
+                .fixedSize()
+
+                pollingStatusBadge
+            }
+
+            if let statusMessage {
+                if statusIsWarningOrError {
+                    AetherInlineMessage(text: statusMessage, kind: .warning, isCompact: true)
+                } else {
+                    Label(statusMessage, systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(AetherReadableTint(color: .green))
+                }
+            }
+
+            if !tunnel.mitmConfiguration.isEnabled {
+                FeatureEmptyState(
+                    symbol: "lock.shield",
+                    title: AppLocalization.string("HTTPS Decryption (MITM) is Off"),
+                    detail: AppLocalization.string("Enable HTTPS Decryption (MITM) in Settings → Network and add target hostname patterns to capture decrypted HTTP traffic.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if captures.isEmpty {
+                FeatureEmptyState(
+                    symbol: "doc.text.magnifyingglass",
+                    title: tunnel.isConnected
+                        ? AppLocalization.string("No HTTP Captures Yet")
+                        : AppLocalization.string("Tunnel Disconnected"),
+                    detail: tunnel.isConnected
+                        ? AppLocalization.string("Requests matching your MITM host patterns appear here automatically every 1.5 seconds.")
+                        : AppLocalization.string("Connect the tunnel to stream decrypted MITM HTTP captures.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if filteredCaptures.isEmpty {
+                ContentUnavailableView {
+                    Label(AppLocalization.string("No Matching Captures"), systemImage: "magnifyingglass")
+                } description: {
+                    Text(AppLocalization.string("Try a different host, path, method, or status filter."))
+                } actions: {
+                    Button(AppLocalization.string("Clear Filters")) {
+                        searchText = ""
+                    }
+                    .aetherButton()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                HStack(alignment: .top, spacing: AetherVisual.s3) {
+                    captureListPane
+                        .frame(width: 280)
+                    detailPane
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(AetherVisual.dialogPadding)
+        .aetherLargeSheetFrame(minWidth: AetherVisual.windowMinWidth)
+        .task(id: pollingKey) {
+            await runPollLoop()
+        }
+        .onDisappear {
+            replayTask?.cancel()
+            replayTask = nil
+        }
+        .onExitCommand {
+            dismiss()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("mitm-http-workbench-sheet")
+    }
+
+    private var pollingStatusBadge: some View {
+        let label: String
+        let tint: Color
+        if !tunnel.isConnected || !tunnel.mitmConfiguration.isEnabled {
+            label = AppLocalization.string("Idle")
+            tint = .secondary
+        } else if isPaused {
+            label = AppLocalization.string("Paused")
+            tint = .orange
+        } else {
+            label = AppLocalization.string("Live · 1.5s")
+            tint = .green
+        }
+        return HStack(spacing: AetherVisual.s1) {
+            Circle()
+                .fill(tint == .secondary ? AnyShapeStyle(AetherVisual.secondaryText) : AnyShapeStyle(AetherReadableTint(color: tint)))
+                .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+            Text(label)
+                .font(.caption2.weight(.semibold))
+        }
+        .foregroundStyle(tint == .secondary ? AnyShapeStyle(AetherVisual.secondaryText) : AnyShapeStyle(AetherReadableTint(color: tint)))
+        .padding(.horizontal, AetherVisual.pillHorizontalPadding)
+        .padding(.vertical, AetherVisual.pillVerticalPadding)
+        .background(
+            tint == .secondary ? AetherVisual.neutralFill : AetherVisual.tintFill(tint),
+            in: Capsule()
+        )
+    }
+
+    private var captureListPane: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(filteredCaptures) { entry in
+                    let isSelected = selectedCapture?.id == entry.id
+                    VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                        HStack(spacing: AetherVisual.s2) {
+                            statusBadge(for: entry.statusCode)
+                            Text(verbatim: entry.method)
+                                .font(.caption.monospaced().weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Spacer(minLength: AetherVisual.s1)
+                            Text(verbatim: Self.formatTimestamp(entry.timestampUnixMs))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(AetherVisual.secondaryText)
+                        }
+
+                        Text(verbatim: entry.host)
+                            .font(.callout.weight(.medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+
+                        HStack(spacing: AetherVisual.s2) {
+                            Text(verbatim: Self.pathAndQuery(from: entry.url))
+                                .font(.caption.monospaced())
+                                .foregroundStyle(AetherVisual.secondaryText)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer(minLength: AetherVisual.s1)
+                            Text(AppLocalization.format("%@ ms", String(entry.durationMs)))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(AetherVisual.tertiaryText)
+                        }
+                    }
+                    .padding(.horizontal, AetherVisual.s3)
+                    .padding(.vertical, AetherVisual.s2)
+                    .frame(minHeight: AetherVisual.twoLineRowHeight, alignment: .leading)
+                    .background(isSelected ? AetherVisual.selectionFill : Color.clear)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion)) {
+                            selectCapture(entry)
+                        }
+                    }
+
+                    if entry.id != filteredCaptures.last?.id {
+                        Divider().padding(.leading, AetherVisual.s3)
+                    }
+                }
+            }
+        }
+        .aetherPanel()
+    }
+
+    @ViewBuilder
+    private var detailPane: some View {
+        if let entry = selectedCapture {
+            VStack(alignment: .leading, spacing: AetherVisual.s3) {
+                HStack(spacing: AetherVisual.s2) {
+                    AetherSegmentedPicker(
+                        selection: $detailTab,
+                        options: DetailTab.allCases.map { .init(value: $0, title: $0.title) },
+                        accessibilityLabel: AppLocalization.string("Capture Detail Tab"),
+                        accessibilityIdentifier: "mitm-workbench-detail-tabs"
+                    )
+                    .fixedSize()
+
+                    Spacer(minLength: AetherVisual.s2)
+
+                    Button {
+                        copyAsCURL(entry)
+                    } label: {
+                        Label(AppLocalization.string("Copy as cURL"), systemImage: "terminal")
+                    }
+                    .aetherButton()
+                    .controlSize(.small)
+                    .accessibilityIdentifier("mitm-workbench-copy-curl")
+                }
+
+                Group {
+                    switch detailTab {
+                    case .request:
+                        requestDetailView(entry)
+                    case .response:
+                        responseDetailView(entry)
+                    case .replay:
+                        replayView(entry)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            .padding(AetherVisual.cardPadding)
+            .aetherPanel()
+        } else {
+            FeatureEmptyState(
+                symbol: "cursorarrow.click",
+                title: AppLocalization.string("Select a Capture"),
+                detail: AppLocalization.string("Choose an HTTP capture from the list to inspect headers, bodies, or replay the request.")
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .aetherPanel()
+        }
+    }
+
+    private func requestDetailView(_ entry: MITMHTTPCaptureEntry) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: AetherVisual.s3) {
+                VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                    Text(AppLocalization.string("URL"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AetherVisual.secondaryText)
+                    Text(verbatim: "\(entry.method) \(entry.url)")
+                        .font(.system(.callout, design: .monospaced))
+                        .textSelection(.enabled)
+                }
+
+                if !entry.appliedRules.isEmpty {
+                    VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                        Text(AppLocalization.string("Applied Rules"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AetherVisual.secondaryText)
+                        Text(verbatim: entry.appliedRules.joined(separator: ", "))
+                            .font(.caption)
+                            .foregroundStyle(AetherReadableTint(color: .accentColor))
+                    }
+                }
+
+                if entry.hasTruncatedRequestBody {
+                    AetherInlineMessage(
+                        text: AppLocalization.string("Request body preview is truncated at 4,096 bytes. Copied cURL commands include only the preview."),
+                        kind: .warning,
+                        isCompact: true
+                    )
+                }
+
+                headersBlock(
+                    title: AppLocalization.string("Request Headers"),
+                    headers: entry.requestHeaders
+                )
+
+                bodyBlock(
+                    title: AppLocalization.string("Request Body"),
+                    bodyText: entry.requestBodyPreview
+                )
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func responseDetailView(_ entry: MITMHTTPCaptureEntry) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: AetherVisual.s3) {
+                HStack(spacing: AetherVisual.s2) {
+                    statusBadge(for: entry.statusCode)
+                    Text(AppLocalization.format("Duration: %@ ms", String(entry.durationMs)))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(AetherVisual.secondaryText)
+                }
+
+                if entry.hasTruncatedResponseBody {
+                    AetherInlineMessage(
+                        text: AppLocalization.string("Response body preview is truncated at 4,096 bytes."),
+                        kind: .warning,
+                        isCompact: true
+                    )
+                }
+
+                headersBlock(
+                    title: AppLocalization.string("Response Headers"),
+                    headers: entry.responseHeaders
+                )
+
+                bodyBlock(
+                    title: AppLocalization.string("Response Body"),
+                    bodyText: entry.responseBodyPreview
+                )
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func replayView(_ entry: MITMHTTPCaptureEntry) -> some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s2) {
+            HStack(spacing: AetherVisual.s2) {
+                TextField(AppLocalization.string("Method"), text: $replayMethod)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.callout, design: .monospaced))
+                    .frame(width: 90)
+
+                TextField(AppLocalization.string("Request URL"), text: $replayURL)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.callout, design: .monospaced))
+
+                Button(AppLocalization.string("Load Selected")) {
+                    populateReplayFields(from: entry)
+                }
+                .aetherButton()
+                .controlSize(.small)
+            }
+
+            HStack(spacing: AetherVisual.s2) {
+                if let port = activeLocalHTTPProxyPort {
+                    Text(AppLocalization.format("Route: Local HTTP Proxy (127.0.0.1:%@)", String(port)))
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                } else {
+                    Text(AppLocalization.string("Route: System URLSession (Local HTTP Proxy inactive)"))
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                }
+                Spacer(minLength: AetherVisual.s2)
+                if isReplaying {
+                    Button(AppLocalization.string("Cancel")) {
+                        replayTask?.cancel()
+                        isReplaying = false
+                    }
+                    .aetherButton()
+                    .controlSize(.small)
+                }
+                Button {
+                    startReplay()
+                } label: {
+                    AetherProgressButtonLabel(
+                        AppLocalization.string("Replay Request"),
+                        systemImage: "paperplane.fill",
+                        isWorking: isReplaying
+                    )
+                }
+                .aetherButton(prominent: true)
+                .controlSize(.small)
+                .disabled(isReplaying || replayURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityIdentifier("mitm-workbench-replay-send")
+            }
+
+            if entry.hasTruncatedRequestBody {
+                AetherInlineMessage(
+                    text: AppLocalization.string("Original captured request body was truncated at 4,096 bytes. Edit the body below before replaying if needed."),
+                    kind: .warning,
+                    isCompact: true
+                )
+            }
+
+            VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                Text(AppLocalization.string("Headers (Key: Value)"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AetherVisual.secondaryText)
+                TextEditor(text: $replayHeadersText)
+                    .font(.system(.caption, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .padding(AetherVisual.s2)
+                    .frame(height: 88)
+                    .background(
+                        Color(nsColor: .textBackgroundColor),
+                        in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                            .stroke(AetherVisual.cardStroke, lineWidth: 1)
+                    )
+            }
+
+            VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                Text(AppLocalization.string("Request Body"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AetherVisual.secondaryText)
+                TextEditor(text: $replayBodyText)
+                    .font(.system(.caption, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .padding(AetherVisual.s2)
+                    .frame(height: 88)
+                    .background(
+                        Color(nsColor: .textBackgroundColor),
+                        in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                            .stroke(AetherVisual.cardStroke, lineWidth: 1)
+                    )
+            }
+
+            if let replayError {
+                AetherInlineMessage(text: replayError, kind: .failure, isCompact: true)
+            }
+
+            if let replayResponse {
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                        HStack(spacing: AetherVisual.s2) {
+                            statusBadge(for: UInt16(clamping: replayResponse.statusCode))
+                            Text(AppLocalization.format("%@ ms", String(replayResponse.elapsedMs)))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(AetherVisual.secondaryText)
+                            Text(
+                                replayResponse.usedLocalProxyPort.map {
+                                    AppLocalization.format("Via proxy :%@", String($0))
+                                } ?? AppLocalization.string("Via URLSession")
+                            )
+                            .font(.caption)
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            Spacer(minLength: AetherVisual.s1)
+                            Text(verbatim: formattedBytes(UInt64(replayResponse.byteCount)))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(AetherVisual.tertiaryText)
+                        }
+
+                        if replayResponse.wasTruncatedAtLimit {
+                            AetherInlineMessage(
+                                text: AppLocalization.string("Replay response preview capped at 2 MiB."),
+                                kind: .warning,
+                                isCompact: true
+                            )
+                        }
+
+                        if !replayResponse.headers.isEmpty {
+                            Text(
+                                replayResponse.headers.map { "\($0.name): \($0.value)" }.joined(separator: "\n")
+                            )
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .textSelection(.enabled)
+                        }
+
+                        if !replayResponse.bodyPreview.isEmpty {
+                            Text(replayResponse.bodyPreview)
+                                .font(.system(.caption, design: .monospaced))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func headersBlock(title: String, headers: [String: String]) -> some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s1) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AetherVisual.secondaryText)
+            if headers.isEmpty {
+                Text(AppLocalization.string("None"))
+                    .font(.caption)
+                    .foregroundStyle(AetherVisual.tertiaryText)
+            } else {
+                Text(Self.formattedHeaders(headers))
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(AetherVisual.s2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        AetherVisual.subtleFill,
+                        in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                    )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bodyBlock(title: String, bodyText: String) -> some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s1) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AetherVisual.secondaryText)
+            if bodyText.isEmpty {
+                Text(AppLocalization.string("Empty"))
+                    .font(.caption)
+                    .foregroundStyle(AetherVisual.tertiaryText)
+            } else {
+                Text(bodyText)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(AetherVisual.s2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        AetherVisual.subtleFill,
+                        in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                    )
+            }
+        }
+    }
+
+    private func statusBadge(for code: UInt16) -> some View {
+        let tint: Color
+        switch code {
+        case 200..<300: tint = .green
+        case 300..<400: tint = .indigo
+        case 400..<500: tint = .orange
+        default: tint = .red
+        }
+        return Text(verbatim: "\(code)")
+            .font(.caption2.monospacedDigit().weight(.semibold))
+            .foregroundStyle(AetherReadableTint(color: tint))
+            .padding(.horizontal, AetherVisual.pillHorizontalPadding)
+            .padding(.vertical, AetherVisual.sMicro)
+            .background(AetherVisual.tintFill(tint), in: Capsule())
+    }
+
+    private func selectCapture(_ entry: MITMHTTPCaptureEntry) {
+        selectedCaptureID = entry.id
+        populateReplayFields(from: entry)
+    }
+
+    private func populateReplayFields(from entry: MITMHTTPCaptureEntry) {
+        replayMethod = entry.method
+        replayURL = entry.url
+        replayHeadersText = Self.formattedHeaders(entry.requestHeaders)
+        replayBodyText = entry.requestBodyPreview
+        replayError = nil
+        replayResponse = nil
+    }
+
+    private func runPollLoop() async {
+        guard tunnel.isConnected, tunnel.mitmConfiguration.isEnabled else {
+            captures = []
+            return
+        }
+        while !Task.isCancelled {
+            await refreshOnce()
+            guard !Task.isCancelled, !isPaused else { break }
+            do {
+                try await Task.sleep(for: .milliseconds(Self.pollIntervalMilliseconds))
+            } catch {
+                break
+            }
+        }
+    }
+
+    private func refreshOnce() async {
+        guard tunnel.isConnected, tunnel.mitmConfiguration.isEnabled else { return }
+        isRefreshing = true
+        let fetched = await tunnel.refreshHTTPCaptures()
+        isRefreshing = false
+        captures = fetched
+        if selectedCaptureID == nil || !fetched.contains(where: { $0.id == selectedCaptureID }) {
+            if let first = filteredCaptures.first {
+                selectCapture(first)
+            }
+        }
+    }
+
+    private func copyAsCURL(_ entry: MITMHTTPCaptureEntry) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(entry.cURLCommand(), forType: .string)
+        if entry.hasTruncatedRequestBody {
+            statusMessage = AppLocalization.string(
+                "Copied cURL command. Note: request body preview was truncated at 4,096 bytes."
+            )
+            statusIsWarningOrError = true
+        } else {
+            statusMessage = AppLocalization.string("Copied cURL command to clipboard.")
+            statusIsWarningOrError = false
+        }
+    }
+
+    private func exportHAR() async {
+        let entriesToExport = filteredCaptures
+        guard !entriesToExport.isEmpty else { return }
+
+        let panel = NSSavePanel()
+        panel.title = AppLocalization.string("Export HTTP Archive (HAR 1.2)")
+        panel.nameFieldStringValue = "AetherRoute-Captures.har"
+        if let harType = UTType(filenameExtension: "har") {
+            panel.allowedContentTypes = [harType, .json]
+        } else {
+            panel.allowedContentTypes = [.json]
+        }
+
+        let response = await panel.begin()
+        guard response == .OK, let destinationURL = panel.url else { return }
+
+        do {
+            let harData = try MITMHAREncoder.encode(entries: entriesToExport)
+            try harData.write(to: destinationURL, options: .atomic)
+            statusMessage = AppLocalization.format(
+                "Exported %lld captures to HAR 1.2.",
+                Int64(entriesToExport.count)
+            )
+            statusIsWarningOrError = false
+        } catch {
+            statusMessage = AppLocalization.format(
+                "Failed to export HAR: %@",
+                error.localizedDescription
+            )
+            statusIsWarningOrError = true
+        }
+    }
+
+    private func startReplay() {
+        let trimmedURL = replayURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmedURL),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            replayError = AppLocalization.string("Enter a valid http:// or https:// URL to replay.")
+            return
+        }
+
+        replayTask?.cancel()
+        replayError = nil
+        replayResponse = nil
+        isReplaying = true
+
+        let method = replayMethod.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let effectiveMethod = method.isEmpty ? "GET" : method
+        let headerLines = replayHeadersText
+        let bodyString = replayBodyText
+        let proxyPort = activeLocalHTTPProxyPort
+
+        replayTask = Task {
+            do {
+                let response = try await Self.performReplay(
+                    url: url,
+                    method: effectiveMethod,
+                    headerLines: headerLines,
+                    bodyString: bodyString,
+                    proxyPort: proxyPort
+                )
+                guard !Task.isCancelled else { return }
+                self.replayResponse = response
+                self.isReplaying = false
+            } catch is CancellationError {
+                self.isReplaying = false
+            } catch {
+                self.replayError = error.localizedDescription
+                self.isReplaying = false
+            }
+        }
+    }
+
+    private nonisolated static func performReplay(
+        url: URL,
+        method: String,
+        headerLines: String,
+        bodyString: String,
+        proxyPort: UInt16?
+    ) async throws -> ReplayResponse {
+        let started = ContinuousClock.now
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 60
+        if let proxyPort {
+            config.connectionProxyDictionary = [
+                kCFNetworkProxiesHTTPEnable as String: true,
+                kCFNetworkProxiesHTTPProxy as String: "127.0.0.1",
+                kCFNetworkProxiesHTTPPort as String: Int(proxyPort),
+                kCFNetworkProxiesHTTPSEnable as String: true,
+                kCFNetworkProxiesHTTPSProxy as String: "127.0.0.1",
+                kCFNetworkProxiesHTTPSPort as String: Int(proxyPort),
+            ]
+        }
+
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        for line in headerLines.split(whereSeparator: \.isNewline) {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let name = line[..<colon].trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = name.lowercased()
+            guard !name.isEmpty,
+                  lower != "host",
+                  lower != "content-length",
+                  lower != "connection",
+                  lower != "transfer-encoding" else { continue }
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        if !bodyString.isEmpty && method != "GET" && method != "HEAD" {
+            request.httpBody = Data(bodyString.utf8)
+        }
+
+        let (bytes, urlResponse) = try await session.bytes(for: request)
+        var collected = Data()
+        var truncated = false
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            if collected.count >= Self.maxReplayPreviewBytes {
+                truncated = true
+                break
+            }
+            collected.append(byte)
+        }
+
+        let duration = started.duration(to: .now)
+        let elapsedMs = Int(
+            (Double(duration.components.seconds) * 1_000)
+                + (Double(duration.components.attoseconds) / 1_000_000_000_000_000)
+        )
+
+        let httpResp = urlResponse as? HTTPURLResponse
+        let statusCode = httpResp?.statusCode ?? 0
+        let headers: [ReplayHeader] = (httpResp?.allHeaderFields ?? [:])
+            .compactMap { key, value in
+                ReplayHeader(name: String(describing: key), value: String(describing: value))
+            }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let preview = String(decoding: collected, as: UTF8.self)
+
+        return ReplayResponse(
+            statusCode: statusCode,
+            elapsedMs: max(0, elapsedMs),
+            usedLocalProxyPort: proxyPort,
+            headers: headers,
+            bodyPreview: preview,
+            byteCount: collected.count,
+            wasTruncatedAtLimit: truncated
+        )
+    }
+
+    private static func formattedHeaders(_ headers: [String: String]) -> String {
+        headers.keys.sorted().compactMap { key in
+            guard let value = headers[key] else { return nil }
+            return "\(key): \(value)"
+        }.joined(separator: "\n")
+    }
+
+    private static func formatTimestamp(_ unixMs: UInt64) -> String {
+        let date = Date(timeIntervalSince1970: Double(unixMs) / 1_000.0)
+        return date.formatted(date: .omitted, time: .standard)
+    }
+
+    private static func pathAndQuery(from rawURL: String) -> String {
+        guard let components = URLComponents(string: rawURL) else { return rawURL }
+        let path = components.path.isEmpty ? "/" : components.path
+        if let query = components.query, !query.isEmpty {
+            return "\(path)?\(query)"
+        }
+        return path
+    }
+}

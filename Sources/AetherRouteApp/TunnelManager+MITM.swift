@@ -16,6 +16,21 @@ extension TunnelManager {
         }
     }
 
+    func checkMITMRootCATrust() async -> Bool {
+        guard !isUIReviewMode else { return false }
+        let authority = mitmCertificateAuthority
+        return await Task.detached(priority: .utility) {
+            authority.isRootCATrusted()
+        }.value
+    }
+
+    func openKeychainAccess() {
+        let preferredURL = NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: "com.apple.keychainaccess"
+        ) ?? URL(fileURLWithPath: "/System/Applications/Utilities/Keychain Access.app")
+        NSWorkspace.shared.open(preferredURL)
+    }
+
     func handleMITMStateTransition(to newState: State) {
         guard !isUIReviewMode, !isApplicationTerminating else { return }
         if newState == .connected {
@@ -296,6 +311,33 @@ extension TunnelManager {
         return saved
     }
 
+    @discardableResult
+    func updateMITMURLRewriteRule(
+        id: UUID,
+        pattern: String,
+        replacement: String,
+        mode: MITMURLRewriteMode
+    ) -> Bool {
+        let trimmedPattern = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPattern.isEmpty else {
+            mitmMessage = AppLocalization.string("Enter a regex URL pattern.")
+            mitmMessageIsError = true
+            return false
+        }
+        var didUpdate = false
+        let saved = updateMITMConfiguration { config in
+            guard let idx = config.urlRewrites.firstIndex(where: { $0.id == id }) else { return }
+            config.urlRewrites[idx].pattern = trimmedPattern
+            config.urlRewrites[idx].replacement = replacement
+            config.urlRewrites[idx].mode = mode
+            didUpdate = true
+        }
+        if saved && didUpdate && mitmConfiguration.isEnabled {
+            syncMITMConfigToProvider()
+        }
+        return saved && didUpdate
+    }
+
     func toggleMITMURLRewriteRule(id: UUID) {
         guard updateMITMConfiguration({ config in
             guard let idx = config.urlRewrites.firstIndex(where: { $0.id == id }) else { return }
@@ -359,6 +401,48 @@ extension TunnelManager {
         return saved
     }
 
+    @discardableResult
+    func updateMITMHeaderBodyRewriteRule(
+        id: UUID,
+        scope: MITMRewriteScope,
+        urlPattern: String,
+        headerName: String?,
+        pattern: String,
+        replacement: String
+    ) -> Bool {
+        let trimmedURL = urlPattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedPattern = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedHeader = headerName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedURL.isEmpty, !trimmedPattern.isEmpty else {
+            mitmMessage = AppLocalization.string("Enter a regex URL pattern.")
+            mitmMessageIsError = true
+            return false
+        }
+        if scope == .requestHeader || scope == .responseHeader {
+            guard let trimmedHeader, !trimmedHeader.isEmpty else {
+                mitmMessage = AppLocalization.string("Enter a valid header name.")
+                mitmMessageIsError = true
+                return false
+            }
+        }
+        var didUpdate = false
+        let saved = updateMITMConfiguration { config in
+            guard let idx = config.headerBodyRewrites.firstIndex(where: { $0.id == id }) else { return }
+            config.headerBodyRewrites[idx].scope = scope
+            config.headerBodyRewrites[idx].urlPattern = trimmedURL
+            config.headerBodyRewrites[idx].headerName = (scope == .requestHeader || scope == .responseHeader)
+                ? trimmedHeader
+                : nil
+            config.headerBodyRewrites[idx].pattern = trimmedPattern
+            config.headerBodyRewrites[idx].replacement = replacement
+            didUpdate = true
+        }
+        if saved && didUpdate && mitmConfiguration.isEnabled {
+            syncMITMConfigToProvider()
+        }
+        return saved && didUpdate
+    }
+
     func toggleMITMHeaderBodyRewriteRule(id: UUID) {
         guard updateMITMConfiguration({ config in
             guard let idx = config.headerBodyRewrites.firstIndex(where: { $0.id == id }) else { return }
@@ -419,6 +503,43 @@ extension TunnelManager {
         return saved
     }
 
+    @discardableResult
+    func updateMITMJSScriptRule(
+        id: UUID,
+        name: String,
+        hook: MITMScriptHook,
+        urlPattern: String,
+        scriptBody: String,
+        timeoutMs: Int
+    ) -> Bool {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedURL = urlPattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedURL.isEmpty else {
+            mitmMessage = AppLocalization.string("Enter a regex URL pattern.")
+            mitmMessageIsError = true
+            return false
+        }
+        guard !scriptBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            mitmMessage = AppLocalization.string("JavaScript body must not be empty.")
+            mitmMessageIsError = true
+            return false
+        }
+        var didUpdate = false
+        let saved = updateMITMConfiguration { config in
+            guard let idx = config.scripts.firstIndex(where: { $0.id == id }) else { return }
+            config.scripts[idx].name = trimmedName
+            config.scripts[idx].hook = hook
+            config.scripts[idx].urlPattern = trimmedURL
+            config.scripts[idx].scriptBody = scriptBody
+            config.scripts[idx].timeoutMs = timeoutMs
+            didUpdate = true
+        }
+        if saved && didUpdate && mitmConfiguration.isEnabled {
+            syncMITMConfigToProvider()
+        }
+        return saved && didUpdate
+    }
+
     func toggleMITMJSScriptRule(id: UUID) {
         guard updateMITMConfiguration({ config in
             guard let idx = config.scripts.firstIndex(where: { $0.id == id }) else { return }
@@ -440,6 +561,10 @@ extension TunnelManager {
         if mitmConfiguration.isEnabled {
             syncMITMConfigToProvider()
         }
+    }
+
+    func refreshHTTPCaptures(matchingHost destination: String? = nil) async -> [MITMHTTPCaptureEntry] {
+        await fetchMITMHTTPCaptures(matchingHost: destination)
     }
 
     func fetchMITMHTTPCaptures(matchingHost destination: String? = nil) async -> [MITMHTTPCaptureEntry] {
