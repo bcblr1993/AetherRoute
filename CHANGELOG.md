@@ -43,7 +43,16 @@ All notable changes to AetherRoute are recorded here. The format follows
   - 完成本地化词条审计（补齐 `"Command"` → `"命令符"`，修正 `"Showing %lld of %lld lines"` 等长句与窄窗/菜单栏术语一致性）；清理 `ThirdPartyLicensesView` 弹窗内冗余 `.navigationTitle` 与重复 `.bar` 背景、统一 `AboutAetherRouteView` 许可底部操作区尺寸、移除 `AppUpdateWindow` `.upToDate`/`.error` 阶段与 `.onExitCommand` 重复的 `0×0` 隐藏按钮，并完善 `AppUninstallView` 失败态 Esc 恢复退出与窗口前置激活。
 
 ### Verification & Qualification
-- 待 Wave 5 全量回归、协议互通与 `vm:macos27` 隔离验收完成后填入实测指标。
+- **本机快速门禁与核心回归**：
+  - `PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_network_switch_gate.py`、`Tests/EngineReconnect/run.sh`、`Tests/RuntimeEnvironment/run.sh`、`Tests/MenuBarIcon/run.sh`（41 款双态图标与红点像素校验）、`Tests/AllowLAN/run.sh`（模型与 20 项本地 Socket 代理测试）、`Tests/CLI/run.sh`（`aetherroute` CLI 端到端 mock 服务器集成测试）全部 PASS。
+  - `./scripts/test_fast_lane.sh` **14/14 PASS**（`70s`，`outputs/fast-lane-20261126T103153Z`，含 `engine-unit`、`differential-e2e`、`engine-capabilities`、`recovery-subscription-compat`、`large-upload-gate`）。
+  - `./scripts/verify_localizations.sh`（`2,441` 直接字面量 / `2,674` 目录键 `en + zh-Hans`）、`./scripts/verify_ui_design_tokens.sh`、`./scripts/test_ui_design_token_guards.sh`、`./scripts/test_motion_guards.sh`、`./scripts/test_telemetry_observation_scope.sh` 与 `./scripts/test_source_manifest.sh`（`306` 文件）全部 PASS。
+- **隔离 ARM64 虚拟机全量 `scripts/test.sh`（`vm:macos27` `--no-graphics`）**：
+  - `AETHERROUTE_ALLOW_REMOTE_GATE=YES AETHERROUTE_INTEROP_TEST_BINARY=... ./scripts/test_remote_arm64.sh "chenxu@<VM_IP>" fast` PASS（`outputs/test-evidence/remote-arm64-20261126T105403Z-fast`，源码清单 `20d8bd1d0be3da9e431f9c3397d9c52e8b94511bd7951824ef07b66afcbc8e0f` 与前后网络控制面 SHA-256 零变动），完整覆盖 `test_product_build.sh`（`AetherRouteTests` + `151` Swift Testing + `AetherRouteTransparentProxySupportTests` + `AetherRouteFlowCoreBridgeTests` `29/29`）、`Tests/AetherRouteTests/run.sh`（`MacUISmoothnessAndPolishTests` + `MacFuncLifecycleAndV3FixTests` `53/53`）、`SparkleAutoUpdateDebounce`（`17` 场景 & `13×2` 布局阶段）、`MenuBarTraffic`、`AllowLAN`、`CLI`、`verify_protocol_matrix.sh`、DMG 升级回滚、UDP 完整性及 TCP 吞吐门禁。
+- **UI 卡顿与内存预算门禁（`vm:macos27`，`300s / 300s`，`outputs/perf-gate-v33-20261126T111840Z`，`status=passed`）**：
+  - 预算：`p95 <= 180 ms`、`max <= 300 ms`、`median <= 90 MB`、`max <= 110 MB`、`growth <= 8 MB`；
+  - `showcase`（`n=420`）：切页 `p50=104.1 ms / p95=159.6 ms / max=194.8 ms`，内存 `median=82 MB / max=96 MB / growth=+4 MB`；
+  - `large`（`n=420`）：切页 `p50=103.2 ms / p95=159.3 ms / max=213.4 ms`，内存 `median=80 MB / max=94 MB / growth=+3 MB`。
 
 ## [3.2.2] - 2026-11-25
 
