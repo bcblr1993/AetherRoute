@@ -2151,6 +2151,22 @@
         }
       }
     },
+    "Accept the privacy disclosure in AetherRoute before running this action.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accept the privacy disclosure in AetherRoute before running this action."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先在 AetherRoute 中同意隐私说明后再执行此操作。"
+          }
+        }
+      }
+    },
     "Accept the privacy notice to make changes.": {
       "localizations": {
         "zh-Hans": {
@@ -2809,6 +2825,22 @@
         }
       }
     },
+    "AetherRoute Status": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute Status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute 状态"
+          }
+        }
+      }
+    },
     "AetherRoute Update Available": {
       "localizations": {
         "zh-Hans": {
@@ -2846,6 +2878,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "AetherRoute 仅绑定 127.0.0.1，绝不会更改 macOS 系统代理。终端命令只影响粘贴它的终端会话。"
+          }
+        }
+      }
+    },
+    "AetherRoute cannot connect in its current state.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute cannot connect in its current state."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute 当前状态无法连接。"
+          }
+        }
+      }
+    },
+    "AetherRoute cannot disconnect in its current state.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute cannot disconnect in its current state."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute 当前状态无法断开连接。"
+          }
+        }
+      }
+    },
+    "AetherRoute connected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute connected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute 已连接。"
           }
         }
       }
@@ -2916,6 +2996,22 @@
         }
       }
     },
+    "AetherRoute disconnected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute disconnected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute 已断开。"
+          }
+        }
+      }
+    },
     "AetherRoute does one thing: forward your traffic by your rules.": {
       "localizations": {
         "en": {
@@ -2980,12 +3076,92 @@
         }
       }
     },
+    "AetherRoute is already connected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute is already connected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute 已处于连接状态。"
+          }
+        }
+      }
+    },
+    "AetherRoute is already connecting.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute is already connecting."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute 正在连接中。"
+          }
+        }
+      }
+    },
+    "AetherRoute is already disconnected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute is already disconnected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute 已处于断开状态。"
+          }
+        }
+      }
+    },
+    "AetherRoute is currently busy. Try again in a moment.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute is currently busy. Try again in a moment."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute 当前正忙，请稍后再试。"
+          }
+        }
+      }
+    },
     "AetherRoute is free to use. Import your own proxy configuration to get started.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "AetherRoute 可免费使用，导入你自己的代理配置即可开始。"
+          }
+        }
+      }
+    },
+    "AetherRoute is not ready yet. Open AetherRoute and try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute is not ready yet. Open AetherRoute and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AetherRoute 尚未准备就绪，请先打开 AetherRoute 后重试。"
           }
         }
       }
@@ -3441,6 +3617,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "始终使用 %@"
+          }
+        }
+      }
+    },
+    "An active license is required before connecting.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An active license is required before connecting."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接前需要先激活有效授权。"
           }
         }
       }
@@ -4355,6 +4547,22 @@
         }
       }
     },
+    "Both proxy group and proxy node names are required.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Both proxy group and proxy node names are required."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要提供策略组名称和节点名称。"
+          }
+        }
+      }
+    },
     "Build": {
       "localizations": {
         "zh-Hans": {
@@ -4787,6 +4995,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法打开订阅链接"
+          }
+        }
+      }
+    },
+    "Cannot change network engine right now.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot change network engine right now."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前无法切换网络引擎。"
+          }
+        }
+      }
+    },
+    "Cannot change routing mode right now.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot change routing mode right now."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前无法切换路由模式。"
           }
         }
       }
@@ -6059,6 +6299,22 @@
         }
       }
     },
+    "Complete Network Setup in AetherRoute before running this action.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complete Network Setup in AetherRoute before running this action."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先在 AetherRoute 中完成网络设置后再执行此操作。"
+          }
+        }
+      }
+    },
     "Condition": {
       "localizations": {
         "zh-Hans": {
@@ -6207,6 +6463,38 @@
         }
       }
     },
+    "Connect AetherRoute": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect AetherRoute"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接 AetherRoute"
+          }
+        }
+      }
+    },
+    "Connect AetherRoute using the active profile.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect AetherRoute using the active profile."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用当前激活配置连接 AetherRoute。"
+          }
+        }
+      }
+    },
     "Connect or disconnect": {
       "localizations": {
         "zh-Hans": {
@@ -6323,6 +6611,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在连接"
+          }
+        }
+      }
+    },
+    "Connecting AetherRoute.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting AetherRoute."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接 AetherRoute。"
           }
         }
       }
@@ -8498,6 +8802,12 @@
             "state": "translated",
             "value": "直连"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direct"
+          }
         }
       }
     },
@@ -8729,6 +9039,22 @@
         }
       }
     },
+    "Disconnect AetherRoute": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect AetherRoute"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "断开 AetherRoute"
+          }
+        }
+      }
+    },
     "Disconnect TUN mode to change Allow LAN.": {
       "localizations": {
         "zh-Hans": {
@@ -8779,6 +9105,22 @@
         }
       }
     },
+    "Disconnect the active AetherRoute connection.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect the active AetherRoute connection."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "断开当前的 AetherRoute 连接。"
+          }
+        }
+      }
+    },
     "Disconnected": {
       "localizations": {
         "zh-Hans": {
@@ -8795,6 +9137,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在断开"
+          }
+        }
+      }
+    },
+    "Disconnecting AetherRoute.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnecting AetherRoute."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在断开 AetherRoute。"
           }
         }
       }
@@ -11500,6 +11858,38 @@
         }
       }
     },
+    "Get AetherRoute's current connection state, network engine, routing mode, active profile, and exit node.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get AetherRoute's current connection state, network engine, routing mode, active profile, and exit node."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取 AetherRoute 当前的连接状态、网络引擎、路由模式、激活配置和出口节点。"
+          }
+        }
+      }
+    },
+    "Get Connection Status": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get Connection Status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取连接状态"
+          }
+        }
+      }
+    },
     "Git proxy command copied": {
       "localizations": {
         "en": {
@@ -11539,6 +11929,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "全局"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global"
           }
         }
       }
@@ -15594,6 +15990,22 @@
         }
       }
     },
+    "Network Engine": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network Engine"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络引擎"
+          }
+        }
+      }
+    },
     "Network Settings": {
       "localizations": {
         "en": {
@@ -15664,6 +16076,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "网络引擎"
+          }
+        }
+      }
+    },
+    "Network engine is already %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network engine is already %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络引擎已经是%@。"
+          }
+        }
+      }
+    },
+    "Network engine set to %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network engine set to %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络引擎已切换为%@。"
           }
         }
       }
@@ -16676,6 +17120,22 @@
         }
       }
     },
+    "Node %1$@ was not found in %2$@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Node %1$@ was not found in %2$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在策略组“%2$@”中未找到节点“%1$@”。"
+          }
+        }
+      }
+    },
     "Node in profile": {
       "localizations": {
         "zh-Hans": {
@@ -16806,6 +17266,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "无"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
           }
         }
       }
@@ -19693,6 +20159,12 @@
             "state": "translated",
             "value": "策略组"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy Group"
+          }
         }
       }
     },
@@ -19702,6 +20174,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "代理节点延迟偏高"
+          }
+        }
+      }
+    },
+    "Proxy Node": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy Node"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代理节点"
           }
         }
       }
@@ -19738,6 +20226,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "代理组：%@"
+          }
+        }
+      }
+    },
+    "Proxy group %@ is in Fastest mode and cannot be selected manually.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy group %@ is in Fastest mode and cannot be selected manually."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "策略组“%@”处于最快节点模式，无法手动选择。"
+          }
+        }
+      }
+    },
+    "Proxy group %@ was not found.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy group %@ was not found."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到策略组“%@”。"
           }
         }
       }
@@ -22043,6 +22563,12 @@
             "state": "translated",
             "value": "路由模式"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Routing Mode"
+          }
         }
       }
     },
@@ -22084,6 +22610,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "连接期间，路由模式立即生效；切换引擎会自动重连。网络优化在下一次连接或重新加载配置时生效。"
+          }
+        }
+      }
+    },
+    "Routing mode set to %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Routing mode set to %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由模式已切换为%@。"
           }
         }
       }
@@ -22211,6 +22753,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "规则"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rule"
           }
         }
       }
@@ -23287,6 +23835,22 @@
         }
       }
     },
+    "Select ${nodeName} in ${groupName}": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select ${nodeName} in ${groupName}"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 ${groupName} 中选择 ${nodeName}"
+          }
+        }
+      }
+    },
     "Select All": {
       "localizations": {
         "zh-Hans": {
@@ -23308,12 +23872,44 @@
         }
       }
     },
+    "Select Proxy Node": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select Proxy Node"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择代理节点"
+          }
+        }
+      }
+    },
     "Select a component": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "选择一个组件"
+          }
+        }
+      }
+    },
+    "Select a proxy node within a proxy group.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a proxy node within a proxy group."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在策略组中选择一个代理节点。"
           }
         }
       }
@@ -23378,12 +23974,44 @@
         }
       }
     },
+    "Select or import a profile in AetherRoute before running this action.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select or import a profile in AetherRoute before running this action."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先在 AetherRoute 中选择或导入配置后再执行此操作。"
+          }
+        }
+      }
+    },
     "Select the icon to display in the macOS menu bar. Outline indicates disconnected, and solid fill indicates connected.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "选择在 macOS 菜单栏中显示的图标。描边表示未连接，实心表示已连接。"
+          }
+        }
+      }
+    },
+    "Selected %1$@ in %2$@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected %1$@ in %2$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在“%2$@”中选择“%1$@”。"
           }
         }
       }
@@ -23499,6 +24127,38 @@
         }
       }
     },
+    "Set Network Engine": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Network Engine"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换网络引擎"
+          }
+        }
+      }
+    },
+    "Set Routing Mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Routing Mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换路由模式"
+          }
+        }
+      }
+    },
     "Set Up Network Permissions": {
       "extractionState": "manual",
       "localizations": {
@@ -23534,6 +24194,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "设为 macOS 系统代理"
+          }
+        }
+      }
+    },
+    "Set network engine to ${engine}": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set network engine to ${engine}"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将网络引擎设为 ${engine}"
+          }
+        }
+      }
+    },
+    "Set routing mode to ${mode}": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set routing mode to ${mode}"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将路由模式设为 ${mode}"
           }
         }
       }
@@ -23673,6 +24365,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Short ID（可选）"
+          }
+        }
+      }
+    },
+    "Shortcut actions are disabled during UI review mode.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcut actions are disabled during UI review mode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "界面审查模式下已禁用快捷指令操作。"
           }
         }
       }
@@ -24644,6 +25352,22 @@
         }
       }
     },
+    "Status: %1$@ · Engine: %2$@ · Mode: %3$@ · Profile: %4$@ · Exit: %5$@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status: %1$@ · Engine: %2$@ · Mode: %3$@ · Profile: %4$@ · Exit: %5$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态：%1$@ · 引擎：%2$@ · 模式：%3$@ · 配置：%4$@ · 出口：%5$@"
+          }
+        }
+      }
+    },
     "Stays on this Mac. Copy only what you want to share.": {
       "extractionState": "manual",
       "localizations": {
@@ -25460,6 +26184,54 @@
         }
       }
     },
+    "Switch AetherRoute Mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch AetherRoute Mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换 AetherRoute 模式"
+          }
+        }
+      }
+    },
+    "Switch AetherRoute between Rule, Global, and Direct routing modes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch AetherRoute between Rule, Global, and Direct routing modes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在规则、全局与直连路由模式之间切换 AetherRoute。"
+          }
+        }
+      }
+    },
+    "Switch AetherRoute between Transparent Proxy and TUN network engines.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch AetherRoute between Transparent Proxy and TUN network engines."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在透明代理与 TUN 网络引擎之间切换 AetherRoute。"
+          }
+        }
+      }
+    },
     "Switch on the network extensions": {
       "extractionState": "manual",
       "localizations": {
@@ -25873,6 +26645,12 @@
     "TUN": {
       "localizations": {
         "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TUN"
+          }
+        },
+        "en": {
           "stringUnit": {
             "state": "translated",
             "value": "TUN"
@@ -28880,6 +29658,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "透明代理"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transparent Proxy"
           }
         }
       }
