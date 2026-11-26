@@ -638,14 +638,16 @@ public enum ProfileOverrideCompiler {
                 }
             }
 
-            let groupKindsByName = Dictionary(uniqueKeysWithValues: override.groups.map { ($0.name, $0.groupKind) })
+            let groupsByName = Dictionary(uniqueKeysWithValues: override.groups.map { ($0.name, $0) })
             for groupName in emittedCustomGroups {
                 let members = customGroupMembers[groupName] ?? []
-                let kind = groupKindsByName[groupName] ?? .select
+                let customGroup = groupsByName[groupName]
+                let kind = customGroup?.groupKind ?? .select
                 customGroupLines.append(
                     ProfileOverrideCompiler.renderCustomGroupFlowLine(
                         name: groupName,
                         kind: kind,
+                        testURL: customGroup?.testURL,
                         members: members,
                         nodeTokens: nodeTokens
                     )
@@ -688,10 +690,12 @@ public enum ProfileOverrideCompiler {
     private static func renderCustomGroupFlowLine(
         name: String,
         kind: CustomProxyGroupKind,
+        testURL: String? = nil,
         members: [String],
         nodeTokens: [String: String]
     ) -> String {
         let normalized = kind.normalized()
+        let resolvedURL = testURL ?? CustomProxyGroupKind.defaultProbeURL
         var fields: [String] = [
             "name: \(YAMLDocument.quote(name))",
             "type: \(normalized.clashType)",
@@ -700,18 +704,18 @@ public enum ProfileOverrideCompiler {
         case .select:
             break
         case let .urlTest(interval, tolerance):
-            fields.append("url: \(YAMLDocument.quote(CustomProxyGroupKind.defaultProbeURL))")
+            fields.append("url: \(YAMLDocument.quote(resolvedURL))")
             fields.append("interval: \(interval)")
             fields.append("tolerance: \(tolerance)")
         case let .fallback(interval):
-            fields.append("url: \(YAMLDocument.quote(CustomProxyGroupKind.defaultProbeURL))")
+            fields.append("url: \(YAMLDocument.quote(resolvedURL))")
             fields.append("interval: \(interval)")
         case let .loadBalance(strategy):
             fields.append("strategy: \(strategy.rawValue)")
-            fields.append("url: \(YAMLDocument.quote(CustomProxyGroupKind.defaultProbeURL))")
+            fields.append("url: \(YAMLDocument.quote(resolvedURL))")
             fields.append("interval: \(CustomProxyGroupKind.defaultIntervalSeconds)")
         case .smart:
-            fields.append("url: \(YAMLDocument.quote(CustomProxyGroupKind.defaultProbeURL))")
+            fields.append("url: \(YAMLDocument.quote(resolvedURL))")
             fields.append("interval: \(CustomProxyGroupKind.defaultIntervalSeconds)")
         }
         let proxyTokens = (members.isEmpty ? ["DIRECT"] : members.map {
@@ -724,9 +728,11 @@ public enum ProfileOverrideCompiler {
     private static func jsonGroupObject(
         name: String,
         kind: CustomProxyGroupKind,
+        testURL: String? = nil,
         members: [String]
     ) -> [String: Any] {
         let normalized = kind.normalized()
+        let resolvedURL = testURL ?? CustomProxyGroupKind.defaultProbeURL
         var object: [String: Any] = [
             "name": name,
             "type": normalized.clashType,
@@ -736,18 +742,18 @@ public enum ProfileOverrideCompiler {
         case .select:
             break
         case let .urlTest(interval, tolerance):
-            object["url"] = CustomProxyGroupKind.defaultProbeURL
+            object["url"] = resolvedURL
             object["interval"] = interval
             object["tolerance"] = tolerance
         case let .fallback(interval):
-            object["url"] = CustomProxyGroupKind.defaultProbeURL
+            object["url"] = resolvedURL
             object["interval"] = interval
         case let .loadBalance(strategy):
             object["strategy"] = strategy.rawValue
-            object["url"] = CustomProxyGroupKind.defaultProbeURL
+            object["url"] = resolvedURL
             object["interval"] = CustomProxyGroupKind.defaultIntervalSeconds
         case .smart:
-            object["url"] = CustomProxyGroupKind.defaultProbeURL
+            object["url"] = resolvedURL
             object["interval"] = CustomProxyGroupKind.defaultIntervalSeconds
         }
         return object
@@ -930,12 +936,13 @@ public enum ProfileOverrideCompiler {
             root["proxies"] = addedProxies + proxies
         }
 
-        let groupKindsByName = Dictionary(uniqueKeysWithValues: override.groups.map { ($0.name, $0.groupKind) })
+        let groupsByName = Dictionary(uniqueKeysWithValues: override.groups.map { ($0.name, $0) })
         var added: [[String: Any]] = []
         for name in plan.emittedCustomGroups {
             let members = plan.customGroupMembers[name] ?? []
-            let kind = groupKindsByName[name] ?? .select
-            added.append(Self.jsonGroupObject(name: name, kind: kind, members: members))
+            let customGroup = groupsByName[name]
+            let kind = customGroup?.groupKind ?? .select
+            added.append(Self.jsonGroupObject(name: name, kind: kind, testURL: customGroup?.testURL, members: members))
         }
         root["proxy-groups"] = groups + added
         if !unseenExternalRules.isEmpty {

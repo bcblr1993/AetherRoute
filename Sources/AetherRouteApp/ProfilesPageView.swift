@@ -271,6 +271,8 @@ struct ProfilesView: View {
         case rename(ManagedProfile)
         case editNative(ManagedProfile)
         case editSubscriptionURL(ManagedProfile)
+        case yamlPreview(ManagedProfile)
+        case qrShare(title: String, payload: String, subtitle: String?)
         case exportPassword
         case importArchivePassword(URL)
 
@@ -285,6 +287,8 @@ struct ProfilesView: View {
             case let .rename(profile): "rename-\(profile.id.uuidString)"
             case let .editNative(profile): "editNative-\(profile.id.uuidString)"
             case let .editSubscriptionURL(profile): "editSubscriptionURL-\(profile.id.uuidString)"
+            case let .yamlPreview(profile): "yamlPreview-\(profile.id.uuidString)"
+            case let .qrShare(title, payload, _): "qrShare-\(title)-\(payload.hashValue)"
             case .exportPassword: "exportPassword"
             case let .importArchivePassword(url): "importArchivePassword-\(url.path)"
             }
@@ -511,6 +515,11 @@ struct ProfilesView: View {
             case let .editSubscriptionURL(managed):
                 EditSubscriptionURLSheet(managed: managed)
                     .environmentObject(tunnel)
+            case let .yamlPreview(managed):
+                ProfileYAMLPreviewSheet(managed: managed)
+                    .environmentObject(tunnel)
+            case let .qrShare(title, payload, subtitle):
+                QRCodeShareSheet(title: title, payload: payload, subtitle: subtitle)
             case .exportPassword:
                 ProfileArchivePasswordSheet(
                     mode: .export,
@@ -939,6 +948,14 @@ struct ProfilesView: View {
                         editSubscriptionURL: managed.profile.subscription == nil ? nil : {
                             tunnel.clearProfileMessage()
                             presentedSheet = .editSubscriptionURL(managed)
+                        },
+                        viewYAMLPreview: {
+                            tunnel.clearProfileMessage()
+                            presentedSheet = .yamlPreview(managed)
+                        },
+                        showQRCode: { title, payload, subtitle in
+                            tunnel.clearProfileMessage()
+                            presentedSheet = .qrShare(title: title, payload: payload, subtitle: subtitle)
                         },
                         remove: {
                             profileToRemove = managed
@@ -1383,6 +1400,8 @@ private struct ManagedProfileRow: View {
     let rename: () -> Void
     let editNative: (() -> Void)?
     let editSubscriptionURL: (() -> Void)?
+    let viewYAMLPreview: () -> Void
+    let showQRCode: (String, String, String?) -> Void
     let remove: () -> Void
 
     private var compatibilityReport: ProfileCompatibilityReport? {
@@ -1491,6 +1510,34 @@ private struct ManagedProfileRow: View {
                     .disabled(!canModify)
                     .accessibilityIdentifier("edit-subscription-url-\(managed.id.uuidString)")
                 }
+
+                if let subscriptionURL = managed.profile.subscription?.url {
+                    Button {
+                        copySubscriptionURL(subscriptionURL)
+                    } label: {
+                        Label(AppLocalization.string("Copy Subscription URL"), systemImage: "doc.on.doc")
+                    }
+                    .accessibilityIdentifier("copy-subscription-url-\(managed.id.uuidString)")
+
+                    Button {
+                        showQRCode(managed.profile.name, subscriptionURL.absoluteString, subscriptionURL.host)
+                    } label: {
+                        Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
+                    }
+                    .accessibilityIdentifier("show-subscription-qr-\(managed.id.uuidString)")
+                } else if let singleNodeShare = singleNodeQRPayload {
+                    Button {
+                        showQRCode(managed.profile.name, singleNodeShare.uri, singleNodeShare.subtitle)
+                    } label: {
+                        Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
+                    }
+                    .accessibilityIdentifier("show-node-qr-\(managed.id.uuidString)")
+                }
+
+                Button(action: viewYAMLPreview) {
+                    Label(AppLocalization.string("View Runtime YAML & Override Diff…"), systemImage: "doc.text.magnifyingglass")
+                }
+                .accessibilityIdentifier("view-yaml-preview-\(managed.id.uuidString)")
 
                 Button(action: rename) {
                     Label(AppLocalization.string("Rename…"), systemImage: "pencil")
@@ -1627,6 +1674,27 @@ private struct ManagedProfileRow: View {
                 }
                 .disabled(!canModify)
             }
+            if let subscriptionURL = managed.profile.subscription?.url {
+                Button {
+                    copySubscriptionURL(subscriptionURL)
+                } label: {
+                    Label(AppLocalization.string("Copy Subscription URL"), systemImage: "doc.on.doc")
+                }
+                Button {
+                    showQRCode(managed.profile.name, subscriptionURL.absoluteString, subscriptionURL.host)
+                } label: {
+                    Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
+                }
+            } else if let singleNodeShare = singleNodeQRPayload {
+                Button {
+                    showQRCode(managed.profile.name, singleNodeShare.uri, singleNodeShare.subtitle)
+                } label: {
+                    Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
+                }
+            }
+            Button(action: viewYAMLPreview) {
+                Label(AppLocalization.string("View Runtime YAML & Override Diff…"), systemImage: "doc.text.magnifyingglass")
+            }
             Button(action: rename) {
                 Label(AppLocalization.string("Rename…"), systemImage: "pencil")
             }
@@ -1730,6 +1798,24 @@ private struct ManagedProfileRow: View {
 
     private var isSubscription: Bool {
         managed.profile.subscription != nil
+    }
+
+    private var singleNodeQRPayload: (uri: String, subtitle: String)? {
+        guard let nodes = managed.profile.nativeNodes,
+              nodes.count == 1,
+              let node = nodes.first,
+              let uri = try? AetherNodeURIParser.format(node) else {
+            return nil
+        }
+        return (uri, "\(node.protocolID.displayName) · \(node.server):\(node.port)")
+    }
+
+    private func copySubscriptionURL(_ url: URL) {
+        NSPasteboard.general.clearContents()
+        if NSPasteboard.general.setString(url.absoluteString, forType: .string) {
+            tunnel.profileMessage = AppLocalization.string("Subscription URL copied.")
+            tunnel.profileMessageIsError = false
+        }
     }
 
     private var iconName: String {
@@ -2438,11 +2524,15 @@ struct SubscriptionUsageLine: View {
         default:
             if let expiresAt = usage.expiresAt,
                let days = usage.daysUntilExpiry(now: now) {
-                parts.append(AppLocalization.format(
-                    "Expires %@ (%lld days)",
-                    AppLocalization.date(expiresAt, date: .abbreviated, time: .omitted),
-                    Int64(days)
-                ))
+                if days == 0 {
+                    parts.append(AppLocalization.string("Expires today"))
+                } else {
+                    parts.append(AppLocalization.format(
+                        "Expires %@ (%lld days)",
+                        AppLocalization.date(expiresAt, date: .abbreviated, time: .omitted),
+                        Int64(days)
+                    ))
+                }
             }
         }
         return parts.joined(separator: " · ")
@@ -2782,8 +2872,10 @@ private struct GlobalOverrideSheet: View {
     @State private var groupName = ""
     @State private var includeKeywordsText = ""
     @State private var groupKindTag: String = "url-test"
+    @State private var editingGroupID: UUID?
     @State private var customHostDomain = ""
     @State private var customHostIP = ""
+    @State private var editingHostID: UUID?
     @State private var groups: [CustomProxyGroup] = []
     @State private var customHosts: [CustomHostMapping] = []
     @State private var initialOverride = ProfileOverride()
@@ -2829,112 +2921,207 @@ private struct GlobalOverrideSheet: View {
                 tint: AppSection.profiles.tileColor
             )
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: AetherVisual.s3) {
-                    VStack(alignment: .leading, spacing: AetherVisual.s2) {
-                        Text(AppLocalization.string("Hidden Node Keywords (comma-separated)"))
-                            .font(.subheadline.weight(.semibold))
-                        TextField(AppLocalization.string("e.g. Expired, Traffic, Reset"), text: $hiddenKeywordsText)
-                            .textFieldStyle(.roundedBorder)
-                            .focused($isHiddenKeywordsFocused)
-                    }
-                    .padding(AetherVisual.s4)
-                    .aetherPanel()
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: AetherVisual.s3) {
+                        VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                            Text(AppLocalization.string("Hidden Node Keywords (comma-separated)"))
+                                .font(.subheadline.weight(.semibold))
+                            TextField(AppLocalization.string("e.g. Expired, Traffic, Reset"), text: $hiddenKeywordsText)
+                                .textFieldStyle(.roundedBorder)
+                                .focused($isHiddenKeywordsFocused)
+                        }
+                        .padding(AetherVisual.s4)
+                        .aetherPanel()
 
-                    VStack(alignment: .leading, spacing: AetherVisual.s2) {
-                        Text(AppLocalization.string("Global Custom Groups"))
-                            .font(.subheadline.weight(.semibold))
-                        ForEach(groups) { group in
-                            HStack(alignment: .top, spacing: AetherVisual.s2) {
-                                VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
-                                    Text(verbatim: "\(group.name) (\(localizedGroupKindTitle(group.groupKind)))")
-                                        .lineLimit(1)
-                                    if !group.includeKeywords.isEmpty {
-                                        Text(verbatim: group.includeKeywords.joined(separator: ", "))
-                                            .font(.caption)
-                                            .foregroundStyle(AetherVisual.secondaryText)
-                                            .lineLimit(1)
+                        VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                            Text(AppLocalization.string("Global Custom Groups"))
+                                .font(.subheadline.weight(.semibold))
+                            ForEach(groups) { group in
+                                let isBeingEdited = editingGroupID == group.id
+                                HStack(alignment: .center, spacing: AetherVisual.s2) {
+                                    Button {
+                                        beginEditingGroup(group)
+                                    } label: {
+                                        HStack(spacing: AetherVisual.s2) {
+                                            VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+                                                Text(verbatim: "\(group.name) (\(localizedGroupKindTitle(group.groupKind)))")
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(1)
+                                                if !group.includeKeywords.isEmpty {
+                                                    Text(verbatim: group.includeKeywords.joined(separator: ", "))
+                                                        .font(.caption)
+                                                        .foregroundStyle(AetherVisual.secondaryText)
+                                                        .lineLimit(1)
+                                                }
+                                            }
+                                            Spacer(minLength: AetherVisual.s1)
+                                            Image(systemName: "pencil")
+                                                .font(.caption)
+                                                .foregroundStyle(
+                                                    isBeingEdited
+                                                        ? AnyShapeStyle(Color.accentColor)
+                                                        : AnyShapeStyle(AetherVisual.secondaryText)
+                                                )
+                                                .accessibilityHidden(true)
+                                        }
+                                        .padding(.horizontal, AetherVisual.s2)
+                                        .padding(.vertical, AetherVisual.s1)
+                                        .background(
+                                            isBeingEdited ? AetherVisual.selectionFill : Color.clear,
+                                            in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                                        )
+                                        .contentShape(Rectangle())
                                     }
+                                    .buttonStyle(.plain)
+                                    .help(AppLocalization.string("Edit"))
+                                    .accessibilityIdentifier("edit-global-group-\(group.id.uuidString)")
+
+                                    Button(role: .destructive) {
+                                        if editingGroupID == group.id {
+                                            cancelEditingGroup()
+                                        }
+                                        groups.removeAll { $0.id == group.id }
+                                    } label: {
+                                        AetherRowIconLabel(symbol: "trash", tint: .red)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(AppLocalization.string("Delete"))
+                                    .accessibilityLabel(AppLocalization.string("Delete"))
                                 }
-                                Spacer()
-                                Button(role: .destructive) {
-                                    groups.removeAll { $0.id == group.id }
-                                } label: {
-                                    AetherRowIconLabel(symbol: "trash", tint: .red)
+                            }
+                            VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                                HStack(spacing: AetherVisual.s2) {
+                                    TextField(AppLocalization.string("Group name"), text: $groupName)
+                                        .textFieldStyle(.roundedBorder)
+                                        .onSubmit { _ = commitGroupDraft() }
+                                        .accessibilityIdentifier("global-override-group-name")
+                                    Picker(AppLocalization.string("Type"), selection: $groupKindTag) {
+                                        Text(AppLocalization.string("Strategy select")).tag("select")
+                                        Text(AppLocalization.string("Auto Latency (url-test)")).tag("url-test")
+                                        Text(AppLocalization.string("Strategy fallback")).tag("fallback")
+                                        Text(AppLocalization.string("Load Balance")).tag("load-balance")
+                                        Text(AppLocalization.string("Smart")).tag("smart")
+                                    }
+                                    .labelsHidden()
+                                    .fixedSize()
                                 }
-                                .buttonStyle(.plain)
-                                .help(AppLocalization.string("Delete"))
-                                .accessibilityLabel(AppLocalization.string("Delete"))
+                                HStack(spacing: AetherVisual.s2) {
+                                    TextField(AppLocalization.string("Include keywords"), text: $includeKeywordsText)
+                                        .textFieldStyle(.roundedBorder)
+                                        .onSubmit { _ = commitGroupDraft() }
+                                        .accessibilityIdentifier("global-override-group-keywords")
+                                    if editingGroupID != nil {
+                                        Button(AppLocalization.string("Cancel Edit")) {
+                                            cancelEditingGroup()
+                                        }
+                                        .aetherButton()
+                                    }
+                                    Button(
+                                        editingGroupID == nil
+                                            ? AppLocalization.string("Add")
+                                            : AppLocalization.string("Update")
+                                    ) {
+                                        _ = commitGroupDraft()
+                                    }
+                                    .aetherButton()
+                                    .accessibilityIdentifier("global-override-group-commit")
+                                }
                             }
                         }
+                        .padding(AetherVisual.s4)
+                        .aetherPanel()
+
                         VStack(alignment: .leading, spacing: AetherVisual.s2) {
-                            HStack(spacing: AetherVisual.s2) {
-                                TextField(AppLocalization.string("Group name"), text: $groupName)
-                                    .textFieldStyle(.roundedBorder)
-                                    .onSubmit { _ = addGroup() }
-                                Picker(AppLocalization.string("Type"), selection: $groupKindTag) {
-                                    Text(AppLocalization.string("Strategy select")).tag("select")
-                                    Text(AppLocalization.string("Auto Latency (url-test)")).tag("url-test")
-                                    Text(AppLocalization.string("Strategy fallback")).tag("fallback")
-                                    Text(AppLocalization.string("Load Balance")).tag("load-balance")
-                                    Text(AppLocalization.string("Smart")).tag("smart")
+                            Text(AppLocalization.string("Global Custom Hosts"))
+                                .font(.subheadline.weight(.semibold))
+                            ForEach(customHosts) { host in
+                                let isBeingEdited = editingHostID == host.id
+                                HStack(spacing: AetherVisual.s2) {
+                                    Button {
+                                        beginEditingHost(host)
+                                    } label: {
+                                        HStack(spacing: AetherVisual.s2) {
+                                            Text(verbatim: "\(host.domain) → \(host.ip)")
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Spacer(minLength: AetherVisual.s1)
+                                            Image(systemName: "pencil")
+                                                .font(.caption)
+                                                .foregroundStyle(
+                                                    isBeingEdited
+                                                        ? AnyShapeStyle(Color.accentColor)
+                                                        : AnyShapeStyle(AetherVisual.secondaryText)
+                                                )
+                                                .accessibilityHidden(true)
+                                        }
+                                        .padding(.horizontal, AetherVisual.s2)
+                                        .padding(.vertical, AetherVisual.s1)
+                                        .background(
+                                            isBeingEdited ? AetherVisual.selectionFill : Color.clear,
+                                            in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                                        )
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(AppLocalization.string("Edit"))
+                                    .accessibilityIdentifier("edit-global-host-\(host.id.uuidString)")
+
+                                    Button(role: .destructive) {
+                                        if editingHostID == host.id {
+                                            cancelEditingHost()
+                                        }
+                                        customHosts.removeAll { $0.id == host.id }
+                                    } label: {
+                                        AetherRowIconLabel(symbol: "trash", tint: .red)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(AppLocalization.string("Delete"))
+                                    .accessibilityLabel(AppLocalization.string("Delete"))
                                 }
-                                .labelsHidden()
-                                .fixedSize()
                             }
                             HStack(spacing: AetherVisual.s2) {
-                                TextField(AppLocalization.string("Include keywords"), text: $includeKeywordsText)
+                                TextField(AppLocalization.string("Domain (e.g. nas.local)"), text: $customHostDomain)
                                     .textFieldStyle(.roundedBorder)
-                                    .onSubmit { _ = addGroup() }
-                                Button(AppLocalization.string("Add")) {
-                                    _ = addGroup()
+                                    .onSubmit { _ = commitHostDraft() }
+                                    .accessibilityIdentifier("global-override-host-domain")
+                                TextField(AppLocalization.string("IP address"), text: $customHostIP)
+                                    .textFieldStyle(.roundedBorder)
+                                    .onSubmit { _ = commitHostDraft() }
+                                    .accessibilityIdentifier("global-override-host-ip")
+                                if editingHostID != nil {
+                                    Button(AppLocalization.string("Cancel Edit")) {
+                                        cancelEditingHost()
+                                    }
+                                    .aetherButton()
+                                }
+                                Button(
+                                    editingHostID == nil
+                                        ? AppLocalization.string("Add")
+                                        : AppLocalization.string("Update")
+                                ) {
+                                    _ = commitHostDraft()
                                 }
                                 .aetherButton()
+                                .accessibilityIdentifier("global-override-host-commit")
                             }
                         }
-                    }
-                    .padding(AetherVisual.s4)
-                    .aetherPanel()
+                        .padding(AetherVisual.s4)
+                        .aetherPanel()
 
-                    VStack(alignment: .leading, spacing: AetherVisual.s2) {
-                        Text(AppLocalization.string("Global Custom Hosts"))
-                            .font(.subheadline.weight(.semibold))
-                        ForEach(customHosts) { host in
-                            HStack {
-                                Text(verbatim: "\(host.domain) → \(host.ip)")
-                                    .lineLimit(1)
-                                Spacer()
-                                Button(role: .destructive) {
-                                    customHosts.removeAll { $0.id == host.id }
-                                } label: {
-                                    AetherRowIconLabel(symbol: "trash", tint: .red)
-                                }
-                                .buttonStyle(.plain)
-                                .help(AppLocalization.string("Delete"))
-                                .accessibilityLabel(AppLocalization.string("Delete"))
-                            }
-                        }
-                        HStack(spacing: AetherVisual.s2) {
-                            TextField(AppLocalization.string("Domain (e.g. nas.local)"), text: $customHostDomain)
-                                .textFieldStyle(.roundedBorder)
-                                .onSubmit { _ = addHost() }
-                            TextField(AppLocalization.string("IP address"), text: $customHostIP)
-                                .textFieldStyle(.roundedBorder)
-                                .onSubmit { _ = addHost() }
-                            Button(AppLocalization.string("Add")) {
-                                _ = addHost()
-                            }
-                            .aetherButton()
+                        if let errorMessage {
+                            AetherInlineMessage(text: errorMessage)
+                                .id("global-override-inline-error")
+                                .accessibilityIdentifier("global-override-error-message")
                         }
                     }
-                    .padding(AetherVisual.s4)
-                    .aetherPanel()
                 }
-            }
-            .frame(minHeight: AetherVisual.sheetFormMinHeight, maxHeight: AetherVisual.sheetFormMaxHeight)
-
-            if let errorMessage {
-                AetherInlineMessage(text: errorMessage)
+                .frame(minHeight: AetherVisual.sheetFormMinHeight, maxHeight: AetherVisual.sheetFormMaxHeight)
+                .onChange(of: errorMessage) { _, newValue in
+                    if newValue != nil {
+                        scrollProxy.scrollTo("global-override-inline-error", anchor: .bottom)
+                    }
+                }
             }
 
             HStack {
@@ -2972,6 +3159,8 @@ private struct GlobalOverrideSheet: View {
             groups = current.groups
             customHosts = current.customHosts
             hiddenKeywordsText = current.hiddenNodeKeywords.joined(separator: ", ")
+            editingGroupID = nil
+            editingHostID = nil
             isHiddenKeywordsFocused = true
         }
     }
@@ -2986,33 +3175,108 @@ private struct GlobalOverrideSheet: View {
         }
     }
 
+    private func kindTag(for kind: CustomProxyGroupKind) -> String {
+        switch kind {
+        case .select: "select"
+        case .urlTest: "url-test"
+        case .fallback: "fallback"
+        case .loadBalance: "load-balance"
+        case .smart: "smart"
+        }
+    }
+
+    private func resolvedGroupKind(preserving existing: CustomProxyGroupKind?) -> CustomProxyGroupKind {
+        switch groupKindTag {
+        case "url-test":
+            if case let .urlTest(interval, tolerance) = existing {
+                return .urlTest(interval: interval, tolerance: tolerance)
+            }
+            return .urlTest(
+                interval: CustomProxyGroupKind.defaultIntervalSeconds,
+                tolerance: CustomProxyGroupKind.defaultToleranceMilliseconds
+            )
+        case "fallback":
+            if case let .fallback(interval) = existing {
+                return .fallback(interval: interval)
+            }
+            return .fallback(interval: CustomProxyGroupKind.defaultIntervalSeconds)
+        case "load-balance":
+            if case let .loadBalance(strategy) = existing {
+                return .loadBalance(strategy: strategy)
+            }
+            return .loadBalance(strategy: .roundRobin)
+        case "smart":
+            return .smart
+        default:
+            return .select
+        }
+    }
+
+    private func beginEditingGroup(_ group: CustomProxyGroup) {
+        editingGroupID = group.id
+        groupName = group.name
+        includeKeywordsText = group.includeKeywords.joined(separator: ", ")
+        groupKindTag = kindTag(for: group.groupKind)
+        errorMessage = nil
+    }
+
+    private func cancelEditingGroup() {
+        editingGroupID = nil
+        groupName = ""
+        includeKeywordsText = ""
+        groupKindTag = "url-test"
+        errorMessage = nil
+    }
+
+    private func beginEditingHost(_ host: CustomHostMapping) {
+        editingHostID = host.id
+        customHostDomain = host.domain
+        customHostIP = host.ip
+        errorMessage = nil
+    }
+
+    private func cancelEditingHost() {
+        editingHostID = nil
+        customHostDomain = ""
+        customHostIP = ""
+        errorMessage = nil
+    }
+
     @discardableResult
-    private func addGroup() -> Bool {
+    private func commitGroupDraft() -> Bool {
         let keywords = includeKeywordsText
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        let kind: CustomProxyGroupKind
-        switch groupKindTag {
-        case "url-test":
-            kind = .urlTest(interval: CustomProxyGroupKind.defaultIntervalSeconds, tolerance: CustomProxyGroupKind.defaultToleranceMilliseconds)
-        case "fallback":
-            kind = .fallback(interval: CustomProxyGroupKind.defaultIntervalSeconds)
-        case "load-balance":
-            kind = .loadBalance(strategy: .roundRobin)
-        case "smart":
-            kind = .smart
-        default:
-            kind = .select
+        let existingIndex = editingGroupID.flatMap { id in
+            groups.firstIndex { $0.id == id }
         }
+        let existingGroup = existingIndex.map { groups[$0] }
+        let kind = resolvedGroupKind(preserving: existingGroup?.groupKind)
         let candidate = CustomProxyGroup(
+            id: existingGroup?.id ?? UUID(),
             name: groupName,
+            regions: existingGroup?.regions ?? [],
             includeKeywords: keywords,
-            groupKind: kind
+            excludeKeywords: existingGroup?.excludeKeywords ?? [],
+            manualNodes: existingGroup?.manualNodes ?? [],
+            mode: existingGroup?.mode ?? .fastest,
+            groupKind: kind,
+            testURL: existingGroup?.testURL,
+            parentGroup: existingGroup?.parentGroup,
+            position: existingGroup?.position ?? .top
         )
         do {
             let validated = try candidate.validated()
-            groups.append(validated)
+            if groups.contains(where: { $0.id != validated.id && $0.name == validated.name }) {
+                throw ProfileOverrideError.duplicateGroupName(validated.name)
+            }
+            if let existingIndex {
+                groups[existingIndex] = validated
+            } else {
+                groups.append(validated)
+            }
+            editingGroupID = nil
             groupName = ""
             includeKeywordsText = ""
             errorMessage = nil
@@ -3024,11 +3288,28 @@ private struct GlobalOverrideSheet: View {
     }
 
     @discardableResult
-    private func addHost() -> Bool {
-        let candidate = CustomHostMapping(domain: customHostDomain, ip: customHostIP)
+    private func commitHostDraft() -> Bool {
+        let existingIndex = editingHostID.flatMap { id in
+            customHosts.firstIndex { $0.id == id }
+        }
+        let existingHost = existingIndex.map { customHosts[$0] }
+        let candidate = CustomHostMapping(
+            id: existingHost?.id ?? UUID(),
+            domain: customHostDomain,
+            ip: customHostIP,
+            isEnabled: existingHost?.isEnabled ?? true
+        )
         do {
             let validated = try candidate.validated()
-            customHosts.append(validated)
+            if customHosts.contains(where: { $0.id != validated.id && $0.domain == validated.domain }) {
+                throw ProfileOverrideError.duplicateCustomHost(validated.domain)
+            }
+            if let existingIndex {
+                customHosts[existingIndex] = validated
+            } else {
+                customHosts.append(validated)
+            }
+            editingHostID = nil
             customHostDomain = ""
             customHostIP = ""
             errorMessage = nil
@@ -3040,20 +3321,24 @@ private struct GlobalOverrideSheet: View {
     }
 
     private func save() {
-        if hasPendingGroupDraft && !addGroup() {
+        if (hasPendingGroupDraft || editingGroupID != nil) && !commitGroupDraft() {
             return
         }
-        if hasPendingHostDraft && !addHost() {
+        if (hasPendingHostDraft || editingHostID != nil) && !commitHostDraft() {
             return
         }
         let hidden = hiddenKeywordsText
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+        // Preserve chainedProxies and scenarioPresets from initialOverride so
+        // editing global groups/hosts/hidden keywords never silently wipes them.
         let override = ProfileOverride(
             groups: groups,
             hiddenNodeKeywords: hidden,
-            customHosts: customHosts
+            chainedProxies: initialOverride.chainedProxies,
+            customHosts: customHosts,
+            scenarioPresets: initialOverride.scenarioPresets
         )
         isSaving = true
         errorMessage = nil

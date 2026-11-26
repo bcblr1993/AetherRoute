@@ -43,25 +43,28 @@ struct ProfileCloudSyncSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s5) {
-            AetherSheetHeader(
-                symbol: "icloud.fill",
-                title: AppLocalization.string("iCloud Profile Sync"),
-                subtitle: AppLocalization.string("End-to-end encrypted synchronization across your Mac and iPhone devices."),
-                tint: AetherVisual.iCloudTint
-            )
+        ScrollView {
+            VStack(alignment: .leading, spacing: AetherVisual.s5) {
+                AetherSheetHeader(
+                    symbol: "icloud.fill",
+                    title: AppLocalization.string("iCloud Profile Sync"),
+                    subtitle: AppLocalization.string("End-to-end encrypted synchronization across your Mac and iPhone devices."),
+                    tint: AetherVisual.iCloudTint
+                )
 
-            VStack(alignment: .leading, spacing: AetherVisual.s3) {
-                Toggle(AppLocalization.string("Enable iCloud Sync"), isOn: $cloudSync.isCloudSyncEnabled)
-                    .toggleStyle(AetherRowToggleStyle())
-                    .disabled(cloudSync.isSyncing)
+                VStack(alignment: .leading, spacing: AetherVisual.s3) {
+                    Group {
+                        Toggle(AppLocalization.string("Enable iCloud Sync"), isOn: $cloudSync.isCloudSyncEnabled)
+                            .toggleStyle(AetherRowToggleStyle())
+                            .disabled(cloudSync.isSyncing)
+                            .help(syncLockReason ?? "")
+                            .accessibilityIdentifier("icloud-sync-toggle")
+                    }
                     .disabled(
                         !tunnel.hasAcceptedPrivacyDisclosure
                             || (!cloudSync.diagnostics.isICloudAccountSignedIn && !cloudSync.isCloudSyncEnabled)
                             || isTunnelProfileBusy
                     )
-                    .help(syncLockReason ?? "")
-                    .accessibilityIdentifier("icloud-sync-toggle")
 
                 Text(AppLocalization.string("Profiles are encrypted with AES-256-GCM before being stored in iCloud. The encryption key is protected by iCloud Keychain and synchronizes across devices with the same Apple ID."))
                     .font(.caption)
@@ -220,8 +223,14 @@ struct ProfileCloudSyncSheet: View {
                 .disabled(cloudSync.isSyncing)
             }
             .controlSize(.large)
+            }
+            .padding(AetherVisual.dialogPadding)
         }
-        .padding(AetherVisual.dialogPadding)
+        .frame(
+            minHeight: AetherVisual.sheetFormMinHeight,
+            idealHeight: AetherVisual.sheetFormMaxHeight,
+            maxHeight: AetherVisual.largeSheetMaxHeight
+        )
         .aetherSheetFrame()
         .interactiveDismissDisabled(cloudSync.isSyncing)
         .onExitCommand {
@@ -330,7 +339,8 @@ struct ProfileCloudSyncSheet: View {
                 Text(archiveSummary)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(AetherVisual.secondaryText)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .help(archiveSummary)
             }
         }
@@ -355,10 +365,11 @@ struct ProfileCloudSyncSheet: View {
         let sizeText = Int64(archive.payloadByteCount).formatted(
             .byteCount(style: .file).locale(AppLocalization.currentLocale)
         )
+        let updatedText = AppLocalization.date(archive.updatedAt, date: .abbreviated, time: .shortened)
         if let count = archive.profileCount {
-            return AppLocalization.format("%lld profiles · %@ · from %@", Int64(count), sizeText, archive.sourceDeviceName)
+            return AppLocalization.format("%lld profiles · %@ · from %@ · %@", Int64(count), sizeText, archive.sourceDeviceName, updatedText)
         }
-        return AppLocalization.format("Encrypted archive · %@ · from %@", sizeText, archive.sourceDeviceName)
+        return AppLocalization.format("Encrypted archive · %@ · from %@ · %@", sizeText, archive.sourceDeviceName, updatedText)
     }
 
     private func revealLocalStorageFolder() {

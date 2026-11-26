@@ -692,4 +692,29 @@ final class ProfileOverrideCompilerTests: XCTestCase {
         XCTAssertTrue(available.contains("SubProviderNode"))
         XCTAssertFalse(available.contains("日本 东京 03"))
     }
+
+    func testCustomProxyGroupTestURLValidationAndEmission() throws {
+        XCTAssertThrowsError(
+            try CustomProxyGroup(
+                name: "BadURL",
+                regions: ["HK"],
+                groupKind: .urlTest(interval: 300, tolerance: 50),
+                testURL: "ftp://invalid.example.com"
+            ).validated()
+        )
+        let customGroup = try CustomProxyGroup(
+            name: "CustomURL",
+            regions: ["HK"],
+            groupKind: .urlTest(interval: 180, tolerance: 30),
+            testURL: "https://cp.cloudflare.com/generate_204",
+            parentGroup: "节点选择"
+        ).validated()
+        let override = try ProfileOverride(groups: [customGroup]).validated()
+        let result = ProfileOverrideCompiler.apply(override, to: blockProfile)
+        XCTAssertEqual(result.diagnostics, [])
+        let line = try XCTUnwrap(result.yaml.components(separatedBy: "\n").first { $0.contains("name: \"CustomURL\"") })
+        XCTAssertTrue(line.contains("https://cp.cloudflare.com/generate_204"), line)
+        XCTAssertTrue(line.contains("interval: 180"), line)
+        XCTAssertTrue(line.contains("tolerance: 30"), line)
+    }
 }

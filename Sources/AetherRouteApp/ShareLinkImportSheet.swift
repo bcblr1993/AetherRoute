@@ -78,10 +78,18 @@ enum ShareLinkScreenScanner {
 /// as one editable profile. Nothing is opened or downloaded: links are
 /// parsed into typed nodes and validated before anything is saved.
 struct ShareLinkImportSheet: View {
+    private struct ParsedPreview: Equatable {
+        let nodes: [AetherNode]
+        let skippedCount: Int
+        let errorMessage: String?
+    }
+
     @EnvironmentObject private var tunnel: TunnelManager
     @Environment(\.dismiss) private var dismiss
 
     @State private var text = ""
+    @State private var customProfileName = ""
+    @State private var parsedPreview: ParsedPreview?
     @State private var isImporting = false
     @State private var isImagePickerPresented = false
     @State private var qrMessage: String?
@@ -94,6 +102,16 @@ struct ShareLinkImportSheet: View {
     @State private var qrTask: Task<Void, Never>?
     @FocusState private var isEditorFocused: Bool
 
+    private var suggestedProfileNamePlaceholder: String {
+        guard let nodes = parsedPreview?.nodes, !nodes.isEmpty else {
+            return AppLocalization.string("Optional custom profile name")
+        }
+        if nodes.count == 1 {
+            return AppLocalization.format("%@ · Manual", nodes[0].name)
+        }
+        return AppLocalization.format("Imported links · %lld nodes", Int64(nodes.count))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: AetherVisual.s4) {
             AetherSheetHeader(
@@ -102,6 +120,13 @@ struct ShareLinkImportSheet: View {
                 subtitle: AppLocalization.string("Paste links such as vless://, ss:// or hy2://, one per line, or read them from a QR code image."),
                 tint: AetherVisual.manualNodesTint
             )
+
+            LabeledContent(AppLocalization.string("Profile name")) {
+                TextField(suggestedProfileNamePlaceholder, text: $customProfileName)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(isImporting)
+                    .accessibilityIdentifier("share-link-profile-name")
+            }
 
             TextEditor(text: $text)
                 .font(.system(.callout, design: .monospaced))
@@ -174,6 +199,10 @@ struct ShareLinkImportSheet: View {
                         .accessibilityIdentifier("share-link-open-screen-recording-settings")
                     }
                 }
+            }
+
+            if let parsedPreview {
+                livePreviewSection(parsedPreview)
             }
 
             Text(AppLocalization.string("Links are parsed on this Mac; AetherRoute does not contact any of the servers until you connect."))
@@ -256,6 +285,26 @@ struct ShareLinkImportSheet: View {
         .onChange(of: text) { _, _ in
             importErrorMessage = nil
         }
+        .task(id: text) {
+            let snapshot = text
+            let trimmed = snapshot.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                parsedPreview = nil
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            let preview = await Task.detached(priority: .userInitiated) { () -> ParsedPreview in
+                do {
+                    let parsed = try SubscriptionPayloadNormalizer.nodes(fromShareText: snapshot)
+                    return ParsedPreview(nodes: parsed.nodes, skippedCount: parsed.skippedCount, errorMessage: nil)
+                } catch {
+                    return ParsedPreview(nodes: [], skippedCount: 0, errorMessage: error.localizedDescription)
+                }
+            }.value
+            guard !Task.isCancelled else { return }
+            parsedPreview = preview
+        }
         .onAppear {
             tunnel.clearProfileMessage()
             isEditorFocused = true
@@ -265,6 +314,68 @@ struct ShareLinkImportSheet: View {
             importTask = nil
             qrTask?.cancel()
             qrTask = nil
+            parsedPreview = nil
+        }
+    }
+
+    @ViewBuilder
+    private func livePreviewSection(_ preview: ParsedPreview) -> some View {
+        if !preview.nodes.isEmpty {
+            VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                HStack(spacing: AetherVisual.s2) {
+                    Label(
+                        AppLocalization.format("%lld nodes ready to import", Int64(preview.nodes.count)),
+                        systemImage: "checkmark.circle.fill"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AetherReadableTint(color: .green))
+                    .accessibilityIdentifier("share-link-parsed-count")
+
+                    if preview.skippedCount > 0 {
+                        Text(AppLocalization.format("%lld lines skipped", Int64(preview.skippedCount)))
+                            .font(.caption)
+                            .foregroundStyle(AetherReadableTint(color: .orange))
+                    }
+                    Spacer(minLength: AetherVisual.s1)
+                }
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(preview.nodes) { node in
+                            HStack(spacing: AetherVisual.s2) {
+                                AetherRegionCode(name: node.name)
+                                Text(verbatim: node.name)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer(minLength: AetherVisual.s2)
+                                Text(verbatim: "\(node.protocolID.displayName) · \(node.server):\(node.port)")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(AetherVisual.secondaryText)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, AetherVisual.s2)
+                            .frame(minHeight: AetherVisual.tableRowHeight)
+                        }
+                    }
+                }
+                .frame(maxHeight: AetherVisual.s6 * 5)
+                .background(
+                    AetherVisual.subtleFill,
+                    in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)
+                        .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+                }
+                .accessibilityIdentifier("share-link-preview-list")
+            }
+        } else if let error = preview.errorMessage, !error.isEmpty {
+            AetherInlineMessage(
+                text: AppLocalization.string("No valid node link detected yet. Check link format (e.g. vless://, ss://, hy2://)."),
+                kind: .warning,
+                isCompact: true
+            )
         }
     }
 
@@ -273,9 +384,22 @@ struct ShareLinkImportSheet: View {
         importErrorMessage = nil
         tunnel.clearProfileMessage()
         isImporting = true
+        let customName = customProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let existingIDs = Set(tunnel.profiles.map(\.id))
         importTask?.cancel()
         importTask = Task {
             let imported = await tunnel.importShareLinks(text)
+            if imported, !customName.isEmpty,
+               let added = tunnel.profiles.last(where: { !existingIDs.contains($0.id) }),
+               tunnel.canModifyProfile(id: added.id) {
+                let savedImportMessage = tunnel.profileMessage
+                let savedIsError = tunnel.profileMessageIsError
+                let renamed = await tunnel.renameProfile(id: added.id, name: customName)
+                if renamed, let savedImportMessage {
+                    tunnel.profileMessage = savedImportMessage
+                    tunnel.profileMessageIsError = savedIsError
+                }
+            }
             importTask = nil
             isImporting = false
             guard !Task.isCancelled else { return }

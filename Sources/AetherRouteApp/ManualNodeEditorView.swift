@@ -1,5 +1,6 @@
-import SwiftUI
 import AetherRouteKit
+import Darwin
+import SwiftUI
 import UniformTypeIdentifiers
 
 struct ManualNodeEditorSheet: View {
@@ -7,7 +8,15 @@ struct ManualNodeEditorSheet: View {
         case name
     }
 
+    private struct QRSharePayload: Identifiable {
+        let id = UUID()
+        let title: String
+        let payload: String
+        let subtitle: String
+    }
+
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var tunnel: TunnelManager
     @FocusState private var focusedField: FocusField?
 
@@ -32,8 +41,54 @@ struct ManualNodeEditorSheet: View {
     @State private var isRealityExpanded = true
     @State private var requestsCancel = false
     @State private var showsAdvanced: Bool
+    @State private var qrSharePayload: QRSharePayload?
 
     private static let builtinShadowsocksPlugins = ["obfs", "v2ray-plugin", "shadow-tls"]
+    private static let shadowsocksCiphers = [
+        "aes-128-gcm",
+        "aes-256-gcm",
+        "chacha20-ietf-poly1305",
+        "2022-blake3-aes-128-gcm",
+        "2022-blake3-aes-256-gcm",
+        "2022-blake3-chacha20-poly1305",
+        "none",
+    ]
+    private static let ssrCiphers = [
+        "aes-256-cfb",
+        "aes-128-cfb",
+        "chacha20-ietf",
+        "rc4-md5",
+        "none",
+    ]
+    private static let vmessCiphers = [
+        "auto",
+        "aes-128-gcm",
+        "chacha20-poly1305",
+        "zero",
+        "none",
+    ]
+    private static let vlessFlows = [
+        "xtls-rprx-vision",
+        "xtls-rprx-vision-udp443",
+    ]
+    private static let clientFingerprints = [
+        "chrome",
+        "firefox",
+        "safari",
+        "ios",
+        "android",
+        "edge",
+        "random",
+    ]
+    private static let snellObfsModes = ["http", "tls"]
+    private static let tuicCongestionControllers = ["bbr", "cubic", "new_reno"]
+    private static let tuicUDPRelayModes = ["native", "quic"]
+    private static let mieruMultiplexingLevels = [
+        "MULTIPLEXING_OFF",
+        "MULTIPLEXING_LOW",
+        "MULTIPLEXING_MIDDLE",
+        "MULTIPLEXING_HIGH",
+    ]
 
     init(
         initialNode: AetherNode? = nil,
@@ -86,28 +141,30 @@ struct ManualNodeEditorSheet: View {
             Form {
                 connectionSection
                 credentialsSection
-                Button {
-                    withAnimation(AetherVisual.animation(AetherVisual.disclosure)) {
-                        showsAdvanced.toggle()
-                    }
-                } label: {
-                    HStack {
-                        Label {
-                            Text(AppLocalization.string("Advanced connection options"))
-                        } icon: {
-                            AetherDisclosureChevron(isExpanded: showsAdvanced)
+                if hasAdvancedOptions {
+                    Button {
+                        withAnimation(AetherVisual.animation(AetherVisual.disclosure, reduceMotion: reduceMotion)) {
+                            showsAdvanced.toggle()
                         }
-                        Spacer(minLength: 0)
+                    } label: {
+                        HStack {
+                            Label {
+                                Text(AppLocalization.string("Advanced connection options"))
+                            } icon: {
+                                AetherDisclosureChevron(isExpanded: showsAdvanced)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(showsAdvanced ? [.isSelected] : [])
-                .accessibilityIdentifier("manual-node-advanced-toggle")
-                if showsAdvanced {
-                    if supportsTransport { transportSection }
-                    if showsSecuritySection { securitySection }
-                    if showsProtocolOptionsSection { protocolOptionsSection }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(showsAdvanced ? [.isSelected] : [])
+                    .accessibilityIdentifier("manual-node-advanced-toggle")
+                    if showsAdvanced {
+                        if supportsTransport { transportSection }
+                        if showsSecuritySection { securitySection }
+                        if showsProtocolOptionsSection { protocolOptionsSection }
+                    }
                 }
             }
             .aetherSettingsForm(isSheet: true)
@@ -137,6 +194,9 @@ struct ManualNodeEditorSheet: View {
             case let .failure(error):
                 errorMessage = error.localizedDescription
             }
+        }
+        .sheet(item: $qrSharePayload) { item in
+            QRCodeShareSheet(title: item.title, payload: item.payload, subtitle: item.subtitle)
         }
     }
 
@@ -227,13 +287,21 @@ struct ManualNodeEditorSheet: View {
                 SecureField(AppLocalization.string("Password (optional)"), text: $node.password)
                     .fieldRow("Password (optional)")
             case .shadowsocks:
-                TextField(AppLocalization.string("Cipher"), text: $node.cipher)
-                    .fieldRow("Cipher")
+                fieldWithPresetMenu(
+                    "Cipher",
+                    text: $node.cipher,
+                    presets: Self.shadowsocksCiphers,
+                    identifier: "manual-node-cipher"
+                )
                 SecureField(AppLocalization.string("Password"), text: $node.password)
                     .fieldRow("Password")
             case .shadowsocksR:
-                TextField(AppLocalization.string("Cipher"), text: $node.cipher)
-                    .fieldRow("Cipher")
+                fieldWithPresetMenu(
+                    "Cipher",
+                    text: $node.cipher,
+                    presets: Self.ssrCiphers,
+                    identifier: "manual-node-cipher"
+                )
                 SecureField(AppLocalization.string("Password"), text: $node.password)
                     .fieldRow("Password")
                 TextField(AppLocalization.string("SSR protocol"), text: $node.ssrProtocol)
@@ -246,8 +314,12 @@ struct ManualNodeEditorSheet: View {
                     .accessibilityIdentifier("manual-node-uuid")
                     .fieldRow("UUID")
                 if node.protocolID == .vmess {
-                    TextField(AppLocalization.string("Cipher"), text: $node.cipher)
-                        .fieldRow("Cipher")
+                    fieldWithPresetMenu(
+                        "Cipher",
+                        text: $node.cipher,
+                        presets: Self.vmessCiphers,
+                        identifier: "manual-node-cipher"
+                    )
                     Stepper(
                         AppLocalization.format("Alter ID: %lld", Int64(node.alterID)),
                         value: $node.alterID,
@@ -267,13 +339,24 @@ struct ManualNodeEditorSheet: View {
                 SecureField(AppLocalization.string("Password"), text: $node.password)
                     .fieldRow("Password")
             case .tuic:
-                SecureField(AppLocalization.string("UUID"), text: $node.uuid)
-                    .accessibilityIdentifier("manual-node-uuid")
-                    .fieldRow("UUID")
-                SecureField(AppLocalization.string("Password"), text: $node.password)
-                    .fieldRow("Password")
-                SecureField(AppLocalization.string("TUIC v4 token (optional)"), text: $node.tuicToken)
-                    .fieldRow("TUIC v4 token (optional)")
+                Picker(AppLocalization.string("TUIC version"), selection: tuicVersionSelection) {
+                    Text(AppLocalization.string("v5 (UUID + Password)")).tag(5)
+                    Text(AppLocalization.string("v4 (Token)")).tag(4)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("manual-node-tuic-version")
+                .fieldRow("TUIC version")
+                if isTUICv4 {
+                    SecureField(AppLocalization.string("TUIC v4 token"), text: $node.tuicToken)
+                        .accessibilityIdentifier("manual-node-tuic-token")
+                        .fieldRow("TUIC v4 token")
+                } else {
+                    SecureField(AppLocalization.string("UUID"), text: $node.uuid)
+                        .accessibilityIdentifier("manual-node-uuid")
+                        .fieldRow("UUID")
+                    SecureField(AppLocalization.string("Password"), text: $node.password)
+                        .fieldRow("Password")
+                }
             case .snell:
                 SecureField(AppLocalization.string("Pre-shared key (PSK)"), text: $node.password)
                     .fieldRow("Pre-shared key (PSK)")
@@ -460,12 +543,12 @@ struct ManualNodeEditorSheet: View {
                     )
                     .accessibilityIdentifier("manual-node-reality-short-id")
                     .fieldRow("Short ID (optional)")
-                    TextField(
-                        AppLocalization.string("Client fingerprint"),
-                        text: $node.tls.clientFingerprint
+                    fieldWithPresetMenu(
+                        "Client fingerprint",
+                        text: $node.tls.clientFingerprint,
+                        presets: Self.clientFingerprints,
+                        identifier: "manual-node-client-fingerprint"
                     )
-                    .accessibilityIdentifier("manual-node-client-fingerprint")
-                    .fieldRow("Client fingerprint")
                     if let realityValidationMessage {
                         AetherInlineMessage(
                             text: realityValidationMessage,
@@ -518,8 +601,13 @@ struct ManualNodeEditorSheet: View {
                     }
                 }
                 if node.protocolID == .vless {
-                    TextField(AppLocalization.string("Flow (optional)"), text: $node.flow)
-                        .fieldRow("Flow (optional)")
+                    fieldWithPresetMenu(
+                        "Flow (optional)",
+                        text: $node.flow,
+                        presets: Self.vlessFlows,
+                        allowClear: true,
+                        identifier: "manual-node-vless-flow"
+                    )
                     TextField(AppLocalization.string("Encryption (optional)"), text: $node.vlessEncryption)
                         .fieldRow("Encryption (optional)")
                 }
@@ -567,40 +655,86 @@ struct ManualNodeEditorSheet: View {
                 TextField(AppLocalization.string("Download Mbps (optional)"), text: $downloadText)
                     .fieldRow("Download Mbps (optional)")
             case .tuic:
-                TextField(
-                    AppLocalization.string("Congestion controller (optional)"),
-                    text: $node.congestionController
-                )
-                    .fieldRow("Congestion controller (optional)")
-                TextField(
-                    AppLocalization.string("UDP relay mode (optional)"),
-                    text: $node.udpRelayMode
-                )
-                    .fieldRow("UDP relay mode (optional)")
+                Picker(AppLocalization.string("Congestion controller (optional)"), selection: $node.congestionController) {
+                    Text(AppLocalization.string("Default")).tag("")
+                    ForEach(Self.tuicCongestionControllers, id: \.self) { option in
+                        Text(verbatim: option).tag(option)
+                    }
+                    if !node.congestionController.isEmpty,
+                       !Self.tuicCongestionControllers.contains(node.congestionController) {
+                        Text(verbatim: node.congestionController).tag(node.congestionController)
+                    }
+                }
+                .accessibilityIdentifier("manual-node-tuic-cc")
+                .fieldRow("Congestion controller (optional)")
+
+                Picker(AppLocalization.string("UDP relay mode (optional)"), selection: $node.udpRelayMode) {
+                    Text(AppLocalization.string("Default")).tag("")
+                    ForEach(Self.tuicUDPRelayModes, id: \.self) { option in
+                        Text(verbatim: option).tag(option)
+                    }
+                    if !node.udpRelayMode.isEmpty,
+                       !Self.tuicUDPRelayModes.contains(node.udpRelayMode) {
+                        Text(verbatim: node.udpRelayMode).tag(node.udpRelayMode)
+                    }
+                }
+                .accessibilityIdentifier("manual-node-tuic-udp-relay")
+                .fieldRow("UDP relay mode (optional)")
+
                 Toggle(AppLocalization.string("Reduce RTT"), isOn: $node.tuicReduceRTT)
             case .snell:
                 Stepper(
                     AppLocalization.format("Version: %lld", Int64(node.snellVersion ?? 4)),
                     value: Binding(
                         get: { node.snellVersion ?? 4 },
-                        set: { node.snellVersion = $0 }
+                        set: { newVersion in
+                            node.snellVersion = newVersion
+                            if newVersion < 3 {
+                                node.udp = false
+                            }
+                        }
                     ),
                     in: 1...5
                 )
-                TextField(AppLocalization.string("Obfuscation (optional)"), text: $node.obfuscation)
-                    .fieldRow("Obfuscation (optional)")
-                TextField(AppLocalization.string("Obfuscation host (optional)"), text: $node.snellObfsHost)
-                    .fieldRow("Obfuscation host (optional)")
+                Picker(AppLocalization.string("Obfuscation (optional)"), selection: $node.obfuscation) {
+                    Text(AppLocalization.string("None")).tag("")
+                    ForEach(Self.snellObfsModes, id: \.self) { mode in
+                        Text(verbatim: mode).tag(mode)
+                    }
+                    if !node.obfuscation.isEmpty,
+                       !Self.snellObfsModes.contains(node.obfuscation.lowercased()) {
+                        Text(verbatim: node.obfuscation).tag(node.obfuscation)
+                    }
+                }
+                .accessibilityIdentifier("manual-node-snell-obfs")
+                .fieldRow("Obfuscation (optional)")
+
+                if !node.obfuscation.isEmpty {
+                    TextField(AppLocalization.string("Obfuscation host (optional)"), text: $node.snellObfsHost)
+                        .fieldRow("Obfuscation host (optional)")
+                }
                 Toggle(AppLocalization.string("Connection reuse"), isOn: $node.snellReuse)
-                Toggle(AppLocalization.string("UDP relay"), isOn: $node.udp)
+                if (node.snellVersion ?? 4) >= 3 {
+                    Toggle(AppLocalization.string("UDP relay"), isOn: $node.udp)
+                }
             case .mieru:
                 Picker(AppLocalization.string("Transport"), selection: $node.mieruTransport) {
                     Text(verbatim: "TCP").tag("TCP")
                     Text(verbatim: "UDP").tag("UDP")
                 }
                 .fieldRow("Transport")
-                TextField(AppLocalization.string("Multiplexing (optional)"), text: $node.mieruMultiplexing)
-                    .fieldRow("Multiplexing (optional)")
+                Picker(AppLocalization.string("Multiplexing (optional)"), selection: $node.mieruMultiplexing) {
+                    Text(AppLocalization.string("Default")).tag("")
+                    ForEach(Self.mieruMultiplexingLevels, id: \.self) { level in
+                        Text(verbatim: level).tag(level)
+                    }
+                    if !node.mieruMultiplexing.isEmpty,
+                       !Self.mieruMultiplexingLevels.contains(node.mieruMultiplexing) {
+                        Text(verbatim: node.mieruMultiplexing).tag(node.mieruMultiplexing)
+                    }
+                }
+                .accessibilityIdentifier("manual-node-mieru-multiplexing")
+                .fieldRow("Multiplexing (optional)")
                 TextField(AppLocalization.string("Port range (optional)"), text: $node.mieruPortRange)
                     .fieldRow("Port range (optional)")
             case .wireGuard:
@@ -688,6 +822,20 @@ struct ManualNodeEditorSheet: View {
                     }
                     .aetherButton()
                     .accessibilityIdentifier("copy-manual-node-link")
+
+                    Button {
+                        if let candidate = validatedCandidate {
+                            qrSharePayload = QRSharePayload(
+                                title: candidate.name,
+                                payload: shareURI,
+                                subtitle: "\(candidate.protocolID.displayName) · \(candidate.server):\(candidate.port)"
+                            )
+                        }
+                    } label: {
+                        Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
+                    }
+                    .aetherButton()
+                    .accessibilityIdentifier("show-manual-node-qr-code")
                 }
 
                 Spacer()
@@ -802,6 +950,65 @@ struct ManualNodeEditorSheet: View {
         !(node.protocolID == .ssh && dialerCandidates == nil)
     }
 
+    private var hasAdvancedOptions: Bool {
+        supportsTransport || showsSecuritySection || showsProtocolOptionsSection
+    }
+
+    private var isTUICv4: Bool {
+        node.tuicVersion == 4 || (node.tuicVersion == nil && !node.tuicToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    private var tuicVersionSelection: Binding<Int> {
+        Binding(
+            get: { isTUICv4 ? 4 : 5 },
+            set: { newVersion in
+                if newVersion == 4 {
+                    node.tuicVersion = 4
+                    node.uuid = ""
+                    node.password = ""
+                } else {
+                    node.tuicVersion = 5
+                    node.tuicToken = ""
+                }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func fieldWithPresetMenu(
+        _ titleKey: String.LocalizationValue,
+        text: Binding<String>,
+        presets: [String],
+        allowClear: Bool = false,
+        identifier: String
+    ) -> some View {
+        HStack(spacing: AetherVisual.s1) {
+            TextField(AppLocalization.string(titleKey), text: text)
+                .accessibilityIdentifier(identifier)
+            Menu {
+                if allowClear {
+                    Button(AppLocalization.string("None")) {
+                        text.wrappedValue = ""
+                    }
+                    Divider()
+                }
+                ForEach(presets, id: \.self) { preset in
+                    Button {
+                        text.wrappedValue = preset
+                    } label: {
+                        Text(verbatim: preset)
+                    }
+                }
+            } label: {
+                Image(systemName: "chevron.down")
+            }
+            .fixedSize()
+            .help(AppLocalization.string("Choose preset"))
+            .accessibilityLabel(AppLocalization.string("Choose preset"))
+        }
+        .fieldRow(titleKey)
+    }
+
     private var usesTLSIdentity: Bool {
         [
             .trojan, .hysteria, .hysteria2, .tuic, .anyTLS, .shadowQUIC,
@@ -810,6 +1017,9 @@ struct ManualNodeEditorSheet: View {
 
     private func applyDefaults(for protocolID: AetherNodeProtocol) {
         errorMessage = nil
+        node.tls.serverName = ""
+        node.tls.skipCertificateVerification = false
+        node.tls.certificateFingerprint = ""
         if ![.vmess, .vless, .trojan].contains(protocolID) {
             node.transport = .init()
         } else if !availableTransports.contains(node.transport.kind) {
@@ -821,6 +1031,8 @@ struct ManualNodeEditorSheet: View {
             node.tls.realityPublicKey = ""
             node.tls.realityShortID = ""
             node.tls.clientFingerprint = ""
+        } else if node.tls.clientFingerprint.isEmpty {
+            node.tls.clientFingerprint = "chrome"
         }
         if protocolID != .tuic {
             node.tuicToken = ""
@@ -881,6 +1093,7 @@ struct ManualNodeEditorSheet: View {
             node.localAddress = ""
             node.localIPv6Address = ""
             node.allowedIPs = []
+            allowedIPsText = ""
         }
 
         switch protocolID {
@@ -1006,6 +1219,8 @@ struct ManualNodeEditorSheet: View {
         )
         candidate.port = port
         if candidate.protocolID == .wireGuard {
+            candidate.localAddress = candidate.localAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            candidate.localIPv6Address = candidate.localIPv6Address.trimmingCharacters(in: .whitespacesAndNewlines)
             candidate.allowedIPs = allowedIPsText
                 .split(whereSeparator: { $0 == "," || $0.isNewline })
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -1019,7 +1234,37 @@ struct ManualNodeEditorSheet: View {
             downloadText,
             field: AppLocalization.string("Download Mbps")
         )
-        return try candidate.validated()
+        let validated = try candidate.validated()
+        if validated.protocolID == .wireGuard {
+            guard Self.isValidCIDR(validated.localAddress, family: AF_INET) else {
+                throw ManualNodeEditorError.invalidLocalIPv4CIDR
+            }
+            if !validated.localIPv6Address.isEmpty {
+                guard Self.isValidCIDR(validated.localIPv6Address, family: AF_INET6) else {
+                    throw ManualNodeEditorError.invalidLocalIPv6CIDR
+                }
+            }
+        }
+        return validated
+    }
+
+    private static func isValidCIDR(_ value: String, family: Int32) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              let prefix = Int(parts[1]) else {
+            return false
+        }
+        let ip = String(parts[0])
+        if family == AF_INET {
+            guard (0...32).contains(prefix) else { return false }
+            var addr = in_addr()
+            return ip.withCString { inet_pton(AF_INET, $0, &addr) == 1 }
+        } else {
+            guard (0...128).contains(prefix) else { return false }
+            var addr6 = in6_addr()
+            return ip.withCString { inet_pton(AF_INET6, $0, &addr6) == 1 }
+        }
     }
 
     private func optionalInteger(_ text: String, field: String) throws -> UInt64? {
@@ -1069,6 +1314,8 @@ struct ManualNodeEditorSheet: View {
 private enum ManualNodeEditorError: LocalizedError {
     case invalidPort
     case invalidInteger(String)
+    case invalidLocalIPv4CIDR
+    case invalidLocalIPv6CIDR
 
     var errorDescription: String? {
         switch self {
@@ -1076,6 +1323,10 @@ private enum ManualNodeEditorError: LocalizedError {
             AppLocalization.string("Enter a valid port from 1 to 65535.")
         case let .invalidInteger(field):
             AppLocalization.format("%@ must be a whole non-negative number.", field)
+        case .invalidLocalIPv4CIDR:
+            AppLocalization.string("Local IPv4 CIDR must be a valid IPv4 address with prefix (e.g. 10.0.0.2/32).")
+        case .invalidLocalIPv6CIDR:
+            AppLocalization.string("Local IPv6 CIDR must be a valid IPv6 address with prefix (e.g. fd00::2/128).")
         }
     }
 }

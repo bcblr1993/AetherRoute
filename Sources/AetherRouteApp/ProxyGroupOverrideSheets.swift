@@ -47,8 +47,11 @@ struct CustomProxyGroupSheet: View {
     @State private var manualNodes: [String]
     @State private var mode: ProxySelectionMode
     @State private var groupKindOption: GroupKindOption
+    @State private var testURLText: String
     @State private var probeInterval: Int
+    @State private var probeIntervalText: String
     @State private var urlTestTolerance: Int
+    @State private var urlTestToleranceText: String
     @State private var loadBalanceStrategy: LoadBalanceStrategy
     @State private var parentGroup: String
     @State private var position: CustomProxyGroup.Position
@@ -66,6 +69,11 @@ struct CustomProxyGroupSheet: View {
     private static let noParent = ""
     private static let presetIntervals = [120, 300, 600, 1_800]
     private static let presetTolerances = [20, 50, 100, 150]
+    private static let presetTestURLs = [
+        CustomProxyGroupKind.defaultProbeURL,
+        "https://cp.cloudflare.com/generate_204",
+        "https://www.google.com/generate_204",
+    ]
 
     init(
         initial: CustomProxyGroup? = nil,
@@ -104,12 +112,29 @@ struct CustomProxyGroupSheet: View {
             kindOption = .smart
         }
         _groupKindOption = State(initialValue: kindOption)
+        _testURLText = State(initialValue: initial?.testURL ?? "")
         _probeInterval = State(initialValue: initialInterval)
+        _probeIntervalText = State(initialValue: String(initialInterval))
         _urlTestTolerance = State(initialValue: initialTolerance)
+        _urlTestToleranceText = State(initialValue: String(initialTolerance))
         _loadBalanceStrategy = State(initialValue: initialLBStrategy)
 
         _parentGroup = State(initialValue: initial.map { $0.parentGroup ?? Self.noParent } ?? defaultParent ?? Self.noParent)
         _position = State(initialValue: initial?.position ?? .top)
+    }
+
+    private var effectiveProbeInterval: Int {
+        if let parsed = Int(probeIntervalText.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            return min(max(parsed, 30), 86_400)
+        }
+        return probeInterval
+    }
+
+    private var effectiveTolerance: Int {
+        if let parsed = Int(urlTestToleranceText.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            return min(max(parsed, 0), 5_000)
+        }
+        return urlTestTolerance
     }
 
     private var resolvedGroupKind: CustomProxyGroupKind {
@@ -117,14 +142,20 @@ struct CustomProxyGroupSheet: View {
         case .select:
             .select
         case .urlTest:
-            .urlTest(interval: probeInterval, tolerance: urlTestTolerance)
+            .urlTest(interval: effectiveProbeInterval, tolerance: effectiveTolerance)
         case .fallback:
-            .fallback(interval: probeInterval)
+            .fallback(interval: effectiveProbeInterval)
         case .loadBalance:
             .loadBalance(strategy: loadBalanceStrategy)
         case .smart:
             .smart
         }
+    }
+
+    private var resolvedTestURL: String? {
+        guard groupKindOption != .select else { return nil }
+        let trimmed = testURLText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     private var candidate: CustomProxyGroup {
@@ -137,6 +168,7 @@ struct CustomProxyGroupSheet: View {
             manualNodes: manualNodes,
             mode: mode,
             groupKind: resolvedGroupKind,
+            testURL: resolvedTestURL,
             parentGroup: parentGroup == Self.noParent ? nil : parentGroup,
             position: position
         )
@@ -152,6 +184,7 @@ struct CustomProxyGroupSheet: View {
             manualNodes: group.manualNodes,
             mode: group.mode,
             groupKind: group.groupKind,
+            testURL: group.testURL,
             parentGroup: group.parentGroup,
             position: group.position
         )
@@ -303,38 +336,113 @@ struct CustomProxyGroupSheet: View {
                 .fixedSize()
                 .accessibilityIdentifier("custom-group-kind-picker")
             }
+            if groupKindOption != .select {
+                Divider().padding(.leading, AetherVisual.s4)
+                OverrideFormRow(AppLocalization.string("Health-check URL")) {
+                    HStack(spacing: AetherVisual.s1) {
+                        TextField(AppLocalization.string("Default health-check URL"), text: $testURLText)
+                            .overrideInputField()
+                            .accessibilityLabel(AppLocalization.string("Health-check URL"))
+                            .accessibilityIdentifier("custom-group-test-url-field")
+                        Menu {
+                            Button(AppLocalization.string("Default")) {
+                                testURLText = ""
+                            }
+                            Divider()
+                            ForEach(Self.presetTestURLs, id: \.self) { preset in
+                                Button {
+                                    testURLText = preset
+                                } label: {
+                                    Text(verbatim: preset)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "chevron.down")
+                        }
+                        .fixedSize()
+                        .help(AppLocalization.string("Preset health-check URLs"))
+                        .accessibilityLabel(AppLocalization.string("Preset health-check URLs"))
+                    }
+                }
+            }
             if groupKindOption == .urlTest || groupKindOption == .fallback {
                 Divider().padding(.leading, AetherVisual.s4)
                 OverrideFormRow(AppLocalization.string("Probe interval")) {
-                    Picker(AppLocalization.string("Probe interval"), selection: $probeInterval) {
-                        Text(AppLocalization.string("120s")).tag(120)
-                        Text(AppLocalization.string("300s")).tag(300)
-                        Text(AppLocalization.string("600s")).tag(600)
-                        Text(AppLocalization.string("1800s")).tag(1_800)
-                        if !Self.presetIntervals.contains(probeInterval) {
-                            Text(AppLocalization.format("%llds", Int64(probeInterval))).tag(probeInterval)
+                    HStack(spacing: AetherVisual.s2) {
+                        TextField(AppLocalization.string("Seconds (30–86400)"), text: $probeIntervalText)
+                            .textFieldStyle(.roundedBorder)
+                            .monospacedDigit()
+                            .frame(maxWidth: 110)
+                            .onChange(of: probeIntervalText) { _, newValue in
+                                if let parsed = Int(newValue.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                                    probeInterval = min(max(parsed, 30), 86_400)
+                                }
+                            }
+                            .accessibilityLabel(AppLocalization.string("Probe interval"))
+                            .accessibilityIdentifier("custom-group-interval-field")
+                        Picker(
+                            AppLocalization.string("Probe interval"),
+                            selection: Binding(
+                                get: { Self.presetIntervals.contains(probeInterval) ? probeInterval : -1 },
+                                set: { selected in
+                                    guard selected > 0 else { return }
+                                    probeInterval = selected
+                                    probeIntervalText = String(selected)
+                                }
+                            )
+                        ) {
+                            Text(AppLocalization.string("120s")).tag(120)
+                            Text(AppLocalization.string("300s")).tag(300)
+                            Text(AppLocalization.string("600s")).tag(600)
+                            Text(AppLocalization.string("1800s")).tag(1_800)
+                            if !Self.presetIntervals.contains(probeInterval) {
+                                Text(AppLocalization.string("Custom")).tag(-1)
+                            }
                         }
+                        .labelsHidden()
+                        .fixedSize()
+                        .accessibilityIdentifier("custom-group-interval-picker")
                     }
-                    .labelsHidden()
-                    .fixedSize()
-                    .accessibilityIdentifier("custom-group-interval-picker")
                 }
             }
             if groupKindOption == .urlTest {
                 Divider().padding(.leading, AetherVisual.s4)
                 OverrideFormRow(AppLocalization.string("Tolerance")) {
-                    Picker(AppLocalization.string("Tolerance"), selection: $urlTestTolerance) {
-                        Text(AppLocalization.string("20 ms")).tag(20)
-                        Text(AppLocalization.string("50 ms")).tag(50)
-                        Text(AppLocalization.string("100 ms")).tag(100)
-                        Text(AppLocalization.string("150 ms")).tag(150)
-                        if !Self.presetTolerances.contains(urlTestTolerance) {
-                            Text(AppLocalization.format("%lld ms", Int64(urlTestTolerance))).tag(urlTestTolerance)
+                    HStack(spacing: AetherVisual.s2) {
+                        TextField(AppLocalization.string("ms (0–5000)"), text: $urlTestToleranceText)
+                            .textFieldStyle(.roundedBorder)
+                            .monospacedDigit()
+                            .frame(maxWidth: 110)
+                            .onChange(of: urlTestToleranceText) { _, newValue in
+                                if let parsed = Int(newValue.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                                    urlTestTolerance = min(max(parsed, 0), 5_000)
+                                }
+                            }
+                            .accessibilityLabel(AppLocalization.string("Tolerance"))
+                            .accessibilityIdentifier("custom-group-tolerance-field")
+                        Picker(
+                            AppLocalization.string("Tolerance"),
+                            selection: Binding(
+                                get: { Self.presetTolerances.contains(urlTestTolerance) ? urlTestTolerance : -1 },
+                                set: { selected in
+                                    guard selected >= 0 else { return }
+                                    urlTestTolerance = selected
+                                    urlTestToleranceText = String(selected)
+                                }
+                            )
+                        ) {
+                            Text(AppLocalization.string("20 ms")).tag(20)
+                            Text(AppLocalization.string("50 ms")).tag(50)
+                            Text(AppLocalization.string("100 ms")).tag(100)
+                            Text(AppLocalization.string("150 ms")).tag(150)
+                            if !Self.presetTolerances.contains(urlTestTolerance) {
+                                Text(AppLocalization.string("Custom")).tag(-1)
+                            }
                         }
+                        .labelsHidden()
+                        .fixedSize()
+                        .accessibilityIdentifier("custom-group-tolerance-picker")
                     }
-                    .labelsHidden()
-                    .fixedSize()
-                    .accessibilityIdentifier("custom-group-tolerance-picker")
                 }
             }
             if groupKindOption == .loadBalance {
@@ -710,6 +818,16 @@ struct RegionGroupsSheet: View {
                 .aetherPanel()
             }
 
+            if allRegionsAlreadyExist {
+                AetherInlineMessage(
+                    text: AppLocalization.string("All detected region groups already exist in this profile."),
+                    kind: .warning,
+                    systemImage: "info.circle.fill",
+                    isCompact: true
+                )
+                .accessibilityIdentifier("region-groups-all-exist-hint")
+            }
+
             if saveFailed {
                 AetherInlineMessage(text: resolvedSaveErrorMessage)
             }
@@ -724,13 +842,16 @@ struct RegionGroupsSheet: View {
                     create()
                 } label: {
                     AetherProgressButtonLabel(
-                        AppLocalization.format("Create %lld groups", Int64(selectedRegions.count)),
+                        selectedRegions.isEmpty
+                            ? AppLocalization.string("Create Groups")
+                            : AppLocalization.format("Create %lld groups", Int64(selectedRegions.count)),
                         isWorking: isSaving
                     )
                 }
                 .aetherButton(prominent: true)
                 .keyboardShortcut(.defaultAction)
                 .disabled(selectedRegions.isEmpty || isSaving)
+                .help(createDisabledReason ?? "")
                 .accessibilityIdentifier("region-groups-create")
             }
             .controlSize(.large)
@@ -757,6 +878,20 @@ struct RegionGroupsSheet: View {
 
     private var selectedRegions: [ProfileOverrideSuggestions.Region] {
         regions.filter { chosen.contains($0.code) && !takenNames.contains(Self.groupName(for: $0)) }
+    }
+
+    private var allRegionsAlreadyExist: Bool {
+        !regions.isEmpty && regions.allSatisfy { takenNames.contains(Self.groupName(for: $0)) }
+    }
+
+    private var createDisabledReason: String? {
+        if allRegionsAlreadyExist {
+            return AppLocalization.string("All detected region groups already exist in this profile.")
+        }
+        if selectedRegions.isEmpty {
+            return AppLocalization.string("Select at least one region to create.")
+        }
+        return nil
     }
 
     private func create() {
@@ -1251,54 +1386,27 @@ struct ChainedProxySheet: View {
     }
 
     private var chainDiagramCard: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: AetherVisual.s3) {
-                chainHopStep(
-                    symbol: "laptopcomputer",
-                    tint: .gray,
-                    label: AppLocalization.string("This Mac"),
-                    value: AppLocalization.string("Local apps")
-                )
-                chainDiagramArrow(systemImage: "arrow.right")
-                chainHopStep(
-                    symbol: "bolt.horizontal.fill",
-                    tint: AppSection.proxies.tileColor,
-                    label: AppLocalization.string("First hop (entry)"),
-                    value: dialerProxy.isEmpty ? "—" : dialerProxy
-                )
-                chainDiagramArrow(systemImage: "arrow.right")
-                chainHopStep(
-                    symbol: "globe",
-                    tint: AetherVisual.manualNodesTint,
-                    label: AppLocalization.string("Second hop (landing)"),
-                    value: secondHopSummary
-                )
-            }
-
-            VStack(alignment: .leading, spacing: AetherVisual.s2) {
-                chainHopStep(
-                    symbol: "laptopcomputer",
-                    tint: .gray,
-                    label: AppLocalization.string("This Mac"),
-                    value: AppLocalization.string("Local apps")
-                )
-                chainDiagramArrow(systemImage: "arrow.down")
-                    .padding(.leading, AetherVisual.s3)
-                chainHopStep(
-                    symbol: "bolt.horizontal.fill",
-                    tint: AppSection.proxies.tileColor,
-                    label: AppLocalization.string("First hop (entry)"),
-                    value: dialerProxy.isEmpty ? "—" : dialerProxy
-                )
-                chainDiagramArrow(systemImage: "arrow.down")
-                    .padding(.leading, AetherVisual.s3)
-                chainHopStep(
-                    symbol: "globe",
-                    tint: AetherVisual.manualNodesTint,
-                    label: AppLocalization.string("Second hop (landing)"),
-                    value: secondHopSummary
-                )
-            }
+        HStack(alignment: .center, spacing: AetherVisual.s2) {
+            chainHopStep(
+                symbol: "laptopcomputer",
+                tint: .gray,
+                label: AppLocalization.string("This Mac"),
+                value: AppLocalization.string("Local apps")
+            )
+            chainDiagramArrow(systemImage: "arrow.right")
+            chainHopStep(
+                symbol: "bolt.horizontal.fill",
+                tint: AppSection.proxies.tileColor,
+                label: AppLocalization.string("First hop (entry)"),
+                value: dialerProxy.isEmpty ? "—" : dialerProxy
+            )
+            chainDiagramArrow(systemImage: "arrow.right")
+            chainHopStep(
+                symbol: "globe",
+                tint: AetherVisual.manualNodesTint,
+                label: AppLocalization.string("Second hop (landing)"),
+                value: secondHopSummary
+            )
         }
         .padding(AetherVisual.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2179,6 +2287,8 @@ extension ProfileOverrideError {
             AppLocalization.format("Another custom group is already named %@.", name)
         case .groupHasNoSource:
             AppLocalization.string("Choose regions, keywords or nodes for the group.")
+        case .invalidTestURL:
+            AppLocalization.string("Enter a valid http:// or https:// health-check URL.")
         case .tooManyChainedProxies:
             AppLocalization.format(
                 "A profile can have at most %lld chained proxies.",

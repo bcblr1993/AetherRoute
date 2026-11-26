@@ -236,12 +236,14 @@ public struct CustomProxyGroup: Codable, Equatable, Sendable, Identifiable {
     public var mode: ProxySelectionMode
     /// Engine-native Clash proxy group type and strategy parameters.
     public var groupKind: CustomProxyGroupKind
+    /// Optional custom health-check URL for url-test / fallback / load-balance / smart.
+    public var testURL: String?
     /// An existing group that lists this one, so it can be chosen there.
     public var parentGroup: String?
     public var position: Position
 
     enum CodingKeys: String, CodingKey {
-        case id, name, regions, includeKeywords, excludeKeywords, manualNodes, mode, groupKind, parentGroup, position
+        case id, name, regions, includeKeywords, excludeKeywords, manualNodes, mode, groupKind, testURL, parentGroup, position
     }
 
     public init(
@@ -253,6 +255,7 @@ public struct CustomProxyGroup: Codable, Equatable, Sendable, Identifiable {
         manualNodes: [String] = [],
         mode: ProxySelectionMode = .fastest,
         groupKind: CustomProxyGroupKind = .select,
+        testURL: String? = nil,
         parentGroup: String? = nil,
         position: Position = .top
     ) {
@@ -264,6 +267,7 @@ public struct CustomProxyGroup: Codable, Equatable, Sendable, Identifiable {
         self.manualNodes = manualNodes
         self.mode = mode
         self.groupKind = groupKind
+        self.testURL = testURL
         self.parentGroup = parentGroup
         self.position = position
     }
@@ -278,6 +282,7 @@ public struct CustomProxyGroup: Codable, Equatable, Sendable, Identifiable {
         self.manualNodes = try container.decodeIfPresent([String].self, forKey: .manualNodes) ?? []
         self.mode = try container.decodeIfPresent(ProxySelectionMode.self, forKey: .mode) ?? .fastest
         self.groupKind = try container.decodeIfPresent(CustomProxyGroupKind.self, forKey: .groupKind) ?? .select
+        self.testURL = try container.decodeIfPresent(String.self, forKey: .testURL)
         self.parentGroup = try container.decodeIfPresent(String.self, forKey: .parentGroup)
         self.position = try container.decodeIfPresent(Position.self, forKey: .position) ?? .top
     }
@@ -316,6 +321,22 @@ public struct CustomProxyGroup: Codable, Equatable, Sendable, Identifiable {
         copy.manualNodes = manual
         guard copy.hasSource else { throw ProfileOverrideError.groupHasNoSource }
         copy.groupKind = copy.groupKind.normalized()
+        if let rawURL = testURL?.trimmingCharacters(in: .whitespacesAndNewlines), !rawURL.isEmpty {
+            guard rawURL.count <= 512,
+                  !rawURL.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }),
+                  !rawURL.contains(where: { "\"'\\".contains($0) || $0.isWhitespace }),
+                  let parsed = URL(string: rawURL),
+                  let scheme = parsed.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https",
+                  let host = parsed.host,
+                  !host.isEmpty
+            else {
+                throw ProfileOverrideError.invalidTestURL
+            }
+            copy.testURL = rawURL
+        } else {
+            copy.testURL = nil
+        }
         copy.parentGroup = parentGroup?.trimmingCharacters(in: .whitespacesAndNewlines)
         if copy.parentGroup?.isEmpty == true { copy.parentGroup = nil }
         return copy
@@ -523,6 +544,7 @@ public enum ProfileOverrideError: LocalizedError, Equatable, Sendable {
     case duplicateGroupName(String)
     case duplicateCustomHost(String)
     case groupHasNoSource
+    case invalidTestURL
 
     public var errorDescription: String? {
         switch self {
@@ -554,6 +576,8 @@ public enum ProfileOverrideError: LocalizedError, Equatable, Sendable {
             "Two custom host mappings use \(domain)."
         case .groupHasNoSource:
             "Choose regions, keywords or nodes for the group."
+        case .invalidTestURL:
+            "Enter a valid http:// or https:// health-check URL."
         }
     }
 }
