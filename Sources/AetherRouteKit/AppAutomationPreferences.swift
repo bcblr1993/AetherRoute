@@ -140,7 +140,13 @@ public enum AppAutomationPreferencesError: Error, LocalizedError, Equatable, Sen
 public enum NetworkTriggerKind: String, CaseIterable, Codable, Equatable, Sendable {
     case wifiSSID
     case gatewayAddress
+    case gatewaySubnetCIDR
     case ethernet
+}
+
+public enum NetworkRuleMoveDirection: Sendable {
+    case up
+    case down
 }
 
 public enum NetworkEngineMode: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
@@ -200,6 +206,11 @@ public struct NetworkAutomationRule: Codable, Equatable, Sendable, Identifiable 
                 throw AppAutomationPreferencesError.invalidNetworkRule
             }
             copy.matchValue = trimmed
+        case .gatewaySubnetCIDR:
+            guard Self.isValidCIDR(trimmed) else {
+                throw AppAutomationPreferencesError.invalidNetworkRule
+            }
+            copy.matchValue = trimmed
         case .ethernet:
             copy.matchValue = ""
         }
@@ -217,22 +228,107 @@ public struct NetworkAutomationRule: Codable, Equatable, Sendable, Identifiable 
             guard let gw = environment.gatewayAddress?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !gw.isEmpty else { return false }
             return gw.caseInsensitiveCompare(matchValue.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+        case .gatewaySubnetCIDR:
+            let cidr = matchValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let gw = environment.gatewayAddress?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !gw.isEmpty,
+               Self.matchesCIDR(ip: gw, cidr: cidr) {
+                return true
+            }
+            return environment.interfaceAddresses.contains { address in
+                Self.matchesCIDR(ip: address, cidr: cidr)
+            }
         case .ethernet:
             return environment.isEthernet
         }
     }
 
+    private struct ParsedCIDR {
+        let family: Int32
+        let bytes: [UInt8]
+        let prefixLength: Int
+    }
+
+    public static func isValidCIDR(_ value: String) -> Bool {
+        parsedCIDR(value) != nil
+    }
+
+    public static func matchesCIDR(ip: String, cidr: String) -> Bool {
+        guard let parsed = parsedCIDR(cidr) else { return false }
+        let trimmedIP = ip.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let ipBytes = parseIPBytes(trimmedIP, family: parsed.family) else {
+            return false
+        }
+        return bytesMatch(ipBytes, parsed.bytes, prefixLength: parsed.prefixLength)
+    }
+
+    private static func parsedCIDR(_ value: String) -> ParsedCIDR? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= maximumValueLength else { return nil }
+        let parts = trimmed.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return nil }
+        let addressPart = String(parts[0])
+        let prefixPart = String(parts[1])
+        guard !addressPart.isEmpty,
+              !addressPart.contains("%"),
+              !prefixPart.isEmpty,
+              prefixPart.allSatisfy({ $0 >= "0" && $0 <= "9" }),
+              let prefixLength = Int(prefixPart) else {
+            return nil
+        }
+
+        if let ipv4Bytes = parseIPBytes(addressPart, family: AF_INET) {
+            guard (0...32).contains(prefixLength) else { return nil }
+            return ParsedCIDR(family: AF_INET, bytes: ipv4Bytes, prefixLength: prefixLength)
+        }
+        if let ipv6Bytes = parseIPBytes(addressPart, family: AF_INET6) {
+            guard (0...128).contains(prefixLength) else { return nil }
+            return ParsedCIDR(family: AF_INET6, bytes: ipv6Bytes, prefixLength: prefixLength)
+        }
+        return nil
+    }
+
+    private static func parseIPBytes(_ value: String, family: Int32) -> [UInt8]? {
+        guard !value.isEmpty else { return nil }
+        switch family {
+        case AF_INET:
+            var addr = in_addr()
+            guard value.withCString({ inet_pton(AF_INET, $0, &addr) }) == 1 else {
+                return nil
+            }
+            return withUnsafeBytes(of: &addr) { Array($0) }
+        case AF_INET6:
+            var addr = in6_addr()
+            guard value.withCString({ inet_pton(AF_INET6, $0, &addr) }) == 1 else {
+                return nil
+            }
+            return withUnsafeBytes(of: &addr) { Array($0) }
+        default:
+            return nil
+        }
+    }
+
+    private static func bytesMatch(_ lhs: [UInt8], _ rhs: [UInt8], prefixLength: Int) -> Bool {
+        guard lhs.count == rhs.count, prefixLength >= 0, prefixLength <= lhs.count * 8 else {
+            return false
+        }
+        let fullBytes = prefixLength / 8
+        for index in 0..<fullBytes where lhs[index] != rhs[index] {
+            return false
+        }
+        let remainingBits = prefixLength % 8
+        if remainingBits > 0 {
+            let mask = UInt8(0xFF) &<< (8 - remainingBits)
+            if (lhs[fullBytes] & mask) != (rhs[fullBytes] & mask) {
+                return false
+            }
+        }
+        return true
+    }
+
     static func isValidIPAddress(_ value: String) -> Bool {
-        guard !value.isEmpty else { return false }
-        var ipv4 = in_addr()
-        if value.withCString({ inet_pton(AF_INET, $0, &ipv4) }) == 1 {
-            return true
-        }
-        var ipv6 = in6_addr()
-        if value.withCString({ inet_pton(AF_INET6, $0, &ipv6) }) == 1 {
-            return true
-        }
-        return false
+        parseIPBytes(value, family: AF_INET) != nil
+            || parseIPBytes(value, family: AF_INET6) != nil
     }
 }
 
@@ -269,6 +365,46 @@ public struct NetworkAutomationPreferences: Codable, Equatable, Sendable {
     public func matchedAction(for environment: NetworkEnvironmentSnapshot) -> NetworkAutomationAction? {
         guard isEnabled else { return nil }
         return rules.first(where: { $0.matches(environment) })?.action
+    }
+
+    public mutating func moveRule(from sourceIndex: Int, to destinationIndex: Int) {
+        guard rules.indices.contains(sourceIndex),
+              rules.indices.contains(destinationIndex),
+              sourceIndex != destinationIndex else {
+            return
+        }
+        let rule = rules.remove(at: sourceIndex)
+        rules.insert(rule, at: destinationIndex)
+    }
+
+    public mutating func moveRule(id: UUID, direction: NetworkRuleMoveDirection) {
+        let offset = switch direction {
+        case .up: -1
+        case .down: 1
+        }
+        moveRule(id: id, offset: offset)
+    }
+
+    public mutating func moveRule(id: UUID, offset: Int) {
+        guard offset != 0,
+              let sourceIndex = rules.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        let destinationIndex = min(max(sourceIndex + offset, 0), rules.count - 1)
+        moveRule(from: sourceIndex, to: destinationIndex)
+    }
+
+    public mutating func moveRules(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let validOffsets = source.filter { rules.indices.contains($0) }.sorted()
+        guard !validOffsets.isEmpty else { return }
+        let clampedDestination = min(max(destination, 0), rules.count)
+        let movedItems = validOffsets.map { rules[$0] }
+        let removedBeforeDestination = validOffsets.filter { $0 < clampedDestination }.count
+        for index in validOffsets.reversed() {
+            rules.remove(at: index)
+        }
+        let insertIndex = clampedDestination - removedBeforeDestination
+        rules.insert(contentsOf: movedItems, at: insertIndex)
     }
 }
 

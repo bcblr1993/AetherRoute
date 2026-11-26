@@ -4058,6 +4058,8 @@ private struct NetworkAutomationRulesEditor: View {
             AppLocalization.string("Wired Ethernet")
         case .gatewayAddress:
             "\(AppLocalization.string("Gateway")) \(rule.matchValue)"
+        case .gatewaySubnetCIDR:
+            "\(AppLocalization.string("Gateway")) \(rule.matchValue)"
         case .wifiSSID:
             "Wi-Fi \(rule.matchValue)"
         }

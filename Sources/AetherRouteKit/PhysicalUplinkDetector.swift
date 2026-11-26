@@ -23,17 +23,52 @@ public struct NetworkEnvironmentSnapshot: Equatable, Sendable {
     public let isEthernet: Bool
     public let wifiSSID: String?
     public let gatewayAddress: String?
+    public let interfaceAddresses: [String]
 
     public init(
         interfaceName: String = "",
         isEthernet: Bool = false,
         wifiSSID: String? = nil,
-        gatewayAddress: String? = nil
+        gatewayAddress: String? = nil,
+        interfaceAddresses: [String] = []
     ) {
         self.interfaceName = interfaceName
         self.isEthernet = isEthernet
         self.wifiSSID = wifiSSID
         self.gatewayAddress = gatewayAddress
+        self.interfaceAddresses = interfaceAddresses
+    }
+
+    public var suggestedIPv4SubnetCIDR: String? {
+        if let cidr = Self.ipv4Slash24CIDR(from: gatewayAddress) {
+            return cidr
+        }
+        for address in interfaceAddresses {
+            if let cidr = Self.ipv4Slash24CIDR(from: address) {
+                return cidr
+            }
+        }
+        return nil
+    }
+
+    private static func ipv4Slash24CIDR(from candidate: String?) -> String? {
+        guard let raw = candidate?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return nil }
+        var addr = in_addr()
+        guard raw.withCString({ inet_pton(AF_INET, $0, &addr) }) == 1 else {
+            return nil
+        }
+        var masked = in_addr(s_addr: addr.s_addr & UInt32(0xFFFF_FF00).bigEndian)
+        var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+        guard inet_ntop(AF_INET, &masked, &buffer, socklen_t(INET_ADDRSTRLEN)) != nil else {
+            return nil
+        }
+        let networkString = buffer.withUnsafeBufferPointer { ptr -> String in
+            guard let base = ptr.baseAddress else { return "" }
+            return String(cString: base)
+        }
+        guard !networkString.isEmpty else { return nil }
+        return "\(networkString)/24"
     }
 }
 
@@ -220,12 +255,14 @@ public enum PhysicalUplinkDetector {
               let uplink = currentPhysicalUplink(store: store) else { return nil }
         let isWifi = isWiFiInterface(uplink.name)
         let gateway = routerAddress(store: store, interfaceName: uplink.name)
+        let addresses = physicalAddresses(store: store, interfaceName: uplink.name)
         let ssid = isWifi ? wifiSSIDProvider() : nil
         return NetworkEnvironmentSnapshot(
             interfaceName: uplink.name,
             isEthernet: !isWifi && uplink.name.hasPrefix("en"),
             wifiSSID: ssid,
-            gatewayAddress: gateway
+            gatewayAddress: gateway,
+            interfaceAddresses: addresses
         )
     }
 

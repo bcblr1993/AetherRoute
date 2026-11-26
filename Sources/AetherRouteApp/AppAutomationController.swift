@@ -2,7 +2,9 @@ import AppKit
 import AetherRouteKit
 import Carbon.HIToolbox
 import Combine
+import CoreWLAN
 import Foundation
+import Network
 import UserNotifications
 
 enum NotificationPermissionState: Equatable {
@@ -63,7 +65,8 @@ final class AppAutomationController: ObservableObject {
     private var proxySwitchObservation: AnyCancellable?
     nonisolated(unsafe) private var appBecomeActiveObserver: (any NSObjectProtocol)?
     private var licenseRefreshTask: Task<Void, Never>?
-    private var networkEnvironmentTask: Task<Void, Never>?
+    private var pathMonitorBox: NetworkPathMonitorBox?
+    private var pathDebounceTask: Task<Void, Never>?
     private(set) var lastEvaluatedEnvironment: NetworkEnvironmentSnapshot?
     private var previousTunnelState: TunnelManager.State
 
@@ -186,7 +189,8 @@ final class AppAutomationController: ObservableObject {
             NotificationCenter.default.removeObserver(appBecomeActiveObserver)
         }
         licenseRefreshTask?.cancel()
-        networkEnvironmentTask?.cancel()
+        pathMonitorBox?.cancel()
+        pathDebounceTask?.cancel()
     }
 
     func setGlobalShortcutsEnabled(_ isEnabled: Bool) {
@@ -206,7 +210,9 @@ final class AppAutomationController: ObservableObject {
 
     func refreshCurrentNetworkEnvironment() {
         guard !isUIReviewMode else { return }
-        currentNetworkEnvironment = PhysicalUplinkDetector.currentNetworkEnvironment()
+        currentNetworkEnvironment = PhysicalUplinkDetector.currentNetworkEnvironment(
+            wifiSSIDProvider: { CWWiFiClient.shared().interface()?.ssid() }
+        )
     }
 
     func setNetworkAutomationEnabled(_ isEnabled: Bool) {
@@ -243,6 +249,20 @@ final class AppAutomationController: ObservableObject {
         guard let index = updated.rules.firstIndex(where: { $0.id == id }) else { return }
         updated.rules[index].isEnabled = isEnabled
         persistAndApplyNetworkAutomation(updated, evaluateImmediately: isEnabled)
+    }
+
+    func moveNetworkRule(id: UUID, offset: Int) {
+        var updated = networkAutomationPreferences
+        updated.moveRule(id: id, offset: offset)
+        guard updated.rules != networkAutomationPreferences.rules else { return }
+        persistAndApplyNetworkAutomation(updated, evaluateImmediately: updated.isEnabled)
+    }
+
+    func moveNetworkRule(fromOffsets source: IndexSet, toOffset destination: Int) {
+        var updated = networkAutomationPreferences
+        updated.moveRules(fromOffsets: source, toOffset: destination)
+        guard updated.rules != networkAutomationPreferences.rules else { return }
+        persistAndApplyNetworkAutomation(updated, evaluateImmediately: updated.isEnabled)
     }
 
     @discardableResult
@@ -283,21 +303,33 @@ final class AppAutomationController: ObservableObject {
     }
 
     private func updateNetworkEnvironmentMonitoring() {
-        networkEnvironmentTask?.cancel()
-        networkEnvironmentTask = nil
+        pathMonitorBox?.cancel()
+        pathMonitorBox = nil
+        pathDebounceTask?.cancel()
+        pathDebounceTask = nil
         guard !isUIReviewMode, networkAutomationPreferences.isEnabled else { return }
-        networkEnvironmentTask = Task { [weak self] in
-            guard let self else { return }
-            self.evaluateNetworkAutomationIfNeeded(force: false)
-            while !Task.isCancelled {
-                do {
-                    try await Task.sleep(for: .seconds(10))
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled else { return }
-                self.evaluateNetworkAutomationIfNeeded(force: false)
+
+        evaluateNetworkAutomationIfNeeded(force: false)
+        let monitorBox = NetworkPathMonitorBox()
+        pathMonitorBox = monitorBox
+        monitorBox.start { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.scheduleDebouncedNetworkAutomationEvaluation()
             }
+        }
+    }
+
+    private func scheduleDebouncedNetworkAutomationEvaluation() {
+        pathDebounceTask?.cancel()
+        guard !isUIReviewMode, networkAutomationPreferences.isEnabled else { return }
+        pathDebounceTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.evaluateNetworkAutomationIfNeeded(force: false)
         }
     }
 
@@ -306,7 +338,9 @@ final class AppAutomationController: ObservableObject {
         environmentOverride: NetworkEnvironmentSnapshot? = nil
     ) {
         guard !isUIReviewMode || environmentOverride != nil else { return }
-        let snapshot = environmentOverride ?? PhysicalUplinkDetector.currentNetworkEnvironment()
+        let snapshot = environmentOverride ?? PhysicalUplinkDetector.currentNetworkEnvironment(
+            wifiSSIDProvider: { CWWiFiClient.shared().interface()?.ssid() }
+        )
         currentNetworkEnvironment = snapshot
         guard networkAutomationPreferences.isEnabled, let snapshot else { return }
         if !force, lastEvaluatedEnvironment == snapshot {
@@ -697,6 +731,35 @@ final class AppAutomationController: ObservableObject {
             trigger: nil
         )
         notificationCenter?.add(request)
+    }
+}
+
+private final class NetworkPathMonitorBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private let queue = DispatchQueue(label: "com.aetherroute.automation.path-monitor", qos: .utility)
+    private var monitor: NWPathMonitor?
+
+    func start(onPathChange: @escaping @Sendable () -> Void) {
+        let newMonitor = NWPathMonitor()
+        newMonitor.pathUpdateHandler = { _ in
+            onPathChange()
+        }
+        lock.lock()
+        let previous = monitor
+        monitor = newMonitor
+        lock.unlock()
+        previous?.pathUpdateHandler = nil
+        previous?.cancel()
+        newMonitor.start(queue: queue)
+    }
+
+    func cancel() {
+        lock.lock()
+        let active = monitor
+        monitor = nil
+        lock.unlock()
+        active?.pathUpdateHandler = nil
+        active?.cancel()
     }
 }
 
