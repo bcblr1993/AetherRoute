@@ -15,6 +15,8 @@ private enum ProxiesOverrideSheet: Identifiable {
     case hiddenNodes
     case editCustomGroup(CustomProxyGroup)
     case editChainedProxy(ChainedProxyOverride)
+    case qrShare(title: String, payload: String, subtitle: String?)
+    case batchCreateGroup(members: [String], defaultParent: String?)
 
     var id: String {
         switch self {
@@ -24,12 +26,15 @@ private enum ProxiesOverrideSheet: Identifiable {
         case .hiddenNodes: "hidden-nodes"
         case let .editCustomGroup(group): "edit-custom-group-\(group.id)"
         case let .editChainedProxy(chain): "edit-chained-proxy-\(chain.id)"
+        case let .qrShare(title, payload, _): "qr-share-\(title)-\(payload.hashValue)"
+        case .batchCreateGroup: "batch-create-group"
         }
     }
 }
 
 struct ProxiesView: View {
     @EnvironmentObject private var tunnel: TunnelManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// By name rather than summary id: the synthetic GLOBAL group shown in
     /// global mode is not part of the profile summary.
     @State private var selectedGroupName: String?
@@ -40,9 +45,13 @@ struct ProxiesView: View {
     @State private var searchText = ""
     @State private var hidesTimedOutNodes = false
     @State private var filtersAIAvailableOnly = false
+    @State private var isBatchSelectionMode = false
+    @State private var selectedNodeNames: Set<String> = []
     @State private var pageWidth: CGFloat? = nil
     @State private var cachedSummary: ProfileConfigurationSummary? = nil
     @State private var cachedInventory: ProxyInventoryIndex = .empty
+    @State private var cachedShareKey: ProxyShareCacheKey? = nil
+    @State private var cachedSharePayloads: [String: ProxySharePayload] = [:]
     @AppStorage("aetherroute.proxies.gridLayout") private var usesGridLayout = false
     @AppStorage("aetherroute.proxies.showsSubscriptionNotices") private var showsSubscriptionNotices = false
 
@@ -51,6 +60,24 @@ struct ProxiesView: View {
             if tunnel.activeProfile != nil,
                let summary = tunnel.activeProfileSummary {
                 content(summary: summary)
+            } else if tunnel.activeProfile != nil {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
+                        AetherPageHeader(.proxies)
+                        VStack(spacing: AetherVisual.s3) {
+                            ProgressView()
+                                .controlSize(.regular)
+                            Text(AppLocalization.string("Loading profile…"))
+                                .font(.callout)
+                                .foregroundStyle(AetherVisual.secondaryText)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: AetherVisual.emptyStateMinHeight)
+                        .aetherPanel()
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("proxies-loading-profile")
+                    }
+                    .aetherPageContent(.wide)
+                }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
@@ -86,9 +113,13 @@ struct ProxiesView: View {
             searchText = ""
             filtersAIAvailableOnly = false
             hidesTimedOutNodes = false
+            isBatchSelectionMode = false
+            selectedNodeNames.removeAll()
             sort = .default
             cachedSummary = nil
             cachedInventory = .empty
+            cachedShareKey = nil
+            cachedSharePayloads = [:]
         }
         .onChange(of: tunnel.effectiveRoutingMode) { _, mode in
             if mode == .global, let global = tunnel.globalProxyGroup {
@@ -117,6 +148,19 @@ struct ProxiesView: View {
                 }
             case let .editChainedProxy(chain):
                 ChainedProxySheet(initial: chain)
+            case let .qrShare(title, payload, subtitle):
+                QRCodeShareSheet(title: title, payload: payload, subtitle: subtitle)
+            case let .batchCreateGroup(members, defaultParent):
+                BatchCreateCustomGroupSheet(
+                    members: members,
+                    defaultParent: defaultParent
+                ) { savedName in
+                    isBatchSelectionMode = false
+                    selectedNodeNames.removeAll()
+                    if let savedName {
+                        selectedGroupName = savedName
+                    }
+                }
             }
         }
 #if DEBUG
@@ -150,7 +194,7 @@ struct ProxiesView: View {
                 let wasWide = existing >= Self.wideGroupLayoutWidth
                 let isWide = newWidth >= Self.wideGroupLayoutWidth
                 if isWide != wasWide {
-                    withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
+                    withAnimation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion)) {
                         pageWidth = newWidth
                     }
                 } else if abs(existing - newWidth) >= 2 {
@@ -160,9 +204,15 @@ struct ProxiesView: View {
                 pageWidth = newWidth
             }
         }
-        .onAppear { refreshInventoryIfNeeded(for: summary) }
+        .onAppear {
+            refreshInventoryIfNeeded(for: summary)
+            refreshSharePayloadsIfNeeded()
+        }
         .onChange(of: summary) { _, updated in
             refreshInventoryIfNeeded(for: updated)
+        }
+        .onChange(of: shareCacheKey) { _, _ in
+            refreshSharePayloadsIfNeeded()
         }
     }
 
@@ -170,6 +220,31 @@ struct ProxiesView: View {
         guard cachedSummary != summary else { return }
         cachedSummary = summary
         cachedInventory = ProxyInventoryIndex.build(from: summary)
+    }
+
+    private var shareCacheKey: ProxyShareCacheKey? {
+        guard let profile = tunnel.activeProfile else { return nil }
+        return ProxyShareCacheKey(
+            profileID: tunnel.activeProfileID,
+            yaml: profile.yaml,
+            nativeNodes: profile.nativeNodes,
+            chainedProxies: tunnel.activeProfileOverrides.chainedProxies
+        )
+    }
+
+    private func refreshSharePayloadsIfNeeded() {
+        let key = shareCacheKey
+        guard key != cachedShareKey else { return }
+        cachedShareKey = key
+        guard let key else {
+            cachedSharePayloads = [:]
+            return
+        }
+        cachedSharePayloads = ProxySharePayloadIndex.build(
+            yaml: key.yaml,
+            nativeNodes: key.nativeNodes,
+            chainedProxies: key.chainedProxies
+        )
     }
 
     private func groupsAndCard(
@@ -446,17 +521,29 @@ struct ProxiesView: View {
                 tunnel: tunnel,
                 inputs: inputs,
                 canEditOverrides: canEditOverrides,
+                sharePayloads: cachedSharePayloads,
                 sort: $sort,
                 searchText: $searchText,
                 hidesTimedOutNodes: $hidesTimedOutNodes,
                 filtersAIAvailableOnly: $filtersAIAvailableOnly,
                 usesGridLayout: $usesGridLayout,
+                isBatchSelectionMode: $isBatchSelectionMode,
+                selectedNodeNames: $selectedNodeNames,
                 showsSubscriptionNotices: showsSubscriptionNotices,
                 onEditCustomGroup: { customGroup in
                     activeOverrideSheet = .editCustomGroup(customGroup)
                 },
                 onEditChainedProxy: { chainedOverride in
                     activeOverrideSheet = .editChainedProxy(chainedOverride)
+                },
+                onShowQRCode: { title, payload, subtitle in
+                    activeOverrideSheet = .qrShare(title: title, payload: payload, subtitle: subtitle)
+                },
+                onCreateGroupFromSelection: { members in
+                    activeOverrideSheet = .batchCreateGroup(
+                        members: members,
+                        defaultParent: catchAllGroup(in: summary)
+                    )
                 }
             )
         }
@@ -508,18 +595,53 @@ struct ProxiesView: View {
         summary: ProfileConfigurationSummary,
         fillsWidth: Bool
     ) -> some View {
-        ProxyGroupTabButton(
+        let inventory = (cachedSummary == summary)
+            ? cachedInventory
+            : ProxyInventoryIndex.build(from: summary)
+        return ProxyGroupTabButton(
             group: group,
             title: proxyGroupDisplayName(group.name),
             isSelected: currentGroup(from: groups, summary: summary)?.name == group.name,
             currentMember: currentMemberDescription(for: group),
+            memberCount: visibleMemberCount(for: group),
+            activeLeafMember: activeLatencyMember(for: group, inventory: inventory),
+            latencyStore: tunnel.latencyStore,
             fillsWidth: fillsWidth,
             onSelect: {
-                withAnimation(AetherVisual.animation(AetherVisual.gentleSpring)) {
+                withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
                     selectedGroupName = group.name
                 }
             }
         )
+    }
+
+    private func visibleMemberCount(for group: ProxyGroupConfigurationSummary) -> Int {
+        let all = ProxyPageNodeOrder.uniqueMembersPreservingOrder(
+            tunnel.proxySelections[group.name]?.members ?? group.members
+        )
+        if showsSubscriptionNotices {
+            return all.count
+        }
+        return all.filter { !InitialProxySelectionPolicy.isSubscriptionMetadata($0) }.count
+    }
+
+    private func activeLatencyMember(
+        for group: ProxyGroupConfigurationSummary,
+        inventory: ProxyInventoryIndex
+    ) -> String? {
+        let candidate: String? = if group.strategy.lowercased() == "select" {
+            tunnel.proxySelections[group.name]?.selectedMember
+        } else {
+            tunnel.automaticGroupLeaves[group.name]
+                ?? tunnel.proxySelections[group.name]?.selectedMember
+        }
+        guard let candidate else { return nil }
+        let outlets: Set<String> = ["DIRECT", "REJECT", "REJECT-DROP"]
+        if outlets.contains(candidate.uppercased())
+            || outlets.contains(inventory.protocols[candidate]?.uppercased() ?? "") {
+            return nil
+        }
+        return candidate
     }
 
     /// The node a group uses now. A url-test, fallback or load-balance group
@@ -737,12 +859,16 @@ private struct ProxySubscriptionNoticeBar: View {
 
 // MARK: - Group button
 
-/// A group as a row: its tile, its name, and "strategy · current node".
+/// A group as a row: its tile, its name, "strategy · current node", node count, and active leaf latency.
 private struct ProxyGroupTabButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let group: ProxyGroupConfigurationSummary
     let title: String
     let isSelected: Bool
     let currentMember: String?
+    let memberCount: Int
+    let activeLeafMember: String?
+    let latencyStore: ProxyLatencyStore
     /// In the group column each button spans the column; in the top bar it
     /// keeps its natural width.
     var fillsWidth = false
@@ -765,7 +891,17 @@ private struct ProxyGroupTabButton: View {
                         .truncationMode(.middle)
                 }
                 if fillsWidth {
-                    Spacer(minLength: 0)
+                    Spacer(minLength: AetherVisual.s1)
+                }
+                HStack(spacing: AetherVisual.s1) {
+                    if let activeLeafMember {
+                        ProxyGroupTabLatencyLeaf(
+                            groupName: group.name,
+                            member: activeLeafMember,
+                            latencyStore: latencyStore
+                        )
+                    }
+                    AetherCountBadge(count: memberCount)
                 }
             }
             .padding(.horizontal, AetherVisual.sRow)
@@ -782,11 +918,11 @@ private struct ProxyGroupTabButton: View {
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .accessibilityIdentifier("proxy-group-\(group.name)")
         .onHover { hovering in
-            withAnimation(AetherVisual.animation(AetherVisual.quickFade)) {
+            withAnimation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion)) {
                 isHovered = hovering
             }
         }
-        .animation(AetherVisual.animation(AetherVisual.gentleSpring), value: isSelected)
+        .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: isSelected)
     }
 
     /// "Manual select · Singapore Edge"; a group with no node yet says what
@@ -802,6 +938,24 @@ private struct ProxyGroupTabButton: View {
         case "load-balance": AppLocalization.string("Spreads traffic across nodes")
         case "smart": AppLocalization.string("Picks a working node by quality")
         default: strategy
+        }
+    }
+}
+
+private struct ProxyGroupTabLatencyLeaf: View {
+    let groupName: String
+    let member: String
+    @ObservedObject var latencyStore: ProxyLatencyStore
+
+    var body: some View {
+        let status = ProxyLatencyStatus.status(
+            member: member,
+            state: latencyStore.proxyLatencies[groupName],
+            isTesting: false
+        )
+        if status.isMeasured || status == .timedOut {
+            ProxyLatencyPill(status: status)
+                .accessibilityIdentifier("proxy-group-tab-latency-\(groupName)")
         }
     }
 }
@@ -1142,43 +1296,63 @@ private struct ActiveProxyGroupView: View {
     /// the switch is applied.
     @State private var pendingSelections: [String: String] = [:]
     @State private var activeLatencyTask: Task<Void, Never>?
+    @State private var activeBatchLatencyTask: Task<Void, Never>?
+    @State private var isBatchTestingLatency = false
+    @State private var isApplyingBatchOverride = false
+    @State private var overrideActionError: String?
+    @State private var batchCopiedCount: Int?
     @StateObject private var listModel: ActiveProxyGroupListModel
     let tunnel: TunnelManager
     let inputs: ActiveProxyGroupInputs
     let canEditOverrides: Bool
+    let sharePayloads: [String: ProxySharePayload]
     @Binding var sort: ProxyNodeSort
     @Binding var searchText: String
     @Binding var hidesTimedOutNodes: Bool
     @Binding var filtersAIAvailableOnly: Bool
     @Binding var usesGridLayout: Bool
+    @Binding var isBatchSelectionMode: Bool
+    @Binding var selectedNodeNames: Set<String>
     var showsSubscriptionNotices = false
     let onEditCustomGroup: (CustomProxyGroup) -> Void
     let onEditChainedProxy: (ChainedProxyOverride) -> Void
+    let onShowQRCode: (_ title: String, _ payload: String, _ subtitle: String?) -> Void
+    let onCreateGroupFromSelection: ([String]) -> Void
 
     init(
         tunnel: TunnelManager,
         inputs: ActiveProxyGroupInputs,
         canEditOverrides: Bool,
+        sharePayloads: [String: ProxySharePayload],
         sort: Binding<ProxyNodeSort>,
         searchText: Binding<String>,
         hidesTimedOutNodes: Binding<Bool>,
         filtersAIAvailableOnly: Binding<Bool>,
         usesGridLayout: Binding<Bool>,
+        isBatchSelectionMode: Binding<Bool>,
+        selectedNodeNames: Binding<Set<String>>,
         showsSubscriptionNotices: Bool = false,
         onEditCustomGroup: @escaping (CustomProxyGroup) -> Void,
-        onEditChainedProxy: @escaping (ChainedProxyOverride) -> Void
+        onEditChainedProxy: @escaping (ChainedProxyOverride) -> Void,
+        onShowQRCode: @escaping (_ title: String, _ payload: String, _ subtitle: String?) -> Void,
+        onCreateGroupFromSelection: @escaping ([String]) -> Void
     ) {
         self.tunnel = tunnel
         self.inputs = inputs
         self.canEditOverrides = canEditOverrides
+        self.sharePayloads = sharePayloads
         self._sort = sort
         self._searchText = searchText
         self._hidesTimedOutNodes = hidesTimedOutNodes
         self._filtersAIAvailableOnly = filtersAIAvailableOnly
         self._usesGridLayout = usesGridLayout
+        self._isBatchSelectionMode = isBatchSelectionMode
+        self._selectedNodeNames = selectedNodeNames
         self.showsSubscriptionNotices = showsSubscriptionNotices
         self.onEditCustomGroup = onEditCustomGroup
         self.onEditChainedProxy = onEditChainedProxy
+        self.onShowQRCode = onShowQRCode
+        self.onCreateGroupFromSelection = onCreateGroupFromSelection
         let initialQuery = ActiveProxyGroupListModel.Query(
             inputs: inputs,
             sort: sort.wrappedValue,
@@ -1221,7 +1395,6 @@ private struct ActiveProxyGroupView: View {
 
     private var canSelect: Bool {
         isManuallySelectable
-            && !isAutomaticSelectionMode
             && !inputs.isTransitioning
             && !inputs.isSwitchingNetworkEngine
             && !inputs.isPrivacyConsentRequired
@@ -1250,6 +1423,20 @@ private struct ActiveProxyGroupView: View {
                     )
                     .padding(.horizontal, AetherVisual.s4)
                     .padding(.bottom, AetherVisual.s3)
+                }
+
+                if isBatchSelectionMode, totalCount > 0 {
+                    batchActionBar(rows: rows)
+                        .padding(.horizontal, AetherVisual.s4)
+                        .padding(.bottom, AetherVisual.s3)
+                        .transition(AetherVisual.insertion)
+                }
+
+                if let overrideActionError {
+                    AetherInlineMessage(text: overrideActionError, kind: .failure, isCompact: true)
+                        .padding(.horizontal, AetherVisual.s4)
+                        .padding(.bottom, AetherVisual.s3)
+                        .transition(AetherVisual.insertion)
                 }
 
                 if inputs.isConnected, let preferredMember, let backupMember {
@@ -1315,6 +1502,12 @@ private struct ActiveProxyGroupView: View {
             .onChange(of: group.name) { _, _ in
                 activeLatencyTask?.cancel()
                 activeLatencyTask = nil
+                activeBatchLatencyTask?.cancel()
+                activeBatchLatencyTask = nil
+                isBatchTestingLatency = false
+                selectedNodeNames.removeAll()
+                overrideActionError = nil
+                batchCopiedCount = nil
                 showsNextConnectionNote = false
                 showsSwitchHistory = false
                 scroller.scrollTo(Self.listTopAnchor, anchor: .top)
@@ -1327,9 +1520,11 @@ private struct ActiveProxyGroupView: View {
         .onChange(of: query) { _, nextQuery in
             listModel.update(query: nextQuery)
         }
-        .animation(AetherVisual.animation(AetherVisual.gentleSpring), value: inputs.selectionMessage)
-        .animation(AetherVisual.animation(AetherVisual.quickFade), value: showsNextConnectionNote)
-        .animation(AetherVisual.animation(AetherVisual.gentleSpring), value: backupMember)
+        .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: inputs.selectionMessage)
+        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: showsNextConnectionNote)
+        .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: backupMember)
+        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isBatchSelectionMode)
+        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: overrideActionError)
         .task(id: "\(group.name)|\(inputs.isConnected)") {
             if isManuallySelectable {
                 await tunnel.refreshProxySelection(group: group.name)
@@ -1367,6 +1562,9 @@ private struct ActiveProxyGroupView: View {
         .onDisappear {
             activeLatencyTask?.cancel()
             activeLatencyTask = nil
+            activeBatchLatencyTask?.cancel()
+            activeBatchLatencyTask = nil
+            isBatchTestingLatency = false
         }
     }
 
@@ -1390,6 +1588,7 @@ private struct ActiveProxyGroupView: View {
                             .accessibilityIdentifier("proxy-group-custom-badge")
                     }
                 }
+                groupMetadataRow
                 currentNodeLine
                 if !isManuallySelectable {
                     Text(automaticGroupNote)
@@ -1454,8 +1653,70 @@ private struct ActiveProxyGroupView: View {
                 },
                 onCancel: {
                     activeLatencyTask?.cancel()
+                    activeLatencyTask = nil
+                    tunnel.cancelProxyLatency(group: group.name)
                 }
             )
+        }
+    }
+
+    private var groupMetadataRow: some View {
+        let strategyTint = proxyGroupTint(group.strategy)
+        return AetherFlowLayout(spacing: AetherVisual.s1) {
+            Label(proxyGroupStrategyTitle(group.strategy), systemImage: proxyGroupSymbol(group.strategy))
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(AetherReadableTint(color: strategyTint))
+                .padding(.horizontal, AetherVisual.s1)
+                .padding(.vertical, AetherVisual.sMicro)
+                .background(
+                    AetherVisual.tintFill(strategyTint),
+                    in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                )
+            if let lbStrategy = group.loadBalanceStrategy?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !lbStrategy.isEmpty {
+                Text(localizedLoadBalanceStrategy(lbStrategy))
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .padding(.horizontal, AetherVisual.s1)
+                    .padding(.vertical, AetherVisual.sMicro)
+                    .background(
+                        AetherVisual.neutralFill,
+                        in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                    )
+            }
+            if let interval = group.intervalSeconds, interval > 0 {
+                Label(AppLocalization.format("Every %llds", Int64(interval)), systemImage: "timer")
+                    .font(.caption2.weight(.medium).monospacedDigit())
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .padding(.horizontal, AetherVisual.s1)
+                    .padding(.vertical, AetherVisual.sMicro)
+                    .background(
+                        AetherVisual.neutralFill,
+                        in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                    )
+            }
+            if let tolerance = group.toleranceMilliseconds, tolerance >= 0 {
+                Label(AppLocalization.format("Tolerance: %lld ms", Int64(tolerance)), systemImage: "plusminus")
+                    .font(.caption2.weight(.medium).monospacedDigit())
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .padding(.horizontal, AetherVisual.s1)
+                    .padding(.vertical, AetherVisual.sMicro)
+                    .background(
+                        AetherVisual.neutralFill,
+                        in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                    )
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("proxy-group-metadata")
+    }
+
+    private func localizedLoadBalanceStrategy(_ raw: String) -> String {
+        switch raw.lowercased() {
+        case "round-robin": AppLocalization.string("Round Robin")
+        case "consistent-hashing": AppLocalization.string("Consistent Hashing")
+        case "sticky-session": AppLocalization.string("Sticky Session")
+        default: raw
         }
     }
 
@@ -1477,7 +1738,11 @@ private struct ActiveProxyGroupView: View {
                 nodeCountText(displayedCount: displayedCount, totalCount: totalCount)
             }
             AetherFlowLayout(spacing: AetherVisual.s2) {
+                if hidesTimedOutNodes {
+                    hideTimedOutFilterPill
+                }
                 aiFilterPill
+                batchSelectToggleButton
                 sortMenu
                 layoutToggle
                 ProxyLocateSelectedButton(
@@ -1516,7 +1781,7 @@ private struct ActiveProxyGroupView: View {
             )
         } actions: {
             Button(AppLocalization.string("Clear filters")) {
-                withAnimation(AetherVisual.animation(AetherVisual.quickFade)) {
+                withAnimation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion)) {
                     searchText = ""
                     filtersAIAvailableOnly = false
                     hidesTimedOutNodes = false
@@ -1529,10 +1794,188 @@ private struct ActiveProxyGroupView: View {
         .padding(AetherVisual.s4)
     }
 
+    private var hideTimedOutFilterPill: some View {
+        Button {
+            withAnimation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion)) {
+                hidesTimedOutNodes = false
+            }
+        } label: {
+            HStack(spacing: AetherVisual.s1) {
+                Image(systemName: "eye.slash")
+                    .font(.caption.weight(.semibold))
+                Text(AppLocalization.string("Hiding timed-out"))
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                Image(systemName: "xmark.circle.fill")
+                    .font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(AetherReadableTint(color: .orange))
+            .padding(.horizontal, AetherVisual.s2)
+            .padding(.vertical, AetherVisual.s1)
+            .background(AetherVisual.tintFill(.orange), in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(AetherVisual.tintBorder(.orange), lineWidth: 0.5)
+            }
+        }
+        .buttonStyle(.plain)
+        .help(AppLocalization.string("Clear timed-out filter"))
+        .accessibilityLabel(AppLocalization.string("Clear timed-out filter"))
+        .accessibilityIdentifier("proxy-filter-hide-timed-out-pill")
+    }
+
+    private var batchSelectToggleButton: some View {
+        Button {
+            withAnimation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion)) {
+                isBatchSelectionMode.toggle()
+                if !isBatchSelectionMode {
+                    selectedNodeNames.removeAll()
+                    batchCopiedCount = nil
+                }
+            }
+        } label: {
+            if isBatchSelectionMode {
+                Text(AppLocalization.string("Done"))
+            } else {
+                Label(AppLocalization.string("Select"), systemImage: "checklist")
+            }
+        }
+        .aetherButton(prominent: isBatchSelectionMode)
+        .controlSize(.small)
+        .accessibilityIdentifier("proxy-batch-select-toggle")
+    }
+
+    private func batchActionBar(rows: [ProxyMemberTableItem]) -> some View {
+        let displayedMembers = rows.map(\.member)
+        let selectedInOrder = displayedMembers.filter { selectedNodeNames.contains($0) }
+        let allDisplayedSelected = !displayedMembers.isEmpty && selectedInOrder.count == displayedMembers.count
+        let testableSelected = selectedInOrder.filter {
+            !isBuiltInOutlet($0) && (inputs.inventory.recognitions[$0]?.isSelectable ?? true)
+        }
+        let shareableSelected = selectedInOrder.compactMap { member -> (member: String, share: ProxySharePayload)? in
+            guard let share = sharePayloads[member] else { return nil }
+            return (member, share)
+        }
+        let hideableSelected = selectedInOrder.filter {
+            !isBuiltInOutlet($0) && !inputs.groupNames.contains($0)
+        }
+        let isGroupSweeping = tunnel.latencyStore.proxyLatencyRequests.contains(group.name)
+
+        return AetherWrapPairLayout(horizontalGap: AetherVisual.s3, verticalGap: AetherVisual.s2) {
+            HStack(spacing: AetherVisual.s2) {
+                Text(
+                    selectedInOrder.isEmpty
+                        ? AppLocalization.string("Select nodes")
+                        : AppLocalization.format("%lld selected", Int64(selectedInOrder.count))
+                )
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(selectedInOrder.isEmpty ? AnyShapeStyle(AetherVisual.secondaryText) : AnyShapeStyle(.primary))
+                .accessibilityIdentifier("proxy-batch-selection-count")
+
+                Button(allDisplayedSelected ? AppLocalization.string("Clear") : AppLocalization.string("Select All")) {
+                    if allDisplayedSelected {
+                        selectedNodeNames.subtract(displayedMembers)
+                    } else {
+                        selectedNodeNames.formUnion(displayedMembers)
+                    }
+                }
+                .aetherButton()
+                .controlSize(.small)
+                .disabled(displayedMembers.isEmpty)
+                .accessibilityIdentifier("proxy-batch-select-all")
+            }
+
+            AetherFlowLayout(spacing: AetherVisual.s2) {
+                if isBatchTestingLatency {
+                    Button {
+                        activeBatchLatencyTask?.cancel()
+                        activeBatchLatencyTask = nil
+                        isBatchTestingLatency = false
+                    } label: {
+                        Label(AppLocalization.string("Stop"), systemImage: "xmark.circle")
+                    }
+                    .aetherButton()
+                    .controlSize(.small)
+                    .accessibilityIdentifier("proxy-batch-stop-latency")
+                } else {
+                    Button {
+                        startBatchLatencyTest(members: testableSelected)
+                    } label: {
+                        Label(AppLocalization.string("Test Latency"), systemImage: "bolt")
+                    }
+                    .aetherButton()
+                    .controlSize(.small)
+                    .disabled(testableSelected.isEmpty || isGroupSweeping)
+                    .accessibilityIdentifier("proxy-batch-test-latency")
+                }
+
+                Menu {
+                    Button {
+                        copyBatchShareLinks(shareableSelected)
+                    } label: {
+                        Label(AppLocalization.string("Copy Share Links"), systemImage: "doc.on.doc")
+                    }
+                    Button {
+                        showBatchQRCode(shareableSelected)
+                    } label: {
+                        Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
+                    }
+                } label: {
+                    if let batchCopiedCount {
+                        Label(
+                            AppLocalization.format("Copied %lld links", Int64(batchCopiedCount)),
+                            systemImage: "checkmark"
+                        )
+                    } else {
+                        Label(AppLocalization.string("Share Links"), systemImage: "square.and.arrow.up")
+                    }
+                }
+                .menuIndicator(.hidden)
+                .aetherButton()
+                .controlSize(.small)
+                .fixedSize()
+                .disabled(shareableSelected.isEmpty)
+                .accessibilityIdentifier("proxy-batch-share-links")
+
+                Button {
+                    hideNodes(hideableSelected)
+                } label: {
+                    Label(AppLocalization.string("Hide Selected"), systemImage: "eye.slash")
+                }
+                .aetherButton()
+                .controlSize(.small)
+                .disabled(hideableSelected.isEmpty || !canEditOverrides || isApplyingBatchOverride)
+                .accessibilityIdentifier("proxy-batch-hide-selected")
+
+                Button {
+                    onCreateGroupFromSelection(selectedInOrder)
+                } label: {
+                    Label(AppLocalization.string("Create Group"), systemImage: "rectangle.stack.badge.plus")
+                }
+                .aetherButton(prominent: true)
+                .controlSize(.small)
+                .disabled(selectedInOrder.isEmpty || !canEditOverrides || isApplyingBatchOverride)
+                .accessibilityIdentifier("proxy-batch-create-group")
+            }
+        }
+        .padding(.horizontal, AetherVisual.s3)
+        .padding(.vertical, AetherVisual.s2)
+        .background(
+            AetherVisual.subtleFill,
+            in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("proxy-batch-action-bar")
+    }
+
     private var aiFilterPill: some View {
         let label = AppLocalization.string("AI Available")
         return Button {
-            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring)) {
+            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
                 filtersAIAvailableOnly.toggle()
             }
         } label: {
@@ -1572,7 +2015,7 @@ private struct ActiveProxyGroupView: View {
 
     private var layoutToggle: some View {
         Button {
-            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring)) {
+            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
                 usesGridLayout.toggle()
             }
         } label: {
@@ -1767,7 +2210,7 @@ private struct ActiveProxyGroupView: View {
             }
         }
         .animation(
-            rows.count <= 60 ? AetherVisual.animation(AetherVisual.gentleSpring) : nil,
+            rows.count <= 60 ? AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion) : nil,
             value: rows.map(\.id)
         )
         .accessibilityElement(children: .contain)
@@ -1776,19 +2219,27 @@ private struct ActiveProxyGroupView: View {
     }
 
     private func nodeRow(_ row: ProxyMemberTableItem, isCompact: Bool) -> some View {
-        ProxyNodeRow(
+        let shareInfo = sharePayloads[row.member]
+        let canHideThisNode = !isBuiltInOutlet(row.member) && !inputs.groupNames.contains(row.member)
+        return ProxyNodeRow(
             groupName: group.name,
             row: row,
             canSelect: canSelect,
             showsSelectionControl: isManuallySelectable,
             canEditOverrides: canEditOverrides,
             isCompact: isCompact,
+            isBatchSelectionMode: isBatchSelectionMode,
+            isBatchSelected: selectedNodeNames.contains(row.member),
+            shareInfo: shareInfo,
             latencyStore: tunnel.latencyStore,
             tunnel: tunnel,
             onSelect: {
                 guard canSelect, row.isSelectable else { return }
                 pendingSelections[group.name] = row.member
                 Task {
+                    if isAutomaticSelectionMode, !isGlobalGroup {
+                        await tunnel.setProxySelectionMode(group: group.name, mode: .manual)
+                    }
                     await tunnel.selectProxy(group: group.name, member: row.member)
                     if pendingSelections[group.name] == row.member {
                         pendingSelections[group.name] = nil
@@ -1801,15 +2252,130 @@ private struct ActiveProxyGroupView: View {
                     }
                 }
             },
+            onToggleBatchSelection: {
+                if selectedNodeNames.contains(row.member) {
+                    selectedNodeNames.remove(row.member)
+                } else {
+                    selectedNodeNames.insert(row.member)
+                }
+            },
             onTest: {
                 guard row.isSelectable else { return }
                 Task { await tunnel.testSingleProxyLatency(group: group.name, member: row.member) }
             },
             onEditChained: row.chainedOverride.map { item in
                 { onEditChainedProxy(item) }
-            }
+            },
+            onCopyShareLink: shareInfo.map { info in
+                {
+                    NSPasteboard.general.clearContents()
+                    _ = NSPasteboard.general.setString(info.uri, forType: .string)
+                }
+            },
+            onShowQRCode: shareInfo.map { info in
+                {
+                    onShowQRCode(row.member, info.uri, info.subtitle)
+                }
+            },
+            onHideNode: canHideThisNode ? {
+                hideNodes([row.member])
+            } : nil
         )
         .id(row.member)
+    }
+
+    private func startBatchLatencyTest(members: [String]) {
+        activeBatchLatencyTask?.cancel()
+        guard !members.isEmpty else { return }
+        let tunnelRef = tunnel
+        let groupName = group.name
+        isBatchTestingLatency = true
+        activeBatchLatencyTask = Task {
+            defer {
+                isBatchTestingLatency = false
+                activeBatchLatencyTask = nil
+            }
+            await withTaskGroup(of: Void.self) { taskGroup in
+                var iterator = members.makeIterator()
+                var active = 0
+                while active < 6, let member = iterator.next() {
+                    active += 1
+                    taskGroup.addTask {
+                        await tunnelRef.testSingleProxyLatency(group: groupName, member: member)
+                    }
+                }
+                while await taskGroup.next() != nil {
+                    if Task.isCancelled {
+                        taskGroup.cancelAll()
+                        break
+                    }
+                    if let nextMember = iterator.next() {
+                        taskGroup.addTask {
+                            await tunnelRef.testSingleProxyLatency(group: groupName, member: nextMember)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func copyBatchShareLinks(_ items: [(member: String, share: ProxySharePayload)]) {
+        guard !items.isEmpty else { return }
+        let payload = items.map(\.share.uri).joined(separator: "\n")
+        NSPasteboard.general.clearContents()
+        if NSPasteboard.general.setString(payload, forType: .string) {
+            let count = items.count
+            batchCopiedCount = count
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                if batchCopiedCount == count {
+                    batchCopiedCount = nil
+                }
+            }
+        }
+    }
+
+    private func showBatchQRCode(_ items: [(member: String, share: ProxySharePayload)]) {
+        guard !items.isEmpty else { return }
+        if items.count == 1 {
+            let item = items[0]
+            onShowQRCode(item.member, item.share.uri, item.share.subtitle)
+            return
+        }
+        let payload = items.map(\.share.uri).joined(separator: "\n")
+        onShowQRCode(
+            AppLocalization.format("%lld selected", Int64(items.count)),
+            payload,
+            AppLocalization.format("Exportable links for %lld nodes", Int64(items.count))
+        )
+    }
+
+    private func hideNodes(_ members: [String]) {
+        guard canEditOverrides, !members.isEmpty else { return }
+        overrideActionError = nil
+        var overrides = tunnel.activeProfileOverrides
+        for member in members {
+            let trimmed = member.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty,
+                  !overrides.hiddenNodeKeywords.contains(where: {
+                      $0.caseInsensitiveCompare(trimmed) == .orderedSame
+                  }) else {
+                continue
+            }
+            overrides.hiddenNodeKeywords.append(trimmed)
+        }
+        isApplyingBatchOverride = true
+        Task {
+            let saved = await tunnel.setProfileOverrides(overrides)
+            isApplyingBatchOverride = false
+            if saved {
+                selectedNodeNames.subtract(members)
+            } else {
+                overrideActionError = (tunnel.profileMessageIsError ? tunnel.profileMessage : nil)
+                    ?? AppLocalization.string("Could not save overrides. Check the active profile and try again.")
+            }
+        }
     }
 
     /// DIRECT and REJECT are not servers: a delay measured through them says
@@ -1836,6 +2402,7 @@ private struct ActiveProxyGroupView: View {
 }
 
 private struct ProxyLocateSelectedButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let selectedMember: String?
     let isVisible: Bool
     let scroller: ScrollViewProxy
@@ -1844,7 +2411,7 @@ private struct ProxyLocateSelectedButton: View {
         let title = AppLocalization.string("Locate current node")
         Button {
             guard let selectedMember, isVisible else { return }
-            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring)) {
+            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
                 scroller.scrollTo(selectedMember, anchor: .center)
             }
         } label: {
@@ -1902,6 +2469,7 @@ private struct ActiveProxyGroupAIObservingList<RowContent: View, EmptyContent: V
 }
 
 /// Observes `ProxyLatencyStore` only when the user sorts by latency or hides timed-out nodes.
+/// Coalesces 100ms batch ticks into ~300ms windows so large lists do not thrash layout.
 private struct ActiveProxyGroupLatencySortedList<RowContent: View, EmptyContent: View>: View {
     let groupName: String
     @ObservedObject var latencyStore: ProxyLatencyStore
@@ -1913,6 +2481,7 @@ private struct ActiveProxyGroupLatencySortedList<RowContent: View, EmptyContent:
     let nodeRow: (ProxyMemberTableItem) -> RowContent
     let emptyView: () -> EmptyContent
     let usesGridLayout: Bool
+    @State private var coalescedLatencyTask: Task<Void, Never>?
 
     var body: some View {
         let memberPrefix = "\(groupName):"
@@ -1944,16 +2513,20 @@ private struct ActiveProxyGroupLatencySortedList<RowContent: View, EmptyContent:
             }
         }
         .onChange(of: latencyStore.proxyLatencies[groupName]) { _, _ in
-            onLatencyChange()
+            scheduleLatencyRefresh()
         }
-        .onChange(of: latencyStore.proxyLatencyRequests.contains(groupName)) { _, _ in
-            onLatencyChange()
+        .onChange(of: latencyStore.proxyLatencyRequests.contains(groupName)) { _, isTesting in
+            if isTesting {
+                scheduleLatencyRefresh()
+            } else {
+                flushLatencyRefreshNow()
+            }
         }
         .onChange(of: latencyStore.memberLatencyRequests) { previous, current in
             let prevForGroup = previous.filter { $0.hasPrefix(memberPrefix) }
             let nextForGroup = current.filter { $0.hasPrefix(memberPrefix) }
             if prevForGroup != nextForGroup {
-                onLatencyChange()
+                scheduleLatencyRefresh()
             }
         }
         .onChange(of: egressStore.cache) { _, _ in
@@ -1961,6 +2534,34 @@ private struct ActiveProxyGroupLatencySortedList<RowContent: View, EmptyContent:
                 onEgressChange()
             }
         }
+        .onChange(of: groupName) { _, _ in
+            coalescedLatencyTask?.cancel()
+            coalescedLatencyTask = nil
+        }
+        .onDisappear {
+            coalescedLatencyTask?.cancel()
+            coalescedLatencyTask = nil
+        }
+    }
+
+    private func scheduleLatencyRefresh() {
+        guard latencyStore.proxyLatencyRequests.contains(groupName) else {
+            flushLatencyRefreshNow()
+            return
+        }
+        guard coalescedLatencyTask == nil else { return }
+        coalescedLatencyTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            coalescedLatencyTask = nil
+            onLatencyChange()
+        }
+    }
+
+    private func flushLatencyRefreshNow() {
+        coalescedLatencyTask?.cancel()
+        coalescedLatencyTask = nil
+        onLatencyChange()
     }
 }
 
@@ -2045,21 +2646,44 @@ private struct ProxyCurrentNodeLatencyLeaf: View {
 /// rely on subtle card fills and selection highlights rather than empty radio
 /// rings.
 private struct ProxyNodeRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let groupName: String
     let row: ProxyMemberTableItem
     let canSelect: Bool
     let showsSelectionControl: Bool
     let canEditOverrides: Bool
     var isCompact = false
+    var isBatchSelectionMode = false
+    var isBatchSelected = false
+    var shareInfo: ProxySharePayload? = nil
     let latencyStore: ProxyLatencyStore
     let tunnel: TunnelManager
     let onSelect: () -> Void
+    var onToggleBatchSelection: () -> Void = {}
     let onTest: () -> Void
     var onEditChained: (() -> Void)? = nil
+    var onCopyShareLink: (() -> Void)? = nil
+    var onShowQRCode: (() -> Void)? = nil
+    var onHideNode: (() -> Void)? = nil
     @State private var isHovered = false
 
     private var isSelectionDisabled: Bool {
-        (row.isBusy && !row.isPending) || !canSelect || !row.isSelectable
+        if isBatchSelectionMode {
+            return false
+        }
+        return (row.isBusy && !row.isPending) || !canSelect || !row.isSelectable
+    }
+
+    private var isRowInteractive: Bool {
+        isBatchSelectionMode || showsSelectionControl
+    }
+
+    private var isRowHighlighted: Bool {
+        isBatchSelectionMode ? isBatchSelected : row.isSelected
+    }
+
+    private var rowPrimaryAction: () -> Void {
+        isBatchSelectionMode ? onToggleBatchSelection : onSelect
     }
 
     private var accessibilityValueSummary: String {
@@ -2106,21 +2730,37 @@ private struct ProxyNodeRow: View {
             }
         }
         .onHover { isHovered = $0 }
-        .animation(AetherVisual.animation(AetherVisual.quickFade), value: isHovered)
-        .animation(AetherVisual.animation(AetherVisual.gentleSpring), value: row.isSelected)
+        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isHovered)
+        .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: isRowHighlighted)
         .contextMenu {
             if showsSelectionControl {
                 Button(AppLocalization.string("Switch to this node"), action: onSelect)
-                    .disabled(isSelectionDisabled)
+                    .disabled((row.isBusy && !row.isPending) || !canSelect || !row.isSelectable)
             }
             if row.showsLatency {
                 Button(AppLocalization.string("Test latency"), action: onTest)
                     .disabled(!row.isSelectable)
             }
+            if let onCopyShareLink, let onShowQRCode, shareInfo != nil {
+                Divider()
+                Button(action: onCopyShareLink) {
+                    Label(AppLocalization.string("Copy Share Link"), systemImage: "link")
+                }
+                Button(action: onShowQRCode) {
+                    Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
+                }
+            }
             if let onEditChained {
                 Divider()
                 Button(AppLocalization.string("Edit Chained Proxy…"), action: onEditChained)
                     .disabled(!canEditOverrides)
+            }
+            if let onHideNode {
+                Divider()
+                Button(action: onHideNode) {
+                    Label(AppLocalization.string("Hide This Node"), systemImage: "eye.slash")
+                }
+                .disabled(!canEditOverrides)
             }
             Divider()
             Button(AppLocalization.string("Copy node name")) {
@@ -2132,8 +2772,8 @@ private struct ProxyNodeRow: View {
 
     private var gridCardBody: some View {
         VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
-            if showsSelectionControl {
-                Button(action: onSelect) {
+            if isRowInteractive {
+                Button(action: rowPrimaryAction) {
                     gridTopLine
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -2142,7 +2782,7 @@ private struct ProxyNodeRow: View {
                 .disabled(isSelectionDisabled)
                 .accessibilityLabel(row.member)
                 .accessibilityValue(accessibilityValueSummary)
-                .accessibilityAddTraits(row.isSelected ? [.isSelected] : [])
+                .accessibilityAddTraits(isRowHighlighted ? [.isSelected] : [])
                 .modifier(OptionalChainedProxyActionModifier(action: canEditOverrides ? onEditChained : nil))
             } else {
                 gridTopLine
@@ -2150,7 +2790,7 @@ private struct ProxyNodeRow: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel(row.member)
                     .accessibilityValue(accessibilityValueSummary)
-                    .accessibilityAddTraits(row.isSelected ? [.isSelected] : [])
+                    .accessibilityAddTraits(isRowHighlighted ? [.isSelected] : [])
                     .modifier(OptionalChainedProxyActionModifier(action: canEditOverrides ? onEditChained : nil))
             }
 
@@ -2159,12 +2799,12 @@ private struct ProxyNodeRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        guard showsSelectionControl, !isSelectionDisabled else { return }
-                        onSelect()
+                        guard isRowInteractive, !isSelectionDisabled else { return }
+                        rowPrimaryAction()
                     }
                     .accessibilityHidden(true)
 
-                if let onEditChained {
+                if let onEditChained, !isBatchSelectionMode {
                     editChainedButton(onEditChained)
                 }
                 if row.showsLatency {
@@ -2190,19 +2830,22 @@ private struct ProxyNodeRow: View {
         .overlay {
             RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
                 .strokeBorder(
-                    row.isSelected
+                    isRowHighlighted
                         ? AetherVisual.tintBorder(.accentColor)
                         : Color(nsColor: .separatorColor),
-                    lineWidth: row.isSelected ? 1.5 : 0.5
+                    lineWidth: isRowHighlighted ? 1.5 : 0.5
                 )
         }
     }
 
     private var gridTopLine: some View {
         HStack(spacing: AetherVisual.s2) {
+            if isBatchSelectionMode {
+                batchCheckboxIcon
+            }
             AetherRegionCode(name: row.member, reservesSlot: false)
             Text(row.member)
-                .font(.callout.weight(row.isSelected ? .semibold : .medium))
+                .font(.callout.weight(isRowHighlighted ? .semibold : .medium))
                 .foregroundStyle(row.isSelectable ? AnyShapeStyle(.primary) : AnyShapeStyle(AetherVisual.secondaryText))
                 .strikethrough(!row.isSelectable)
                 .lineLimit(1)
@@ -2238,15 +2881,15 @@ private struct ProxyNodeRow: View {
 
     private var listRowBody: some View {
         HStack(spacing: AetherVisual.s3) {
-            if showsSelectionControl {
-                Button(action: onSelect) {
+            if isRowInteractive {
+                Button(action: rowPrimaryAction) {
                     listRowContent.contentShape(Rectangle())
                 }
                 .buttonStyle(.aetherPressable)
                 .disabled(isSelectionDisabled)
                 .accessibilityLabel(row.member)
                 .accessibilityValue(accessibilityValueSummary)
-                .accessibilityAddTraits(row.isSelected ? [.isSelected] : [])
+                .accessibilityAddTraits(isRowHighlighted ? [.isSelected] : [])
                 .modifier(OptionalChainedProxyActionModifier(action: canEditOverrides ? onEditChained : nil))
             } else {
                 // Not a disabled button: that would grey out rows that are
@@ -2255,11 +2898,11 @@ private struct ProxyNodeRow: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel(row.member)
                     .accessibilityValue(accessibilityValueSummary)
-                    .accessibilityAddTraits(row.isSelected ? [.isSelected] : [])
+                    .accessibilityAddTraits(isRowHighlighted ? [.isSelected] : [])
                     .modifier(OptionalChainedProxyActionModifier(action: canEditOverrides ? onEditChained : nil))
             }
 
-            if let onEditChained {
+            if let onEditChained, !isBatchSelectionMode {
                 editChainedButton(onEditChained)
             }
 
@@ -2282,7 +2925,7 @@ private struct ProxyNodeRow: View {
             in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
         )
         .overlay {
-            if row.isSelected {
+            if isRowHighlighted {
                 RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
                     .strokeBorder(AetherVisual.tintBorder(.accentColor), lineWidth: 1)
             }
@@ -2291,9 +2934,12 @@ private struct ProxyNodeRow: View {
 
     private var listRowContent: some View {
         HStack(spacing: AetherVisual.s3) {
+            if isBatchSelectionMode {
+                batchCheckboxIcon
+            }
             AetherRegionCode(name: row.member, reservesSlot: true)
             Text(row.member)
-                .font(.body.weight(row.isSelected ? .semibold : .regular))
+                .font(.body.weight(isRowHighlighted ? .semibold : .regular))
                 .foregroundStyle(row.isSelectable ? AnyShapeStyle(.primary) : AnyShapeStyle(AetherVisual.secondaryText))
                 .strikethrough(!row.isSelectable)
                 .lineLimit(1)
@@ -2320,6 +2966,17 @@ private struct ProxyNodeRow: View {
                 )
             }
         }
+    }
+
+    private var batchCheckboxIcon: some View {
+        Image(systemName: isBatchSelected ? "checkmark.circle.fill" : "circle")
+            .font(.callout)
+            .foregroundStyle(
+                isBatchSelected
+                    ? AnyShapeStyle(Color.accentColor)
+                    : AnyShapeStyle(AetherVisual.tertiaryText)
+            )
+            .accessibilityHidden(true)
     }
 
     private var memberTooltip: String {
@@ -2412,14 +3069,14 @@ private struct ProxyNodeRow: View {
     }
 
     private var cardFill: Color {
-        if row.isSelected {
+        if isRowHighlighted {
             return AetherVisual.selectionFill
         }
         return isHovered ? AetherVisual.hoverFill : AetherVisual.subtleFill
     }
 
     private var listRowFill: Color {
-        if row.isSelected {
+        if isRowHighlighted {
             return AetherVisual.selectionFill
         }
         return isHovered ? AetherVisual.hoverFill : Color.clear
@@ -2682,19 +3339,33 @@ private struct ProxyLatencyHistoryPopover: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
 
-            ProxyLatencySparkline(stats: stats)
-                .frame(
-                    width: AetherVisual.s6 * 8,
-                    height: AetherVisual.s6 * 2
+            VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                ProxyLatencySparkline(stats: stats)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: AetherVisual.s6 * 2)
+
+                if let firstSample = stats.samples.first,
+                   let lastSample = stats.samples.last {
+                    HStack(spacing: AetherVisual.s2) {
+                        Text(AppLocalization.date(firstSample.testedAt, date: .omitted, time: .standard))
+                        Spacer(minLength: AetherVisual.s2)
+                        if stats.samples.count > 1 {
+                            Text(AppLocalization.date(lastSample.testedAt, date: .omitted, time: .standard))
+                        }
+                    }
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(AetherVisual.tertiaryText)
+                    .accessibilityIdentifier("proxy-latency-history-time-axis")
+                }
+            }
+            .padding(AetherVisual.s2)
+            .background(
+                AetherVisual.subtleFill,
+                in: RoundedRectangle(
+                    cornerRadius: AetherVisual.insetRadius,
+                    style: .continuous
                 )
-                .padding(AetherVisual.s2)
-                .background(
-                    AetherVisual.subtleFill,
-                    in: RoundedRectangle(
-                        cornerRadius: AetherVisual.insetRadius,
-                        style: .continuous
-                    )
-                )
+            )
 
             HStack(spacing: AetherVisual.s4) {
                 VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
@@ -2743,6 +3414,8 @@ private struct ProxyLatencyHistoryPopover: View {
             }
         }
         .padding(AetherVisual.s4)
+        .frame(minWidth: AetherVisual.popoverWidth, alignment: .leading)
+        .accessibilityIdentifier("proxy-latency-history-popover")
     }
 }
 
@@ -3223,5 +3896,726 @@ private struct ProxyNodeInventory: View {
             }
         }
         return ownersByNode.mapValues { $0.joined(separator: " · ") }
+    }
+}
+
+// MARK: - Share link export & batch group creation
+
+private struct ProxySharePayload: Equatable {
+    let uri: String
+    let subtitle: String
+}
+
+private struct ProxyShareCacheKey: Equatable {
+    let profileID: UUID?
+    let yaml: String
+    let nativeNodes: [AetherNode]?
+    let chainedProxies: [ChainedProxyOverride]
+}
+
+private enum ProxySharePayloadIndex {
+    static func build(
+        yaml: String,
+        nativeNodes: [AetherNode]?,
+        chainedProxies: [ChainedProxyOverride]
+    ) -> [String: ProxySharePayload] {
+        var result: [String: ProxySharePayload] = [:]
+        if let nativeNodes {
+            for node in nativeNodes {
+                if let share = formatSharePayload(node) {
+                    result[node.name] = share
+                }
+            }
+        }
+        for chain in chainedProxies {
+            if case let .customNode(node) = chain.target,
+               let share = formatSharePayload(node) {
+                result[chain.name] = share
+            }
+        }
+        if !yaml.isEmpty {
+            for node in parseYAMLNodes(from: yaml) where result[node.name] == nil {
+                if let share = formatSharePayload(node) {
+                    result[node.name] = share
+                }
+            }
+        }
+        return result
+    }
+
+    private static func formatSharePayload(_ node: AetherNode) -> ProxySharePayload? {
+        guard let uri = try? AetherNodeURIParser.format(node) else { return nil }
+        return ProxySharePayload(
+            uri: uri,
+            subtitle: "\(node.protocolID.displayName) · \(node.server):\(node.port)"
+        )
+    }
+
+    private static func parseYAMLNodes(from yaml: String) -> [AetherNode] {
+        let lines = yaml.components(separatedBy: .newlines)
+        var inProxies = false
+        var itemIndent: Int?
+        var blocks: [[String]] = []
+        var current: [String] = []
+
+        func flushCurrent() {
+            if !current.isEmpty {
+                blocks.append(current)
+                current.removeAll(keepingCapacity: true)
+            }
+        }
+
+        for line in lines {
+            let trimmed = stripYAMLComment(line).trimmingCharacters(in: .whitespaces)
+            let indent = line.prefix(while: { $0 == " " }).count
+            if indent == 0 && !trimmed.isEmpty {
+                if trimmed == "proxies:" || trimmed.hasPrefix("proxies:") {
+                    inProxies = true
+                    let remainder = String(trimmed.dropFirst("proxies:".count)).trimmingCharacters(in: .whitespaces)
+                    if remainder == "[]" {
+                        inProxies = false
+                    }
+                    continue
+                }
+                if inProxies {
+                    flushCurrent()
+                    inProxies = false
+                    break
+                }
+                continue
+            }
+            guard inProxies, !trimmed.isEmpty else { continue }
+            let isDash = trimmed.hasPrefix("- ") || trimmed == "-"
+            if isDash && (itemIndent == nil || indent <= itemIndent!) {
+                itemIndent = indent
+                flushCurrent()
+                current = [line]
+            } else if !current.isEmpty {
+                current.append(line)
+            }
+        }
+        flushCurrent()
+
+        return blocks.compactMap(parseProxyBlock)
+    }
+
+    private static func parseProxyBlock(_ block: [String]) -> AetherNode? {
+        guard let first = block.first else { return nil }
+        let firstTrimmed = stripYAMLComment(first).trimmingCharacters(in: .whitespaces)
+        guard firstTrimmed.hasPrefix("-") else { return nil }
+        let afterDash = String(firstTrimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+
+        var scalars: [String: String] = [:]
+        var nested: [String: [String: String]] = [:]
+        var nestedLists: [String: [String]] = [:]
+
+        if afterDash.hasPrefix("{") {
+            let flow = block
+                .map { stripYAMLComment($0).trimmingCharacters(in: .whitespaces) }
+                .joined(separator: " ")
+            guard let open = flow.firstIndex(of: "{"),
+                  let close = flow.lastIndex(of: "}") else {
+                return nil
+            }
+            let body = String(flow[flow.index(after: open)..<close])
+            parseFlowMapping(body, scalars: &scalars, nested: &nested, nestedLists: &nestedLists)
+        } else {
+            if let (k, v) = splitKeyValue(afterDash) {
+                assignEntry(key: k, value: v, scalars: &scalars, nested: &nested, nestedLists: &nestedLists)
+            }
+            let baseIndent = first.prefix(while: { $0 == " " }).count
+            var activeSection: String?
+            var activeSectionIndent = Int.max
+            var activeSubSection: String?
+            var activeSubIndent = Int.max
+
+            for rawLine in block.dropFirst() {
+                let indent = rawLine.prefix(while: { $0 == " " }).count
+                let trimmed = stripYAMLComment(rawLine).trimmingCharacters(in: .whitespaces)
+                guard !trimmed.isEmpty else { continue }
+                if indent <= activeSectionIndent {
+                    activeSection = nil
+                    activeSectionIndent = Int.max
+                    activeSubSection = nil
+                    activeSubIndent = Int.max
+                } else if indent <= activeSubIndent {
+                    activeSubSection = nil
+                    activeSubIndent = Int.max
+                }
+
+                if trimmed.hasPrefix("- "), let section = activeSection {
+                    let item = unquoteYAML(String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces))
+                    nestedLists[section, default: []].append(item)
+                    continue
+                }
+                guard let (rawKey, rawValue) = splitKeyValue(trimmed) else { continue }
+                let key = rawKey.lowercased()
+                let value = rawValue.trimmingCharacters(in: .whitespaces)
+
+                if value.isEmpty {
+                    if activeSection == nil || indent <= baseIndent + 4 {
+                        activeSection = key
+                        activeSectionIndent = indent
+                    } else {
+                        activeSubSection = key
+                        activeSubIndent = indent
+                    }
+                    continue
+                }
+                if value.hasPrefix("{") && value.hasSuffix("}") {
+                    var subScalars: [String: String] = [:]
+                    var ignoredNested: [String: [String: String]] = [:]
+                    var ignoredLists: [String: [String]] = [:]
+                    parseFlowMapping(
+                        String(value.dropFirst().dropLast()),
+                        scalars: &subScalars,
+                        nested: &ignoredNested,
+                        nestedLists: &ignoredLists
+                    )
+                    nested[key, default: [:]].merge(subScalars) { _, new in new }
+                    continue
+                }
+                if value.hasPrefix("[") && value.hasSuffix("]") {
+                    nestedLists[key] = parseFlowList(value)
+                    continue
+                }
+                if let sub = activeSubSection, sub == "headers", let section = activeSection {
+                    if key == "host" {
+                        nested[section, default: [:]]["host"] = unquoteYAML(value)
+                    }
+                } else if let section = activeSection {
+                    nested[section, default: [:]][key] = unquoteYAML(value)
+                } else {
+                    assignEntry(key: key, value: value, scalars: &scalars, nested: &nested, nestedLists: &nestedLists)
+                }
+            }
+        }
+
+        return buildAetherNode(scalars: scalars, nested: nested, nestedLists: nestedLists)
+    }
+
+    private static func assignEntry(
+        key rawKey: String,
+        value rawValue: String,
+        scalars: inout [String: String],
+        nested: inout [String: [String: String]],
+        nestedLists: inout [String: [String]]
+    ) {
+        let key = rawKey.lowercased()
+        let value = rawValue.trimmingCharacters(in: .whitespaces)
+        if value.hasPrefix("{") && value.hasSuffix("}") {
+            var sub: [String: String] = [:]
+            var ignoredNested: [String: [String: String]] = [:]
+            var ignoredLists: [String: [String]] = [:]
+            parseFlowMapping(
+                String(value.dropFirst().dropLast()),
+                scalars: &sub,
+                nested: &ignoredNested,
+                nestedLists: &ignoredLists
+            )
+            nested[key, default: [:]].merge(sub) { _, new in new }
+        } else if value.hasPrefix("[") && value.hasSuffix("]") {
+            nestedLists[key] = parseFlowList(value)
+        } else {
+            scalars[key] = unquoteYAML(value)
+        }
+    }
+
+    private static func parseFlowMapping(
+        _ body: String,
+        scalars: inout [String: String],
+        nested: inout [String: [String: String]],
+        nestedLists: inout [String: [String]]
+    ) {
+        for field in splitTopLevelFlow(body) {
+            guard let (k, v) = splitKeyValue(field) else { continue }
+            assignEntry(key: k, value: v, scalars: &scalars, nested: &nested, nestedLists: &nestedLists)
+        }
+    }
+
+    private static func parseFlowList(_ raw: String) -> [String] {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasPrefix("["), trimmed.hasSuffix("]") else { return [] }
+        let inner = String(trimmed.dropFirst().dropLast())
+        return splitTopLevelFlow(inner)
+            .map(unquoteYAML)
+            .filter { !$0.isEmpty }
+    }
+
+    private static func buildAetherNode(
+        scalars: [String: String],
+        nested: [String: [String: String]],
+        nestedLists: [String: [String]]
+    ) -> AetherNode? {
+        guard let name = scalars["name"], !name.isEmpty,
+              let rawType = scalars["type"]?.lowercased(), !rawType.isEmpty,
+              let server = scalars["server"], !server.isEmpty else {
+            return nil
+        }
+
+        let protocolID: AetherNodeProtocol
+        switch rawType {
+        case "ss", "shadowsocks": protocolID = .shadowsocks
+        case "ssr", "shadowsocksr": protocolID = .shadowsocksR
+        case "vmess": protocolID = .vmess
+        case "vless": protocolID = .vless
+        case "trojan": protocolID = .trojan
+        case "hysteria": protocolID = .hysteria
+        case "hysteria2", "hy2": protocolID = .hysteria2
+        case "tuic": protocolID = .tuic
+        case "snell": protocolID = .snell
+        case "mieru": protocolID = .mieru
+        case "anytls": protocolID = .anyTLS
+        case "socks5", "socks": protocolID = .socks5
+        case "http", "https": protocolID = .http
+        case "wireguard": protocolID = .wireGuard
+        case "ssh": protocolID = .ssh
+        case "shadowquic": protocolID = .shadowQUIC
+        default: return nil
+        }
+
+        let portRange = scalars["port-range"] ?? scalars["port_range"] ?? ""
+        let port: UInt16
+        if let explicitPort = scalars["port"].flatMap(UInt16.init), explicitPort > 0 {
+            port = explicitPort
+        } else if protocolID == .mieru,
+                  let firstPort = portRange.split(separator: "-").first.flatMap({ UInt16($0.trimmingCharacters(in: .whitespaces)) }),
+                  firstPort > 0 {
+            port = firstPort
+        } else {
+            return nil
+        }
+
+        let reality = nested["reality-opts"] ?? [:]
+        let wsOpts = nested["ws-opts"] ?? [:]
+        let h2Opts = nested["h2-opts"] ?? [:]
+        let grpcOpts = nested["grpc-opts"] ?? [:]
+        let xhttpOpts = nested["xhttp-opts"] ?? [:]
+        let pluginOpts = nested["plugin-opts"] ?? [:]
+        let obfsOpts = nested["obfs-opts"] ?? [:]
+
+        let network = (scalars["network"] ?? "tcp").lowercased()
+        let transport: AetherNodeTransportOptions
+        switch network {
+        case "", "tcp", "raw", "none":
+            transport = AetherNodeTransportOptions(kind: .tcp)
+        case "ws", "websocket":
+            transport = AetherNodeTransportOptions(
+                kind: .webSocket,
+                path: wsOpts["path"] ?? "",
+                host: wsOpts["host"] ?? "",
+                httpUpgrade: parseYAMLBool(wsOpts["v2ray-http-upgrade"])
+            )
+        case "httpupgrade":
+            transport = AetherNodeTransportOptions(
+                kind: .webSocket,
+                path: wsOpts["path"] ?? "",
+                host: wsOpts["host"] ?? "",
+                httpUpgrade: true
+            )
+        case "h2", "http":
+            transport = AetherNodeTransportOptions(
+                kind: .http2,
+                path: h2Opts["path"] ?? "",
+                host: h2Opts["host"] ?? nestedLists["h2-opts"]?.first ?? ""
+            )
+        case "grpc":
+            transport = AetherNodeTransportOptions(
+                kind: .grpc,
+                grpcServiceName: grpcOpts["grpc-service-name"] ?? ""
+            )
+        case "xhttp", "splithttp":
+            transport = AetherNodeTransportOptions(
+                kind: .xhttp,
+                path: xhttpOpts["path"] ?? "",
+                host: xhttpOpts["host"] ?? "",
+                xhttpMode: xhttpOpts["mode"] ?? ""
+            )
+        default:
+            return nil
+        }
+
+        let defaultTLS = (protocolID == .trojan || protocolID == .hysteria || protocolID == .hysteria2 || protocolID == .tuic || protocolID == .anyTLS || protocolID == .shadowQUIC || rawType == "https")
+        let tlsEnabled = scalars["tls"].map(parseYAMLBool) ?? (!reality.isEmpty ? true : defaultTLS)
+        let sni = scalars["servername"] ?? scalars["sni"] ?? scalars["peer"] ?? ""
+        let tls = AetherNodeTLS(
+            enabled: tlsEnabled || parseYAMLBool(pluginOpts["tls"]),
+            serverName: sni,
+            skipCertificateVerification: parseYAMLBool(scalars["skip-cert-verify"]),
+            realityPublicKey: reality["public-key"] ?? "",
+            realityShortID: reality["short-id"] ?? "",
+            clientFingerprint: scalars["client-fingerprint"] ?? "chrome",
+            certificateFingerprint: scalars["fingerprint"] ?? ""
+        )
+
+        let pluginRaw = (scalars["plugin"] ?? "").lowercased()
+        let plugin: String
+        switch pluginRaw {
+        case "simple-obfs", "obfs-local": plugin = "obfs"
+        case "shadowtls": plugin = "shadow-tls"
+        default: plugin = pluginRaw
+        }
+
+        let password = scalars["password"]
+            ?? scalars["psk"]
+            ?? scalars["auth-str"]
+            ?? scalars["auth_str"]
+            ?? scalars["auth"]
+            ?? ""
+
+        return AetherNode(
+            name: name,
+            protocolID: protocolID,
+            server: server,
+            port: port,
+            username: scalars["username"] ?? "",
+            password: password,
+            uuid: scalars["uuid"] ?? "",
+            cipher: scalars["cipher"] ?? "",
+            alterID: (scalars["alterid"] ?? scalars["alter-id"]).flatMap(UInt16.init) ?? 0,
+            udp: scalars["udp"].map(parseYAMLBool) ?? true,
+            tls: tls,
+            transport: transport,
+            flow: scalars["flow"] ?? "",
+            vlessEncryption: scalars["encryption"] ?? "",
+            obfuscation: scalars["obfs"] ?? obfsOpts["mode"] ?? "",
+            obfuscationPassword: scalars["obfs-password"] ?? scalars["obfs-param"] ?? "",
+            uploadMbps: parseSpeedMbps(scalars["up"] ?? scalars["upmbps"]),
+            downloadMbps: parseSpeedMbps(scalars["down"] ?? scalars["downmbps"]),
+            congestionController: scalars["congestion-controller"] ?? scalars["congestion-control"] ?? "",
+            udpRelayMode: scalars["udp-relay-mode"] ?? "",
+            privateKey: scalars["private-key"] ?? "",
+            publicKey: scalars["public-key"] ?? "",
+            preSharedKey: scalars["pre-shared-key"] ?? scalars["preshared-key"] ?? "",
+            localAddress: scalars["ip"] ?? scalars["address"] ?? "",
+            localIPv6Address: scalars["ipv6"] ?? "",
+            allowedIPs: nestedLists["allowed-ips"] ?? [],
+            mtu: (scalars["mtu"] ?? scalars["initial-mtu"]).flatMap(UInt16.init),
+            dialerProxy: scalars["dialer-proxy"],
+            ssrProtocol: scalars["protocol"] ?? "",
+            ssrProtocolParam: scalars["protocol-param"] ?? "",
+            ssrObfs: scalars["obfs"] ?? "",
+            ssrObfsParam: scalars["obfs-param"] ?? "",
+            hysteriaProtocol: protocolID == .hysteria ? (scalars["protocol"] ?? "udp") : "",
+            alpn: nestedLists["alpn"] ?? [],
+            tuicToken: scalars["token"] ?? "",
+            tuicVersion: scalars["version"].flatMap(UInt8.init),
+            tuicReduceRTT: parseYAMLBool(scalars["reduce-rtt"]),
+            snellVersion: scalars["version"].flatMap(Int.init),
+            snellObfsHost: obfsOpts["host"] ?? "",
+            snellReuse: parseYAMLBool(scalars["reuse"]),
+            mieruTransport: scalars["transport"] ?? "",
+            mieruMultiplexing: scalars["multiplexing"] ?? "",
+            mieruHandshakeMode: scalars["handshake-mode"] ?? "",
+            mieruPortRange: portRange,
+            plugin: plugin,
+            pluginMode: pluginOpts["mode"] ?? "",
+            pluginHost: pluginOpts["host"] ?? "",
+            pluginPath: pluginOpts["path"] ?? "",
+            pluginPassword: pluginOpts["password"] ?? "",
+            pluginVersion: pluginOpts["version"].flatMap(Int.init),
+            fastOpen: parseYAMLBool(scalars["tfo"])
+        )
+    }
+
+    private static func parseSpeedMbps(_ raw: String?) -> UInt64? {
+        guard let raw else { return nil }
+        let digits = raw.prefix(while: { $0.isNumber })
+        return UInt64(digits)
+    }
+
+    private static func parseYAMLBool(_ raw: String?) -> Bool {
+        guard let raw else { return false }
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower == "true" || lower == "1" || lower == "yes"
+    }
+
+    private static func stripYAMLComment(_ line: String) -> String {
+        var inSingle = false
+        var inDouble = false
+        var escaped = false
+        for (index, ch) in line.enumerated() {
+            if escaped {
+                escaped = false
+                continue
+            }
+            if ch == "\\" && inDouble {
+                escaped = true
+                continue
+            }
+            if ch == "'" && !inDouble {
+                inSingle.toggle()
+            } else if ch == "\"" && !inSingle {
+                inDouble.toggle()
+            } else if ch == "#" && !inSingle && !inDouble {
+                let prefix = String(line.prefix(index))
+                if index == 0 || prefix.last?.isWhitespace == true {
+                    return prefix
+                }
+            }
+        }
+        return line
+    }
+
+    private static func splitKeyValue(_ text: String) -> (String, String)? {
+        guard let colon = text.firstIndex(of: ":") else { return nil }
+        let key = text[..<colon].trimmingCharacters(in: .whitespaces)
+        let value = String(text[text.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+        guard !key.isEmpty else { return nil }
+        return (key, value)
+    }
+
+    private static func splitTopLevelFlow(_ body: String) -> [String] {
+        var result: [String] = []
+        var current = ""
+        var braceDepth = 0
+        var bracketDepth = 0
+        var inSingle = false
+        var inDouble = false
+        var escaped = false
+        for ch in body {
+            if escaped {
+                current.append(ch)
+                escaped = false
+                continue
+            }
+            if ch == "\\" && inDouble {
+                current.append(ch)
+                escaped = true
+                continue
+            }
+            if ch == "'" && !inDouble {
+                inSingle.toggle()
+            } else if ch == "\"" && !inSingle {
+                inDouble.toggle()
+            } else if !inSingle && !inDouble {
+                switch ch {
+                case "{": braceDepth += 1
+                case "}": braceDepth = max(0, braceDepth - 1)
+                case "[": bracketDepth += 1
+                case "]": bracketDepth = max(0, bracketDepth - 1)
+                case "," where braceDepth == 0 && bracketDepth == 0:
+                    let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty { result.append(trimmed) }
+                    current.removeAll(keepingCapacity: true)
+                    continue
+                default: break
+                }
+            }
+            current.append(ch)
+        }
+        let tail = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tail.isEmpty { result.append(tail) }
+        return result
+    }
+
+    private static func unquoteYAML(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else { return trimmed }
+        if (trimmed.hasPrefix("\"") && trimmed.hasSuffix("\""))
+            || (trimmed.hasPrefix("'") && trimmed.hasSuffix("'")) {
+            return String(trimmed.dropFirst().dropLast())
+        }
+        return trimmed
+    }
+}
+
+private struct BatchCreateCustomGroupSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var tunnel: TunnelManager
+
+    let members: [String]
+    let defaultParent: String?
+    let onSaved: (String?) -> Void
+
+    @State private var name = ""
+    @State private var mode: ProxySelectionMode = .fastest
+    @State private var parentGroup: String
+    @State private var isSaving = false
+    @State private var saveErrorMessage: String?
+
+    private static let noParent = ""
+
+    init(
+        members: [String],
+        defaultParent: String?,
+        onSaved: @escaping (String?) -> Void
+    ) {
+        self.members = members
+        self.defaultParent = defaultParent
+        self.onSaved = onSaved
+        _parentGroup = State(initialValue: defaultParent ?? Self.noParent)
+    }
+
+    private var parentOptions: [String] {
+        let custom = Set(tunnel.activeProfileOverrides.groups.map(\.name))
+        return (tunnel.activeProfileSummary?.proxyGroups ?? [])
+            .filter { $0.strategy.caseInsensitiveCompare("select") == .orderedSame && !custom.contains($0.name) }
+            .map(\.name)
+    }
+
+    private var proposed: Result<ProfileOverride, Error> {
+        Result {
+            var overrides = tunnel.activeProfileOverrides
+            let group = try CustomProxyGroup(
+                name: name,
+                manualNodes: members,
+                mode: mode,
+                groupKind: .select,
+                parentGroup: parentGroup == Self.noParent ? nil : parentGroup,
+                position: .top
+            ).validated()
+            overrides.groups.append(group)
+            return try overrides.validated()
+        }
+    }
+
+    private var hasNameConflict: Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              case let .success(overrides) = proposed,
+              let result = tunnel.activeOverrideResult(overrides) else {
+            return false
+        }
+        return result.diagnostics.contains(.nameConflict(group: trimmed))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s4) {
+            AetherSheetHeader(
+                symbol: "rectangle.stack.badge.plus",
+                title: AppLocalization.string("Create group from selection"),
+                subtitle: AppLocalization.format("%lld nodes selected", Int64(members.count)),
+                tint: AppSection.proxies.tileColor
+            )
+
+            VStack(spacing: 0) {
+                HStack(spacing: AetherVisual.s3) {
+                    Text(AppLocalization.string("Group name"))
+                        .frame(width: 120, alignment: .leading)
+                    TextField(AppLocalization.string("e.g. Hong Kong Auto"), text: $name)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel(AppLocalization.string("Group name"))
+                        .accessibilityIdentifier("batch-create-group-name")
+                }
+                .padding(.horizontal, AetherVisual.s4)
+                .padding(.vertical, AetherVisual.s3)
+                Divider().padding(.leading, AetherVisual.s4)
+                HStack(spacing: AetherVisual.s3) {
+                    Text(AppLocalization.string("Node selection"))
+                        .frame(width: 120, alignment: .leading)
+                    Spacer(minLength: AetherVisual.s2)
+                    AetherSegmentedPicker(
+                        selection: $mode,
+                        options: ProxySelectionMode.allCases.map { .init(value: $0, title: $0.localizedTitle) },
+                        accessibilityLabel: AppLocalization.string("Node selection"),
+                        accessibilityIdentifier: "batch-create-group-mode"
+                    )
+                    .fixedSize()
+                }
+                .padding(.horizontal, AetherVisual.s4)
+                .padding(.vertical, AetherVisual.s3)
+                Divider().padding(.leading, AetherVisual.s4)
+                HStack(spacing: AetherVisual.s3) {
+                    Text(AppLocalization.string("Show in"))
+                        .frame(width: 120, alignment: .leading)
+                    Spacer(minLength: AetherVisual.s2)
+                    Picker(AppLocalization.string("Show in"), selection: $parentGroup) {
+                        Text(AppLocalization.string("No other group")).tag(Self.noParent)
+                        ForEach(parentOptions, id: \.self) { Text(verbatim: $0).tag($0) }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 260, alignment: .trailing)
+                    .accessibilityIdentifier("batch-create-group-parent")
+                }
+                .padding(.horizontal, AetherVisual.s4)
+                .padding(.vertical, AetherVisual.s3)
+            }
+            .aetherPanel()
+
+            VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                AetherSectionHeader(title: AppLocalization.string("Members"), count: members.count)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                        ForEach(members, id: \.self) { member in
+                            Text(verbatim: member)
+                                .font(.callout)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(AetherVisual.s3)
+                }
+                .frame(maxHeight: 160)
+                .aetherPanel()
+            }
+
+            if hasNameConflict {
+                AetherInlineMessage(
+                    text: AppLocalization.string("A node or group in this profile already has this name."),
+                    kind: .warning,
+                    isCompact: true
+                )
+            } else if case let .failure(error) = proposed,
+                      !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                AetherInlineMessage(
+                    text: error.overrideMessage,
+                    kind: .warning,
+                    isCompact: true
+                )
+            } else if let saveErrorMessage {
+                AetherInlineMessage(text: saveErrorMessage, kind: .failure, isCompact: true)
+            }
+
+            HStack(spacing: AetherVisual.s2) {
+                Spacer(minLength: AetherVisual.s2)
+                Button(AppLocalization.string("Cancel"), role: .cancel) {
+                    dismiss()
+                }
+                .aetherButton()
+                .keyboardShortcut(.cancelAction)
+                .disabled(isSaving)
+
+                Button {
+                    save()
+                } label: {
+                    AetherProgressButtonLabel(AppLocalization.string("Save"), isWorking: isSaving)
+                }
+                .aetherButton(prominent: true)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canSave || isSaving)
+                .accessibilityIdentifier("batch-create-group-save")
+            }
+            .controlSize(.large)
+        }
+        .padding(AetherVisual.dialogPadding)
+        .aetherSheetFrame()
+        .disabled(isSaving)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("batch-create-group-sheet")
+    }
+
+    private var canSave: Bool {
+        guard case .success = proposed else { return false }
+        return !hasNameConflict
+    }
+
+    private func save() {
+        saveErrorMessage = nil
+        guard case let .success(overrides) = proposed else { return }
+        let savedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        isSaving = true
+        Task {
+            let saved = await tunnel.setProfileOverrides(overrides)
+            isSaving = false
+            if saved {
+                onSaved(savedName.isEmpty ? nil : savedName)
+                dismiss()
+            } else {
+                saveErrorMessage = (tunnel.profileMessageIsError ? tunnel.profileMessage : nil)
+                    ?? AppLocalization.string("Could not save overrides. Check the active profile and try again.")
+            }
+        }
     }
 }

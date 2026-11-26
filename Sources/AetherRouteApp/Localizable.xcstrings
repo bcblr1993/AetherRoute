@@ -973,6 +973,23 @@
         }
       }
     },
+    "%lld nodes selected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld nodes selected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选 %lld 个节点"
+          }
+        }
+      }
+    },
     "%lld nodes use option %@, which is not applied yet": {
       "localizations": {
         "en": {
@@ -1242,6 +1259,23 @@
         }
       },
       "extractionState": "manual"
+    },
+    "%lld selected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld selected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选 %lld 项"
+          }
+        }
+      }
     },
     "%lld total": {
       "localizations": {
@@ -5613,6 +5647,23 @@
         }
       }
     },
+    "Clear timed-out filter": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear timed-out filter"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除“隐藏超时节点”筛选"
+          }
+        }
+      }
+    },
     "Cleared local DNS log and Fake-IP lookup history, but could not refresh the live session.": {
       "localizations": {
         "en": {
@@ -6559,6 +6610,23 @@
         }
       }
     },
+    "Copied %lld links": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied %lld links"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制 %lld 条链接"
+          }
+        }
+      }
+    },
     "Copy": {
       "extractionState": "manual",
       "localizations": {
@@ -6734,6 +6802,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "复制 SSH 代理命令"
+          }
+        }
+      }
+    },
+    "Copy Share Link": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Share Link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制分享链接"
+          }
+        }
+      }
+    },
+    "Copy Share Links": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Share Links"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制分享链接"
           }
         }
       }
@@ -7182,6 +7284,23 @@
         }
       }
     },
+    "Create Group": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create Group"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建策略组"
+          }
+        }
+      }
+    },
     "Create Groups": {
       "localizations": {
         "en": {
@@ -7241,6 +7360,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "创建 AetherRoute 原生配置，无需依赖其他客户端的配置格式。"
+          }
+        }
+      }
+    },
+    "Create group from selection": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create group from selection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从所选节点新建策略组"
           }
         }
       }
@@ -10156,6 +10292,23 @@
         }
       }
     },
+    "Every %llds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every %llds"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每 %lld 秒"
+          }
+        }
+      }
+    },
     "Every 12 Hours": {
       "localizations": {
         "zh-Hans": {
@@ -10441,6 +10594,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "导出配置归档"
+          }
+        }
+      }
+    },
+    "Exportable links for %lld nodes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportable links for %lld nodes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个节点的可导出链接"
           }
         }
       }
@@ -12161,6 +12331,40 @@
         }
       }
     },
+    "Hide Selected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Selected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏所选"
+          }
+        }
+      }
+    },
+    "Hide This Node": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide This Node"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏此节点"
+          }
+        }
+      }
+    },
     "Hide details": {
       "extractionState": "manual",
       "localizations": {
@@ -12212,6 +12416,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "隐藏超时节点"
+          }
+        }
+      }
+    },
+    "Hiding timed-out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiding timed-out"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已隐藏超时节点"
           }
         }
       }
@@ -14195,6 +14416,23 @@
         }
       }
     },
+    "Loading profile…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading profile…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载配置…"
+          }
+        }
+      }
+    },
     "Loading the local network extension configuration": {
       "localizations": {
         "zh-Hans": {
@@ -14848,6 +15086,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "最大 64 KiB，分享前请先检查文件内容。"
+          }
+        }
+      }
+    },
+    "Members": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Members"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成员节点"
           }
         }
       }
@@ -23106,6 +23361,23 @@
         }
       }
     },
+    "Select nodes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select nodes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择节点"
+          }
+        }
+      }
+    },
     "Select the icon to display in the macOS menu bar. Outline indicates disconnected, and solid fill indicates connected.": {
       "localizations": {
         "zh-Hans": {
@@ -23315,6 +23587,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "占比"
+          }
+        }
+      }
+    },
+    "Share Links": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share Links"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享链接"
           }
         }
       }
@@ -24426,6 +24715,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "连接仍保持。线路未在限定时间内完成检查，尚未确认目标可用性。"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止"
           }
         }
       }
@@ -25761,6 +26067,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "测试 %@"
+          }
+        }
+      }
+    },
+    "Test Latency": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test Latency"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测速"
           }
         }
       }
@@ -28331,6 +28654,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "容差阈值"
+          }
+        }
+      }
+    },
+    "Tolerance: %lld ms": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tolerance: %lld ms"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "容差：%lld 毫秒"
           }
         }
       }
