@@ -63,7 +63,7 @@ enum AppMenuBarIconOption: String, CaseIterable, Identifiable {
         case .star: "star"
         case .heart: "heart"
         case .flame: "flame"
-        case .sparkles: "sparkles"
+        case .sparkles: "sparkle"
         case .leaf: "leaf"
         case .drop: "drop"
         case .snowflake: "snowflake"
@@ -112,7 +112,7 @@ enum AppMenuBarIconOption: String, CaseIterable, Identifiable {
         case .sparkles: "sparkles"
         case .leaf: "leaf.fill"
         case .drop: "drop.fill"
-        case .snowflake: "snowflake"
+        case .snowflake: "snowflake.circle.fill"
         case .sun: "sun.max.fill"
         case .moon: "moon.fill"
         case .cloud: "cloud.fill"
@@ -123,23 +123,23 @@ enum AppMenuBarIconOption: String, CaseIterable, Identifiable {
         case .diamond: "diamond.fill"
         case .hexagon: "hexagon.fill"
         case .seal: "seal.fill"
-        case .halfMoon: "circle.lefthalf.filled"
+        case .halfMoon: "circle.inset.filled"
         case .honeycomb: "circle.hexagongrid.fill"
-        case .infinity: "infinity"
-        case .command: "command"
+        case .infinity: "infinity.circle.fill"
+        case .command: "command.circle.fill"
         case .cpu: "cpu.fill"
         case .memorychip: "memorychip.fill"
         case .gauge: "gauge.with.needle.fill"
         case .fanblades: "fanblades.fill"
         case .gearshape: "gearshape.fill"
         case .terminal: "terminal.fill"
-        case .waveform: "waveform"
+        case .waveform: "waveform.circle.fill"
         case .magicWand: "wand.and.stars.inverse"
         case .key: "key.fill"
         case .crown: "crown.fill"
         case .gamecontroller: "gamecontroller.fill"
-        case .headphones: "headphones"
-        case .musicNote: "music.note"
+        case .headphones: "headphones.circle.fill"
+        case .musicNote: "music.quarternote.3"
         case .pawprint: "pawprint.fill"
         case .cat: "cat.fill"
         case .hare: "hare.fill"
@@ -308,12 +308,14 @@ enum MenuBarBadgedIcon {
             context.imageInterpolation = .high
 
             if hasUpdate {
-                // With update dot: draw glyph with labelColor so it adapts to menu bar vibrancy
+                // Isolate sourceAtop/clear compositing from any underlying canvas background
+                // and render the high-contrast red dot in concrete sRGB regardless of Accent Color.
+                context.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
                 glyph.draw(in: drawRect)
                 NSColor.labelColor.set()
                 drawRect.fill(using: .sourceAtop)
 
-                // Accent color update dot with thin transparent gap around it
+                // High-contrast red update dot with thin transparent gap around it
                 let dotSize: CGFloat = 5.0
                 let dotX = canvas.width - dotSize - 0.5
                 let dotY = canvas.height - dotSize - 1.0
@@ -323,8 +325,10 @@ enum MenuBarBadgedIcon {
                 NSBezierPath(ovalIn: dotRect.insetBy(dx: -1.0, dy: -1.0)).fill()
 
                 context.compositingOperation = .sourceOver
-                NSColor.controlAccentColor.set()
+                let badgeColor = NSColor.systemRed.usingColorSpace(.sRGB) ?? NSColor.systemRed
+                badgeColor.set()
                 NSBezierPath(ovalIn: dotRect).fill()
+                context.cgContext.endTransparencyLayer()
             } else {
                 // Pure template: drawn directly, AppKit applies system vector template caching & vibrancy
                 glyph.draw(in: drawRect)

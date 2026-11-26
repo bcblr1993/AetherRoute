@@ -61,6 +61,42 @@ enum AppLocalization {
         precondition(MenuBarTrafficFormatter.uploadRateString(1024) == "↑ 1.0 KB/s", "Upload string for 1.0 KB/s")
         precondition(MenuBarTrafficFormatter.downloadRateString(1024 * 1024) == "↓ 1.0 MB/s", "Download string for 1.0 MB/s")
 
+        // Boundary tests: prevent "1024.0" / "1000.0" / "100.00" width clipping (> 28.0 pt)
+        let trafficFont = NSFont.monospacedSystemFont(ofSize: 8.0, weight: .semibold)
+        let boundaryExpectations: [(UInt64, String, String)] = [
+            (1_048_525, "1.0", "MB/s"),
+            (1_048_575, "1.0", "MB/s"),
+            (1_073_689_396, "1.00", "GB/s"),
+            (100 * 1024 * 1024 * 1024, "100", "GB/s"),
+        ]
+        for (bytes, expectedValue, expectedUnit) in boundaryExpectations {
+            let c = MenuBarTrafficFormatter.rateComponents(bytes)
+            precondition(c.value == expectedValue && c.unit == expectedUnit,
+                         "Boundary \(bytes) must format to (\(expectedValue), \(expectedUnit)), got (\(c.value), \(c.unit))")
+        }
+
+        let boundaryWidthsToCheck: [UInt64] = [
+            0, 512, 1023, 1024,
+            1_023_948, 1_023_949, 1_024_000, 1_048_525, 1_048_575, 1_048_576,
+            1_048_523_776, 1_048_524_800, 1_073_689_396, 1_073_741_823, 1_073_741_824,
+            10 * 1024 * 1024 * 1024 - 1,
+            10 * 1024 * 1024 * 1024,
+            UInt64(99.995 * 1024 * 1024 * 1024),
+            100 * 1024 * 1024 * 1024,
+            999 * 1024 * 1024 * 1024,
+            1024 * 1024 * 1024 * 1024,
+        ]
+        for bytes in boundaryWidthsToCheck {
+            let c = MenuBarTrafficFormatter.rateComponents(bytes)
+            precondition(c.value.count <= 5, "Value '\(c.value)' for \(bytes) exceeds 5 characters")
+            let measuredWidth = NSAttributedString(
+                string: c.value,
+                attributes: [.font: trafficFont]
+            ).size().width
+            precondition(measuredWidth <= 28.0,
+                         "Value '\(c.value)' (\(c.unit)) for \(bytes) measures \(measuredWidth) pt > 28.0 pt")
+        }
+
         // ---------------------------------------------------------
         // 2. Verify MenuBarTrafficController persistence & defaults
         // ---------------------------------------------------------

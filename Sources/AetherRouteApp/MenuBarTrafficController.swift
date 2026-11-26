@@ -8,16 +8,27 @@ public enum MenuBarTrafficFormatter {
     public static func rateComponents(_ bytes: UInt64) -> (value: String, unit: String) {
         if bytes < 1024 {
             return ("\(bytes)", "B/s")
-        } else if bytes < 1024 * 1024 {
-            let kb = Double(bytes) / 1024.0
-            return (String(format: "%.1f", kb), "KB/s")
-        } else if bytes < 1024 * 1024 * 1024 {
-            let mb = Double(bytes) / (1024.0 * 1024.0)
-            return (String(format: "%.1f", mb), "MB/s")
-        } else {
-            let gb = Double(bytes) / (1024.0 * 1024.0 * 1024.0)
-            return (String(format: "%.2f", gb), "GB/s")
         }
+        let kb = Double(bytes) / 1024.0
+        if bytes < 1024 * 1024 {
+            let formatted = String(format: "%.1f", kb)
+            if (Double(formatted) ?? kb) < 1000.0 {
+                return (formatted, "KB/s")
+            }
+        }
+        let mb = Double(bytes) / (1024.0 * 1024.0)
+        if bytes < 1024 * 1024 * 1024 {
+            let formatted = String(format: "%.1f", mb)
+            if (Double(formatted) ?? mb) < 1000.0 {
+                return (formatted, "MB/s")
+            }
+        }
+        let gb = Double(bytes) / (1024.0 * 1024.0 * 1024.0)
+        let formatted = String(format: "%.2f", gb)
+        if (Double(formatted) ?? gb) < 100.0 {
+            return (formatted, "GB/s")
+        }
+        return (String(format: "%.0f", gb), "GB/s")
     }
 
     public static func formatRate(_ bytes: UInt64) -> String {
@@ -184,11 +195,12 @@ public enum MenuBarTrafficRenderer {
                 let drawRect = NSRect(x: drawX, y: drawY, width: drawWidth, height: drawHeight)
 
                 if hasUpdate {
+                    context.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
                     glyph.draw(in: drawRect)
                     NSColor.labelColor.set()
                     drawRect.fill(using: .sourceAtop)
 
-                    // Accent color update badge
+                    // High-contrast red update badge
                     let dotSize: CGFloat = 5.0
                     let dotX = iconAreaWidth - dotSize - 0.5
                     let dotY = canvas.height - dotSize - 1.0
@@ -198,8 +210,10 @@ public enum MenuBarTrafficRenderer {
                     NSBezierPath(ovalIn: dotRect.insetBy(dx: -1.0, dy: -1.0)).fill()
 
                     context.compositingOperation = .sourceOver
-                    NSColor.controlAccentColor.set()
+                    let badgeColor = NSColor.systemRed.usingColorSpace(.sRGB) ?? NSColor.systemRed
+                    badgeColor.set()
                     NSBezierPath(ovalIn: dotRect).fill()
+                    context.cgContext.endTransparencyLayer()
                 } else {
                     glyph.draw(in: drawRect)
                 }
