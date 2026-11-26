@@ -69,7 +69,8 @@ final class AetherRouteApplicationDelegate: NSObject, NSApplicationDelegate, NSM
         hasVisibleWindows flag: Bool
     ) -> Bool {
         AppDockVisibilityController.shared.apply(force: true)
-        if !flag {
+        let mainWindowIsVisible = AppWindowManager.shared.mainWindow?.isVisible == true
+        if !flag || !mainWindowIsVisible {
             AppWindowManager.shared.showMainWindow()
         } else {
             NSApplication.shared.activate(ignoringOtherApps: true)
@@ -377,8 +378,10 @@ final class WindowChromeView: NSView {
 @MainActor
 private enum NavigationShortcutMonitor {
     private static var monitor: Any?
+    private static weak var tunnel: TunnelManager?
 
-    static func install() {
+    static func install(tunnel: TunnelManager) {
+        self.tunnel = tunnel
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
             event in
@@ -386,10 +389,12 @@ private enum NavigationShortcutMonitor {
                 .deviceIndependentFlagsMask
             )
             guard modifiers == .command,
+                  let tunnel = self.tunnel,
+                  tunnel.hasAcceptedPrivacyDisclosure,
+                  !tunnel.isNetworkSetupRequired,
                   let keyWindow = NSApp.keyWindow,
                   AppWindowManager.isMainWindowCandidate(keyWindow),
                   keyWindow.attachedSheet == nil,
-                  !(keyWindow.firstResponder is NSTextView),
                   let key = event.charactersIgnoringModifiers,
                   let section = section(for: key)
             else { return event }
@@ -433,7 +438,6 @@ struct AetherRouteApp: App {
     @ObservedObject private var updater = SparkleUpdaterController.shared
 
     init() {
-        NavigationShortcutMonitor.install()
         _appearance = StateObject(wrappedValue: AppAppearanceController())
         let dockVisibility = AppDockVisibilityController.shared
         _dockVisibility = StateObject(wrappedValue: dockVisibility)
@@ -477,6 +481,7 @@ struct AetherRouteApp: App {
             wrappedValue: AppRuntimeEnvironmentController(tunnel: tunnel)
         )
         applicationDelegate.tunnel = tunnel
+        NavigationShortcutMonitor.install(tunnel: tunnel)
     }
 
     var body: some Scene {
@@ -572,7 +577,7 @@ struct AetherRouteApp: App {
                     }
                 }
                 .disabled(!tunnel.canPerformPrimaryAction)
-                .keyboardShortcut("k", modifiers: .command)
+                .keyboardShortcut("k", modifiers: [.command, .shift])
 
                 Button(AppLocalization.string("Reconnect")) {
                     Task {
@@ -616,7 +621,8 @@ struct AetherRouteApp: App {
                     AppWindowManager.shared.showMainWindow()
                     NotificationCenter.default.post(name: .aetherRouteToggleCommandPalette, object: nil)
                 }
-                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(!tunnel.hasAcceptedPrivacyDisclosure || tunnel.isNetworkSetupRequired)
                 Divider()
                 ForEach(AppSection.allCases) { section in
                     Button(section.title) {
@@ -630,6 +636,7 @@ struct AetherRouteApp: App {
                         section.keyboardShortcut,
                         modifiers: .command
                     )
+                    .disabled(!tunnel.hasAcceptedPrivacyDisclosure || tunnel.isNetworkSetupRequired)
                 }
                 Divider()
                 Button(AppLocalization.string("Previous proxy node")) {
@@ -773,6 +780,7 @@ private final class MenuBarVisibilityTrackerView: NSView {
 private struct MenuBarContent: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @EnvironmentObject private var language: AppLanguageController
+    @ObservedObject private var detachedPanel = DetachedMenuPanelController.shared
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -780,10 +788,12 @@ private struct MenuBarContent: View {
     @State private var showingNodes = false
     @State private var selectedGroupName: String?
     @State private var mainPaneHeight: CGFloat = AetherVisual.menuNodePaneDefaultHeight
+    @State private var controlCenterContentHeight: CGFloat = 0
     @State private var isMenuVisible = false
     @State private var copiedMessage: String?
     @State private var copyFeedbackTask: Task<Void, Never>?
     let telemetry: NetworkTelemetryViewModel
+    var telemetrySource: String = "menubar"
 
     var body: some View {
         VStack(spacing: 0) {
@@ -798,7 +808,7 @@ private struct MenuBarContent: View {
         .background {
             MenuBarVisibilitySynchronizer { isVisible in
                 isMenuVisible = isVisible
-                tunnel.setRealtimeTelemetryPreferred(isVisible, for: "menubar")
+                tunnel.setRealtimeTelemetryPreferred(isVisible, for: telemetrySource)
                 if !isVisible {
                     showingNodes = false
                 }
@@ -836,46 +846,62 @@ private struct MenuBarContent: View {
             }
         }
         .onDisappear {
-            tunnel.setRealtimeTelemetryPreferred(false, for: "menubar")
+            tunnel.setRealtimeTelemetryPreferred(false, for: telemetrySource)
             copyFeedbackTask?.cancel()
             copyFeedbackTask = nil
             showingNodes = false
         }
     }
 
+    private var availableMenuMaxHeight: CGFloat {
+        let visibleHeight = (NSApplication.shared.keyWindow?.screen ?? NSScreen.main)?.visibleFrame.height ?? 800
+        return max(AetherVisual.menuNodePaneMinHeight, floor(visibleHeight - 80))
+    }
+
     /// Laid out like a Control Center module: state and the switch first,
     /// then live traffic, then one glass group for the exit and the modes;
     /// terminal helpers and app commands live in the overflow menu. Opening
-    /// node selection slides into a fixed-height sub-pane so the popover
-    /// geometry stays steady.
+    /// node selection slides into a bounded-height sub-pane so the popover
+    /// geometry stays steady without clipping off-screen.
     private var readyContent: some View {
-        ZStack {
+        let maxPanelHeight = availableMenuMaxHeight
+        return ZStack {
             if showingNodes, !selectableMenuGroups.isEmpty {
                 MenuNodeSelectorPane(
                     groups: selectableMenuGroups,
                     selectedGroupName: $selectedGroupName,
                     onClose: {
-                        withAnimation(AetherVisual.animation(AetherVisual.gentleSpring)) {
+                        withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
                             showingNodes = false
                         }
                     }
                 )
                 .padding(AetherVisual.s4)
-                .frame(height: max(AetherVisual.menuNodePaneMinHeight, mainPaneHeight))
+                .frame(height: min(maxPanelHeight, max(AetherVisual.menuNodePaneMinHeight, mainPaneHeight)))
                 .transition(nodePaneTransition)
             } else {
-                mainControlCenterContent
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.height
-                    } action: { newHeight in
-                        if !showingNodes, newHeight > 0 {
-                            mainPaneHeight = newHeight
+                ScrollView {
+                    mainControlCenterContent
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height
+                        } action: { newHeight in
+                            if !showingNodes, newHeight > 0 {
+                                controlCenterContentHeight = newHeight
+                                mainPaneHeight = min(maxPanelHeight, newHeight)
+                            }
                         }
-                    }
-                    .transition(mainPaneTransition)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(
+                    height: controlCenterContentHeight > 0
+                        ? min(controlCenterContentHeight, maxPanelHeight)
+                        : nil
+                )
+                .frame(maxHeight: maxPanelHeight)
+                .transition(mainPaneTransition)
             }
         }
-        .animation(AetherVisual.animation(AetherVisual.gentleSpring), value: showingNodes)
+        .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: showingNodes)
     }
 
     private var nodePaneTransition: AnyTransition {
@@ -964,6 +990,16 @@ private struct MenuBarContent: View {
             }
 
             routeGroup
+
+            if tunnel.effectiveRoutingMode != .direct,
+               let group = activeMenuExitGroup,
+               let selectionMessage = tunnel.proxySelectionMessages[group.name] {
+                Label(selectionMessage, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(AetherReadableTint(color: .orange))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("menu-proxy-selection-message")
+            }
 
             if let routingMessage = tunnel.routingModeMessage {
                 Label(
@@ -1065,6 +1101,7 @@ private struct MenuBarContent: View {
             Button(action) {
                 if let settingsTab {
                     AppWindowManager.shared.requestSettingsTab(settingsTab)
+                    NSApplication.shared.activate(ignoringOtherApps: true)
                     openSettings()
                 } else if let section {
                     NotificationCenter.default.post(
@@ -1090,13 +1127,48 @@ private struct MenuBarContent: View {
                     .font(.title3.weight(.bold))
                     .foregroundStyle(isFailed ? AnyShapeStyle(AetherReadableTint(color: .red)) : AnyShapeStyle(Color.primary))
                     .contentTransition(.opacity)
-                    .animation(AetherVisual.animation(AetherVisual.quickFade), value: tunnel.compactStatusTitle)
+                    .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: tunnel.compactStatusTitle)
                 headerSubtitle
                     .font(.caption)
                     .foregroundStyle(AetherVisual.secondaryText)
                     .lineLimit(1)
             }
             Spacer(minLength: AetherVisual.s2)
+            Button {
+                detachedPanel.toggle {
+                    MenuBarContent(
+                        telemetry: tunnel.telemetryViewModel,
+                        telemetrySource: "detached-panel"
+                    )
+                    .environmentObject(tunnel)
+                    .environmentObject(language)
+                    .environment(\.locale, language.locale)
+                    .id(language.preference)
+                }
+            } label: {
+                Image(systemName: detachedPanel.isPinned ? "pin.fill" : "pin")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(
+                        detachedPanel.isPinned
+                            ? AnyShapeStyle(Color.accentColor)
+                            : AnyShapeStyle(AetherVisual.secondaryText)
+                    )
+                    .frame(width: AetherVisual.iconButtonSize, height: AetherVisual.iconButtonSize)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(
+                detachedPanel.isPinned
+                    ? AppLocalization.string("Unpin floating panel")
+                    : AppLocalization.string("Pin as floating panel")
+            )
+            .accessibilityLabel(
+                detachedPanel.isPinned
+                    ? AppLocalization.string("Unpin floating panel")
+                    : AppLocalization.string("Pin as floating panel")
+            )
+            .accessibilityIdentifier("menu-pin-panel-button")
+
             // Drawn rather than a native Toggle: the panel never activates
             // the app, and AppKit draws a native switch grey there even
             // when it is on.
@@ -1106,7 +1178,9 @@ private struct MenuBarContent: View {
 
     @ViewBuilder
     private var headerSubtitle: some View {
-        if tunnel.isConnected, let since = tunnel.connectedSince {
+        if isTransitioningSubtitleState {
+            Text(verbatim: tunnel.statusDetail)
+        } else if tunnel.isConnected, let since = tunnel.connectedSince {
             let engineTitle = tunnel.effectiveConnectedEngineMode.shortTitle
             if isMenuVisible {
                 TimelineView(.periodic(from: since, by: 60)) { context in
@@ -1132,11 +1206,20 @@ private struct MenuBarContent: View {
         }
     }
 
+    private var isTransitioningSubtitleState: Bool {
+        if tunnel.isSwitchingNetworkEngine { return true }
+        switch tunnel.state {
+        case .connecting, .recovering, .disconnecting:
+            return true
+        default:
+            return false
+        }
+    }
+
     /// The exit and the two modes in one glass group, rows as in System
     /// Settings.
     private var routeGroup: some View {
         let isAllowLANDisabled = !tunnel.canModifyLocalProxySettings
-            || (tunnel.isConnected && tunnel.networkEngineMode == .tun)
         return VStack(spacing: 0) {
             if tunnel.effectiveRoutingMode == .direct, tunnel.activeProfileSummary != nil {
                 directExitRow
@@ -1271,7 +1354,10 @@ private struct MenuBarContent: View {
     }
 
     private func exitRow(_ group: ProxyGroupConfigurationSummary) -> some View {
-        let member: String? = if group.name == "GLOBAL" {
+        let isLoadBalance = group.strategy.lowercased() == "load-balance"
+        let member: String? = if isLoadBalance {
+            nil
+        } else if group.name == "GLOBAL" {
             tunnel.proxySelections["GLOBAL"]?.selectedMember
                 ?? tunnel.activeProfileSummary.flatMap { TunnelManager.resolvedGlobalTargetMember(in: $0) }
         } else {
@@ -1281,7 +1367,7 @@ private struct MenuBarContent: View {
         let leaf = (resolvedLeaf != member) ? resolvedLeaf : nil
         return Button {
             selectedGroupName = group.name
-            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring)) {
+            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
                 showingNodes = true
             }
         } label: {
@@ -1289,7 +1375,8 @@ private struct MenuBarContent: View {
                 AetherIconTile(symbol: "globe", color: .indigo, size: Self.rowTileSize)
                 MenuSelectedNodeTitle(
                     member: member,
-                    leaf: leaf
+                    leaf: leaf,
+                    fallbackTitle: isLoadBalance ? group.name : nil
                 )
                 if let member {
                     MenuExitRowLatencyLeaf(
@@ -1306,7 +1393,7 @@ private struct MenuBarContent: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.aetherPressable)
-        .help(Text(verbatim: member ?? AppLocalization.string("Select Node")))
+        .help(Text(verbatim: member ?? (isLoadBalance ? group.name : AppLocalization.string("Select Node"))))
         .accessibilityIdentifier("menu-proxy-node-selector")
         .task(id: "\(group.name):\(tunnel.isConnected):\(tunnel.effectiveRoutingMode.rawValue):\(isMenuVisible)") {
             guard isMenuVisible else { return }
@@ -1325,15 +1412,26 @@ private struct MenuBarContent: View {
 #if !AETHERROUTE_APP_STORE
             MenuUpdateStatus(updater: SparkleUpdaterController.shared)
 #endif
-            if let copiedMessage {
-                Label(copiedMessage, systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(AetherReadableTint(color: .green))
-                    .transition(.opacity)
-            }
             footerActions
+                .overlay(alignment: .top) {
+                    if let copiedMessage {
+                        Label(copiedMessage, systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(AetherReadableTint(color: .green))
+                            .padding(.horizontal, AetherVisual.s3)
+                            .padding(.vertical, AetherVisual.s1)
+                            .background(AetherVisual.cardFill, in: Capsule())
+                            .overlay {
+                                Capsule().strokeBorder(AetherVisual.tintBorder(.green), lineWidth: 0.5)
+                            }
+                            .offset(y: -(AetherVisual.s6 + AetherVisual.s1))
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
+                }
         }
         .font(.callout)
-        .animation(AetherVisual.animation(AetherVisual.quickFade), value: copiedMessage)
+        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: copiedMessage)
     }
 
     private var footerActions: some View {
@@ -1355,6 +1453,9 @@ private struct MenuBarContent: View {
                     accessibilityIdentifier: "menu-proxy-speedtest-button",
                     action: {
                         Task { await tunnel.testProxyLatency(group: group.name) }
+                    },
+                    onCancel: {
+                        tunnel.cancelProxyLatency(group: group.name)
                     }
                 )
             }
@@ -1362,19 +1463,54 @@ private struct MenuBarContent: View {
                 Text(verbatim: "AetherRoute \(SparkleUpdaterController.currentVersion)")
                 Divider()
                 Button(AppLocalization.string("Copy Proxy Command"), systemImage: "terminal") {
-                    copy(terminalProxyCommand)
+                    copy(terminalProxyCommand, label: AppLocalization.string("Shell export command copied"))
                 }
                 .disabled(!tunnel.canCopyTerminalProxyCommand)
                 .accessibilityIdentifier("copy-terminal-proxy-button")
                 Menu {
+                    if let curlCmd = TerminalProxyEnvGenerator.curlCommand(
+                        httpPort: tunnel.localProxySettings.httpPort,
+                        socksPort: tunnel.localProxySettings.socksPort
+                    ) {
+                        Button(AppLocalization.string("Copy cURL Command")) {
+                            copy(curlCmd, label: AppLocalization.string("cURL command copied"))
+                        }
+                        .accessibilityIdentifier("copy-curl-proxy-button")
+                    }
+                    if let gitCmd = TerminalProxyEnvGenerator.gitProxyCommand(
+                        httpPort: tunnel.localProxySettings.httpPort,
+                        socksPort: tunnel.localProxySettings.socksPort
+                    ) {
+                        Button(AppLocalization.string("Copy Git Proxy Command")) {
+                            copy(gitCmd, label: AppLocalization.string("Git proxy command copied"))
+                        }
+                        .accessibilityIdentifier("copy-git-proxy-button")
+                    }
+                    if let sshCmd = TerminalProxyEnvGenerator.sshProxyCommand(
+                        socksPort: tunnel.localProxySettings.socksPort
+                    ) {
+                        Button(AppLocalization.string("Copy SSH Proxy Command")) {
+                            copy(sshCmd, label: AppLocalization.string("SSH proxy command copied"))
+                        }
+                        .accessibilityIdentifier("copy-ssh-proxy-button")
+                    }
+                } label: {
+                    Label(AppLocalization.string("Quick Copy Presets"), systemImage: "doc.on.doc")
+                }
+                .disabled(!tunnel.canCopyTerminalProxyCommand)
+                .accessibilityIdentifier("menu-quick-copy-presets")
+                Menu {
                     ForEach(TerminalShellDialect.allCases) { dialect in
                         Button(dialect.displayTitle) {
-                            copy(terminalProxyCommand(for: dialect))
+                            copy(
+                                terminalProxyCommand(for: dialect),
+                                label: AppLocalization.format("%@ command copied", dialect.displayTitle)
+                            )
                         }
                     }
                     Divider()
                     Button(AppLocalization.string("Copy PAC Script")) {
-                        copy(terminalPACScript)
+                        copy(terminalPACScript, label: AppLocalization.string("PAC script copied"))
                     }
                 } label: {
                     Label(AppLocalization.string("Other Shells & PAC"), systemImage: "chevron.left.forwardslash.chevron.right")
@@ -1383,11 +1519,16 @@ private struct MenuBarContent: View {
                 .accessibilityIdentifier("menu-other-shells-pac")
 #if AETHERROUTE_INDEPENDENT
                 if !tunnel.canCopyTerminalProxyCommand {
-                    Text(AppLocalization.string("Turn on the local proxy in Settings › Network."))
+                    Button(AppLocalization.string("Turn on the local proxy in Settings › Network."), systemImage: "gearshape") {
+                        AppWindowManager.shared.requestSettingsTab("network")
+                        NSApplication.shared.activate(ignoringOtherApps: true)
+                        openSettings()
+                    }
+                    .accessibilityIdentifier("menu-open-network-settings-button")
                 }
 #endif
                 Button(AppLocalization.string("Copy Clear Command"), systemImage: "terminal.fill") {
-                    copy(LocalProxySettings.clearShellEnvironmentCommand)
+                    copy(LocalProxySettings.clearShellEnvironmentCommand, label: AppLocalization.string("Clear command copied"))
                 }
                 .accessibilityIdentifier("clear-terminal-proxy-button")
 #if !AETHERROUTE_APP_STORE
@@ -1438,23 +1579,15 @@ private struct MenuBarContent: View {
             )
     }
 
-    private func copy(_ command: String) {
+    private func copy(_ command: String, label: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(command, forType: .string)
-        copiedMessage = AppLocalization.string("Copied")
+        copiedMessage = label
         copyFeedbackTask?.cancel()
         copyFeedbackTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled else { return }
             copiedMessage = nil
-        }
-    }
-
-    private var isWorking: Bool {
-        if tunnel.isSwitchingNetworkEngine { return true }
-        switch tunnel.state {
-        case .connecting, .recovering, .disconnecting: return true
-        default: return false
         }
     }
 
@@ -1572,21 +1705,24 @@ private struct MenuPopoverSwitchToggleStyle: ToggleStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         Button {
-            withAnimation(AetherVisual.animation(AetherVisual.switchToggle)) {
+            withAnimation(AetherVisual.animation(AetherVisual.switchToggle, reduceMotion: reduceMotion)) {
                 configuration.isOn.toggle()
             }
         } label: {
             ZStack(alignment: configuration.isOn ? .trailing : .leading) {
                 Capsule()
-                    .fill(configuration.isOn ? Color.green : AetherVisual.neutralFill)
+                    .fill(configuration.isOn ? Color.green : AetherVisual.switchOffTrack)
                     .frame(width: 32, height: 18)
                 Circle()
-                    .fill(Color.white)
+                    .fill(.white)
+                    .overlay {
+                        Circle().strokeBorder(AetherVisual.switchKnobEdge, lineWidth: 0.5)
+                    }
                     .frame(width: 14, height: 14)
                     .padding(AetherVisual.sMicro)
             }
             .opacity(isEnabled ? 1 : 0.45)
-            .animation(reduceMotion ? nil : AetherVisual.animation(AetherVisual.switchToggle), value: configuration.isOn)
+            .animation(AetherVisual.animation(AetherVisual.switchToggle, reduceMotion: reduceMotion), value: configuration.isOn)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isToggle)
@@ -1604,7 +1740,8 @@ private struct MenuBarLANAddressBanner: View {
 
     var body: some View {
         let lanIP = lanController.currentLANIP
-        let port = tunnel.localProxySettings.httpPort
+        let httpPort = tunnel.localProxySettings.httpPort
+        let socksPort = tunnel.localProxySettings.socksPort
         let canReachOverLAN = tunnel.isConnected && lanIP != "127.0.0.1"
         let failureMessage = lanController.statusFailure.map {
             tunnel.localizedLANProxyStatusFailure($0)
@@ -1621,8 +1758,10 @@ private struct MenuBarLANAddressBanner: View {
                         .foregroundStyle(AetherReadableTint(color: .teal))
                         .font(.callout)
                         .accessibilityHidden(true)
-                    Text(verbatim: "\(lanIP):\(port)")
+                    Text(verbatim: "\(lanIP):\(httpPort) · SOCKS5 :\(socksPort)")
                         .font(.callout.monospaced().weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                     Spacer()
                     LanCopyGuideButton(
                         guideText: tunnel.localProxySettings.localizedLANConfigurationGuide(lanIP: lanIP),
@@ -1735,6 +1874,7 @@ private struct MenuNodeLatency: View {
 
 private struct MenuNodeSelectorPane: View {
     @EnvironmentObject private var tunnel: TunnelManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let groups: [ProxyGroupConfigurationSummary]
     @Binding var selectedGroupName: String?
     let onClose: () -> Void
@@ -1742,7 +1882,10 @@ private struct MenuNodeSelectorPane: View {
     @State private var selecting = false
     @State private var searchText = ""
     @State private var hoveredMember: String?
+    @State private var keyboardHighlightedMember: String?
     @State private var latencyRevision: UInt64 = 0
+    @FocusState private var isSearchFocused: Bool
+    @FocusState private var isPaneFocused: Bool
 
     private var activeGroup: ProxyGroupConfigurationSummary {
         if let selectedGroupName,
@@ -1754,6 +1897,9 @@ private struct MenuNodeSelectorPane: View {
 
     private var selectedMember: String? {
         _ = latencyRevision
+        if activeGroup.strategy.lowercased() == "load-balance" {
+            return nil
+        }
         return tunnel.resolvedMenuSelectedMember(for: activeGroup)
     }
 
@@ -1777,6 +1923,12 @@ private struct MenuNodeSelectorPane: View {
 
     var body: some View {
         let group = activeGroup
+        let isSelectStrategy = group.strategy.lowercased() == "select"
+        let isLoadBalance = group.strategy.lowercased() == "load-balance"
+        let selectionMode = tunnel.proxySelectionMode(for: group.name)
+        let preferredMember = (group.name != "GLOBAL" && isSelectStrategy && selectionMode == .failover)
+            ? tunnel.preferredProxyMembers[group.name]
+            : nil
         VStack(alignment: .leading, spacing: AetherVisual.s2) {
             HStack(spacing: AetherVisual.s2) {
                 Button(action: onClose) {
@@ -1803,6 +1955,9 @@ private struct MenuNodeSelectorPane: View {
                     accessibilityIdentifier: "menu-node-speedtest-button",
                     action: {
                         Task { await tunnel.testProxyLatency(group: group.name) }
+                    },
+                    onCancel: {
+                        tunnel.cancelProxyLatency(group: group.name)
                     }
                 )
             }
@@ -1813,7 +1968,7 @@ private struct MenuNodeSelectorPane: View {
                         ForEach(groups) { candidate in
                             let isSelectedGroup = candidate.name == group.name
                             Button {
-                                withAnimation(AetherVisual.animation(AetherVisual.quickFade)) {
+                                withAnimation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion)) {
                                     selectedGroupName = candidate.name
                                 }
                             } label: {
@@ -1850,7 +2005,17 @@ private struct MenuNodeSelectorPane: View {
                         TextField(AppLocalization.string("Search nodes"), text: $searchText)
                             .textFieldStyle(.plain)
                             .font(.subheadline)
-                            .onExitCommand { searchText = "" }
+                            .focused($isSearchFocused)
+                            .onSubmit {
+                                activateHighlightedMember(in: group, currentSelected: selectedMember, preferredMember: preferredMember)
+                            }
+                            .onExitCommand {
+                                if searchText.isEmpty {
+                                    onClose()
+                                } else {
+                                    searchText = ""
+                                }
+                            }
                             .accessibilityLabel(AppLocalization.string("Search nodes"))
                             .accessibilityIdentifier("menu-node-search-field")
                         if !searchText.isEmpty {
@@ -1886,73 +2051,79 @@ private struct MenuNodeSelectorPane: View {
                 } else {
                     let summariesByName = proxySummaryByName
                     let unsupportedSet = unsupported
-                    let currentSelected = selectedMember
+                    let currentSelected = isLoadBalance ? nil : selectedMember
                     let isRequestPending = tunnel.proxySelectionRequests.contains(group.name)
-                    let isSelectStrategy = group.strategy.lowercased() == "select"
                     let activeDelegatedLeaf = isSelectStrategy
                         ? currentSelected.flatMap { tunnel.resolvedSubgroupDisplayLeaf(for: $0, in: group) }
                         : nil
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(filteredMembers, id: \.self) { member in
-                                let proxy = summariesByName[member]
-                                let isMemberUnsupported = unsupportedSet.contains(member)
-                                let subgroupLeaf = tunnel.resolvedSubgroupDisplayLeaf(for: member, in: group)
-                                let isSelectedRow = member == currentSelected
-                                let isDelegatedRow = !isSelectedRow && activeDelegatedLeaf == member
-                                let row = MenuNodeRow(
-                                    groupName: group.name,
-                                    member: member,
-                                    subgroupLeaf: subgroupLeaf,
-                                    protocolName: proxy?.protocolName,
-                                    transportName: proxy?.transportName,
-                                    isSelected: isSelectedRow,
-                                    isDelegatedLeaf: isDelegatedRow,
-                                    isInteractive: isSelectStrategy,
-                                    isHovered: hoveredMember == member,
-                                    isUnsupported: isMemberUnsupported,
-                                    latencyStore: tunnel.latencyStore,
-                                    tunnel: tunnel,
-                                    onHoverChange: { hovering in
-                                        if hovering {
-                                            hoveredMember = member
-                                        } else if hoveredMember == member {
-                                            hoveredMember = nil
+                    ScrollViewReader { scrollProxy in
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(filteredMembers, id: \.self) { member in
+                                    let proxy = summariesByName[member]
+                                    let isMemberUnsupported = unsupportedSet.contains(member)
+                                    let subgroupLeaf = tunnel.resolvedSubgroupDisplayLeaf(for: member, in: group)
+                                    let isSelectedRow = member == currentSelected
+                                    let isDelegatedRow = !isSelectedRow && activeDelegatedLeaf == member
+                                    let failoverBadge: MenuFailoverBadge? = if let preferredMember {
+                                        if member == preferredMember {
+                                            .preferred
+                                        } else if isSelectedRow && currentSelected != preferredMember {
+                                            .backupInUse
+                                        } else {
+                                            nil
                                         }
-                                    },
-                                    action: {
-                                        let needsManualSwitch = group.name != "GLOBAL"
-                                            && tunnel.proxySelectionMode(for: group.name) == .fastest
-                                        if member == currentSelected && !needsManualSwitch {
-                                            onClose()
-                                            return
-                                        }
-                                        selecting = true
-                                        Task {
-                                            defer { selecting = false }
-                                            if group.name == "GLOBAL" {
-                                                await tunnel.selectGlobalOutlet(member)
-                                            } else {
-                                                if needsManualSwitch {
-                                                    await tunnel.setProxySelectionMode(.manual, for: group.name)
-                                                }
-                                                await tunnel.selectProxy(group: group.name, member: member)
+                                    } else {
+                                        nil
+                                    }
+                                    let row = MenuNodeRow(
+                                        groupName: group.name,
+                                        member: member,
+                                        subgroupLeaf: subgroupLeaf,
+                                        protocolName: proxy?.protocolName,
+                                        transportName: proxy?.transportName,
+                                        isSelected: isSelectedRow,
+                                        isDelegatedLeaf: isDelegatedRow,
+                                        failoverBadge: failoverBadge,
+                                        isInteractive: isSelectStrategy,
+                                        isHovered: hoveredMember == member || keyboardHighlightedMember == member,
+                                        isUnsupported: isMemberUnsupported,
+                                        latencyStore: tunnel.latencyStore,
+                                        tunnel: tunnel,
+                                        onHoverChange: { hovering in
+                                            if hovering {
+                                                hoveredMember = member
+                                                keyboardHighlightedMember = nil
+                                            } else if hoveredMember == member {
+                                                hoveredMember = nil
                                             }
+                                        },
+                                        action: {
+                                            selectMember(member, in: group, currentSelected: currentSelected, preferredMember: preferredMember)
+                                        }
+                                    )
+                                    Group {
+                                        if isSelectStrategy {
+                                            row.disabled(selecting || isRequestPending || isMemberUnsupported)
+                                        } else {
+                                            row
                                         }
                                     }
-                                )
-                                if isSelectStrategy {
-                                    row.disabled(selecting || isRequestPending || isMemberUnsupported)
-                                } else {
-                                    row
+                                    .id(member)
                                 }
                             }
                         }
-                    }
-                    .frame(maxHeight: .infinity)
-                    .onHover { inside in
-                        if !inside {
-                            hoveredMember = nil
+                        .frame(maxHeight: .infinity)
+                        .onChange(of: keyboardHighlightedMember) { _, target in
+                            guard let target else { return }
+                            withAnimation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion)) {
+                                scrollProxy.scrollTo(target)
+                            }
+                        }
+                        .onHover { inside in
+                            if !inside {
+                                hoveredMember = nil
+                            }
                         }
                     }
                 }
@@ -1961,35 +2132,45 @@ private struct MenuNodeSelectorPane: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .menuPopoverCard(cornerRadius: AetherVisual.compactPanelRadius)
 
-            if group.strategy.lowercased() != "select" {
-                Text(AppLocalization.string("This group is automatically managed by latency tests."))
-                    .font(.caption2)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if group.name != "GLOBAL", tunnel.proxySelectionMode(for: group.name) == .fastest {
-                Text(AppLocalization.string("Auto-fastest active · click any node to switch to manual"))
-                    .font(.caption2)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+            MenuNodeSelectorFooter(
+                group: group,
+                selectionMode: selectionMode,
+                message: tunnel.proxySelectionMessages[group.name]
+            )
+        }
+        .focusable(orderedMembers.count <= Self.searchThreshold)
+        .focused($isPaneFocused)
+        .onAppear {
+            if orderedMembers.count <= Self.searchThreshold {
+                isPaneFocused = true
             }
-            if let message = tunnel.proxySelectionMessages[group.name] {
-                Text(verbatim: message)
-                    .font(.caption2)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .lineLimit(2)
-                    .accessibilityIdentifier("menu-node-message")
-            }
+        }
+        .onExitCommand(perform: onClose)
+        .onKeyPress(.downArrow) {
+            moveKeyboardSelection(step: 1, isSelectStrategy: isSelectStrategy)
+            return .handled
+        }
+        .onKeyPress(.upArrow) {
+            moveKeyboardSelection(step: -1, isSelectStrategy: isSelectStrategy)
+            return .handled
+        }
+        .onKeyPress(.return) {
+            guard !isSearchFocused else { return .ignored }
+            activateHighlightedMember(in: group, currentSelected: selectedMember, preferredMember: preferredMember)
+            return .handled
         }
         .onChange(of: selectedGroupName) { _, _ in
             hoveredMember = nil
+            keyboardHighlightedMember = nil
+            searchText = ""
         }
         .onChange(of: searchText) { _, _ in
             hoveredMember = nil
+            keyboardHighlightedMember = nil
         }
         .onDisappear {
             hoveredMember = nil
+            keyboardHighlightedMember = nil
         }
         .onReceive(tunnel.latencyStore.$proxyLatencies) { _ in
             guard activeGroup.strategy.lowercased() != "select"
@@ -2025,6 +2206,118 @@ private struct MenuNodeSelectorPane: View {
             : (tunnel.proxySelections[group.name]?.members ?? group.members)
         orderedMembers = MenuProxyNodeOrder.sorted(members: baseMembers)
     }
+
+    private func moveKeyboardSelection(step: Int, isSelectStrategy: Bool) {
+        let candidates = isSelectStrategy
+            ? filteredMembers.filter { !unsupported.contains($0) }
+            : filteredMembers
+        guard !candidates.isEmpty else {
+            keyboardHighlightedMember = nil
+            return
+        }
+        let anchor = keyboardHighlightedMember ?? selectedMember
+        if let anchor, let index = candidates.firstIndex(of: anchor) {
+            let next = (index + step + candidates.count) % candidates.count
+            keyboardHighlightedMember = candidates[next]
+        } else {
+            keyboardHighlightedMember = step >= 0 ? candidates.first : candidates.last
+        }
+    }
+
+    private func activateHighlightedMember(
+        in group: ProxyGroupConfigurationSummary,
+        currentSelected: String?,
+        preferredMember: String?
+    ) {
+        guard group.strategy.lowercased() == "select" else { return }
+        let target = keyboardHighlightedMember
+            ?? filteredMembers.first { !unsupported.contains($0) }
+        guard let target, !unsupported.contains(target) else { return }
+        selectMember(target, in: group, currentSelected: currentSelected, preferredMember: preferredMember)
+    }
+
+    private func selectMember(
+        _ member: String,
+        in group: ProxyGroupConfigurationSummary,
+        currentSelected: String?,
+        preferredMember: String?
+    ) {
+        guard !selecting, !tunnel.proxySelectionRequests.contains(group.name) else { return }
+        let selectionMode = tunnel.proxySelectionMode(for: group.name)
+        let needsManualSwitch = group.name != "GLOBAL" && selectionMode == .fastest
+        let needsFailoverPreferred = group.name != "GLOBAL" && selectionMode == .failover && member != preferredMember
+        if member == currentSelected && !needsManualSwitch && !needsFailoverPreferred {
+            onClose()
+            return
+        }
+        selecting = true
+        Task {
+            defer { selecting = false }
+            if group.name == "GLOBAL" {
+                await tunnel.selectGlobalOutlet(member)
+            } else {
+                if needsManualSwitch {
+                    await tunnel.setProxySelectionMode(.manual, for: group.name)
+                }
+                await tunnel.selectProxy(group: group.name, member: member)
+            }
+        }
+    }
+}
+
+private enum MenuFailoverBadge {
+    case preferred
+    case backupInUse
+}
+
+private struct MenuNodeSelectorFooter: View {
+    let group: ProxyGroupConfigurationSummary
+    let selectionMode: ProxySelectionMode
+    let message: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s1) {
+            if group.strategy.lowercased() != "select" {
+                Text(strategyNote)
+                    .font(.caption2)
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if group.name != "GLOBAL", selectionMode == .fastest {
+                Text(AppLocalization.string("Auto-fastest active · click any node to switch to manual"))
+                    .font(.caption2)
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if group.name != "GLOBAL", selectionMode == .failover {
+                Text(AppLocalization.string("Failover active · click any node to set preferred node"))
+                    .font(.caption2)
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let message {
+                Text(verbatim: message)
+                    .font(.caption2)
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("menu-node-message")
+            }
+        }
+    }
+
+    private var strategyNote: String {
+        switch group.strategy.lowercased() {
+        case "load-balance":
+            AppLocalization.string("This group spreads connections across its nodes.")
+        case "fallback":
+            AppLocalization.string("This group uses the first node that responds, in list order.")
+        case "smart":
+            AppLocalization.string("This group chooses a node automatically based on latency and stability.")
+        default:
+            AppLocalization.string("This group is automatically managed by latency tests.")
+        }
+    }
 }
 
 
@@ -2044,13 +2337,11 @@ private struct MenuUpdateStatus: View {
                 Button {
                     updater.checkForUpdates()
                 } label: {
-                    // A solid accent row with white text: a tinted pill read
-                    // as blue-on-gray on dark menus and the dot faded out.
                     HStack(spacing: AetherVisual.sCompact) {
                         Circle()
-                            .fill(Color.white)
+                            .fill(Color.accentColor)
                             .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
-                            .opacity(isPulsing ? 0.6 : 1)
+                            .opacity(isPulsing ? 0.5 : 1)
                             .accessibilityHidden(true)
                         Text(AppLocalization.format("New version %@", version))
                             .font(.callout.weight(.semibold))
@@ -2058,10 +2349,13 @@ private struct MenuUpdateStatus: View {
                         Image(systemName: "arrow.down.circle.fill")
                             .accessibilityHidden(true)
                     }
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(AetherReadableTint(color: .accentColor))
                     .padding(.horizontal, AetherVisual.s3)
                     .padding(.vertical, AetherVisual.s2)
-                    .background(Color.accentColor, in: Capsule())
+                    .background(AetherVisual.tintFill(.accentColor), in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(AetherVisual.tintBorder(.accentColor), lineWidth: 1)
+                    }
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -2104,18 +2398,26 @@ private struct MenuUpdateStatus: View {
 private struct MenuSelectedNodeTitle: View {
     let member: String?
     let leaf: String?
+    var fallbackTitle: String? = nil
 
     var body: some View {
         let shown = leaf ?? member
-        AetherRegionCode(name: shown ?? "")
+        if let shown {
+            AetherRegionCode(name: shown)
+        }
         HStack(alignment: .firstTextBaseline, spacing: AetherVisual.sCompact) {
-            Text(verbatim: shown ?? AppLocalization.string("Select Node"))
+            Text(verbatim: shown ?? fallbackTitle ?? AppLocalization.string("Select Node"))
                 .font(.body.weight(.medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .layoutPriority(1)
             if leaf != nil, let member {
                 Text(verbatim: "· \(member)")
+                    .font(.caption)
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(1)
+            } else if shown == nil, fallbackTitle != nil {
+                Text(AppLocalization.string("Spreads traffic across nodes"))
                     .font(.caption)
                     .foregroundStyle(AetherVisual.secondaryText)
                     .lineLimit(1)
@@ -2130,6 +2432,7 @@ private struct MenuSelectedNodeTitle: View {
 /// no fill at rest, a highlight under the pointer, and a check for the
 /// current choice.
 private struct MenuNodeRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     static let height: CGFloat = 32
 
     let groupName: String
@@ -2139,6 +2442,7 @@ private struct MenuNodeRow: View {
     var transportName: String? = nil
     let isSelected: Bool
     var isDelegatedLeaf: Bool = false
+    var failoverBadge: MenuFailoverBadge? = nil
     var isInteractive: Bool = true
     let isHovered: Bool
     let isUnsupported: Bool
@@ -2162,7 +2466,7 @@ private struct MenuNodeRow: View {
         }
         .opacity(isEnabled ? (isUnsupported ? 0.45 : 1) : 0.45)
         .onHover(perform: onHoverChange)
-        .animation(AetherVisual.animation(AetherVisual.quickFade), value: isHovered)
+        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isHovered)
         .help(Text(verbatim: helpTitle))
         .accessibilityIdentifier("menu-node-\(member)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -2198,6 +2502,22 @@ private struct MenuNodeRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if let failoverBadge {
+                Text(
+                    failoverBadge == .preferred
+                        ? AppLocalization.string("Preferred")
+                        : AppLocalization.string("Backup in use")
+                )
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(AetherReadableTint(color: failoverBadge == .preferred ? .accentColor : .orange))
+                .padding(.horizontal, AetherVisual.s1)
+                .padding(.vertical, AetherVisual.sMicro)
+                .background(
+                    AetherVisual.tintFill(failoverBadge == .preferred ? .accentColor : .orange),
+                    in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                )
+                .fixedSize()
+            }
             if let protocolName {
                 AetherProtocolBadge(type: protocolName, transport: transportName)
             }
@@ -2283,25 +2603,45 @@ private struct MenuGroupSpeedTestButton: View {
     var isDisabled: Bool = false
     let accessibilityIdentifier: String
     let action: () -> Void
+    var onCancel: (() -> Void)? = nil
 
     var body: some View {
         let isTesting = latencyStore.proxyLatencyRequests.contains(groupName)
-        Button(action: action) {
+        let canCancel = isTesting && onCancel != nil
+        Button {
+            if canCancel {
+                onCancel?()
+            } else {
+                action()
+            }
+        } label: {
             HStack(spacing: AetherVisual.s1) {
                 if isTesting {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "bolt.fill")
                 }
-                Text(isTesting ? AppLocalization.string("Testing") : AppLocalization.string("Test all"))
-                    .lineLimit(1)
+                Text(
+                    canCancel
+                        ? AppLocalization.string("Cancel")
+                        : (isTesting ? AppLocalization.string("Testing") : AppLocalization.string("Test all"))
+                )
+                .lineLimit(1)
             }
             .frame(maxWidth: fillsWidth ? .infinity : nil)
         }
         .buttonStyle(.aetherGlassCapsule)
-        .disabled(isTesting || isDisabled)
-        .help(isTesting ? AppLocalization.string("Testing") : AppLocalization.string("Test all"))
-        .accessibilityLabel(isTesting ? AppLocalization.string("Testing") : AppLocalization.string("Test all"))
+        .disabled((isTesting && !canCancel) || (!isTesting && isDisabled))
+        .help(
+            canCancel
+                ? AppLocalization.string("Cancel latency test")
+                : (isTesting ? AppLocalization.string("Testing") : AppLocalization.string("Test all"))
+        )
+        .accessibilityLabel(
+            canCancel
+                ? AppLocalization.string("Cancel latency test")
+                : (isTesting ? AppLocalization.string("Testing") : AppLocalization.string("Test all"))
+        )
         .accessibilityIdentifier(accessibilityIdentifier)
     }
 }
@@ -2521,12 +2861,15 @@ private struct MenuMemoryFooter: View {
                         .fill(Color.mint)
                         .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                     Text(AppLocalization.string("Core memory"))
+                        .layoutPriority(1)
                     if isLive {
                         MenuLiveTrafficValue(metric: .coreMemory, telemetry: telemetry)
                             .foregroundStyle(.primary)
+                            .fixedSize(horizontal: true, vertical: false)
                     } else {
                         MenuStaticTrafficValue(metric: .coreMemory, snapshot: telemetry.snapshot)
                             .foregroundStyle(.primary)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
                 Spacer(minLength: AetherVisual.s2)
@@ -2535,9 +2878,11 @@ private struct MenuMemoryFooter: View {
                         .fill(Color.indigo)
                         .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                     Text(AppLocalization.string("App memory"))
+                        .layoutPriority(1)
                     if isLive {
                         MenuLiveTrafficValue(metric: .appMemory, telemetry: telemetry)
                             .foregroundStyle(.primary)
+                            .fixedSize(horizontal: true, vertical: false)
                     } else {
                         MenuStaticTrafficValue(
                             metric: .appMemory,
@@ -2545,6 +2890,7 @@ private struct MenuMemoryFooter: View {
                             appMemoryBytes: telemetry.appMemoryBytes
                         )
                         .foregroundStyle(.primary)
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                 }
             }
@@ -2684,9 +3030,11 @@ private struct SettingsView: View {
     @EnvironmentObject private var menuBarIconController: AppMenuBarIconController
     @EnvironmentObject private var menuBarTrafficController: MenuBarTrafficController
     @EnvironmentObject private var startup: AppStartupController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var localProxyCopyMessage: String?
     @State private var localProxyCopyResetTask: Task<Void, Never>?
     @State private var localProxyValidationError: String?
+    @State private var pendingAllowLANValue: Bool?
     @State private var selectedShellDialect: TerminalShellDialect = .zshBash
     @State private var selectedTab: SettingsTab?
     @State private var hoveredTab: SettingsTab?
@@ -3279,13 +3627,13 @@ private struct SettingsView: View {
                 isOn: Binding(
                     get: { tunnel.localProxySettings.setAsSystemProxy },
                     set: { enabled in
-                        withAnimation(AetherVisual.animation(AetherVisual.disclosure)) {
+                        withAnimation(AetherVisual.animation(AetherVisual.disclosure, reduceMotion: reduceMotion)) {
                             tunnel.setSystemProxyEnabled(enabled)
                         }
                     }
                 )
             )
-            .disabled(!tunnel.canModifyLocalProxySettings)
+            .disabled(!tunnel.canModifySystemProxySettings)
             .accessibilityIdentifier("local-proxy-system-proxy-toggle")
 
             if tunnel.localProxySettings.setAsSystemProxy {
@@ -3305,27 +3653,56 @@ private struct SettingsView: View {
 
                 SystemProxyBypassEditor(
                     domains: tunnel.localProxySettings.systemProxyBypassDomains,
-                    isDisabled: !tunnel.canModifyLocalProxySettings,
+                    isDisabled: !tunnel.canModifySystemProxySettings,
                     onSave: { tunnel.setSystemProxyBypassDomains($0) }
                 )
             }
 
-            Toggle(
-                AppLocalization.string("Allow LAN connections"),
-                isOn: Binding(
-                    get: { tunnel.localProxySettings.allowLAN },
-                    set: { enabled in
-                        withAnimation(AetherVisual.animation(AetherVisual.disclosure)) {
-                            tunnel.setLocalProxyAllowLAN(enabled)
+            HStack(spacing: AetherVisual.s2) {
+                Text(AppLocalization.string("Allow LAN connections"))
+                AetherHelpButton(topic: .allowLAN)
+                Spacer(minLength: AetherVisual.s2)
+                Toggle(
+                    AppLocalization.string("Allow LAN connections"),
+                    isOn: Binding(
+                        get: { tunnel.localProxySettings.allowLAN },
+                        set: { enabled in
+                            if tunnel.isConnected && tunnel.networkEngineMode == .tun {
+                                pendingAllowLANValue = enabled
+                            } else {
+                                Task {
+                                    await tunnel.setAllowLAN(enabled, reconnectTUNIfNeeded: false)
+                                }
+                            }
                         }
-                    }
+                    )
                 )
-            )
-            .disabled(!tunnel.canModifyLocalProxySettings || (tunnel.isConnected && tunnel.networkEngineMode == .tun))
-            .accessibilityIdentifier("local-proxy-allow-lan-toggle")
+                .labelsHidden()
+                .disabled(!tunnel.canModifySystemProxySettings)
+                .accessibilityIdentifier("local-proxy-allow-lan-toggle")
+            }
+            .confirmationDialog(
+                AppLocalization.string("Reconnect TUN to Apply"),
+                isPresented: Binding(
+                    get: { pendingAllowLANValue != nil },
+                    set: { if !$0 { pendingAllowLANValue = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button(AppLocalization.string("Reconnect TUN to Apply")) {
+                    guard let targetValue = pendingAllowLANValue else { return }
+                    pendingAllowLANValue = nil
+                    Task { await tunnel.setAllowLAN(targetValue, reconnectTUNIfNeeded: true) }
+                }
+                Button(AppLocalization.string("Cancel"), role: .cancel) {
+                    pendingAllowLANValue = nil
+                }
+            } message: {
+                Text(AppLocalization.string("Changing Allow LAN while TUN mode is connected requires reconnecting the tunnel so the updated listener takes effect."))
+            }
 
             if tunnel.isConnected && tunnel.networkEngineMode == .tun {
-                Text(AppLocalization.string("Disconnect TUN mode to change Allow LAN."))
+                Text(AppLocalization.string("Changing Allow LAN while TUN mode is connected requires reconnecting the tunnel so the updated listener takes effect."))
                     .font(.caption)
                     .foregroundStyle(AetherVisual.secondaryText)
             }
@@ -3931,18 +4308,17 @@ private struct NetworkAutomationRulesEditor: View {
                 HStack(spacing: AetherVisual.s2) {
                     Picker(AppLocalization.string("Condition"), selection: $triggerKind) {
                         Text(AppLocalization.string("Router gateway")).tag(NetworkTriggerKind.gatewayAddress)
+                        Text(AppLocalization.string("Subnet CIDR")).tag(NetworkTriggerKind.gatewaySubnetCIDR)
                         Text(AppLocalization.string("Wired Ethernet")).tag(NetworkTriggerKind.ethernet)
                         Text(AppLocalization.string("Wi-Fi SSID")).tag(NetworkTriggerKind.wifiSSID)
                     }
                     .labelsHidden()
-                    .frame(width: 140)
+                    .frame(width: 156)
                     .accessibilityIdentifier("network-automation-trigger-picker")
 
                     if triggerKind != .ethernet {
                         TextField(
-                            triggerKind == .gatewayAddress
-                                ? AppLocalization.string("e.g. 192.168.50.1")
-                                : AppLocalization.string("e.g. Office-5G"),
+                            triggerPlaceholder,
                             text: $triggerValue
                         )
                         .textFieldStyle(.roundedBorder)
@@ -3960,8 +4336,24 @@ private struct NetworkAutomationRulesEditor: View {
                             }
                             .aetherButton()
                             .controlSize(.small)
+                        } else if triggerKind == .gatewaySubnetCIDR,
+                                  let currentSubnet = automation.currentNetworkEnvironment?.suggestedIPv4SubnetCIDR,
+                                  !currentSubnet.isEmpty {
+                            Button(AppLocalization.string("Use current subnet")) {
+                                triggerValue = currentSubnet
+                            }
+                            .aetherButton()
+                            .controlSize(.small)
+                            .accessibilityIdentifier("network-automation-use-subnet-button")
                         }
                     }
+                }
+
+                if triggerKind == .wifiSSID {
+                    Text(AppLocalization.string("macOS 15 may hide the Wi-Fi SSID unless Location Services permission is granted, or you can match by router gateway or subnet CIDR instead."))
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 HStack(spacing: AetherVisual.s2) {
@@ -3994,7 +4386,8 @@ private struct NetworkAutomationRulesEditor: View {
                 AetherInlineMessage(text: message, isCompact: true)
             }
 
-            ForEach(automation.networkAutomationPreferences.rules) { rule in
+            let rules = automation.networkAutomationPreferences.rules
+            ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
                 HStack(spacing: AetherVisual.s3) {
                     Toggle(
                         isOn: Binding(
@@ -4024,6 +4417,30 @@ private struct NetworkAutomationRulesEditor: View {
                             .truncationMode(.tail)
                     }
                     Spacer(minLength: AetherVisual.s2)
+                    Button {
+                        automation.moveNetworkRule(id: rule.id, offset: -1)
+                    } label: {
+                        Image(systemName: "chevron.up")
+                            .foregroundStyle(AetherVisual.secondaryText)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(index == 0)
+                    .help(AppLocalization.string("Move up"))
+                    .accessibilityLabel(AppLocalization.string("Move up"))
+                    .accessibilityIdentifier("network-automation-move-up-\(index)")
+
+                    Button {
+                        automation.moveNetworkRule(id: rule.id, offset: 1)
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .foregroundStyle(AetherVisual.secondaryText)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(index == rules.count - 1)
+                    .help(AppLocalization.string("Move down"))
+                    .accessibilityLabel(AppLocalization.string("Move down"))
+                    .accessibilityIdentifier("network-automation-move-down-\(index)")
+
                     Button(role: .destructive) {
                         automation.removeNetworkRule(id: rule.id)
                     } label: {
@@ -4037,6 +4454,19 @@ private struct NetworkAutomationRulesEditor: View {
         }
         .onAppear {
             automation.refreshCurrentNetworkEnvironment()
+        }
+    }
+
+    private var triggerPlaceholder: String {
+        switch triggerKind {
+        case .gatewayAddress:
+            AppLocalization.string("e.g. 192.168.50.1")
+        case .gatewaySubnetCIDR:
+            AppLocalization.string("e.g. 192.168.50.0/24")
+        case .wifiSSID:
+            AppLocalization.string("e.g. Office-5G")
+        case .ethernet:
+            ""
         }
     }
 
@@ -4059,7 +4489,7 @@ private struct NetworkAutomationRulesEditor: View {
         case .gatewayAddress:
             "\(AppLocalization.string("Gateway")) \(rule.matchValue)"
         case .gatewaySubnetCIDR:
-            "\(AppLocalization.string("Gateway")) \(rule.matchValue)"
+            "\(AppLocalization.string("Subnet")) \(rule.matchValue)"
         case .wifiSSID:
             "Wi-Fi \(rule.matchValue)"
         }
@@ -4336,8 +4766,9 @@ private struct SettingsLANAddressRow: View {
                     .foregroundStyle(AetherReadableTint(color: .orange))
             } else if canReachOverLAN {
                 HStack(spacing: AetherVisual.s2) {
-                    Text(verbatim: "\(lanIP):\(tunnel.localProxySettings.httpPort)")
+                    Text(verbatim: "\(lanIP):\(tunnel.localProxySettings.httpPort) · SOCKS5 :\(tunnel.localProxySettings.socksPort)")
                         .font(.callout.monospaced())
+                        .textSelection(.enabled)
                     LanCopyGuideButton(
                         guideText: tunnel.localProxySettings.localizedLANConfigurationGuide(lanIP: lanIP),
                         accessibilityIdentifier: "copy-lan-guide-button"

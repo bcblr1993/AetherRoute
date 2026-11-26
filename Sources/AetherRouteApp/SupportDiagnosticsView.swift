@@ -140,9 +140,12 @@ public final class ConnectivityDiagnosticsEngine: ObservableObject {
         }
     }
 
+    private var runGeneration: UInt64 = 0
+
     public init() {}
 
     public func cancel() {
+        runGeneration &+= 1
         isRunning = false
         currentStage = 0
     }
@@ -151,10 +154,13 @@ public final class ConnectivityDiagnosticsEngine: ObservableObject {
         isConnected: Bool,
         isConnecting: Bool,
         routingMode: RoutingMode,
+        engineMode: NetworkEngineMode = .tun,
         activeNodeName: String?,
         protocolName: String?
     ) async {
         guard !isRunning else { return }
+        runGeneration &+= 1
+        let generation = runGeneration
         isRunning = true
         self.report = nil
         self.tunnelResult = nil
@@ -163,7 +169,9 @@ public final class ConnectivityDiagnosticsEngine: ObservableObject {
         self.proxyResult = nil
         currentStage = 1
         defer {
-            isRunning = false
+            if runGeneration == generation {
+                isRunning = false
+            }
         }
         let startTime = CFAbsoluteTimeGetCurrent()
 
@@ -174,12 +182,21 @@ public final class ConnectivityDiagnosticsEngine: ObservableObject {
             activeNodeName: activeNodeName,
             protocolName: protocolName
         )
-        guard !Task.isCancelled else { currentStage = 0; return }
+        guard !Task.isCancelled, runGeneration == generation else {
+            if runGeneration == generation { currentStage = 0 }
+            return
+        }
         self.tunnelResult = tunnelResult
         currentStage = 2
 
-        let dnsResult = await inspectDNS(domain: "www.google.com")
-        guard !Task.isCancelled else { currentStage = 0; return }
+        let dnsResult = await inspectDNS(
+            domain: "www.google.com",
+            isTransparentProxy: engineMode == .transparent
+        )
+        guard !Task.isCancelled, runGeneration == generation else {
+            if runGeneration == generation { currentStage = 0 }
+            return
+        }
         self.dnsResult = dnsResult
         currentStage = 3
 
@@ -188,12 +205,22 @@ public final class ConnectivityDiagnosticsEngine: ObservableObject {
             isConnected: isConnected,
             routingMode: routingMode
         )
-        guard !Task.isCancelled else { currentStage = 0; return }
+        guard !Task.isCancelled, runGeneration == generation else {
+            if runGeneration == generation { currentStage = 0 }
+            return
+        }
         self.domesticResult = domesticResult
         currentStage = 4
 
-        let proxyResult = await inspectProxy(targetURL: "https://www.google.com/generate_204")
-        guard !Task.isCancelled else { currentStage = 0; return }
+        let proxyResult = await inspectProxy(
+            targetURL: "https://www.google.com/generate_204",
+            isConnected: isConnected,
+            routingMode: routingMode
+        )
+        guard !Task.isCancelled, runGeneration == generation else {
+            if runGeneration == generation { currentStage = 0 }
+            return
+        }
         self.proxyResult = proxyResult
         currentStage = 5
 
@@ -227,8 +254,13 @@ public final class ConnectivityDiagnosticsEngine: ObservableObject {
         protocolName: String?
     ) -> TunnelDiagnosticResult {
         let status: DiagnosticStageStatus = isConnected ? .passed : (isConnecting ? .warning : .failed)
-        let nodeDesc = activeNodeName ?? AppLocalization.string("Auto (Strategy Group)")
-        let protoDesc = protocolName.map { " [\($0)]" } ?? ""
+        let nodeDesc: String
+        if routingMode == .direct {
+            nodeDesc = AppLocalization.string("Direct outbound (no proxy)")
+        } else {
+            nodeDesc = activeNodeName ?? AppLocalization.string("Auto (Strategy Group)")
+        }
+        let protoDesc = (routingMode == .direct ? nil : protocolName).map { " [\($0)]" } ?? ""
 
         let detail: String
         if isConnected {
@@ -249,7 +281,10 @@ public final class ConnectivityDiagnosticsEngine: ObservableObject {
         )
     }
 
-    private func inspectDNS(domain: String) async -> DNSDiagnosticResult {
+    private func inspectDNS(
+        domain: String,
+        isTransparentProxy: Bool
+    ) async -> DNSDiagnosticResult {
         await Task.detached(priority: .userInitiated) {
             let start = CFAbsoluteTimeGetCurrent()
             var hints = addrinfo(
@@ -290,9 +325,14 @@ public final class ConnectivityDiagnosticsEngine: ObservableObject {
 
             let isFakeIP = Self.isFakeIPAddress(addr.sin_addr.s_addr)
             let status: DiagnosticStageStatus = (isFakeIP || !ipString.isEmpty) ? .passed : .warning
-            let detail = isFakeIP
-                ? AppLocalization.format("%@ · Fake-IP (%.1f ms)", ipString, latencyMs)
-                : AppLocalization.format("%@ · Direct (%.1f ms)", ipString, latencyMs)
+            let detail: String
+            if isFakeIP {
+                detail = AppLocalization.format("%@ · Fake-IP (%.1f ms)", ipString, latencyMs)
+            } else if isTransparentProxy {
+                detail = AppLocalization.format("%@ · System DNS (%.1f ms)", ipString, latencyMs)
+            } else {
+                detail = AppLocalization.format("%@ · Real IP (%.1f ms)", ipString, latencyMs)
+            }
 
             return DNSDiagnosticResult(
                 domain: domain,
@@ -374,7 +414,22 @@ public final class ConnectivityDiagnosticsEngine: ObservableObject {
         }
     }
 
-    private func inspectProxy(targetURL: String) async -> ProxyDiagnosticResult {
+    private func inspectProxy(
+        targetURL: String,
+        isConnected: Bool,
+        routingMode: RoutingMode
+    ) async -> ProxyDiagnosticResult {
+        if isConnected && routingMode == .direct {
+            return ProxyDiagnosticResult(
+                targetURL: targetURL,
+                httpCode: nil,
+                connectMs: nil,
+                tlsMs: nil,
+                totalMs: 0,
+                status: .passed,
+                detail: AppLocalization.string("Skipped in Direct mode (traffic bypasses proxy)")
+            )
+        }
         guard let url = URL(string: targetURL) else {
             return ProxyDiagnosticResult(
                 targetURL: targetURL,
@@ -463,6 +518,12 @@ public final class ConnectivityDiagnosticsEngine: ObservableObject {
         }
         if dns.status == .failed {
             return .dnsFailed
+        }
+        if tunnel.routingMode == .direct {
+            if domestic.status == .failed {
+                return .offlineOrCaptive
+            }
+            return .allHealthy
         }
         if domestic.status == .failed && proxy.status == .failed {
             return .offlineOrCaptive
@@ -694,7 +755,7 @@ struct SupportDiagnosticsView: View {
             HStack(spacing: AetherVisual.s3) {
                 VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                     Text(AppLocalization.string("Live Connectivity Diagnostics"))
-                    Text(AppLocalization.string("Real-time inspection of tunnel adapter, Fake-IP DNS, and outbound TLS path."))
+                    Text(liveDiagnosticsDescription)
                         .font(.caption)
                         .foregroundStyle(AetherVisual.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -823,12 +884,19 @@ struct SupportDiagnosticsView: View {
         }
     }
 
+    private var liveDiagnosticsDescription: String {
+        tunnel.networkEngineMode == .transparent
+            ? AppLocalization.string("Real-time inspection of Transparent Proxy, System DNS, and outbound TLS path.")
+            : AppLocalization.string("Real-time inspection of tunnel adapter, Fake-IP DNS, and outbound TLS path.")
+    }
+
     @ViewBuilder
     private var stageRows: some View {
         let tunnelRes = diagnosticsEngine.report?.tunnel ?? diagnosticsEngine.tunnelResult
         let dnsRes = diagnosticsEngine.report?.dns ?? diagnosticsEngine.dnsResult
         let domesticRes = diagnosticsEngine.report?.domestic ?? diagnosticsEngine.domesticResult
         let proxyRes = diagnosticsEngine.report?.proxy ?? diagnosticsEngine.proxyResult
+        let isTransparent = tunnel.networkEngineMode == .transparent
 
         stageRow(
             index: 1,
@@ -839,10 +907,10 @@ struct SupportDiagnosticsView: View {
         )
         stageRow(
             index: 2,
-            title: AppLocalization.string("DNS & Fake-IP"),
+            title: isTransparent ? AppLocalization.string("System DNS") : AppLocalization.string("DNS & Fake-IP"),
             symbol: "wand.and.stars",
             status: stageStatus(stageIndex: 2, resultStatus: dnsRes?.status),
-            detail: dnsRes?.detail ?? (diagnosticsEngine.currentStage == 2 ? AppLocalization.string("Testing Fake-IP pool (198.18.0.0/15) resolution...") : AppLocalization.string("Pending"))
+            detail: dnsRes?.detail ?? (diagnosticsEngine.currentStage == 2 ? (isTransparent ? AppLocalization.string("Testing system DNS resolution...") : AppLocalization.string("Testing Fake-IP pool (198.18.0.0/15) resolution...")) : AppLocalization.string("Pending"))
         )
         stageRow(
             index: 3,
@@ -872,7 +940,7 @@ struct SupportDiagnosticsView: View {
                 VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                     Text(AppLocalization.string("Live Connectivity Diagnostics"))
                         .font(.headline)
-                    Text(AppLocalization.string("Real-time inspection of tunnel adapter, Fake-IP DNS, and outbound TLS path."))
+                    Text(liveDiagnosticsDescription)
                         .font(.caption)
                         .foregroundStyle(AetherVisual.secondaryText)
                 }
@@ -1081,7 +1149,7 @@ struct SupportDiagnosticsView: View {
                     .foregroundStyle(AetherVisual.secondaryText)
             }
 
-            Text(AppLocalization.string(report.verdict.recommendationKey))
+            Text(verdictRecommendation(for: report))
                 .font(.caption)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1090,8 +1158,21 @@ struct SupportDiagnosticsView: View {
         .aetherCallout(tint: tintColor)
     }
 
+    private func verdictRecommendation(for report: ConnectivityDiagnosticReport) -> String {
+        if report.verdict == .allHealthy {
+            if report.tunnel.routingMode == .direct {
+                return AppLocalization.string("Direct network connectivity and DNS resolution are working properly.")
+            }
+            if tunnel.networkEngineMode == .transparent {
+                return AppLocalization.string("Transparent Proxy, System DNS, and outbound proxy tunnels are working properly.")
+            }
+        }
+        return AppLocalization.string(report.verdict.recommendationKey)
+    }
+
     private func triggerDiagnostics() {
         let routingMode = tunnel.effectiveRoutingMode
+        let engineMode = tunnel.networkEngineMode
         var activeNode: String?
         var protocolName: String?
         if let summary = tunnel.activeProfileSummary, routingMode != .direct {
@@ -1115,6 +1196,7 @@ struct SupportDiagnosticsView: View {
                 isConnected: isConnected,
                 isConnecting: isConnecting,
                 routingMode: routingMode,
+                engineMode: engineMode,
                 activeNodeName: activeNode,
                 protocolName: protocolName
             )
@@ -1177,13 +1259,6 @@ struct SupportDiagnosticsView: View {
             )
             modalState.statusIsError = true
         }
-    }
-
-    private static var defaultFilename: String {
-        let day = Date.now.formatted(
-            .iso8601.year().month().day().dateSeparator(.dash)
-        )
-        return "AetherRoute-Diagnostics-" + day
     }
 }
 

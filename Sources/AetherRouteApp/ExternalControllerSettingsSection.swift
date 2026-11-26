@@ -1,4 +1,5 @@
 import AetherRouteKit
+import AppKit
 import SwiftUI
 
 struct ExternalControllerSettingsSection: View {
@@ -80,6 +81,35 @@ struct ExternalControllerSettingsSection: View {
                     }
                 }
 
+                LabeledContent(AppLocalization.string("API URL")) {
+                    HStack(spacing: AetherVisual.s2) {
+                        Text(
+                            verbatim: ExternalControllerURLBuilder.apiBaseURL(
+                                port: tunnel.externalControllerSettings.port
+                            )?.absoluteString ?? "http://127.0.0.1:\(tunnel.externalControllerSettings.port)"
+                        )
+                        .font(.system(.callout, design: .monospaced))
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+
+                        AetherCopyButton(
+                            title: Text(AppLocalization.string("Copy API URL")),
+                            systemImage: "doc.on.doc",
+                            copiedTitle: Text(AppLocalization.string("Copied")),
+                            action: {
+                                guard let url = ExternalControllerURLBuilder.apiBaseURL(
+                                    port: tunnel.externalControllerSettings.port
+                                )?.absoluteString else { return false }
+                                NSPasteboard.general.clearContents()
+                                return NSPasteboard.general.setString(url, forType: .string)
+                            }
+                        )
+                        .aetherButton()
+                        .controlSize(.small)
+                        .accessibilityIdentifier("external-controller-copy-api-url")
+                    }
+                }
+
                 LabeledContent(AppLocalization.string("Web UI")) {
                     HStack(spacing: AetherVisual.s2) {
                         Button(AppLocalization.string("Open MetaCubeXD")) {
@@ -107,6 +137,15 @@ struct ExternalControllerSettingsSection: View {
                         .disabled(!tunnel.externalControllerIsRunning)
                     }
                 }
+
+                Text(
+                    AppLocalization.string(
+                        "Opening a Web UI appends the API secret in the URL fragment. Safari blocks HTTP/WebSocket loopback requests from HTTPS dashboards; use Chrome/Edge or host the dashboard locally if blocked."
+                    )
+                )
+                .font(.caption)
+                .foregroundStyle(AetherVisual.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
             }
 
             Toggle(
@@ -177,10 +216,27 @@ struct ExternalControllerSettingsSection: View {
                     )
                 }
 
-                if tunnel.isConnected && tunnel.networkEngineMode == .tun {
-                    Text(AppLocalization.string("Reconnect TUN to apply changes to controlled listeners."))
-                        .font(.caption)
-                        .foregroundStyle(AetherVisual.secondaryText)
+                if tunnel.networkEngineMode != .tun {
+                    AetherInlineMessage(
+                        text: AppLocalization.string("Controlled TUN listeners only apply in TUN mode."),
+                        kind: .info,
+                        isCompact: true
+                    )
+                    .accessibilityIdentifier("controlled-listeners-tun-only-banner")
+                } else if tunnel.isConnected {
+                    HStack(spacing: AetherVisual.s2) {
+                        Text(AppLocalization.string("Reconnect TUN to apply changes to controlled listeners."))
+                            .font(.caption)
+                            .foregroundStyle(AetherVisual.secondaryText)
+                        Spacer(minLength: AetherVisual.s2)
+                        Button(AppLocalization.string("Reconnect TUN")) {
+                            Task { await tunnel.reconnect() }
+                        }
+                        .aetherButton()
+                        .controlSize(.small)
+                        .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine)
+                        .accessibilityIdentifier("controlled-listeners-reconnect-button")
+                    }
                 }
             }
 

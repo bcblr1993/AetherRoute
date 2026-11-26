@@ -1,8 +1,9 @@
 import AetherRouteKit
+import AppKit
 import SwiftUI
 
 extension Notification.Name {
-    /// Posted by the Navigate menu (⇧⌘P) to toggle the command palette.
+    /// Posted by the Navigate menu (⌘K) to toggle the command palette.
     static let aetherRouteToggleCommandPalette = Notification.Name(
         "com.aetherroute.desktop.toggle-command-palette"
     )
@@ -138,29 +139,35 @@ struct CommandPaletteView: View {
             ))
         }
 #endif
-        if let group = primaryGroup {
-            let selected = tunnel.proxySelections[group.name]?.selectedMember
-            let members = ProxyPageNodeOrder.uniqueMembersPreservingOrder(
-                tunnel.proxySelections[group.name]?.members ?? group.members
+        if let targetGroup = latencyTargetGroup {
+            let latencyMembers = ProxyPageNodeOrder.uniqueMembersPreservingOrder(
+                tunnel.proxySelections[targetGroup.name]?.members ?? targetGroup.members
             ).filter { !InitialProxySelectionPolicy.isSubscriptionMetadata($0) }
             items.append(CommandPaletteItem(
                 id: "action.latency",
                 kind: .action,
                 title: AppLocalization.string("Test latency"),
-                subtitle: proxyGroupDisplayName(group.name),
+                subtitle: proxyGroupDisplayName(targetGroup.name),
                 symbol: "bolt",
-                isEnabled: !members.isEmpty && !tunnel.latencyStore.proxyLatencyRequests.contains(group.name),
-                perform: { Task { await tunnel.testProxyLatency(group: group.name) } }
+                isEnabled: !latencyMembers.isEmpty && !tunnel.latencyStore.proxyLatencyRequests.contains(targetGroup.name),
+                perform: { Task { await tunnel.testProxyLatency(group: targetGroup.name) } }
             ))
+        }
+
+        let selectableByName = Dictionary(
+            (tunnel.activeProfileSummary?.proxies ?? []).map { ($0.name, $0.recognition.isSelectable) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        for group in indexedProxyGroups {
+            let selected = tunnel.proxySelections[group.name]?.selectedMember
+            let members = ProxyPageNodeOrder.uniqueMembersPreservingOrder(
+                tunnel.proxySelections[group.name]?.members ?? group.members
+            ).filter { !InitialProxySelectionPolicy.isSubscriptionMetadata($0) }
             let isGroupSelectable = group.strategy.caseInsensitiveCompare("select") == .orderedSame
             let isGroupLocked = tunnel.proxySelectionMode(for: group.name) == .fastest
                 || tunnel.proxySelectionRequests.contains(group.name)
                 || tunnel.isTransitioning
                 || tunnel.isSwitchingNetworkEngine
-            let selectableByName = Dictionary(
-                (tunnel.activeProfileSummary?.proxies ?? []).map { ($0.name, $0.recognition.isSelectable) },
-                uniquingKeysWith: { first, _ in first }
-            )
             for member in members {
                 let isNodeSelectable = selectableByName[member] ?? true
                 items.append(CommandPaletteItem(
@@ -201,15 +208,50 @@ struct CommandPaletteView: View {
             title: AppLocalization.string("Settings"),
             subtitle: "",
             symbol: "gearshape",
-            perform: { openSettings() }
+            perform: {
+                NSApplication.shared.activate(ignoringOtherApps: true)
+                openSettings()
+            }
         ))
         return items
+    }
+
+    private var latencyTargetGroup: ProxyGroupConfigurationSummary? {
+        switch tunnel.effectiveRoutingMode {
+        case .global:
+            return tunnel.globalProxyGroup
+        case .rule, .direct:
+            return primaryGroup
+        }
+    }
+
+    private var indexedProxyGroups: [ProxyGroupConfigurationSummary] {
+        var result: [ProxyGroupConfigurationSummary] = []
+        var seen: Set<String> = []
+        if tunnel.effectiveRoutingMode == .global,
+           let globalGroup = tunnel.globalProxyGroup,
+           seen.insert(globalGroup.name).inserted {
+            result.append(globalGroup)
+        }
+        if let primary = primaryGroup, seen.insert(primary.name).inserted {
+            result.append(primary)
+        }
+        let allSelectGroups = (tunnel.activeProfileSummary?.proxyGroups ?? [])
+            .filter {
+                $0.name != "GLOBAL"
+                    && $0.strategy.caseInsensitiveCompare("select") == .orderedSame
+            }
+        for group in allSelectGroups where seen.insert(group.name).inserted {
+            result.append(group)
+        }
+        return result
     }
 
     private var primaryGroup: ProxyGroupConfigurationSummary? {
         switch tunnel.effectiveRoutingMode {
         case .direct:
-            return nil
+            guard let summary = tunnel.activeProfileSummary else { return nil }
+            return primaryProxyGroup(in: summary, tunnel: tunnel)
         case .global:
             return tunnel.globalProxyGroup
         case .rule:
@@ -280,7 +322,7 @@ private struct CommandPaletteContentView: View {
     @State private var lastKeyboardNavigationAt = Date.distantPast
     @FocusState private var isSearchFocused: Bool
 
-    private static let hoverSuppressionWindow: TimeInterval = 0.15
+    private static let hoverSuppressionWindow: TimeInterval = 0.45
 
     private func firstEnabledIndex(in results: [CommandPaletteItem]) -> Int? {
         results.firstIndex(where: \.isEnabled)
@@ -409,6 +451,7 @@ private struct CommandPaletteContentView: View {
             clampAndSkipDisabledSelection(in: results)
         }
         .onChange(of: query) { _, _ in
+            lastKeyboardNavigationAt = Date()
             selection = firstEnabledIndex(in: results)
         }
         .onChange(of: resultsSignature) { _, _ in
@@ -420,10 +463,6 @@ private struct CommandPaletteContentView: View {
         }
         .onKeyPress(.upArrow) {
             moveSelection(step: -1)
-            return .handled
-        }
-        .onKeyPress(.return) {
-            runSelected()
             return .handled
         }
         .onKeyPress(.escape) {
@@ -439,15 +478,19 @@ private struct CommandPaletteContentView: View {
             selection = nil
             return
         }
-        lastKeyboardNavigationAt = Date()
-        var candidate = (selection ?? (step > 0 ? -1 : results.count)) + step
-        while results.indices.contains(candidate) {
-            if results[candidate].isEnabled {
-                selection = candidate
-                return
-            }
-            candidate += step
+        let enabledIndices = results.indices.filter { results[$0].isEnabled }
+        guard !enabledIndices.isEmpty else {
+            selection = nil
+            return
         }
+        lastKeyboardNavigationAt = Date()
+        guard let current = selection,
+              let pos = enabledIndices.firstIndex(of: current) else {
+            selection = step >= 0 ? enabledIndices.first : enabledIndices.last
+            return
+        }
+        let nextPos = (pos + step + enabledIndices.count) % enabledIndices.count
+        selection = enabledIndices[nextPos]
     }
 
     private func sectionTitle(_ kind: CommandPaletteItem.Kind) -> some View {

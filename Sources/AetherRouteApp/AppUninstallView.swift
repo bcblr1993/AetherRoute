@@ -219,6 +219,7 @@ struct UninstallCommandButton: View {
     var body: some View {
         Button(AppLocalization.string("Uninstall AetherRoute…")) {
             AppWindowManager.shared.requestSettingsTab("about")
+            NSApplication.shared.activate(ignoringOtherApps: true)
             openSettings()
         }
     }

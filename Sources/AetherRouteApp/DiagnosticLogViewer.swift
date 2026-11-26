@@ -1,6 +1,29 @@
 import AetherRouteKit
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
+
+private struct DiagnosticLogTextDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.plainText] }
+
+    var text: String
+
+    init(text: String = "") {
+        self.text = text
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents,
+              let decoded = String(data: data, encoding: .utf8) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        self.text = decoded
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(text.utf8))
+    }
+}
 
 /// Reads back what AetherRoute recorded on this Mac: the app's own log and,
 /// while connected, the network extension's. It never uploads anything; the
@@ -8,6 +31,7 @@ import SwiftUI
 struct DiagnosticLogViewer: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var lines: [DiagnosticLogLine] = []
     @State private var isLoading = false
@@ -15,6 +39,15 @@ struct DiagnosticLogViewer: View {
     @State private var showsErrorsOnly = false
     @State private var process: ProcessFilter = .all
     @State private var level: DiagnosticLogLevel = .off
+    @State private var usesLocalTime = true
+    @State private var scrollToLatestTrigger = 0
+    @State private var clearedCutoffTimestamp: String?
+    @State private var clearedAtCutoffRaw: Set<String> = []
+    @State private var didClearView = false
+    @State private var exportDocument: DiagnosticLogTextDocument?
+    @State private var isExporterPresented = false
+    @State private var exportStatusMessage: String?
+    @State private var exportStatusIsError = false
 
     private enum ProcessFilter: Hashable, CaseIterable {
         case all
@@ -37,13 +70,60 @@ struct DiagnosticLogViewer: View {
 
             controls
 
+            if level == .off, !lines.isEmpty {
+                AetherInlineMessage(
+                    text: AppLocalization.string("Recording is currently off. Showing previously recorded entries; choose Standard or Verbose to capture new events."),
+                    kind: .info,
+                    isCompact: true
+                )
+                .accessibilityIdentifier("logs-off-banner")
+            }
+
             logList(filtered)
 
-            HStack {
+            if let exportStatusMessage {
+                Label(
+                    exportStatusMessage,
+                    systemImage: exportStatusIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
+                )
+                .font(.caption)
+                .foregroundStyle(AetherReadableTint(color: exportStatusIsError ? .red : .green))
+                .accessibilityIdentifier("logs-export-status")
+            }
+
+            HStack(spacing: AetherVisual.s2) {
                 Text(summary(filtered))
                     .font(.caption)
                     .foregroundStyle(AetherVisual.secondaryText)
+                timeZoneButton
                 Spacer()
+                Button {
+                    scrollToLatestTrigger &+= 1
+                } label: {
+                    Label(AppLocalization.string("Jump to Latest"), systemImage: "arrow.down.to.line")
+                }
+                .aetherButton()
+                .disabled(filtered.isEmpty)
+                .accessibilityIdentifier("logs-jump-latest")
+
+                Button {
+                    clearVisible()
+                } label: {
+                    Label(AppLocalization.string("Clear"), systemImage: "trash")
+                }
+                .aetherButton()
+                .disabled(lines.isEmpty)
+                .accessibilityIdentifier("logs-clear")
+
+                Button {
+                    prepareExport(filtered)
+                } label: {
+                    Label(AppLocalization.string("Export .log…"), systemImage: "square.and.arrow.up")
+                }
+                .aetherButton()
+                .disabled(filtered.isEmpty)
+                .accessibilityIdentifier("logs-export")
+
                 AetherCopyButton(
                     title: Text(AppLocalization.string("Copy")),
                     copiedTitle: Text(AppLocalization.string("Copied"))
@@ -62,6 +142,22 @@ struct DiagnosticLogViewer: View {
         }
         .padding(AetherVisual.dialogPadding)
         .aetherLargeSheetFrame(minWidth: AetherVisual.splitSheetMinWidth)
+        .fileExporter(
+            isPresented: $isExporterPresented,
+            document: exportDocument,
+            contentType: .plainText,
+            defaultFilename: defaultExportFilename
+        ) { result in
+            switch result {
+            case .success:
+                exportStatusMessage = AppLocalization.string("Logs exported.")
+                exportStatusIsError = false
+            case .failure:
+                exportStatusMessage = AppLocalization.string("Could not export logs.")
+                exportStatusIsError = true
+            }
+            exportDocument = nil
+        }
         .task {
             level = tunnel.diagnosticLogLevel
             await reload()
@@ -144,26 +240,53 @@ struct DiagnosticLogViewer: View {
         .accessibilityIdentifier("logs-refresh")
     }
 
+    private var timeZoneButton: some View {
+        let localLabel = TimeZone.current.abbreviation() ?? AppLocalization.string("Local")
+        let badge = usesLocalTime ? localLabel : "UTC"
+        return Button {
+            usesLocalTime.toggle()
+        } label: {
+            Label(badge, systemImage: "clock")
+                .font(.caption.monospacedDigit())
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(AetherVisual.secondaryText)
+        .help(
+            usesLocalTime
+                ? AppLocalization.format("Showing timestamps in local time (%@). Click to switch to UTC.", localLabel)
+                : AppLocalization.string("Showing timestamps in UTC. Click to switch to local time.")
+        )
+        .accessibilityIdentifier("logs-timezone-toggle")
+    }
+
     @ViewBuilder
     private func logList(_ filtered: [DiagnosticLogLine]) -> some View {
         if lines.isEmpty, !isLoading {
             ContentUnavailableView {
                 Label(AppLocalization.string("No log entries"), systemImage: "doc.text")
             } description: {
-                Text(level == .off
-                    ? AppLocalization.string("Recording is off. Choose Standard, use AetherRoute for a while, then refresh.")
-                    : AppLocalization.string("Nothing has been recorded yet. Use AetherRoute for a while, then refresh."))
+                Text(emptyDescription)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: AetherVisual.sMicro) {
-                    ForEach(displayedLines(filtered)) { line in
-                        LogLineRow(line: line)
+            let visibleLines = displayedLines(filtered)
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+                        ForEach(visibleLines) { line in
+                            LogLineRow(line: line, usesLocalTime: usesLocalTime)
+                                .id(line.id)
+                        }
+                    }
+                    .padding(AetherVisual.s3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onChange(of: scrollToLatestTrigger) { _, _ in
+                    guard let lastID = visibleLines.last?.id else { return }
+                    withAnimation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion)) {
+                        scrollProxy.scrollTo(lastID, anchor: .bottom)
                     }
                 }
-                .padding(AetherVisual.s3)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(
                 AetherVisual.subtleFill,
@@ -171,11 +294,29 @@ struct DiagnosticLogViewer: View {
             )
             .overlay {
                 if filtered.isEmpty, !lines.isEmpty {
-                    ContentUnavailableView.search(text: searchText)
+                    let trimmed = searchText.trimmingCharacters(in: .whitespaces)
+                    if trimmed.isEmpty {
+                        ContentUnavailableView {
+                            Label(AppLocalization.string("No matching log entries"), systemImage: "line.3.horizontal.decrease.circle")
+                        } description: {
+                            Text(AppLocalization.string("Try turning off Errors only or switching the log source filter."))
+                        }
+                    } else {
+                        ContentUnavailableView.search(text: trimmed)
+                    }
                 }
             }
             .accessibilityIdentifier("logs-list")
         }
+    }
+
+    private var emptyDescription: String {
+        if didClearView {
+            return AppLocalization.string("Log view cleared. Click Refresh to load new entries.")
+        }
+        return level == .off
+            ? AppLocalization.string("Recording is off. Choose Standard, use AetherRoute for a while, then refresh.")
+            : AppLocalization.string("Nothing has been recorded yet. Use AetherRoute for a while, then refresh.")
     }
 
     private var filteredLines: [DiagnosticLogLine] {
@@ -212,8 +353,57 @@ struct DiagnosticLogViewer: View {
 
     private func reload() async {
         isLoading = true
-        lines = await tunnel.loadDiagnosticLogLines()
+        let loaded = await tunnel.loadDiagnosticLogLines()
+        if let cutoff = clearedCutoffTimestamp {
+            lines = loaded.filter { line in
+                if line.timestamp.isEmpty {
+                    return !clearedAtCutoffRaw.contains("\(line.process):\(line.rawText)")
+                }
+                if line.timestamp > cutoff {
+                    return true
+                }
+                if line.timestamp == cutoff {
+                    return !clearedAtCutoffRaw.contains("\(line.process):\(line.rawText)")
+                }
+                return false
+            }
+        } else {
+            lines = loaded
+        }
+        if !lines.isEmpty {
+            didClearView = false
+        }
         isLoading = false
+    }
+
+    private func clearVisible() {
+        let latestTimestamp = lines.last(where: { !$0.timestamp.isEmpty })?.timestamp
+        clearedCutoffTimestamp = latestTimestamp
+        clearedAtCutoffRaw = Set(
+            lines
+                .filter { $0.timestamp == latestTimestamp || $0.timestamp.isEmpty }
+                .map { "\($0.process):\($0.rawText)" }
+        )
+        lines = []
+        didClearView = true
+        exportStatusMessage = nil
+    }
+
+    private func prepareExport(_ filtered: [DiagnosticLogLine]) {
+        let visible = displayedLines(filtered)
+        guard !visible.isEmpty else { return }
+        let text = visible.map { line in
+            "\(line.process): \(line.rawText)"
+        }.joined(separator: "\n")
+        exportDocument = DiagnosticLogTextDocument(text: text)
+        isExporterPresented = true
+    }
+
+    private var defaultExportFilename: String {
+        let day = Date.now.formatted(
+            .iso8601.year().month().day().dateSeparator(.dash)
+        )
+        return "AetherRoute-Logs-\(day).log"
     }
 
     @discardableResult
@@ -230,6 +420,7 @@ struct DiagnosticLogViewer: View {
 
 private struct LogLineRow: View {
     let line: DiagnosticLogLine
+    let usesLocalTime: Bool
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s2) {
@@ -248,13 +439,43 @@ private struct LogLineRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// `HH:mm:ss.SSS` from the UTC timestamp; the full value is in the
-    /// copied text.
     private var time: String {
+        if usesLocalTime, let formatted = Self.localTimeString(from: line.timestamp) {
+            return formatted
+        }
         guard line.timestamp.count >= 23 else { return line.timestamp }
         let start = line.timestamp.index(line.timestamp.startIndex, offsetBy: 11)
         let end = line.timestamp.index(start, offsetBy: 12)
         return String(line.timestamp[start..<end])
+    }
+
+    private static let isoWithFractionFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    private static let isoBasicFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+
+    private static let localDisplayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        return formatter
+    }()
+
+    private static func localTimeString(from timestamp: String) -> String? {
+        guard !timestamp.isEmpty else { return nil }
+        if let date = isoWithFractionFormatter.date(from: timestamp)
+            ?? isoBasicFormatter.date(from: timestamp) {
+            return localDisplayFormatter.string(from: date)
+        }
+        return nil
     }
 
     private var processLabel: String {

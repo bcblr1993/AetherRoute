@@ -89,6 +89,22 @@
         }
       }
     },
+    "%@ command copied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied %@ command"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制 %@ 命令"
+          }
+        }
+      }
+    },
     "%@ dials through %@, which is not another node of this profile.": {
       "extractionState": "manual",
       "localizations": {
@@ -416,6 +432,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ · 手动"
+          }
+        }
+      }
+    },
+    "%@ · Real IP (%.1f ms)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Real IP (%.1f ms)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 真实 IP (%.1f ms)"
+          }
+        }
+      }
+    },
+    "%@ · System DNS (%.1f ms)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · System DNS (%.1f ms)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 系统 DNS (%.1f ms)"
           }
         }
       }
@@ -1951,6 +1999,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "AND 复合规则格式必须形如 ((NETWORK,UDP),(DST-PORT,443))"
+          }
+        }
+      }
+    },
+    "API URL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API 地址"
           }
         }
       }
@@ -4657,6 +4721,22 @@
         }
       }
     },
+    "Cancel latency test": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel latency test"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消延迟测速"
+          }
+        }
+      }
+    },
     "Cancels the connection attempt": {
       "localizations": {
         "zh-Hans": {
@@ -4808,6 +4888,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "修改在下次以 TUN 连接时生效。"
+          }
+        }
+      }
+    },
+    "Changing Allow LAN while TUN mode is connected requires reconnecting the tunnel so the updated listener takes effect.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changing Allow LAN while TUN mode is connected requires reconnecting the tunnel so the updated listener takes effect."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 TUN 已连接状态下更改“允许局域网”需要重连隧道，以使更新后的监听配置生效。"
           }
         }
       }
@@ -5434,6 +5530,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "要清除全部流量统计吗？"
+          }
+        }
+      }
+    },
+    "Clear command copied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear command copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制清除环境变量命令"
           }
         }
       }
@@ -6387,6 +6499,22 @@
         }
       }
     },
+    "Controlled TUN listeners only apply in TUN mode.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlled TUN listeners only apply in TUN mode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受控 TUN 监听仅在 TUN 模式下生效。"
+          }
+        }
+      }
+    },
     "Controller API listening on 127.0.0.1:%@.": {
       "extractionState": "manual",
       "localizations": {
@@ -6442,6 +6570,22 @@
         }
       }
     },
+    "Copy API URL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy API URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制 API 地址"
+          }
+        }
+      }
+    },
     "Copy Clear Command": {
       "localizations": {
         "zh-Hans": {
@@ -6485,6 +6629,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "复制完整规则"
+          }
+        }
+      }
+    },
+    "Copy Git Proxy Command": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Git Proxy Command"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制 Git 代理命令"
           }
         }
       }
@@ -6558,6 +6718,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "复制代理命令"
+          }
+        }
+      }
+    },
+    "Copy SSH Proxy Command": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy SSH Proxy Command"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制 SSH 代理命令"
           }
         }
       }
@@ -6648,6 +6824,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "复制为 cURL"
+          }
+        }
+      }
+    },
+    "Copy cURL Command": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy cURL Command"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制 cURL 命令"
           }
         }
       }
@@ -6815,6 +7007,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "未能删除 Hosts 映射。"
+          }
+        }
+      }
+    },
+    "Could not export logs.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not export logs."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法导出日志。"
           }
         }
       }
@@ -8284,6 +8492,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "直连模式直接使用本地网络，不经过代理。如需检测当前本地出口，请点击“检查”。"
+          }
+        }
+      }
+    },
+    "Direct network connectivity and DNS resolution are working properly.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direct network connectivity and DNS resolution are working properly."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直连网络连通性与 DNS 解析均工作正常。"
           }
         }
       }
@@ -10148,6 +10372,22 @@
         }
       }
     },
+    "Export .log…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export .log…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出 .log…"
+          }
+        }
+      }
+    },
     "Export Archive": {
       "localizations": {
         "zh-Hans": {
@@ -11086,6 +11326,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已生成新的 MITM 根证书。"
+          }
+        }
+      }
+    },
+    "Git proxy command copied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git proxy command copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制 Git 代理命令"
           }
         }
       }
@@ -13166,6 +13422,22 @@
         }
       }
     },
+    "Jump to Latest": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jump to Latest"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳到最新"
+          }
+        }
+      }
+    },
     "Keep AetherRoute in the menu bar only without a Dock icon. The main window can be reopened from the menu bar or by clicking the app icon.": {
       "localizations": {
         "zh-Hans": {
@@ -13933,6 +14205,22 @@
         }
       }
     },
+    "Local": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地"
+          }
+        }
+      }
+    },
     "Local IPv4 CIDR": {
       "localizations": {
         "zh-Hans": {
@@ -14123,6 +14411,22 @@
         }
       }
     },
+    "Log view cleared. Click Refresh to load new entries.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log view cleared. Click Refresh to load new entries."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志视图已清空。点击“刷新”可加载新记录。"
+          }
+        }
+      }
+    },
     "Login item": {
       "extractionState": "manual",
       "localizations": {
@@ -14141,6 +14445,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "日志"
+          }
+        }
+      }
+    },
+    "Logs exported.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logs exported."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志已导出。"
           }
         }
       }
@@ -14745,6 +15065,22 @@
         }
       }
     },
+    "Move down": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move down"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下移"
+          }
+        }
+      }
+    },
     "Move rule down": {
       "localizations": {
         "zh-Hans": {
@@ -14794,6 +15130,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "移到废纸篓"
+          }
+        }
+      }
+    },
+    "Move up": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move up"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上移"
           }
         }
       }
@@ -15631,6 +15983,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有匹配的连接"
+          }
+        }
+      }
+    },
+    "No matching log entries": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching log entries"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有匹配的日志记录"
           }
         }
       }
@@ -17030,6 +17398,22 @@
         }
       }
     },
+    "Opening a Web UI appends the API secret in the URL fragment. Safari blocks HTTP/WebSocket loopback requests from HTTPS dashboards; use Chrome/Edge or host the dashboard locally if blocked.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening a Web UI appends the API secret in the URL fragment. Safari blocks HTTP/WebSocket loopback requests from HTTPS dashboards; use Chrome/Edge or host the dashboard locally if blocked."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Web UI 会在 URL 片段中附带 API 密钥。Safari 会拦截 HTTPS 面板访问本地 HTTP/WebSocket 接口；若被拦截请改用 Chrome/Edge 或本地托管面板。"
+          }
+        }
+      }
+    },
     "Opens Proxies to change the node": {
       "localizations": {
         "zh-Hans": {
@@ -17393,6 +17777,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "要使用 iCloud 配置覆盖本地配置吗？"
+          }
+        }
+      }
+    },
+    "PAC script copied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PAC script copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制 PAC 脚本"
           }
         }
       }
@@ -17873,6 +18273,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "按节点质量智能选择"
+          }
+        }
+      }
+    },
+    "Pin as floating panel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin as floating panel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定为悬浮窗"
           }
         }
       }
@@ -19308,6 +19724,22 @@
         }
       }
     },
+    "Quick Copy Presets": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Copy Presets"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷复制预设"
+          }
+        }
+      }
+    },
     "Quick Diagnostics & Top Apps": {
       "extractionState": "manual",
       "localizations": {
@@ -19536,6 +19968,22 @@
         }
       }
     },
+    "Real-time inspection of Transparent Proxy, System DNS, and outbound TLS path.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Real-time inspection of Transparent Proxy, System DNS, and outbound TLS path."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时检测透明代理接管、系统 DNS 解析以及出站 TLS 链路。"
+          }
+        }
+      }
+    },
     "Real-time inspection of tunnel adapter, Fake-IP DNS, and outbound TLS path.": {
       "localizations": {
         "en": {
@@ -19667,6 +20115,22 @@
         }
       }
     },
+    "Reconnect TUN": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnect TUN"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重连 TUN"
+          }
+        }
+      }
+    },
     "Reconnect TUN mode to apply Allow LAN changes.": {
       "extractionState": "manual",
       "localizations": {
@@ -19697,6 +20161,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "请先断开并重连 TUN，以启用本地回环代理端口。"
+          }
+        }
+      }
+    },
+    "Reconnect TUN to Apply": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnect TUN to Apply"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重连 TUN 以应用"
           }
         }
       }
@@ -19770,6 +20250,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "记录级别"
+          }
+        }
+      }
+    },
+    "Recording is currently off. Showing previously recorded entries; choose Standard or Verbose to capture new events.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording is currently off. Showing previously recorded entries; choose Standard or Verbose to capture new events."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前已关闭日志录制。以下显示历史记录；选择“标准”或“详细”即可捕获新事件。"
           }
         }
       }
@@ -22032,6 +22528,22 @@
         }
       }
     },
+    "SSH proxy command copied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH proxy command copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制 SSH 代理命令"
+          }
+        }
+      }
+    },
     "SSR obfuscation": {
       "extractionState": "manual",
       "localizations": {
@@ -22850,6 +23362,22 @@
         }
       }
     },
+    "Shell export command copied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shell export command copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制终端导出命令"
+          }
+        }
+      }
+    },
     "Short ID (optional)": {
       "localizations": {
         "zh-Hans": {
@@ -23278,6 +23806,38 @@
         }
       }
     },
+    "Showing timestamps in UTC. Click to switch to local time.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing timestamps in UTC. Click to switch to local time."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前显示 UTC 时间。点击切换为本地时间。"
+          }
+        }
+      }
+    },
+    "Showing timestamps in local time (%@). Click to switch to UTC.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing timestamps in local time (%@). Click to switch to UTC."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前显示本地时间（%@）。点击切换为 UTC。"
+          }
+        }
+      }
+    },
     "Show…": {
       "localizations": {
         "zh-Hans": {
@@ -23396,6 +23956,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已跳过"
+          }
+        }
+      }
+    },
+    "Skipped in Direct mode (traffic bypasses proxy)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped in Direct mode (traffic bypasses proxy)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直连模式下已跳过（流量不经过代理）"
           }
         }
       }
@@ -24003,6 +24579,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "流媒体"
+          }
+        }
+      }
+    },
+    "Subnet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subnet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "子网"
+          }
+        }
+      }
+    },
+    "Subnet CIDR": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subnet CIDR"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "子网 CIDR"
           }
         }
       }
@@ -25280,6 +25888,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在测试代理节点 TCP 连接和 TLS 握手…"
+          }
+        }
+      }
+    },
+    "Testing system DNS resolution...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testing system DNS resolution..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在测试系统 DNS 解析..."
           }
         }
       }
@@ -27972,6 +28596,22 @@
         }
       }
     },
+    "Transparent Proxy, System DNS, and outbound proxy tunnels are working properly.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transparent Proxy, System DNS, and outbound proxy tunnels are working properly."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透明代理、系统 DNS 与出站代理隧道均工作正常。"
+          }
+        }
+      }
+    },
     "Transparent Proxy: every TCP and UDP connection is matched.": {
       "localizations": {
         "zh-Hans": {
@@ -28095,6 +28735,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "可尝试清除筛选条件，或在设置中运行 AI 可用性检测。"
+          }
+        }
+      }
+    },
+    "Try turning off Errors only or switching the log source filter.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try turning off Errors only or switching the log source filter."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请尝试关闭“仅看错误”或切换日志来源筛选。"
           }
         }
       }
@@ -28439,6 +29095,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "未知的网络扩展状态"
+          }
+        }
+      }
+    },
+    "Unpin floating panel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpin floating panel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消固定悬浮窗"
           }
         }
       }
@@ -29030,6 +29702,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "填入当前"
+          }
+        }
+      }
+    },
+    "Use current subnet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use current subnet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用当前子网"
           }
         }
       }
@@ -29884,6 +30572,22 @@
         }
       }
     },
+    "cURL command copied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cURL command copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制 cURL 命令"
+          }
+        }
+      }
+    },
     "device limit reached": {
       "localizations": {
         "zh-Hans": {
@@ -29969,6 +30673,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "例如 13335 或 AS15169"
+          }
+        }
+      }
+    },
+    "e.g. 192.168.50.0/24": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. 192.168.50.0/24"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如 192.168.50.0/24"
           }
         }
       }
@@ -30312,6 +31032,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "localhost, 127.0.0.1, *.local"
+          }
+        }
+      }
+    },
+    "macOS 15 may hide the Wi-Fi SSID unless Location Services permission is granted, or you can match by router gateway or subnet CIDR instead.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 15 may hide the Wi-Fi SSID unless Location Services permission is granted, or you can match by router gateway or subnet CIDR instead."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 15 在未授予“定位服务”权限时可能隐藏 Wi-Fi SSID；也可改用路由器网关或子网 CIDR 进行匹配。"
           }
         }
       }
