@@ -649,6 +649,7 @@ final class TunnelManager: ObservableObject {
     var latencyIndexToken: LatencyRunToken?
     var latencyRuntimeEpoch: UInt64 = 0
     var activeLatencyRunTasks: [UUID: Task<Void, Never>] = [:]
+    var activeGroupLatencyTokens: [String: UUID] = [:]
     var activeMemberLatencyTokens: [String: UUID] = [:]
     var proxySelectionModeTokens: [String: UUID] = [:]
     var proxySelectionModeTasks: [String: Task<Void, Never>] = [:]
@@ -3341,6 +3342,10 @@ final class TunnelManager: ObservableObject {
     }
 
     var canModifyLocalProxySettings: Bool {
+        canChangeNetworkEngine && !(state == .connected && networkEngineMode == .tun)
+    }
+
+    var canModifySystemProxySettings: Bool {
         canChangeNetworkEngine
     }
 
@@ -3778,6 +3783,10 @@ final class TunnelManager: ObservableObject {
               let group = summary.proxyGroups.first(where: { $0.name == groupName }) else {
             return automaticGroupLeaves[groupName]
         }
+        let strategy = group.strategy.lowercased()
+        if strategy == "load-balance" {
+            return nil
+        }
         let rawMembers = proxySelections[groupName]?.members ?? group.members
         let nonMetadata = rawMembers.filter { !InitialProxySelectionPolicy.isSubscriptionMetadata($0) }
         let candidates = nonMetadata.isEmpty ? rawMembers : nonMetadata
@@ -3797,7 +3806,7 @@ final class TunnelManager: ObservableObject {
         }
 
         let resultsByMember = latencyStore.proxyLatencies[groupName]?.resultsByMember ?? [:]
-        switch group.strategy.lowercased() {
+        switch strategy {
         case "url-test":
             var bestCandidate: String?
             var bestDelay: UInt32?
@@ -3815,6 +3824,8 @@ final class TunnelManager: ObservableObject {
             if let firstResponsive = candidates.first(where: { resultsByMember[$0]?.delayMilliseconds != nil }) {
                 return firstResponsive
             }
+        case "load-balance":
+            return nil
         default:
             break
         }

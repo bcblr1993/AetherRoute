@@ -1,4 +1,5 @@
 import AetherRouteKit
+import AppKit
 import SwiftUI
 
 /// Always-available egress IP & AI/Streaming availability row inside
@@ -16,13 +17,33 @@ struct OverviewEgressRow: View {
 
 private struct OverviewEgressRowContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     @ObservedObject var tunnel: TunnelManager
     @ObservedObject var egressStore: EgressProbeStore
     @State private var isExpanded = true
     @State private var revealsFullIP = false
+    @State private var didCopyIP = false
+    @State private var copyFeedbackTask: Task<Void, Never>?
+    @State private var drawerWidth: CGFloat = 0
 
     private var report: EgressProbeReport? {
         tunnel.latestEgressReportForCurrentNode()
+    }
+
+    private var isDirectMode: Bool {
+        tunnel.effectiveRoutingMode == .direct
+    }
+
+    private var isCompactWidth: Bool {
+        drawerWidth > 0 && drawerWidth < 560
+    }
+
+    private var currentErrorMessage: String? {
+        guard let message = egressStore.probeErrorMessage,
+              egressStore.probeErrorNodeName == tunnel.currentEgressProbeNodeName else {
+            return nil
+        }
+        return message
     }
 
     private var autoProbeTriggerKey: String {
@@ -35,6 +56,7 @@ private struct OverviewEgressRowContent: View {
     }
 
     var body: some View {
+        let _ = locale
         VStack(spacing: 0) {
             OverviewRow(
                 symbol: "network.badge.shield.half.filled",
@@ -57,21 +79,29 @@ private struct OverviewEgressRowContent: View {
         .onChange(of: isExpanded) { _, expanded in
             if !expanded {
                 revealsFullIP = false
+                didCopyIP = false
             }
         }
         .onChange(of: tunnel.isConnected) { _, connected in
             if !connected {
                 revealsFullIP = false
+                didCopyIP = false
             }
         }
         .onChange(of: tunnel.currentEgressProbeNodeName) { _, _ in
             revealsFullIP = false
+            didCopyIP = false
             if egressStore.isProbing {
                 tunnel.cancelEgressAvailabilityProbe()
             }
         }
+        .onDisappear {
+            copyFeedbackTask?.cancel()
+            copyFeedbackTask = nil
+        }
         .task(id: autoProbeTriggerKey) {
             guard tunnel.isConnected,
+                  tunnel.effectiveRoutingMode != .direct,
                   !tunnel.isUIReviewMode,
                   report == nil,
                   !egressStore.isProbing else {
@@ -144,6 +174,21 @@ private struct OverviewEgressRowContent: View {
                     .foregroundStyle(AetherVisual.secondaryText)
             }
             .accessibilityIdentifier("overview-egress-probing")
+        } else if currentErrorMessage != nil {
+            HStack(spacing: AetherVisual.s3) {
+                Label(AppLocalization.string("Check failed"), systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(AetherReadableTint(color: .red))
+                    .accessibilityIdentifier("overview-egress-error-status")
+                Button {
+                    runCheck()
+                } label: {
+                    Text(AppLocalization.string("Retry"))
+                }
+                .aetherButton()
+                .controlSize(.small)
+                .accessibilityIdentifier("overview-egress-check-button")
+            }
         } else {
             HStack(spacing: AetherVisual.s3) {
                 Text(AppLocalization.string("On-demand check"))
@@ -197,8 +242,9 @@ private struct OverviewEgressRowContent: View {
             }
             let aiCount = report.availableAICount
             let aiTotal = max(report.aiServices.count, EgressServiceKind.aiServices.count)
-            let aiTint: Color = report.isAIRestricted ? .orange : (report.isAIAvailable ? .green : .secondary)
-            Text(verbatim: "AI \(aiCount)/\(aiTotal)")
+            let isRestricted = !isDirectMode && report.isAIRestricted
+            let aiTint: Color = isRestricted ? .orange : (report.isAIAvailable ? .green : .secondary)
+            Text(AppLocalization.format("AI %lld/%lld", Int64(aiCount), Int64(aiTotal)))
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(aiTint == .secondary ? AnyShapeStyle(AetherVisual.secondaryText) : AnyShapeStyle(AetherReadableTint(color: aiTint)))
@@ -214,6 +260,9 @@ private struct OverviewEgressRowContent: View {
     private func expandedDrawer(for report: EgressProbeReport?) -> some View {
         let aiResults = report?.aiServices ?? Self.placeholderServices(for: EgressServiceKind.aiServices)
         let streamingResults = report?.streamingServices ?? Self.placeholderServices(for: EgressServiceKind.streamingServices)
+        let identityColumns = isCompactWidth
+            ? Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 2)
+            : Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 3)
 
         return VStack(alignment: .leading, spacing: AetherVisual.s3) {
             if egressStore.isProbing {
@@ -227,32 +276,64 @@ private struct OverviewEgressRowContent: View {
                 .accessibilityIdentifier("overview-egress-refreshing-banner")
             }
 
-            // Equal-width 3-column identity row spanning the full container width.
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 3),
-                alignment: .leading,
-                spacing: AetherVisual.s2
-            ) {
-                ipInsetCard(identity: report?.identity)
-                asnInsetCard(identity: report?.identity)
-                purityInsetCard(identity: report?.identity)
+            if let errorMessage = currentErrorMessage, !egressStore.isProbing {
+                HStack(spacing: AetherVisual.s2) {
+                    AetherInlineMessage(text: errorMessage, kind: .failure, isCompact: true)
+                    Spacer(minLength: AetherVisual.s2)
+                    Button {
+                        runCheck()
+                    } label: {
+                        Text(AppLocalization.string("Retry"))
+                    }
+                    .aetherButton()
+                    .controlSize(.small)
+                    .accessibilityIdentifier("overview-egress-error-retry")
+                }
+                .padding(AetherVisual.s3)
+                .aetherCallout(tint: .red)
+                .accessibilityIdentifier("overview-egress-error-banner")
             }
-            .opacity(egressStore.isProbing ? 0.65 : 1)
 
-            // Equal-width 4-column grids matching the identity row edges cleanly.
-            serviceGridSection(
-                title: AppLocalization.string("AI Services"),
-                results: aiResults
-            )
-            .opacity(egressStore.isProbing ? 0.65 : 1)
+            if report == nil, isDirectMode, !egressStore.isProbing, currentErrorMessage == nil {
+                HStack(spacing: AetherVisual.s2) {
+                    AetherInlineMessage(
+                        text: AppLocalization.string("Direct mode uses your local network without a proxy. Click Check if you want to test your current ISP egress."),
+                        kind: .info,
+                        isCompact: true
+                    )
+                    Spacer(minLength: AetherVisual.s2)
+                }
+                .padding(AetherVisual.s3)
+                .aetherCallout(tint: .accentColor)
+                .accessibilityIdentifier("overview-egress-direct-notice")
+            } else if report != nil || currentErrorMessage == nil {
+                // Equal-width identity row spanning the full container width (2 columns on narrow windows, 3 on wide).
+                LazyVGrid(
+                    columns: identityColumns,
+                    alignment: .leading,
+                    spacing: AetherVisual.s2
+                ) {
+                    ipInsetCard(identity: report?.identity)
+                    asnInsetCard(identity: report?.identity)
+                    purityInsetCard(identity: report?.identity)
+                }
+                .opacity(egressStore.isProbing ? 0.65 : 1)
 
-            serviceGridSection(
-                title: AppLocalization.string("Streaming"),
-                results: streamingResults
-            )
-            .opacity(egressStore.isProbing ? 0.65 : 1)
+                // Equal-width service grids matching the identity row edges cleanly (2 columns on narrow windows, 4 on wide).
+                serviceGridSection(
+                    title: AppLocalization.string("AI Services"),
+                    results: aiResults
+                )
+                .opacity(egressStore.isProbing ? 0.65 : 1)
 
-            if let report, report.isAIRestricted {
+                serviceGridSection(
+                    title: AppLocalization.string("Streaming"),
+                    results: streamingResults
+                )
+                .opacity(egressStore.isProbing ? 0.65 : 1)
+            }
+
+            if let report, report.isAIRestricted, !isDirectMode {
                 aiRestrictedCallout(identity: report.identity)
             }
 
@@ -262,7 +343,9 @@ private struct OverviewEgressRowContent: View {
                     .foregroundStyle(AetherVisual.tertiaryText)
                     .accessibilityHidden(true)
                 Text(
-                    AppLocalization.string("Automatically checks on connect or node switch while Overview is open. Tap Recheck anytime.")
+                    isDirectMode
+                        ? AppLocalization.string("Automatic egress checks are paused in Direct mode.")
+                        : AppLocalization.string("Automatically checks on connect or node switch while Overview is open. Tap Recheck anytime.")
                 )
                 .font(.caption)
                 .foregroundStyle(AetherVisual.tertiaryText)
@@ -279,6 +362,11 @@ private struct OverviewEgressRowContent: View {
         }
         .padding(.horizontal, AetherVisual.s4)
         .padding(.vertical, AetherVisual.s3)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            if abs(drawerWidth - width) > 1 {
+                drawerWidth = width
+            }
+        }
         .accessibilityIdentifier("overview-egress-drawer")
     }
 
@@ -297,7 +385,25 @@ private struct OverviewEgressRowContent: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(AetherVisual.secondaryText)
                 Spacer(minLength: AetherVisual.s1)
-                if identity != nil {
+                if let identity {
+                    Button {
+                        copyEgressIP(identity.ip)
+                    } label: {
+                        AetherRowIconLabel(symbol: didCopyIP ? "checkmark" : "doc.on.doc")
+                    }
+                    .buttonStyle(.aetherPressable)
+                    .help(
+                        didCopyIP
+                            ? AppLocalization.string("Copied")
+                            : AppLocalization.string("Copy egress IP")
+                    )
+                    .accessibilityLabel(
+                        didCopyIP
+                            ? AppLocalization.string("Copied")
+                            : AppLocalization.string("Copy egress IP")
+                    )
+                    .accessibilityIdentifier("overview-egress-ip-copy")
+
                     Button {
                         revealsFullIP.toggle()
                     } label: {
@@ -353,6 +459,18 @@ private struct OverviewEgressRowContent: View {
         .overlay {
             RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
                 .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+        }
+    }
+
+    private func copyEgressIP(_ ip: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(ip, forType: .string)
+        didCopyIP = true
+        copyFeedbackTask?.cancel()
+        copyFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            didCopyIP = false
         }
     }
 
@@ -420,7 +538,7 @@ private struct OverviewEgressRowContent: View {
                 }
             }
 
-            Text(verbatim: purity.map { "\($0.score) / 100" } ?? "—")
+            Text(purity.map { AppLocalization.format("%lld / 100", Int64($0.score)) } ?? "—")
                 .font(.callout.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(.primary)
@@ -449,7 +567,9 @@ private struct OverviewEgressRowContent: View {
         title: String,
         results: [EgressServiceProbeResult]
     ) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 4)
+        let columns = isCompactWidth
+            ? Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 2)
+            : Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 4)
         return VStack(alignment: .leading, spacing: AetherVisual.s2) {
             Text(title)
                 .font(.caption.weight(.semibold))

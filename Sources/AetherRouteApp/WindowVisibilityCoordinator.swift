@@ -29,11 +29,22 @@ final class WindowVisibilityCoordinator: NSObject {
     @objc func recoverIfNeeded() {
         guard let window, window.isVisible, !window.isMiniaturized,
               !window.styleMask.contains(.fullScreen),
-              !window.inLiveResize, NSEvent.pressedMouseButtons == 0,
-              let frame = WindowVisibilityGeometry.recoveredFrame(
-                  window.frame, visibleScreens: NSScreen.screens.map(\.visibleFrame)
-              ) else { return }
-        window.setFrameOrigin(frame.origin)
+              !window.inLiveResize, NSEvent.pressedMouseButtons == 0 else { return }
+        let screens = NSScreen.screens.map(\.visibleFrame)
+        let recovered = WindowVisibilityGeometry.recoveredFrame(
+            window.frame, visibleScreens: screens
+        )
+        let candidate = recovered ?? window.frame
+        let clamped = WindowVisibilityGeometry.clampedSizeFrame(
+            candidate, visibleScreens: screens, minSize: window.minSize
+        )
+        let target = clamped ?? recovered
+        guard let target, target != window.frame else { return }
+        if target.size == window.frame.size {
+            window.setFrameOrigin(target.origin)
+        } else {
+            window.setFrame(target, display: true)
+        }
     }
 
     deinit {
@@ -73,6 +84,33 @@ enum WindowVisibilityGeometry {
         result.origin.y = frame.height > destination.height
             ? destination.maxY - frame.height
             : min(max(frame.minY, destination.minY), destination.maxY - frame.height)
+        return result == frame ? nil : result
+    }
+
+    static func clampedSizeFrame(
+        _ frame: CGRect,
+        visibleScreens: [CGRect],
+        minSize: CGSize = .zero
+    ) -> CGRect? {
+        guard isValid(frame) else { return nil }
+        let screens = visibleScreens.filter(isValid)
+        guard !screens.isEmpty else { return nil }
+        let destination = screens.max { left, right in
+            let leftArea = intersectionArea(frame, left)
+            let rightArea = intersectionArea(frame, right)
+            if leftArea != rightArea { return leftArea < rightArea }
+            return squaredDistance(frame, left) > squaredDistance(frame, right)
+        }!
+        guard frame.width > destination.width || frame.height > destination.height else {
+            return nil
+        }
+        var result = frame
+        let minWidth = min(max(0, minSize.width), destination.width)
+        let minHeight = min(max(0, minSize.height), destination.height)
+        result.size.width = min(frame.width, max(minWidth, destination.width))
+        result.size.height = min(frame.height, max(minHeight, destination.height))
+        result.origin.x = min(max(frame.minX, destination.minX), destination.maxX - result.width)
+        result.origin.y = min(max(frame.minY, destination.minY), destination.maxY - result.height)
         return result == frame ? nil : result
     }
 

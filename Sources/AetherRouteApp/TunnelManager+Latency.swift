@@ -241,6 +241,15 @@ extension TunnelManager {
         return .reachable(UInt32(28 + index * 32))
     }
 
+    func cancelProxyLatency(group groupName: String) {
+        if let token = activeGroupLatencyTokens.removeValue(forKey: groupName) {
+            activeLatencyRunTasks.removeValue(forKey: token)?.cancel()
+        }
+        if proxyLatencyRequests.remove(groupName) != nil {
+            publishLatency(groups: [groupName], force: true)
+        }
+    }
+
     func testProxyLatency(group groupName: String) async {
         guard hasLatencyTestableGroup(named: groupName),
               !proxyLatencyRequests.contains(groupName) else {
@@ -257,6 +266,7 @@ extension TunnelManager {
         let epoch = latencyRuntimeEpoch
         let batchToken = UUID()
         let runToken = prepareLatencyIndex()
+        activeGroupLatencyTokens[groupName] = batchToken
         proxyLatencyRequests.insert(groupName)
         let snapshotMembers = latencyGroupsSnapshot()
             .first(where: { $0.name == groupName })?
@@ -274,8 +284,11 @@ extension TunnelManager {
         proxyLatencies[groupName] = nil
         defer {
             activeLatencyRunTasks.removeValue(forKey: batchToken)
-            if latencyRuntimeEpoch == epoch {
-                proxyLatencyRequests.remove(groupName)
+            if activeGroupLatencyTokens[groupName] == batchToken {
+                activeGroupLatencyTokens.removeValue(forKey: groupName)
+                if latencyRuntimeEpoch == epoch {
+                    proxyLatencyRequests.remove(groupName)
+                }
             }
         }
 

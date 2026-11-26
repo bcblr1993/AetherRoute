@@ -296,7 +296,7 @@ struct ContentView: View {
         // secondary text then keeps its contrast whatever the desktop shows.
         .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: tunnel.isNetworkSetupRequired)
         .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: tunnel.hasAcceptedPrivacyDisclosure)
-        .id(language.preference)
+        .environment(\.locale, language.locale)
         .preferredColorScheme(uiReviewColorScheme)
         .environment(\.dynamicTypeSize, effectiveDynamicTypeSize)
         .overlay(alignment: .topLeading) {
@@ -571,7 +571,8 @@ struct ContentView: View {
     @State private var isSettingsHovered: Bool = false
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let _ = language.preference
+        return VStack(alignment: .leading, spacing: 0) {
             // 1. 顶部品牌与状态指示栏（点击返回概览）
             Button {
                 selectSection(.overview)
@@ -818,18 +819,23 @@ struct ContentView: View {
                         .transition(pageTransition)
                     case .proxies:
                         ProxiesView()
+                            .id(language.preference)
                             .transition(pageTransition)
                     case .connections:
                         ConnectionsView(telemetry: tunnel.telemetryViewModel)
+                            .id(language.preference)
                             .transition(pageTransition)
                     case .profiles:
                         ProfilesView()
+                            .id(language.preference)
                             .transition(pageTransition)
                     case .rules:
                         RulesView()
+                            .id(language.preference)
                             .transition(pageTransition)
                     case .dns:
                         DNSView()
+                            .id(language.preference)
                             .transition(pageTransition)
                     }
                 }
@@ -1054,12 +1060,14 @@ private enum OverviewSheet: String, Identifiable {
 private struct OverviewView: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     let openProfiles: () -> Void
     @State private var activeSheet: OverviewSheet?
     @State private var subscriptionURL = ""
     @State private var overviewWindowDemand: TunnelManager.TelemetryDemand = .none
 
     var body: some View {
+        let _ = locale
         ScrollView {
             VStack(spacing: AetherVisual.sectionSpacing + AetherVisual.s1) {
                 AetherPageHeader(.overview)
@@ -1090,6 +1098,7 @@ private struct OverviewView: View {
                 }
                 if !needsOnboarding {
                     routeSection
+                    OverviewQuickDiagnosticsCard(telemetry: tunnel.telemetryViewModel)
                 }
             }
             .aetherPageContent(.wide)
@@ -1164,6 +1173,7 @@ private struct OverviewView: View {
                 routingMode: tunnel.effectiveRoutingMode,
                 canChangeNetworkEngine: tunnel.canChangeNetworkEngine,
                 canChangeRoutingMode: tunnel.canChangeRoutingMode,
+                locale: locale,
                 selectNetworkEngine: { mode in
                     Task { await tunnel.setNetworkEngineMode(mode) }
                 },
@@ -1199,13 +1209,9 @@ private struct OverviewView: View {
                 .padding(.horizontal, AetherVisual.s3)
                 .padding(.vertical, AetherVisual.s2)
             }
-            if let message = tunnel.routingModeMessage, tunnel.routingModeMessageIsError {
+            if let message = tunnel.routingModeMessage {
                 OverviewRowDivider()
-                AetherInlineMessage(text: message, kind: .failure, isCompact: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, AetherVisual.s3)
-                    .padding(.vertical, AetherVisual.s2)
-                    .accessibilityIdentifier("overview-routing-mode-message")
+                routingModeFeedbackRow(message)
             }
             OverviewRowDivider()
             OverviewExitRow()
@@ -1214,6 +1220,40 @@ private struct OverviewView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("overview-controls-panel")
         .transition(.opacity)
+    }
+
+    private func routingModeFeedbackRow(_ message: String) -> some View {
+        HStack(spacing: AetherVisual.s2) {
+            AetherInlineMessage(
+                text: message,
+                kind: tunnel.routingModeMessageIsError ? .failure : .success,
+                isCompact: true
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !tunnel.routingModeMessageIsError {
+                Button {
+                    tunnel.routingModeMessage = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AetherVisual.tertiaryText)
+                }
+                .buttonStyle(.plain)
+                .help(AppLocalization.string("Dismiss"))
+                .accessibilityLabel(AppLocalization.string("Dismiss"))
+            }
+        }
+        .padding(.horizontal, AetherVisual.s3)
+        .padding(.vertical, AetherVisual.s2)
+        .accessibilityIdentifier("overview-routing-mode-message")
+        .task(id: message) {
+            guard !tunnel.routingModeMessageIsError else { return }
+            try? await Task.sleep(for: .seconds(3.5))
+            guard !Task.isCancelled,
+                  tunnel.routingModeMessage == message,
+                  !tunnel.routingModeMessageIsError else { return }
+            tunnel.routingModeMessage = nil
+        }
     }
 
     /// Route quality and egress diagnostics below Live Traffic.
@@ -1346,11 +1386,13 @@ private struct RecoverySection: View {
 private struct ConnectionHero: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     let openProfiles: () -> Void
     let openNetworkSetup: () -> Void
     @State private var isRecheckingApproval = false
 
     var body: some View {
+        let _ = locale
         VStack(alignment: .leading, spacing: AetherVisual.s4) {
             HStack(spacing: AetherVisual.s5) {
                 ConnectionMedallion(phase: phase)
@@ -1515,14 +1557,15 @@ private struct ConnectionHero: View {
         }
     }
 
-    /// A next step only where the switch alone does not say what to do.
+    /// A next step only where the switch alone does not say what to do, and never
+    /// repeating `heroSubtitle` (`tunnel.statusDetail`).
     private var nextStep: String? {
         guard tunnel.recoveryPlan == nil else { return nil }
         if tunnel.systemExtensionApprovalRequired {
             return AppLocalization.string("Open System Settings to allow the network extension.")
         }
         if tunnel.isSwitchingNetworkEngine {
-            return AppLocalization.string("Switching network engine…")
+            return nil
         }
         return switch tunnel.state {
         case .privacyConsentRequired:
@@ -1534,11 +1577,9 @@ private struct ConnectionHero: View {
         case .connecting:
             AppLocalization.string("You can cancel safely while readiness checks are running.")
         case .recovering:
-            tunnel.statusDetail
+            nil
         case .connected where tunnel.isAutomaticRouteRecovering:
-            AppLocalization.string(
-                "The tunnel remains active while AetherRoute retries the fastest available node."
-            )
+            nil
         case .disconnecting:
             AppLocalization.string("Wait while the normal network path is restored.")
         case .failed:
@@ -1983,6 +2024,12 @@ enum OverviewExitDrawerPolicy {
         }
     }
 
+    static func switcherGroups(
+        in groups: [ProxyGroupConfigurationSummary]
+    ) -> [ProxyGroupConfigurationSummary] {
+        groups.filter { $0.name.uppercased() != "GLOBAL" }
+    }
+
     static func displayMembers(from members: [String]) -> [String] {
         var seen: Set<String> = []
         var result: [String] = []
@@ -2073,6 +2120,7 @@ enum OverviewExitDrawerPolicy {
 private struct OverviewExitRow: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     @ScaledMetric(relativeTo: .body) private var drawerRowHeight: CGFloat = AetherVisual.tableRowHeight
     @State private var isExpanded = false
     @State private var selectedGroupName: String?
@@ -2098,7 +2146,7 @@ private struct OverviewExitRow: View {
     }
 
     private var manualGroups: [ProxyGroupConfigurationSummary] {
-        OverviewExitDrawerPolicy.selectableGroups(in: allGroups)
+        OverviewExitDrawerPolicy.switcherGroups(in: allGroups)
     }
 
     private var activeDrawerGroup: ProxyGroupConfigurationSummary? {
@@ -2125,6 +2173,7 @@ private struct OverviewExitRow: View {
     }
 
     var body: some View {
+        let _ = locale
         let outlet = ActiveOutlet(tunnel: tunnel)
         let drawerGroup = activeDrawerGroup
 
@@ -2132,8 +2181,12 @@ private struct OverviewExitRow: View {
             Button {
                 if drawerGroup == nil {
                     if isExpanded {
-                        withAnimation(AetherVisual.animation(AetherVisual.gentleSpring)) {
+                        if reduceMotion {
                             isExpanded = false
+                        } else {
+                            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring)) {
+                                isExpanded = false
+                            }
                         }
                     }
                     NotificationCenter.default.post(
@@ -2141,8 +2194,12 @@ private struct OverviewExitRow: View {
                         object: AppSection.proxies.rawValue
                     )
                 } else {
-                    withAnimation(AetherVisual.animation(AetherVisual.gentleSpring)) {
+                    if reduceMotion {
                         isExpanded.toggle()
+                    } else {
+                        withAnimation(AetherVisual.animation(AetherVisual.gentleSpring)) {
+                            isExpanded.toggle()
+                        }
                     }
                 }
             } label: {
@@ -2299,6 +2356,9 @@ private struct OverviewExitRow: View {
                         latencyStore: tunnel.latencyStore,
                         action: {
                             Task { await tunnel.testProxyLatency(group: group.name) }
+                        },
+                        cancelAction: {
+                            tunnel.cancelProxyLatency(group: group.name)
                         }
                     )
 
@@ -2324,7 +2384,9 @@ private struct OverviewExitRow: View {
 
             if !isSelectGroup {
                 Text(
-                    AppLocalization.string("Managed automatically by this group's strategy")
+                    group.strategy.lowercased() == "load-balance"
+                        ? AppLocalization.string("Load-balanced across available nodes")
+                        : AppLocalization.string("Managed automatically by this group's strategy")
                 )
                 .font(.caption2)
                 .foregroundStyle(AetherVisual.secondaryText)
@@ -2357,11 +2419,21 @@ private struct OverviewExitRow: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, AetherVisual.s3)
             } else if filteredMembers.isEmpty {
-                Text(AppLocalization.string("No matching nodes"))
-                    .font(.caption)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, AetherVisual.s3)
+                VStack(spacing: AetherVisual.s2) {
+                    Text(AppLocalization.string("No matching nodes"))
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                    if !searchText.isEmpty {
+                        Button(AppLocalization.string("Clear search")) {
+                            searchText = ""
+                        }
+                        .aetherButton()
+                        .controlSize(.small)
+                        .accessibilityIdentifier("overview-outlet-clear-search")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, AetherVisual.s3)
             } else {
                 let deterministicHeight = min(
                     CGFloat(filteredMembers.count) * drawerRowHeight
@@ -2558,6 +2630,9 @@ private struct OverviewExitRow: View {
             return tunnel.proxySelections["GLOBAL"]?.selectedMember
                 ?? tunnel.activeProfileSummary.flatMap { TunnelManager.resolvedGlobalTargetMember(in: $0) }
         }
+        if group.strategy.lowercased() != "select" {
+            return tunnel.resolvedAutomaticGroupMember(for: group.name)
+        }
         return tunnel.proxySelections[group.name]?.selectedMember
     }
 
@@ -2586,20 +2661,24 @@ private struct OverviewExitRow: View {
         let groupName: String
         @ObservedObject var latencyStore: ProxyLatencyStore
         let action: () -> Void
+        let cancelAction: () -> Void
 
         var body: some View {
             let isTestingGroup = latencyStore.proxyLatencyRequests.contains(groupName)
-            Button(action: action) {
-                AetherProgressButtonLabel(
-                    AppLocalization.string("Test latency"),
-                    systemImage: "bolt",
-                    isWorking: isTestingGroup
-                )
+            Button(action: isTestingGroup ? cancelAction : action) {
+                if isTestingGroup {
+                    HStack(spacing: AetherVisual.s1) {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text(AppLocalization.string("Cancel"))
+                    }
+                } else {
+                    Label(AppLocalization.string("Test latency"), systemImage: "bolt")
+                }
             }
             .aetherButton()
             .controlSize(.small)
-            .disabled(isTestingGroup)
-            .accessibilityIdentifier("overview-outlet-latency")
+            .accessibilityIdentifier(isTestingGroup ? "overview-outlet-latency-cancel" : "overview-outlet-latency")
         }
     }
 
@@ -2633,6 +2712,7 @@ private struct OverviewModeRows: View, @MainActor Equatable {
     let routingMode: RoutingMode
     let canChangeNetworkEngine: Bool
     let canChangeRoutingMode: Bool
+    let locale: Locale
     let selectNetworkEngine: (NetworkEngineMode) -> Void
     let selectRoutingMode: (RoutingMode) -> Void
 
@@ -2641,6 +2721,7 @@ private struct OverviewModeRows: View, @MainActor Equatable {
             && lhs.routingMode == rhs.routingMode
             && lhs.canChangeNetworkEngine == rhs.canChangeNetworkEngine
             && lhs.canChangeRoutingMode == rhs.canChangeRoutingMode
+            && lhs.locale == rhs.locale
     }
 
     var body: some View {
@@ -2681,9 +2762,6 @@ private struct OverviewModeRows: View, @MainActor Equatable {
             ),
             isEnabled: canChangeRoutingMode
         )
-        // At least 240 pt so the two controls line up, wider when a long
-        // translation needs it: a fixed frame let the native control draw
-        // past its frame and out of the window.
         .fixedSize()
         .frame(minWidth: 240, alignment: .trailing)
     }
@@ -2696,8 +2774,7 @@ private struct OverviewModeRows: View, @MainActor Equatable {
                 set: { mode in selectNetworkEngine(mode) }
             ),
             isEnabled: canChangeNetworkEngine,
-            // "Transparent Proxy" overflowed the 200 pt control in English.
-            usesShortTitles: true
+            usesShortTitles: false
         )
         .fixedSize()
         .frame(minWidth: 240, alignment: .trailing)
@@ -2711,9 +2788,11 @@ private struct OverviewModeRows: View, @MainActor Equatable {
 private struct OverviewRouteCheckRow: View {
     @Environment(\.openSettings) private var openSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     @EnvironmentObject private var tunnel: TunnelManager
 
     var body: some View {
+        let _ = locale
         let quality = ConnectionQualityPolicy.displayedQuality(
             tunnel.connectionQuality, isConnected: tunnel.isConnected
         )
@@ -2824,10 +2903,42 @@ struct NetworkEngineSegmentedControl: NSViewRepresentable {
 
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
         context.coordinator.selection = $selection
-        configure(control)
+        configure(control, context: context)
     }
 
-    private func configure(_ control: NSSegmentedControl) {
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        nsView control: NSSegmentedControl,
+        context: Context
+    ) -> CGSize? {
+        let height = control.intrinsicContentSize.height
+        let titles = NetworkEngineMode.allCases.map(title)
+        let targetSize = Self.resolvedControlSize(context.environment.controlSize)
+        let segmentWidth = AetherSegmentedPicker<NetworkEngineMode>.measureSegmentWidth(
+            for: titles,
+            controlSize: targetSize,
+            dynamicTypeSize: context.environment.dynamicTypeSize
+        )
+        let naturalWidth = segmentWidth * CGFloat(titles.count)
+        guard !marksSelection else {
+            guard let width = proposal.width, width.isFinite else {
+                return CGSize(width: naturalWidth, height: height)
+            }
+            return CGSize(width: max(width, naturalWidth), height: height)
+        }
+        return CGSize(width: max(240, naturalWidth), height: height)
+    }
+
+    private static func resolvedControlSize(_ controlSize: ControlSize) -> NSControl.ControlSize {
+        switch controlSize {
+        case .mini: .mini
+        case .small: .small
+        case .large, .extraLarge: .large
+        default: .regular
+        }
+    }
+
+    private func configure(_ control: NSSegmentedControl, context: Context? = nil) {
         let modes = NetworkEngineMode.allCases
         for (index, mode) in modes.enumerated() {
             let label = title(mode)
@@ -2848,14 +2959,21 @@ struct NetworkEngineSegmentedControl: NSViewRepresentable {
         }
         if marksSelection {
             control.markSelectedSegment()
+        } else {
+            let titles = modes.map(title)
+            let targetSize = Self.resolvedControlSize(context?.environment.controlSize ?? .regular)
+            let dynamicType = context?.environment.dynamicTypeSize ?? .large
+            let minSegmentWidth = AetherSegmentedPicker<NetworkEngineMode>.measureSegmentWidth(
+                for: titles,
+                controlSize: targetSize,
+                dynamicTypeSize: dynamicType
+            )
+            let equalWidth = max(minSegmentWidth, 240 / CGFloat(max(1, modes.count)))
+            for index in 0..<modes.count where control.width(forSegment: index) != equalWidth {
+                control.setWidth(equalWidth, forSegment: index)
+            }
         }
-        // Equal segments, like the routing-mode control beside it, so the two
-        // controls read as a pair. When a translation no longer fits, the bar
-        // above stacks the controls vertically instead of squeezing them.
-        // In the panel, equal segments sized to "● Transparent" came to about
-        // 202 pt and overran its 184-pt slot and the card edge; segments sized
-        // in proportion to their labels fill exactly the slot instead.
-        let targetDistribution: NSSegmentedControl.Distribution = marksSelection ? .fillProportionally : .fillEqually
+        let targetDistribution: NSSegmentedControl.Distribution = marksSelection ? .fillProportionally : .fit
         if control.segmentDistribution != targetDistribution {
             control.segmentDistribution = targetDistribution
         }
@@ -2913,10 +3031,42 @@ struct RoutingModeSegmentedControl: NSViewRepresentable {
 
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
         context.coordinator.selection = $selection
-        configure(control)
+        configure(control, context: context)
     }
 
-    private func configure(_ control: NSSegmentedControl) {
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        nsView control: NSSegmentedControl,
+        context: Context
+    ) -> CGSize? {
+        let height = control.intrinsicContentSize.height
+        let titles = RoutingMode.allCases.map(\.localizedTitle)
+        let targetSize = Self.resolvedControlSize(context.environment.controlSize)
+        let segmentWidth = AetherSegmentedPicker<RoutingMode>.measureSegmentWidth(
+            for: titles,
+            controlSize: targetSize,
+            dynamicTypeSize: context.environment.dynamicTypeSize
+        )
+        let naturalWidth = segmentWidth * CGFloat(titles.count)
+        guard !marksSelection else {
+            guard let width = proposal.width, width.isFinite else {
+                return CGSize(width: naturalWidth, height: height)
+            }
+            return CGSize(width: max(width, naturalWidth), height: height)
+        }
+        return CGSize(width: max(240, naturalWidth), height: height)
+    }
+
+    private static func resolvedControlSize(_ controlSize: ControlSize) -> NSControl.ControlSize {
+        switch controlSize {
+        case .mini: .mini
+        case .small: .small
+        case .large, .extraLarge: .large
+        default: .regular
+        }
+    }
+
+    private func configure(_ control: NSSegmentedControl, context: Context? = nil) {
         let modes = RoutingMode.allCases
         for (index, mode) in modes.enumerated() {
             let label = mode.localizedTitle
@@ -2933,9 +3083,23 @@ struct RoutingModeSegmentedControl: NSViewRepresentable {
         }
         if marksSelection {
             control.markSelectedSegment()
+        } else {
+            let titles = modes.map(\.localizedTitle)
+            let targetSize = Self.resolvedControlSize(context?.environment.controlSize ?? .regular)
+            let dynamicType = context?.environment.dynamicTypeSize ?? .large
+            let minSegmentWidth = AetherSegmentedPicker<RoutingMode>.measureSegmentWidth(
+                for: titles,
+                controlSize: targetSize,
+                dynamicTypeSize: dynamicType
+            )
+            let equalWidth = max(minSegmentWidth, 240 / CGFloat(max(1, modes.count)))
+            for index in 0..<modes.count where control.width(forSegment: index) != equalWidth {
+                control.setWidth(equalWidth, forSegment: index)
+            }
         }
-        if control.segmentDistribution != .fillEqually {
-            control.segmentDistribution = .fillEqually
+        let targetDistribution: NSSegmentedControl.Distribution = marksSelection ? .fillProportionally : .fit
+        if control.segmentDistribution != targetDistribution {
+            control.segmentDistribution = targetDistribution
         }
         if control.contentHuggingPriority(for: .horizontal) != .defaultLow {
             control.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -3131,7 +3295,7 @@ private struct LiveMemoryWellValue: View {
                 .foregroundStyle(isAvailable ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
                 .lineLimit(1)
                 .aetherLiveValue()
-            Text(verbatim: "(\(subtitleText))")
+            Text(AppLocalization.format("(%@)", subtitleText))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(AetherVisual.tertiaryText)
                 .lineLimit(1)
@@ -3229,6 +3393,7 @@ private struct LiveMemoryTotalFooter: View {
 private struct TrafficCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     let isConnected: Bool
     let isRealtime: Bool
     let isBackground: Bool
@@ -3242,6 +3407,7 @@ private struct TrafficCard: View {
     }
 
     var body: some View {
+        let _ = locale
         VStack(alignment: .leading, spacing: AetherVisual.s3) {
             trafficSection
             if let subscriptionUsage {
@@ -3387,11 +3553,11 @@ private struct LiveTrafficHistoryGraphFrozen: View {
 
     var body: some View {
         let anchor = history.samples.last?.date ?? .now
-        let samples = history.visible(at: anchor)
+        let stats = LiveTrafficHistoryGraphActive.visibleWindowStats(in: history.samples, at: anchor)
         VStack(alignment: .leading, spacing: AetherVisual.s1) {
             HStack {
                 Spacer(minLength: 0)
-                Text(LiveTrafficHistoryGraphActive.peakRate(samples).map {
+                Text(stats.peakRateText.map {
                     AppLocalization.format("Peak %@", $0)
                 } ?? " ")
                 .font(.caption2.monospacedDigit())
@@ -3400,12 +3566,15 @@ private struct LiveTrafficHistoryGraphFrozen: View {
             }
             ZStack {
                 AetherTrafficMiniGraph(
-                    downloadSamples: samples.map(\.download),
-                    uploadSamples: samples.map(\.upload),
-                    samplePositions: samples.map { TrafficHistory.position(of: $0, at: anchor) },
+                    sampleCount: history.samples.count,
+                    windowEnd: anchor,
+                    windowDuration: TrafficHistory.window,
                     height: 80
-                )
-                if samples.count < 2 {
+                ) { index in
+                    let sample = history.samples[index]
+                    return (sample.date, sample.download, sample.upload)
+                }
+                if stats.visibleCount < 2 {
                     Text(AppLocalization.string("Collecting traffic samples…"))
                         .font(.caption)
                         .foregroundStyle(AetherVisual.secondaryText)
@@ -3440,13 +3609,16 @@ private struct LiveTrafficHistoryGraphActive: View {
         // at most once per sample, so they sit outside the timeline: inside
         // it every caption was re-resolved and laid out 24 times a second
         // (1.5.1).
-        let lastSample = model.history.samples.last?.date
+        let samples = model.history.samples
+        let lastSample = samples.last?.date
+        let outerEnd = windowEnd(at: .now, lastSample: lastSample)
+        let outerStats = Self.visibleWindowStats(in: samples, at: outerEnd)
         VStack(alignment: .leading, spacing: AetherVisual.s1) {
             // The chart's scale, the busiest moment in view, sits on its
             // own line so it never covers the curve.
             HStack {
                 Spacer(minLength: 0)
-                Text(Self.peakRate(model.history.visible(at: windowEnd(at: .now, lastSample: lastSample))).map {
+                Text(outerStats.peakRateText.map {
                     AppLocalization.format("Peak %@", $0)
                 } ?? " ")
                 .font(.caption2.monospacedDigit())
@@ -3460,22 +3632,25 @@ private struct LiveTrafficHistoryGraphActive: View {
                 )
             ) { context in
                 let now = windowEnd(at: context.date, lastSample: lastSample)
-                let samples = model.history.visible(at: now)
+                let visibleCount = Self.visibleSampleCount(in: samples, at: now)
                 ZStack {
                     AetherTrafficMiniGraph(
-                        downloadSamples: samples.map(\.download),
-                        uploadSamples: samples.map(\.upload),
-                        samplePositions: samples.map { TrafficHistory.position(of: $0, at: now) },
+                        sampleCount: samples.count,
+                        windowEnd: now,
+                        windowDuration: TrafficHistory.window,
                         height: 80
-                    )
-                    if samples.count < 2 {
+                    ) { index in
+                        let sample = samples[index]
+                        return (sample.date, sample.download, sample.upload)
+                    }
+                    if visibleCount < 2 {
                         Text(AppLocalization.string("Collecting traffic samples…"))
                             .font(.caption)
                             .foregroundStyle(AetherVisual.secondaryText)
                             .transition(.opacity)
                     }
                 }
-                .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: samples.count < 2)
+                .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: visibleCount < 2)
             }
             HStack {
                 Text(AppLocalization.string("30 s ago"))
@@ -3503,10 +3678,36 @@ private struct LiveTrafficHistoryGraphActive: View {
         return lagged
     }
 
-    fileprivate static func peakRate(_ samples: [TrafficHistory.Sample]) -> String? {
-        let peak = samples.map { max($0.download, $0.upload) }.max() ?? 0
-        guard samples.count > 1, peak >= 1 else { return nil }
-        return formattedRate(UInt64(peak))
+    fileprivate static func visibleSampleCount(in samples: [TrafficHistory.Sample], at date: Date) -> Int {
+        var count = 0
+        for sample in samples {
+            let age = date.timeIntervalSince(sample.date)
+            if age >= 0 && age <= TrafficHistory.window {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    fileprivate static func visibleWindowStats(
+        in samples: [TrafficHistory.Sample],
+        at date: Date
+    ) -> (visibleCount: Int, peakRateText: String?) {
+        var count = 0
+        var peak: Double = 0
+        for sample in samples {
+            let age = date.timeIntervalSince(sample.date)
+            guard age >= 0 && age <= TrafficHistory.window else { continue }
+            count += 1
+            let high = max(sample.download, sample.upload)
+            if high > peak {
+                peak = high
+            }
+        }
+        guard count > 1, peak >= 1 else {
+            return (count, nil)
+        }
+        return (count, formattedRate(UInt64(peak)))
     }
 
     @ViewBuilder

@@ -99,7 +99,8 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
             ? 0
             : context.coordinator.segmentWidth(
                 for: options.map(\.title),
-                controlSize: targetControlSize
+                controlSize: targetControlSize,
+                dynamicTypeSize: context.environment.dynamicTypeSize
             )
         for index in 0..<options.count
         where control.width(forSegment: index) != segmentWidth {
@@ -121,11 +122,16 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
     @MainActor
     static func measureTotalWidth(
         for titles: [String],
-        controlSize: NSControl.ControlSize = .regular
+        controlSize: NSControl.ControlSize = .regular,
+        dynamicTypeSize: DynamicTypeSize = .large
     ) -> CGFloat {
         guard !titles.isEmpty else { return 0 }
         let widest = titles.map(segmentTitleWithWidestDigits)
-        return measureSegmentWidth(for: widest, controlSize: controlSize) * CGFloat(titles.count)
+        return measureSegmentWidth(
+            for: widest,
+            controlSize: controlSize,
+            dynamicTypeSize: dynamicTypeSize
+        ) * CGFloat(titles.count)
     }
 
     /// The width AppKit itself gives the widest label, measured on a
@@ -133,12 +139,15 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
     @MainActor
     static func measureSegmentWidth(
         for titles: [String],
-        controlSize: NSControl.ControlSize
+        controlSize: NSControl.ControlSize,
+        dynamicTypeSize: DynamicTypeSize = .large
     ) -> CGFloat {
+        let controlFont = NSFont.systemFont(ofSize: NSFont.systemFontSize(for: controlSize))
+        let fontKey = "\(controlFont.fontName):\(controlFont.pointSize):\(dynamicTypeSize)"
         // One probe per title: relabelling a probe does not refresh its
         // intrinsic width, which then stayed at the first label's size.
-        titles.map { title in
-            let key = "\(controlSize.rawValue)|\(title)"
+        return titles.map { title in
+            let key = "\(controlSize.rawValue)|\(fontKey)|\(title)"
             if let width = SegmentTitleWidthCache.widths[key] { return width }
             let probe = NSSegmentedControl(
                 labels: [title],
@@ -159,28 +168,33 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
         var selection: Binding<Value>
         var options: [Option]
         /// Labels such as "All 12" refresh with live counts; measure only
-        /// when the text (digits aside) or size actually changes.
-        private var measuredKey: ([String], NSControl.ControlSize)?
+        /// when the text (digits aside), font/type size, or control size changes.
+        private var measuredKey: ([String], NSControl.ControlSize, DynamicTypeSize)?
         private var measuredWidth: CGFloat = 0
 
         @MainActor
         func segmentWidth(
             for titles: [String],
-            controlSize: NSControl.ControlSize
+            controlSize: NSControl.ControlSize,
+            dynamicTypeSize: DynamicTypeSize = .large
         ) -> CGFloat {
             // Live counts ("All 1,204") change every sample. Measuring with
             // each digit as "8", the widest, keeps the width for as long as
             // the number of digits holds, so the control neither re-measures
             // nor jitters on every tick.
             let widest = titles.map(segmentTitleWithWidestDigits)
-            if let measuredKey, measuredKey.0 == widest, measuredKey.1 == controlSize {
+            if let measuredKey,
+               measuredKey.0 == widest,
+               measuredKey.1 == controlSize,
+               measuredKey.2 == dynamicTypeSize {
                 return measuredWidth
             }
             measuredWidth = AetherSegmentedPicker.measureSegmentWidth(
                 for: widest,
-                controlSize: controlSize
+                controlSize: controlSize,
+                dynamicTypeSize: dynamicTypeSize
             )
-            measuredKey = (widest, controlSize)
+            measuredKey = (widest, controlSize, dynamicTypeSize)
             return measuredWidth
         }
 

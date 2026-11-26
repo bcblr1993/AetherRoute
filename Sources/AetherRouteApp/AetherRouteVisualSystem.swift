@@ -313,6 +313,10 @@ struct ConnectionLuminousBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var phase: CGFloat = -0.5
 
+    private var effectiveReduceMotion: Bool {
+        reduceMotion || AetherVisual.isReduceMotionForced
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
@@ -336,10 +340,10 @@ struct ConnectionLuminousBar: View {
         .frame(height: 2.5)
         .clipped()
         .onAppear {
-            updateAnimation(for: reduceMotion)
+            updateAnimation(for: effectiveReduceMotion)
         }
-        .onChange(of: reduceMotion) { _, newValue in
-            updateAnimation(for: newValue)
+        .onChange(of: reduceMotion) { _, _ in
+            updateAnimation(for: effectiveReduceMotion)
         }
     }
 
@@ -487,6 +491,8 @@ struct AetherInlineMessage: View {
     enum Kind {
         case failure
         case warning
+        case success
+        case info
     }
 
     let text: String
@@ -499,15 +505,26 @@ struct AetherInlineMessage: View {
     var body: some View {
         Label(text, systemImage: systemImage ?? defaultSymbol)
             .font(isCompact ? .caption : .callout)
-            .foregroundStyle(AetherReadableTint(color: kind == .failure ? .red : .orange))
+            .foregroundStyle(AetherReadableTint(color: tintColor))
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
+    }
+
+    private var tintColor: Color {
+        switch kind {
+        case .failure: .red
+        case .warning: .orange
+        case .success: .green
+        case .info: .accentColor
+        }
     }
 
     private var defaultSymbol: String {
         switch kind {
         case .failure: "exclamationmark.circle.fill"
         case .warning: "exclamationmark.triangle.fill"
+        case .success: "checkmark.circle.fill"
+        case .info: "info.circle.fill"
         }
     }
 }
@@ -1006,6 +1023,18 @@ extension View {
     }
 }
 
+extension View {
+    /// Applies `.accessibilityIdentifier` only when a non-empty identifier is provided.
+    @ViewBuilder
+    func aetherAccessibilityIdentifier(_ identifier: String?) -> some View {
+        if let identifier, !identifier.isEmpty {
+            accessibilityIdentifier(identifier)
+        } else {
+            self
+        }
+    }
+}
+
 /// The one search field style used by every page: magnifier, clear button,
 /// and Escape to clear. Pages previously mixed a toolbar `.searchable` (which
 /// was invisible because the window hides its toolbar) with plain text fields.
@@ -1027,7 +1056,7 @@ struct AetherSearchField: View {
                 .onExitCommand { text = "" }
                 // The prompt is only a placeholder; give the field its name.
                 .accessibilityLabel(prompt)
-                .accessibilityIdentifier(accessibilityIdentifier ?? "")
+                .aetherAccessibilityIdentifier(accessibilityIdentifier)
             if !text.isEmpty {
                 Button {
                     text = ""
@@ -1442,6 +1471,7 @@ private struct AetherGlassCapsuleLabel: View {
     let configuration: ButtonStyleConfiguration
 
     var body: some View {
+        let shouldReduceMotion = reduceMotion || AetherVisual.isReduceMotionForced
         configuration.label
             .font(.callout.weight(.medium))
             .foregroundStyle(.primary)
@@ -1449,9 +1479,9 @@ private struct AetherGlassCapsuleLabel: View {
             .frame(minHeight: 32)
             .contentShape(Capsule())
             .aetherGlass(in: Capsule(), interactive: true)
-            .scaleEffect(!reduceMotion && isEnabled && configuration.isPressed ? 0.97 : 1)
+            .scaleEffect(!shouldReduceMotion && isEnabled && configuration.isPressed ? 0.97 : 1)
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
-            .animation(AetherVisual.animation(AetherVisual.pressFeedback), value: configuration.isPressed)
+            .animation(AetherVisual.animation(AetherVisual.pressFeedback, reduceMotion: reduceMotion), value: configuration.isPressed)
     }
 }
 
@@ -1464,12 +1494,37 @@ public struct AetherTrafficMiniGraph: View {
     let downloadSamples: [Double]
     let uploadSamples: [Double]
     let samplePositions: [Double]
+    private let directSampleCount: Int
+    private let directWindowEnd: Date?
+    private let directWindowDuration: TimeInterval
+    private let directSampleAt: ((Int) -> (date: Date, download: Double, upload: Double))?
     var height: CGFloat = 46
 
     public init(downloadSamples: [Double], uploadSamples: [Double], samplePositions: [Double] = [], height: CGFloat = 46) {
         self.downloadSamples = downloadSamples
         self.uploadSamples = uploadSamples
         self.samplePositions = samplePositions
+        self.directSampleCount = 0
+        self.directWindowEnd = nil
+        self.directWindowDuration = 30
+        self.directSampleAt = nil
+        self.height = height
+    }
+
+    init(
+        sampleCount: Int,
+        windowEnd: Date,
+        windowDuration: TimeInterval = 30,
+        height: CGFloat = 46,
+        sampleAt: @escaping (Int) -> (date: Date, download: Double, upload: Double)
+    ) {
+        self.downloadSamples = []
+        self.uploadSamples = []
+        self.samplePositions = []
+        self.directSampleCount = sampleCount
+        self.directWindowEnd = windowEnd
+        self.directWindowDuration = windowDuration
+        self.directSampleAt = sampleAt
         self.height = height
     }
 
@@ -1492,6 +1547,19 @@ public struct AetherTrafficMiniGraph: View {
             baseline.addLine(to: CGPoint(x: width, y: actualHeight - 0.5))
             context.stroke(baseline, with: .color(hairlineColor.opacity(0.8)), lineWidth: 0.5)
 
+            if let directSampleAt, let directWindowEnd {
+                drawDirectSamples(
+                    count: directSampleCount,
+                    windowEnd: directWindowEnd,
+                    windowDuration: directWindowDuration,
+                    sampleAt: directSampleAt,
+                    in: &context,
+                    width: width,
+                    height: actualHeight
+                )
+                return
+            }
+
             let maxDownload = downloadSamples.max() ?? 0
             let maxUpload = uploadSamples.max() ?? 0
             let maxVal = max(maxDownload, maxUpload, 1024)
@@ -1503,23 +1571,7 @@ public struct AetherTrafficMiniGraph: View {
                     height: actualHeight,
                     maxVal: maxVal
                 )
-                if downloadPoints.count > 1 {
-                    let areaPath = smoothWaveformPath(points: downloadPoints, height: actualHeight)
-                    context.fill(
-                        areaPath,
-                        with: .linearGradient(
-                            Gradient(colors: [Color.cyan.opacity(0.24), Color.cyan.opacity(0.01)]),
-                            startPoint: .zero,
-                            endPoint: CGPoint(x: 0, y: actualHeight)
-                        )
-                    )
-                    let strokePath = smoothWaveformLine(points: downloadPoints)
-                    context.stroke(
-                        strokePath,
-                        with: .color(Color.cyan),
-                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-                    )
-                }
+                drawSeries(points: downloadPoints, color: .cyan, fillTopOpacity: 0.24, in: &context, height: actualHeight)
             }
 
             if uploadSamples.count > 1 {
@@ -1529,27 +1581,116 @@ public struct AetherTrafficMiniGraph: View {
                     height: actualHeight,
                     maxVal: maxVal
                 )
-                if uploadPoints.count > 1 {
-                    let areaPath = smoothWaveformPath(points: uploadPoints, height: actualHeight)
-                    context.fill(
-                        areaPath,
-                        with: .linearGradient(
-                            Gradient(colors: [Color.purple.opacity(0.18), Color.purple.opacity(0.01)]),
-                            startPoint: .zero,
-                            endPoint: CGPoint(x: 0, y: actualHeight)
-                        )
-                    )
-                    let strokePath = smoothWaveformLine(points: uploadPoints)
-                    context.stroke(
-                        strokePath,
-                        with: .color(Color.purple),
-                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-                    )
-                }
+                drawSeries(points: uploadPoints, color: .purple, fillTopOpacity: 0.18, in: &context, height: actualHeight)
             }
         }
         .frame(height: height)
         .accessibilityHidden(true)
+    }
+
+    private func drawSeries(
+        points: [CGPoint],
+        color: Color,
+        fillTopOpacity: Double,
+        in context: inout GraphicsContext,
+        height: CGFloat
+    ) {
+        guard points.count > 1 else { return }
+        let areaPath = smoothWaveformPath(points: points, height: height)
+        context.fill(
+            areaPath,
+            with: .linearGradient(
+                Gradient(colors: [color.opacity(fillTopOpacity), color.opacity(0.01)]),
+                startPoint: .zero,
+                endPoint: CGPoint(x: 0, y: height)
+            )
+        )
+        let strokePath = smoothWaveformLine(points: points)
+        context.stroke(
+            strokePath,
+            with: .color(color),
+            style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+        )
+    }
+
+    private func drawDirectSamples(
+        count: Int,
+        windowEnd: Date,
+        windowDuration: TimeInterval,
+        sampleAt: (Int) -> (date: Date, download: Double, upload: Double),
+        in context: inout GraphicsContext,
+        width: CGFloat,
+        height: CGFloat
+    ) {
+        guard count > 1, windowDuration > 0 else { return }
+        var visibleCount = 0
+        var maxVal: Double = 1024
+        for index in 0..<count {
+            let sample = sampleAt(index)
+            let age = windowEnd.timeIntervalSince(sample.date)
+            guard age >= 0, age <= windowDuration else { continue }
+            visibleCount += 1
+            if sample.download > maxVal { maxVal = sample.download }
+            if sample.upload > maxVal { maxVal = sample.upload }
+        }
+        guard visibleCount > 1 else { return }
+
+        var downloadPoints: [CGPoint] = []
+        var uploadPoints: [CGPoint] = []
+        downloadPoints.reserveCapacity(visibleCount + 2)
+        uploadPoints.reserveCapacity(visibleCount + 2)
+
+        let usableHeight = height - 6
+        var needsSort = false
+        var lastX: CGFloat = -1
+
+        for index in 0..<count {
+            let sample = sampleAt(index)
+            let age = windowEnd.timeIntervalSince(sample.date)
+            guard age >= 0, age <= windowDuration else { continue }
+            let pos = max(0, min(1, 1 - age / windowDuration))
+            let x = max(0, min(width, CGFloat(pos) * width))
+            if x < lastX { needsSort = true }
+            lastX = x
+            let dlY = height - CGFloat(min(sample.download / maxVal, 1.0)) * usableHeight - 3
+            let ulY = height - CGFloat(min(sample.upload / maxVal, 1.0)) * usableHeight - 3
+            downloadPoints.append(CGPoint(x: x, y: dlY))
+            uploadPoints.append(CGPoint(x: x, y: ulY))
+        }
+
+        let normalizedDownload = finalizeWaveformPoints(&downloadPoints, width: width, needsSort: needsSort)
+        let normalizedUpload = finalizeWaveformPoints(&uploadPoints, width: width, needsSort: needsSort)
+        drawSeries(points: normalizedDownload, color: .cyan, fillTopOpacity: 0.24, in: &context, height: height)
+        drawSeries(points: normalizedUpload, color: .purple, fillTopOpacity: 0.18, in: &context, height: height)
+    }
+
+    private func finalizeWaveformPoints(_ rawPoints: inout [CGPoint], width: CGFloat, needsSort: Bool) -> [CGPoint] {
+        guard !rawPoints.isEmpty else { return [] }
+        if needsSort {
+            rawPoints.sort { $0.x < $1.x }
+        }
+        var result: [CGPoint] = []
+        result.reserveCapacity(rawPoints.count + 2)
+        for p in rawPoints {
+            if result.isEmpty {
+                if p.x > 0 {
+                    result.append(CGPoint(x: 0, y: p.y))
+                }
+                result.append(p)
+            } else if let last = result.last, p.x - last.x < 1.0 {
+                if result.count == 1 && p.x > 0 {
+                    result[0] = CGPoint(x: p.x, y: min(last.y, p.y))
+                } else {
+                    result[result.count - 1] = CGPoint(x: p.x, y: min(last.y, p.y))
+                }
+            } else {
+                result.append(p)
+            }
+        }
+        if let last = result.last, last.x < width {
+            result.append(CGPoint(x: width, y: last.y))
+        }
+        return result
     }
 
     fileprivate func smoothPoints(samples: [Double], width: CGFloat, height: CGFloat, maxVal: Double) -> [CGPoint] {
@@ -1557,50 +1698,22 @@ public struct AetherTrafficMiniGraph: View {
         let count = samples.count
 
         var rawPoints: [CGPoint] = []
+        rawPoints.reserveCapacity(count)
         let hasPositions = samplePositions.count == count
         let step = count > 1 ? width / CGFloat(count - 1) : width
+        var needsSort = false
+        var lastX: CGFloat = -1
 
         for (i, val) in samples.enumerated() {
             let normalizedY = height - CGFloat(min(val / maxVal, 1.0)) * (height - 6) - 3
-            let x: CGFloat
-            if hasPositions {
-                x = CGFloat(samplePositions[i]) * width
-            } else {
-                x = CGFloat(i) * step
-            }
-            rawPoints.append(CGPoint(x: max(0, min(width, x)), y: normalizedY))
+            let rawX = hasPositions ? CGFloat(samplePositions[i]) * width : CGFloat(i) * step
+            let x = max(0, min(width, rawX))
+            if x < lastX { needsSort = true }
+            lastX = x
+            rawPoints.append(CGPoint(x: x, y: normalizedY))
         }
 
-        rawPoints.sort { $0.x < $1.x }
-        var deduped: [CGPoint] = []
-        for p in rawPoints {
-            if let last = deduped.last {
-                if p.x - last.x < 1.0 {
-                    deduped[deduped.count - 1] = CGPoint(x: p.x, y: min(last.y, p.y))
-                    continue
-                }
-            }
-            deduped.append(p)
-        }
-
-        guard !deduped.isEmpty else { return [] }
-
-        var result: [CGPoint] = []
-        // Until 30 seconds have been sampled, the first value extends flat to
-        // the left edge. Dropping to the baseline there drew a cliff that
-        // looked like a traffic spike.
-        if let first = deduped.first, first.x > 0 {
-            result.append(CGPoint(x: 0, y: first.y))
-        }
-
-        result.append(contentsOf: deduped)
-
-        // 最右端延伸至视口边缘，保证波形饱满
-        if let last = result.last, last.x < width {
-            result.append(CGPoint(x: width, y: last.y))
-        }
-
-        return result
+        return finalizeWaveformPoints(&rawPoints, width: width, needsSort: needsSort)
     }
 
     private func appendSmoothWaveformCurves(to path: inout Path, points: [CGPoint]) {

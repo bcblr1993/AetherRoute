@@ -59,7 +59,7 @@ struct OnboardingPage<Illustration: View, Content: View, Actions: View>: View {
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: max(0, proxy.size.height - barHeight))
             }
-            .accessibilityIdentifier(accessibilityIdentifier ?? "")
+            .aetherAccessibilityIdentifier(accessibilityIdentifier)
             // The action stays in reach in the smallest window: the page
             // scrolls beneath it instead of pushing it out of sight.
             .modifier(OnboardingActionBar(barHeight: $barHeight) {
@@ -217,6 +217,7 @@ private struct OnboardingCardRowView: View {
                         .contentTransition(.opacity)
                 }
             }
+            .accessibilityElement(children: .combine)
             Spacer(minLength: AetherVisual.s3)
             accessory
         }

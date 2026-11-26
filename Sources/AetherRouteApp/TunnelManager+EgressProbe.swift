@@ -6,6 +6,8 @@ import ObjectiveC
 final class EgressProbeStore: ObservableObject {
     @Published private(set) var isProbing = false
     @Published private(set) var lastReport: EgressProbeReport?
+    @Published private(set) var probeErrorMessage: String?
+    @Published private(set) var probeErrorNodeName: String?
     @Published private(set) var cache = EgressProbeCache(capacity: EgressProbeCache.defaultCapacity)
 
     var cachedReportsByNode: [String: EgressProbeReport] {
@@ -21,6 +23,8 @@ final class EgressProbeStore: ObservableObject {
     }
 
     func beginProbe() {
+        probeErrorMessage = nil
+        probeErrorNodeName = nil
         isProbing = true
     }
 
@@ -28,7 +32,20 @@ final class EgressProbeStore: ObservableObject {
         isProbing = false
     }
 
+    func failProbe(message: String, nodeName: String?) {
+        probeErrorMessage = message
+        probeErrorNodeName = nodeName
+        isProbing = false
+    }
+
+    func clearError() {
+        probeErrorMessage = nil
+        probeErrorNodeName = nil
+    }
+
     func completeProbe(report: EgressProbeReport, nodeName: String?) {
+        probeErrorMessage = nil
+        probeErrorNodeName = nil
         lastReport = report
         if let nodeName, !nodeName.isEmpty {
             cache.store(report, forNode: nodeName)
@@ -161,7 +178,14 @@ extension TunnelManager {
                 return
             }
             self.activeEgressProbeID = nil
-            store.completeProbe(report: report, nodeName: nodeName)
+            if report.identity == nil && report.services.allSatisfy({ $0.status == .unknown }) {
+                store.failProbe(
+                    message: AppLocalization.string("Egress check failed or timed out. Check your connection and try again."),
+                    nodeName: nodeName
+                )
+            } else {
+                store.completeProbe(report: report, nodeName: nodeName)
+            }
         }
         egressProbeTask?.cancel()
         egressProbeTask = wrapper
@@ -183,7 +207,9 @@ extension TunnelManager {
         if let node = currentEgressProbeNodeName {
             return egressProbeStore.report(forNode: node)
         }
-        guard let last = egressProbeStore.lastReport, last.nodeName == nil else {
+        guard effectiveRoutingMode == .direct,
+              let last = egressProbeStore.lastReport,
+              last.nodeName == nil else {
             return nil
         }
         return last

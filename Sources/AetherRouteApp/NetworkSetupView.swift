@@ -15,6 +15,7 @@ struct NetworkSetupView: View {
     /// Page 3: everything is granted and the first run is about to end.
     @State private var showsCompletion = false
     @State private var isFinishing = false
+    @State private var activeProbeTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
@@ -28,16 +29,31 @@ struct NetworkSetupView: View {
         }
         .aetherAnimation(AetherVisual.gentleSpring, value: tunnel.networkSetupStates)
         .aetherAnimation(AetherVisual.panelSpring, value: showsCompletion)
-        .task { await tunnel.refreshNetworkSetupStatus() }
+        .task { scheduleConsolidatedRefresh(skipIfCoordinatorActive: false) }
         // Switching the extension on happens in System Settings; coming back
-        // re-reads what was granted.
+        // re-reads what was granted. When `runNetworkSetup` is active, its
+        // SystemExtensionActivationCoordinator already listens to didBecomeActive.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await tunnel.refreshNetworkSetupStatus() }
+            scheduleConsolidatedRefresh(skipIfCoordinatorActive: true)
+        }
+        .onDisappear {
+            activeProbeTask?.cancel()
+            activeProbeTask = nil
         }
         .onChange(of: tunnel.networkSetupStates) { _, _ in
             if showsCompletion && !NetworkSetupProgress.canFinish(states) {
                 showsCompletion = false
             }
+        }
+    }
+
+    private func scheduleConsolidatedRefresh(skipIfCoordinatorActive: Bool) {
+        if skipIfCoordinatorActive && tunnel.isRunningNetworkSetup {
+            return
+        }
+        activeProbeTask?.cancel()
+        activeProbeTask = Task {
+            await tunnel.refreshNetworkSetupStatus()
         }
     }
 
@@ -75,19 +91,36 @@ struct NetworkSetupView: View {
         }
     }
 
+    private var isAwaitingSystemSettingsApprovalPrimary: Bool {
+        primaryAction == .waiting
+            && states.contains(.awaitingApproval)
+            && !states.contains(.checking)
+            && !states.contains(.installingExtension)
+    }
+
     @ViewBuilder
     private var permissionsPrimaryButton: some View {
-        let button = OnboardingPrimaryButton(
-            title: primaryTitle,
-            isWorking: primaryAction == .waiting || isFinishing,
-            isEnabled: !isFinishing && primaryAction != .waiting && primaryAction != .restartRequired,
-            identifier: "network-setup-primary",
-            action: performPrimaryAction
-        )
-        if primaryAction == .finish {
-            button
+        if isAwaitingSystemSettingsApprovalPrimary {
+            OnboardingPrimaryButton(
+                title: AppLocalization.string("Open System Settings"),
+                isWorking: false,
+                isEnabled: !isFinishing,
+                identifier: "network-setup-primary",
+                action: { tunnel.openNetworkExtensionSettings() }
+            )
         } else {
-            button.disabled(tunnel.isRunningNetworkSetup)
+            let button = OnboardingPrimaryButton(
+                title: primaryTitle,
+                isWorking: primaryAction == .waiting || isFinishing,
+                isEnabled: !isFinishing && primaryAction != .waiting && primaryAction != .restartRequired,
+                identifier: "network-setup-primary",
+                action: performPrimaryAction
+            )
+            if primaryAction == .finish {
+                button
+            } else {
+                button.disabled(tunnel.isRunningNetworkSetup)
+            }
         }
     }
 
@@ -119,7 +152,12 @@ struct NetworkSetupView: View {
             )
         case .awaitingConfigurationConsent:
             detail = AppLocalization.string("Choose Allow when macOS asks to add the AetherRoute configuration.")
-            accessory = .waiting
+            isAccessoryEnabled = !tunnel.isRunningNetworkSetup
+            accessory = .retry(
+                title: AppLocalization.string("Retry"),
+                identifier: "network-setup-retry-\(mode.rawValue)",
+                perform: { _ = runSetup() }
+            )
         case .ready:
             detail = mode.localizedDetail
             accessory = .granted

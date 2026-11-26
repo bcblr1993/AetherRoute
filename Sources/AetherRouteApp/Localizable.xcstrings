@@ -430,6 +430,23 @@
         }
       }
     },
+    "%lld / 100": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / 100"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / 100"
+          }
+        }
+      }
+    },
     "%lld active · %@": {
       "extractionState": "manual",
       "localizations": {
@@ -625,6 +642,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 条"
+          }
+        }
+      }
+    },
+    "%lld flows": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld flow"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld flows"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个连接"
           }
         }
       }
@@ -1248,6 +1294,23 @@
         }
       }
     },
+    "(%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "（%@）"
+          }
+        }
+      }
+    },
     "1. Open Settings › Wi-Fi and tap the “i” icon beside your connected Wi-Fi.": {
       "localizations": {
         "zh-Hans": {
@@ -1720,6 +1783,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "AI 可用"
+          }
+        }
+      }
+    },
+    "AI %lld/%lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI %lld/%lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI %1$lld/%2$lld"
           }
         }
       }
@@ -3847,6 +3927,23 @@
         }
       }
     },
+    "Automatic egress checks are paused in Direct mode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic egress checks are paused in Direct mode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直连模式下已暂停自动出口检测。"
+          }
+        }
+      }
+    },
     "Automatic switches": {
       "localizations": {
         "zh-Hans": {
@@ -4755,6 +4852,23 @@
         }
       }
     },
+    "Check failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测失败"
+          }
+        }
+      }
+    },
     "Check for Updates": {
       "localizations": {
         "zh-Hans": {
@@ -5350,6 +5464,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "清除最近关闭的连接"
+          }
+        }
+      }
+    },
+    "Clear search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear search"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除搜索"
           }
         }
       }
@@ -5964,6 +6095,23 @@
         }
       }
     },
+    "Connect to view live per-app bandwidth.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect to view live per-app bandwidth."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接后可查看各应用的实时带宽占用。"
+          }
+        }
+      }
+    },
     "Connected": {
       "extractionState": "manual",
       "localizations": {
@@ -6533,6 +6681,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "复制诊断报告"
+          }
+        }
+      }
+    },
+    "Copy egress IP": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy egress IP"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制出口 IP"
           }
         }
       }
@@ -8106,6 +8271,23 @@
         }
       }
     },
+    "Direct mode uses your local network without a proxy. Click Check if you want to test your current ISP egress.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direct mode uses your local network without a proxy. Click Check if you want to test your current ISP egress."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直连模式直接使用本地网络，不经过代理。如需检测当前本地出口，请点击“检查”。"
+          }
+        }
+      }
+    },
     "Direct outbound (no proxy)": {
       "extractionState": "manual",
       "localizations": {
@@ -8288,6 +8470,23 @@
         }
       }
     },
+    "Dismiss": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        }
+      }
+    },
     "Dismiss for this version": {
       "localizations": {
         "zh-Hans": {
@@ -8441,6 +8640,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "域名长度必须在 1 到 253 个字符之间"
+          }
+        }
+      }
+    },
+    "Domain or IP (e.g. api.github.com)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domain or IP (e.g. api.github.com)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入域名或 IP（例如 api.github.com）"
           }
         }
       }
@@ -8961,6 +9177,23 @@
         }
       }
     },
+    "Egress check failed or timed out. Check your connection and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Egress check failed or timed out. Check your connection and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出口检测失败或超时，请检查网络连接后重试。"
+          }
+        }
+      }
+    },
     "Elapsed": {
       "localizations": {
         "zh-Hans": {
@@ -9345,6 +9578,23 @@
         }
       }
     },
+    "Enter a domain or IP address to test.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a domain or IP address to test."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入要测试的域名或 IP 地址。"
+          }
+        }
+      }
+    },
     "Enter a domain to inspect Hosts, Fake-IP, and resolved addresses": {
       "localizations": {
         "en": {
@@ -9513,6 +9763,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "请输入有效的域名、IP 地址或 URL。"
+          }
+        }
+      }
+    },
+    "Enter a valid domain, IPv4, or IPv6 destination.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a valid domain, IPv4, or IPv6 destination."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入有效的域名、IPv4 或 IPv6 目标。"
           }
         }
       }
@@ -13021,6 +13288,23 @@
         }
       }
     },
+    "LAN shared proxy is off.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LAN shared proxy is off."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "局域网共享代理已关闭。"
+          }
+        }
+      }
+    },
     "LAN shared proxy will start automatically when connected.": {
       "extractionState": "manual",
       "localizations": {
@@ -13529,6 +13813,23 @@
         }
       }
     },
+    "Live bandwidth": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live bandwidth"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时带宽"
+          }
+        }
+      }
+    },
     "Live connection telemetry and route decision path.": {
       "extractionState": "manual",
       "localizations": {
@@ -13536,6 +13837,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "实时连接遥测与路由决策路径。"
+          }
+        }
+      }
+    },
+    "Live core trace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live core trace"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内核实时追踪"
           }
         }
       }
@@ -13584,6 +13902,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "负载均衡 (load-balance)"
+          }
+        }
+      }
+    },
+    "Load-balanced across available nodes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load-balanced across available nodes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在可用节点间负载均衡"
           }
         }
       }
@@ -13730,6 +14065,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "本地代理端口 %@ 已被占用或启动失败（%@），已自动回滚系统代理。"
+          }
+        }
+      }
+    },
+    "Local rule simulation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local rule simulation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地规则模拟"
           }
         }
       }
@@ -14143,6 +14495,23 @@
         }
       }
     },
+    "Matched rule #%lld → %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matched rule #%lld → %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命中规则 #%1$lld → %2$@"
+          }
+        }
+      }
+    },
     "Matched top to bottom; the first match wins": {
       "localizations": {
         "zh-Hans": {
@@ -14278,6 +14647,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "混合代理（HTTP 与 SOCKS5）"
+          }
+        }
+      }
+    },
+    "Mode: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模式：%@"
           }
         }
       }
@@ -15001,6 +15387,23 @@
         }
       }
     },
+    "No active application traffic yet.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No active application traffic yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无活跃应用流量。"
+          }
+        }
+      }
+    },
     "No active connections": {
       "localizations": {
         "zh-Hans": {
@@ -15238,6 +15641,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "未找到匹配节点"
+          }
+        }
+      }
+    },
+    "No matching rule in the current profile.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching rule in the current profile."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前配置中没有匹配的规则。"
           }
         }
       }
@@ -18888,6 +19308,40 @@
         }
       }
     },
+    "Quick Diagnostics & Top Apps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Diagnostics & Top Apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷诊断与热门应用"
+          }
+        }
+      }
+    },
+    "Quick Route Test": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Route Test"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷路由测试"
+          }
+        }
+      }
+    },
     "Quick rule actions": {
       "localizations": {
         "en": {
@@ -19213,6 +19667,23 @@
         }
       }
     },
+    "Reconnect TUN mode to apply Allow LAN changes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnect TUN mode to apply Allow LAN changes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请重连 TUN 模式以应用局域网共享代理更改。"
+          }
+        }
+      }
+    },
     "Reconnect TUN so its loopback listener starts on the configured ports.": {
       "extractionState": "manual",
       "localizations": {
@@ -19243,6 +19714,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "重连 TUN 后新的受控监听端口将生效。"
+          }
+        }
+      }
+    },
+    "Reconnecting TUN to disable LAN shared proxy…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnecting TUN to disable LAN shared proxy…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在重连 TUN 以关闭局域网共享代理…"
+          }
+        }
+      }
+    },
+    "Reconnecting TUN to enable LAN shared proxy…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnecting TUN to enable LAN shared proxy…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在重连 TUN 以启用局域网共享代理…"
           }
         }
       }
@@ -20056,6 +20561,40 @@
         }
       }
     },
+    "Requires live connection context at rule #%lld.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requires live connection context at rule #%lld."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在规则 #%lld 处需要实时连接上下文。"
+          }
+        }
+      }
+    },
+    "Requires live connection context to evaluate.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requires live connection context to evaluate."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要实时连接上下文才能评估。"
+          }
+        }
+      }
+    },
     "Reset": {
       "extractionState": "manual",
       "localizations": {
@@ -20216,6 +20755,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "在上方解析此域名"
+          }
+        }
+      }
+    },
+    "Resolved: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resolved: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解析结果：%@"
           }
         }
       }
@@ -20918,6 +21474,23 @@
         }
       }
     },
+    "Rule #%lld: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rule #%lld: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "规则 #%1$lld：%2$@"
+          }
+        }
+      }
+    },
     "Rule Policy": {
       "localizations": {
         "zh-Hans": {
@@ -21244,6 +21817,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "查询遵循规则"
+          }
+        }
+      }
+    },
+    "Rule: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rule: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "规则：%@"
           }
         }
       }
@@ -24232,6 +24822,23 @@
         }
       }
     },
+    "TCP": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TCP"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TCP"
+          }
+        }
+      }
+    },
     "TCP or UDP": {
       "extractionState": "manual",
       "localizations": {
@@ -24566,6 +25173,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "全部测速"
+          }
+        }
+      }
+    },
+    "Test any domain or IP route and inspect top bandwidth apps.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test any domain or IP route and inspect top bandwidth apps."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测试域名或 IP 路由规则，并查看实时带宽占用最高的 5 个应用。"
           }
         }
       }
@@ -27110,6 +27734,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "配置的网络自动化规则过多。"
+          }
+        }
+      }
+    },
+    "Top Active Apps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top Active Apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "热门活跃应用"
           }
         }
       }

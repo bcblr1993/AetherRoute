@@ -465,7 +465,8 @@ extension TunnelManager {
         allowWhileConnected: Bool = false,
         _ update: (inout LocalProxySettings) -> Void
     ) {
-        guard canModifyLocalProxySettings else {
+        let canModify = allowWhileConnected ? canModifySystemProxySettings : canModifyLocalProxySettings
+        guard canModify else {
             localProxySettingsMessage = AppLocalization.string(
                 "Disconnect before changing the local proxy."
             )
@@ -532,6 +533,48 @@ extension TunnelManager {
         } catch {
             localProxySettingsMessage = localizedLocalProxyError(error)
         }
+    }
+
+    func setAllowLAN(_ enabled: Bool, reconnectTUNIfNeeded: Bool) async {
+        guard canChangeNetworkEngine else {
+            localProxySettingsMessage = AppLocalization.string(
+                "Disconnect before changing the local proxy."
+            )
+            return
+        }
+        guard localProxySettings.allowLAN != enabled else { return }
+        if state == .connected, networkEngineMode == .tun {
+            guard reconnectTUNIfNeeded else {
+                localProxySettingsMessage = AppLocalization.string(
+                    "Reconnect TUN mode to apply Allow LAN changes."
+                )
+                return
+            }
+            var updated = localProxySettings
+            updated.allowLAN = enabled
+            do {
+                let validated = try updated.validated()
+                if !isUIReviewMode {
+                    try localProxySettingsStore.save(validated)
+                }
+                localProxySettings = validated
+                localProxySettingsMessage = enabled
+                    ? AppLocalization.string("Reconnecting TUN to enable LAN shared proxy…")
+                    : AppLocalization.string("Reconnecting TUN to disable LAN shared proxy…")
+                if !isUIReviewMode {
+                    await reconnect(isAutomatic: false)
+                }
+                if state == .connected {
+                    localProxySettingsMessage = validated.allowLAN
+                        ? AppLocalization.string("LAN shared proxy is active.")
+                        : AppLocalization.string("LAN shared proxy is off.")
+                }
+            } catch {
+                localProxySettingsMessage = localizedLocalProxyError(error)
+            }
+            return
+        }
+        setLocalProxyAllowLAN(enabled)
     }
 
     func requireManager() async throws -> NEVPNManager {
