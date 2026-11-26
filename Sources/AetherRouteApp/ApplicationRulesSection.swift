@@ -3,12 +3,26 @@ import AetherRouteKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum ApplicationRulesSheet: Identifiable {
+    case cliProcessPicker
+    case binaryRuleTarget(URL)
+
+    var id: String {
+        switch self {
+        case .cliProcessPicker:
+            "cli-process-picker"
+        case let .binaryRuleTarget(url):
+            "binary-rule-\(url.path)"
+        }
+    }
+}
+
 /// "Application rules": one row per app, matched before every other rule.
 /// Rules are added from the apps seen on the Connections page or picked in
 /// Finder, and each row's outlet changes in place.
 struct ApplicationRulesSection: View {
     @EnvironmentObject private var tunnel: TunnelManager
-    @State private var showProcessPicker = false
+    @State private var activeSheet: ApplicationRulesSheet?
 
     private var rules: [CustomRule] {
         tunnel.customRules.filter { $0.kind == .application }
@@ -25,7 +39,21 @@ struct ApplicationRulesSection: View {
                 note: AppLocalization.string("Checked before every other rule"),
                 help: .applicationRules
             ) {
-                addMenu
+                ApplicationRulesAddMenu(
+                    telemetry: tunnel.telemetryViewModel,
+                    isBusy: isBusy,
+                    onAddApp: { identifier, path, name, executableBasename in
+                        add(
+                            identifier: identifier,
+                            path: path,
+                            name: name,
+                            executableBasename: executableBasename
+                        )
+                    },
+                    onChooseApp: { chooseApp() },
+                    onPickRunningCLIProcess: { activeSheet = .cliProcessPicker },
+                    onChooseBinaryExecutable: { chooseBinaryExecutable() }
+                )
             }
 
             if let message = tunnel.customRuleMessage {
@@ -78,83 +106,62 @@ struct ApplicationRulesSection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("application-rules-section")
-        .sheet(isPresented: $showProcessPicker) {
-            RunningCLIProcessPickerSheet(
-                targets: targets,
-                onPick: { kind, value, _, target in
-                    Task {
-                        _ = await tunnel.setDestinationRule(
-                            kind: kind,
-                            value: value,
-                            noResolve: false,
-                            target: target
-                        )
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .cliProcessPicker:
+                RunningCLIProcessPickerSheet(
+                    targets: targets,
+                    onPick: { kind, value, basename, includeFallback, target in
+                        Task {
+                            guard await tunnel.setDestinationRule(
+                                kind: kind,
+                                value: value,
+                                noResolve: false,
+                                target: target
+                            ) else {
+                                return
+                            }
+                            if kind == .processPath, includeFallback, !basename.isEmpty {
+                                await ensureCompanionProcessNameRule(
+                                    basename: basename,
+                                    target: target
+                                )
+                            }
+                        }
                     }
-                }
-            )
+                )
+            case let .binaryRuleTarget(url):
+                BinaryExecutableRuleSheet(
+                    executableURL: url,
+                    targets: targets,
+                    onSave: { target, includeFallback in
+                        let path = url.path
+                        let basename = url.lastPathComponent
+                        Task {
+                            guard await tunnel.setDestinationRule(
+                                kind: .processPath,
+                                value: path,
+                                noResolve: false,
+                                target: target
+                            ) else {
+                                return
+                            }
+                            if includeFallback, !basename.isEmpty {
+                                await ensureCompanionProcessNameRule(
+                                    basename: basename,
+                                    target: target
+                                )
+                            }
+                        }
+                    }
+                )
+            }
         }
     }
 
     private var targets: [CustomRuleTarget] {
         let groups = (tunnel.activeProfileSummary?.proxyGroups ?? []).map(\.name)
         return [.direct] + groups.map { .proxy($0) } + [.reject]
-    }
-
-    /// Apps seen in the current connections that have no rule yet.
-    private var recentApps: [(SourceAppPresentation, String?, String?)] {
-        let directory = SourceAppDirectory.shared
-        var seen = Set<String>()
-        var result: [(SourceAppPresentation, String?, String?)] = []
-        for connection in tunnel.telemetry.connections {
-            guard !connection.sourceAppIdentifier.isEmpty || !connection.sourceAppPath.isEmpty else {
-                continue
-            }
-            let app = directory.presentation(for: connection)
-            guard
-                seen.insert(app.groupingKey).inserted,
-                let subject = directory.ruleSubject(for: app),
-                tunnel.applicationRule(
-                    bundleIdentifier: subject.bundleIdentifier,
-                    bundlePath: subject.bundlePath
-                ) == nil
-            else { continue }
-            result.append((app, subject.bundleIdentifier, subject.bundlePath))
-            if result.count == 12 { break }
-        }
-        return result.sorted {
-            $0.0.displayName.localizedStandardCompare($1.0.displayName) == .orderedAscending
-        }
-    }
-
-    private var addMenu: some View {
-        Menu {
-            let apps = recentApps
-            if !apps.isEmpty {
-                Section(AppLocalization.string("Connected now")) {
-                    ForEach(apps, id: \.0.groupingKey) { app, identifier, path in
-                        Button(app.displayName) {
-                            add(identifier: identifier, path: path, name: app.displayName)
-                        }
-                    }
-                }
-            }
-            Button(AppLocalization.string("Choose an App…")) { chooseApp() }
-            Divider()
-            Section(AppLocalization.string("CLI Processes & Binaries")) {
-                Button(AppLocalization.string("Pick Running CLI Process…")) {
-                    showProcessPicker = true
-                }
-                Button(AppLocalization.string("Choose Binary Executable…")) {
-                    chooseBinaryExecutable()
-                }
-            }
-        } label: {
-            Label(AppLocalization.string("Add App"), systemImage: "plus")
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .disabled(isBusy)
-        .accessibilityIdentifier("add-application-rule")
     }
 
     private func presentOpenPanel(_ panel: NSOpenPanel, completion: @escaping @MainActor (URL) -> Void) {
@@ -209,7 +216,7 @@ struct ApplicationRulesSection: View {
         } else if FileManager.default.fileExists(atPath: localBin.path) {
             panel.directoryURL = localBin
         }
-        panel.prompt = AppLocalization.string("Add")
+        panel.prompt = AppLocalization.string("Choose")
         presentOpenPanel(panel) { url in
             let path = url.path
             guard !url.hasDirectoryPath,
@@ -219,7 +226,6 @@ struct ApplicationRulesSection: View {
                 tunnel.customRuleMessageIsError = true
                 return
             }
-            let basename = url.lastPathComponent
             let validation = CustomRuleValidator.validate(
                 kind: .processPath,
                 value: path,
@@ -231,30 +237,35 @@ struct ApplicationRulesSection: View {
                 tunnel.customRuleMessageIsError = true
                 return
             }
-            Task {
-                guard await tunnel.setDestinationRule(
-                    kind: .processPath,
-                    value: path,
-                    noResolve: false,
-                    target: .direct
-                ) else {
-                    return
-                }
-                // Fallback PROCESS-NAME basename ensures reliable matching when NE sandbox
-                // `proc_pidpath` fails to resolve the full path.
-                let nameRule = CustomRule(
-                    kind: .processName,
-                    value: basename,
-                    target: .direct,
-                    comment: AppLocalization.format("%@ (process name)", basename)
-                )
-                let alreadyExists = tunnel.customRules.contains {
-                    $0.kind == .processName && $0.value == basename
-                }
-                if !alreadyExists, CustomRuleValidator.validate(nameRule).isValid {
-                    _ = await tunnel.addCustomRule(nameRule)
-                }
+            activeSheet = .binaryRuleTarget(url)
+        }
+    }
+
+    private func ensureCompanionProcessNameRule(
+        basename: String,
+        target: CustomRuleTarget
+    ) async {
+        // Fallback PROCESS-NAME basename ensures reliable matching when NE sandbox
+        // `proc_pidpath` fails to resolve the full path.
+        let companionComment = AppLocalization.format("%@ (process name)", basename)
+        if let existing = tunnel.destinationRule(kind: .processName, value: basename) {
+            if existing.comment == companionComment || existing.comment == "\(basename) (basename fallback)" {
+                var updated = existing
+                updated.target = target
+                updated.isEnabled = true
+                updated.comment = companionComment
+                _ = await tunnel.updateCustomRule(updated)
             }
+            return
+        }
+        let nameRule = CustomRule(
+            kind: .processName,
+            value: basename,
+            target: target,
+            comment: companionComment
+        )
+        if CustomRuleValidator.validate(nameRule).isValid {
+            _ = await tunnel.addCustomRule(nameRule)
         }
     }
 
@@ -462,6 +473,204 @@ private struct ApplicationRuleRow: View {
     }
 }
 
+/// Isolated leaf menu observing `NetworkTelemetryViewModel` so high-frequency
+/// connection updates only refresh the "Connected now" menu items without
+/// redrawing `ApplicationRulesSection` or the enclosing `RulesView`.
+private struct ApplicationRulesAddMenu: View {
+    @EnvironmentObject private var tunnel: TunnelManager
+    @ObservedObject var telemetry: NetworkTelemetryViewModel
+    let isBusy: Bool
+    let onAddApp: (String?, String?, String, String?) -> Void
+    let onChooseApp: () -> Void
+    let onPickRunningCLIProcess: () -> Void
+    let onChooseBinaryExecutable: () -> Void
+
+    private var recentApps: [(app: SourceAppPresentation, identifier: String?, path: String?)] {
+        let directory = SourceAppDirectory.shared
+        struct AppAggregate {
+            let presentation: SourceAppPresentation
+            let identifier: String?
+            let path: String?
+            var totalBytes: UInt64
+            var latestStartedAt: UInt64
+        }
+        var byKey: [String: AppAggregate] = [:]
+        for connection in telemetry.snapshot.connections {
+            guard !connection.sourceAppIdentifier.isEmpty || !connection.sourceAppPath.isEmpty else {
+                continue
+            }
+            let app = directory.presentation(for: connection)
+            let bytes = connection.uploadTotal &+ connection.downloadTotal
+            if var existing = byKey[app.groupingKey] {
+                existing.totalBytes = existing.totalBytes &+ bytes
+                existing.latestStartedAt = max(existing.latestStartedAt, connection.startedAtUnixMilliseconds)
+                byKey[app.groupingKey] = existing
+                continue
+            }
+            guard let subject = directory.ruleSubject(for: app),
+                  tunnel.applicationRule(
+                      bundleIdentifier: subject.bundleIdentifier,
+                      bundlePath: subject.bundlePath
+                  ) == nil else {
+                continue
+            }
+            byKey[app.groupingKey] = AppAggregate(
+                presentation: app,
+                identifier: subject.bundleIdentifier,
+                path: subject.bundlePath,
+                totalBytes: bytes,
+                latestStartedAt: connection.startedAtUnixMilliseconds
+            )
+        }
+        return byKey.values
+            .sorted { lhs, rhs in
+                if lhs.totalBytes != rhs.totalBytes {
+                    return lhs.totalBytes > rhs.totalBytes
+                }
+                if lhs.latestStartedAt != rhs.latestStartedAt {
+                    return lhs.latestStartedAt > rhs.latestStartedAt
+                }
+                return lhs.presentation.displayName.localizedStandardCompare(rhs.presentation.displayName) == .orderedAscending
+            }
+            .prefix(20)
+            .map { ($0.presentation, $0.identifier, $0.path) }
+    }
+
+    var body: some View {
+        Menu {
+            let apps = recentApps
+            if !apps.isEmpty {
+                Section(AppLocalization.string("Connected now")) {
+                    ForEach(apps, id: \.app.groupingKey) { item in
+                        Button(item.app.displayName) {
+                            let executableBasename = item.path.flatMap {
+                                Bundle(path: $0)?.executableURL?.lastPathComponent
+                                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                            }
+                            onAddApp(item.identifier, item.path, item.app.displayName, executableBasename)
+                        }
+                    }
+                }
+            }
+            Button(AppLocalization.string("Choose an App…")) { onChooseApp() }
+            Divider()
+            Section(AppLocalization.string("CLI Processes & Binaries")) {
+                Button(AppLocalization.string("Pick Running CLI Process…")) {
+                    onPickRunningCLIProcess()
+                }
+                Button(AppLocalization.string("Choose Binary Executable…")) {
+                    onChooseBinaryExecutable()
+                }
+            }
+        } label: {
+            Label(AppLocalization.string("Add App"), systemImage: "plus")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(isBusy)
+        .accessibilityIdentifier("add-application-rule")
+    }
+}
+
+private struct BinaryExecutableRuleSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let executableURL: URL
+    let targets: [CustomRuleTarget]
+    let onSave: (CustomRuleTarget, Bool) -> Void
+
+    @State private var selectedTarget: CustomRuleTarget = .direct
+    @State private var includeProcessNameFallback = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s4) {
+            AetherSheetHeader(
+                symbol: "terminal",
+                title: AppLocalization.string("Binary Executable Rule"),
+                subtitle: AppLocalization.string("Choose the routing policy for this binary."),
+                tint: AppSection.rules.tileColor
+            )
+
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: AetherVisual.s3) {
+                    Text(AppLocalization.string("Binary"))
+                        .foregroundStyle(AetherVisual.secondaryText)
+                    Spacer(minLength: AetherVisual.s2)
+                    VStack(alignment: .trailing, spacing: AetherVisual.sMicro) {
+                        Text(verbatim: executableURL.lastPathComponent)
+                            .font(.callout.weight(.semibold))
+                        Text(verbatim: executableURL.path)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .padding(.horizontal, AetherVisual.s4)
+                .frame(minHeight: AetherVisual.twoLineRowHeight)
+
+                Divider().padding(.leading, AetherVisual.s4)
+
+                HStack(spacing: AetherVisual.s3) {
+                    Text(AppLocalization.string("Policy"))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: AetherVisual.s2)
+                    Picker(AppLocalization.string("Policy"), selection: $selectedTarget) {
+                        ForEach(targets, id: \.rawString) { target in
+                            Text(targetLabel(target)).tag(target)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityIdentifier("binary-rule-target-picker")
+                }
+                .padding(.horizontal, AetherVisual.s4)
+                .frame(minHeight: AetherVisual.compactRowHeight)
+
+                Divider().padding(.leading, AetherVisual.s4)
+
+                Toggle(
+                    AppLocalization.string("Also add PROCESS-NAME fallback"),
+                    isOn: $includeProcessNameFallback
+                )
+                .toggleStyle(AetherRowToggleStyle())
+                .padding(.horizontal, AetherVisual.s4)
+                .frame(minHeight: AetherVisual.compactRowHeight)
+            }
+            .aetherPanel()
+
+            HStack(spacing: AetherVisual.s2) {
+                Spacer()
+                Button(AppLocalization.string("Cancel"), role: .cancel) {
+                    dismiss()
+                }
+                .aetherButton()
+                .keyboardShortcut(.cancelAction)
+
+                Button(AppLocalization.string("Add Rule")) {
+                    onSave(selectedTarget, includeProcessNameFallback)
+                    dismiss()
+                }
+                .aetherButton(prominent: true)
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("binary-rule-save-button")
+            }
+            .controlSize(.large)
+        }
+        .padding(AetherVisual.dialogPadding)
+        .aetherSheetFrame()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("binary-executable-rule-sheet")
+    }
+
+    private func targetLabel(_ target: CustomRuleTarget) -> String {
+        switch target {
+        case .direct: AppLocalization.string("Direct")
+        case .reject: AppLocalization.string("Reject")
+        case let .proxy(name): name
+        }
+    }
+}
+
 private struct RunningCLIProcessItem: Identifiable, Hashable {
     let executablePath: String
     let processName: String
@@ -518,12 +727,13 @@ private enum RunningCLIProcessScanner {
 private struct RunningCLIProcessPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     let targets: [CustomRuleTarget]
-    let onPick: (CustomRuleKind, String, String, CustomRuleTarget) -> Void
+    let onPick: (CustomRuleKind, String, String, Bool, CustomRuleTarget) -> Void
 
     @State private var processes: [RunningCLIProcessItem] = []
     @State private var isLoading = true
     @State private var searchQuery = ""
     @State private var matchByFullPath = false
+    @State private var includeProcessNameFallback = true
     @State private var selectedTarget: CustomRuleTarget = .direct
     @State private var validationError: String?
 
@@ -562,13 +772,24 @@ private struct RunningCLIProcessPickerSheet: View {
                 .labelsHidden()
                 .fixedSize()
 
-                Picker(AppLocalization.string("Action"), selection: $selectedTarget) {
+                Picker(AppLocalization.string("Policy"), selection: $selectedTarget) {
                     ForEach(targets, id: \.rawString) { target in
                         Text(targetLabel(target)).tag(target)
                     }
                 }
                 .labelsHidden()
                 .fixedSize()
+                .accessibilityIdentifier("cli-process-target-picker")
+            }
+
+            if matchByFullPath {
+                Toggle(
+                    AppLocalization.string("Also add PROCESS-NAME fallback"),
+                    isOn: $includeProcessNameFallback
+                )
+                .toggleStyle(.checkbox)
+                .font(.caption)
+                .foregroundStyle(AetherVisual.secondaryText)
             }
 
             if let validationError {
@@ -620,7 +841,13 @@ private struct RunningCLIProcessPickerSheet: View {
                                 return
                             }
                             validationError = nil
-                            onPick(kind, value, item.processName, selectedTarget)
+                            onPick(
+                                kind,
+                                value,
+                                item.processName,
+                                matchByFullPath && includeProcessNameFallback,
+                                selectedTarget
+                            )
                             dismiss()
                         }
                         .aetherButton()

@@ -1,4 +1,5 @@
 import AetherRouteKit
+import Darwin
 import Network
 import SwiftUI
 
@@ -32,6 +33,11 @@ private struct DNSContentView: View {
     @State private var lookupTask: Task<Void, Never>?
     @State private var isRunningDiagnostics = false
     @State private var diagnosticsTask: Task<Void, Never>?
+    @State private var simulatorTrigger: RouteSimulatorTrigger?
+    @State private var lookupActionFeedback: DNSQuickActionFeedback?
+    @State private var isCheckingIPv6 = false
+    @State private var ipv6CheckTask: Task<Void, Never>?
+    @State private var ipv6LeakReport: IPv6LeakCheckReport?
 
     var body: some View {
         Group {
@@ -55,7 +61,7 @@ private struct DNSContentView: View {
                             } else {
                                 systemResolverContent
                             }
-                            dnsLookupSection(summary: summary)
+                            dnsLookupSection(summary: summary, scrollProxy: scrollProxy)
                                 .id("dns-lookup-section")
                             RecentDNSQueriesCard(
                                 viewModel: tunnel.dnsQueriesViewModel,
@@ -67,12 +73,34 @@ private struct DNSContentView: View {
                                         scrollProxy.scrollTo("dns-lookup-section", anchor: .top)
                                     }
                                     runDNSLookup(summary: summary)
+                                },
+                                onAddCustomHost: { domain, ip in
+                                    prepareCustomHost(domain: domain, ip: ip, scrollProxy: scrollProxy)
+                                },
+                                onTestInSimulator: { host, ip in
+                                    triggerRouteSimulator(host: host, ip: ip, scrollProxy: scrollProxy)
                                 }
                             )
                             .environmentObject(tunnel)
-                            RouteSimulatorSection(drafts: drafts)
+                            RouteSimulatorSection(
+                                drafts: drafts,
+                                externalTrigger: simulatorTrigger,
+                                onAddCustomHost: { domain, ip in
+                                    prepareCustomHost(domain: domain, ip: ip, scrollProxy: scrollProxy)
+                                },
+                                onResolveInLookup: { domain in
+                                    drafts.lookupQuery = domain
+                                    withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
+                                        scrollProxy.scrollTo("dns-lookup-section", anchor: .top)
+                                    }
+                                    runDNSLookup(summary: summary)
+                                }
+                            )
+                            .id("route-simulator-section")
                             networkDiagnosticSection(summary: summary)
+                            ipv6LeakCheckSection(summary: summary)
                             customHostsSection
+                                .id("dns-custom-hosts-section")
                         }
                         .aetherPageContent(.wide)
                         .accessibilityElement(children: .contain)
@@ -166,12 +194,18 @@ private struct DNSContentView: View {
         lookupTask = nil
         diagnosticsTask?.cancel()
         diagnosticsTask = nil
+        ipv6CheckTask?.cancel()
+        ipv6CheckTask = nil
         isRunningLookup = false
         isRunningDiagnostics = false
+        isCheckingIPv6 = false
     }
 
     private func resetTransientState() {
         cancelRunningTasks()
+        lookupActionFeedback = nil
+        ipv6LeakReport = nil
+        simulatorTrigger = nil
         drafts.resetForProfileChange()
     }
 
@@ -656,6 +690,21 @@ private struct DNSContentView: View {
                     profileValue: profileIPv6
                 )
                 .accessibilityIdentifier("dns-runtime-ipv6")
+            }
+            if policy.ipv6 == .enabled,
+               (tunnel.activeProfileSummary?.dns.allowsIPv6 != true
+                    || tunnel.activeProfileSummary?.allowsIPv6 != true) {
+                Divider().padding(.horizontal, AetherVisual.s4)
+                AetherInlineMessage(
+                    text: tunnel.activeProfileSummary?.dns.allowsIPv6 != true
+                        ? AppLocalization.string("IPv6 answers is On, but the active profile's DNS configuration does not allow IPv6 (dns.ipv6 is off). The profile setting gates AAAA responses and IPv6 tunnel routing.")
+                        : AppLocalization.string("IPv6 answers is On, but the active profile does not enable top-level IPv6 routing (ipv6 is off). The profile setting gates IPv6 answers in TUN mode."),
+                    kind: .warning,
+                    isCompact: true
+                )
+                .padding(.horizontal, AetherVisual.s4)
+                .padding(.vertical, AetherVisual.s2)
+                .accessibilityIdentifier("dns-runtime-ipv6-gated-warning")
             }
             Divider().padding(.horizontal, AetherVisual.s4)
             policyRow(
@@ -1164,7 +1213,36 @@ private struct DNSContentView: View {
 
     // MARK: - Interactive DNS Lookup
 
-    private func dnsLookupSection(summary: ProfileConfigurationSummary) -> some View {
+    private func prepareCustomHost(domain: String, ip: String?, scrollProxy: ScrollViewProxy) {
+        let normalized = DNSLookupInspector.normalizeHost(domain)
+            ?? domain.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty else { return }
+        drafts.newHostDomain = normalized
+        if let ip, !ip.isEmpty, !DNSLookupInspector.isFakeIPAddress(ip) {
+            drafts.newHostIP = ip
+        }
+        drafts.hostOverrideErrorMessage = nil
+        withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
+            scrollProxy.scrollTo("dns-custom-hosts-section", anchor: .top)
+        }
+    }
+
+    private func triggerRouteSimulator(host: String, ip: String?, scrollProxy: ScrollViewProxy) {
+        let normalized = DNSLookupInspector.normalizeHost(host)
+            ?? host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty else { return }
+        let usableIP = ip.flatMap { candidate -> String? in
+            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !DNSLookupInspector.isFakeIPAddress(trimmed) else { return nil }
+            return trimmed
+        }
+        simulatorTrigger = RouteSimulatorTrigger(host: normalized, ip: usableIP)
+        withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
+            scrollProxy.scrollTo("route-simulator-section", anchor: .top)
+        }
+    }
+
+    private func dnsLookupSection(summary: ProfileConfigurationSummary, scrollProxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: AetherVisual.s2) {
             AetherSectionHeader(title: AppLocalization.string("DNS lookup")) {
                 DNSLookupClearCacheButton(
@@ -1197,6 +1275,7 @@ private struct DNSContentView: View {
                                 drafts.lookupReport = nil
                                 drafts.fakeIPReverseLookup = nil
                                 drafts.hasAttemptedLookup = false
+                                lookupActionFeedback = nil
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .foregroundStyle(AetherVisual.secondaryText)
@@ -1225,14 +1304,25 @@ private struct DNSContentView: View {
 
                 DNSCacheClearStatusBanner(viewModel: tunnel.dnsQueriesViewModel)
 
+                if let feedback = lookupActionFeedback {
+                    DNSQuickActionFeedbackBanner(feedback: feedback)
+                }
+
                 if let reverseState = drafts.fakeIPReverseLookup {
-                    fakeIPReverseLookupResultView(reverseState, summary: summary)
+                    fakeIPReverseLookupResultView(reverseState, summary: summary, scrollProxy: scrollProxy)
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("dns-fakeip-reverse-result")
                         .transition(AetherVisual.insertion)
                 } else if let report = drafts.lookupReport {
+                    let nonFakeResolvedIP = report.resolvedAddresses.first { !DNSLookupInspector.isFakeIPAddress($0) }
                     VStack(alignment: .leading, spacing: AetherVisual.s2) {
-                        HStack(spacing: AetherVisual.s2) {
+                        AetherFlowLayout(spacing: AetherVisual.s2) {
+                            StatePill(
+                                title: resolutionSourceTitle(report.resolutionSource),
+                                color: resolutionSourceColor(report.resolutionSource),
+                                symbol: resolutionSourceSymbol(report.resolutionSource)
+                            )
+                            .accessibilityIdentifier("dns-lookup-source-badge")
                             StatePill(
                                 title: modeTitle(report.effectiveMode),
                                 color: modeColor(report.effectiveMode),
@@ -1261,12 +1351,23 @@ private struct DNSContentView: View {
                                     .accessibilityHidden(true)
                                 RuleTargetLabel(target: target)
                             }
-                            Spacer(minLength: AetherVisual.s2)
                             if let ms = report.latencyMilliseconds {
                                 Text(AppLocalization.format("%lld ms", Int64(ms)))
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(AetherVisual.secondaryText)
                             }
+                        }
+
+                        if report.resolutionSource == .systemResolverWhileDisconnected
+                            || report.resolutionSource == .systemResolverInTransparentProxy {
+                            Text(
+                                report.resolutionSource == .systemResolverWhileDisconnected
+                                    ? AppLocalization.string("Tunnel is disconnected; addresses below come from macOS system DNS (getaddrinfo), not Fake-IP.")
+                                    : AppLocalization.string("Transparent Proxy uses macOS system DNS (getaddrinfo); Fake-IP mapping applies only in TUN mode.")
+                            )
+                            .font(.caption)
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
                         }
 
                         if report.resolvedAddresses.isEmpty {
@@ -1304,6 +1405,51 @@ private struct DNSContentView: View {
                                 }
                             }
                         }
+
+                        DNSDestinationQuickActionsBar(
+                            host: report.normalizedHost,
+                            suggestedIP: report.matchedCustomHostIP ?? nonFakeResolvedIP,
+                            onAddCustomHost: {
+                                prepareCustomHost(
+                                    domain: report.normalizedHost,
+                                    ip: report.matchedCustomHostIP ?? nonFakeResolvedIP,
+                                    scrollProxy: scrollProxy
+                                )
+                            },
+                            onTestInSimulator: {
+                                triggerRouteSimulator(
+                                    host: report.normalizedHost,
+                                    ip: nonFakeResolvedIP,
+                                    scrollProxy: scrollProxy
+                                )
+                            },
+                            onFeedback: { feedback in
+                                lookupActionFeedback = feedback
+                            }
+                        )
+                    }
+                    .contextMenu {
+                        DNSDestinationContextMenuItems(
+                            host: report.normalizedHost,
+                            suggestedIP: report.matchedCustomHostIP ?? nonFakeResolvedIP,
+                            onAddCustomHost: {
+                                prepareCustomHost(
+                                    domain: report.normalizedHost,
+                                    ip: report.matchedCustomHostIP ?? nonFakeResolvedIP,
+                                    scrollProxy: scrollProxy
+                                )
+                            },
+                            onTestInSimulator: {
+                                triggerRouteSimulator(
+                                    host: report.normalizedHost,
+                                    ip: nonFakeResolvedIP,
+                                    scrollProxy: scrollProxy
+                                )
+                            },
+                            onFeedback: { feedback in
+                                lookupActionFeedback = feedback
+                            }
+                        )
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("dns-lookup-result")
@@ -1344,7 +1490,8 @@ private struct DNSContentView: View {
     @ViewBuilder
     private func fakeIPReverseLookupResultView(
         _ state: FakeIPReverseLookupState,
-        summary: ProfileConfigurationSummary
+        summary: ProfileConfigurationSummary,
+        scrollProxy: ScrollViewProxy
     ) -> some View {
         VStack(alignment: .leading, spacing: AetherVisual.s2) {
             switch state {
@@ -1407,6 +1554,20 @@ private struct DNSContentView: View {
                         .foregroundStyle(AetherVisual.secondaryText)
                 }
 
+                DNSDestinationQuickActionsBar(
+                    host: match.domain,
+                    suggestedIP: nil,
+                    onAddCustomHost: {
+                        prepareCustomHost(domain: match.domain, ip: nil, scrollProxy: scrollProxy)
+                    },
+                    onTestInSimulator: {
+                        triggerRouteSimulator(host: match.domain, ip: nil, scrollProxy: scrollProxy)
+                    },
+                    onFeedback: { feedback in
+                        lookupActionFeedback = feedback
+                    }
+                )
+
             case let .miss(fakeIP):
                 HStack(spacing: AetherVisual.s2) {
                     StatePill(
@@ -1436,6 +1597,60 @@ private struct DNSContentView: View {
             RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
                 .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
         }
+        .contextMenu {
+            if case let .hit(match) = state {
+                DNSDestinationContextMenuItems(
+                    host: match.domain,
+                    suggestedIP: nil,
+                    onAddCustomHost: {
+                        prepareCustomHost(domain: match.domain, ip: nil, scrollProxy: scrollProxy)
+                    },
+                    onTestInSimulator: {
+                        triggerRouteSimulator(host: match.domain, ip: nil, scrollProxy: scrollProxy)
+                    },
+                    onFeedback: { feedback in
+                        lookupActionFeedback = feedback
+                    }
+                )
+            }
+        }
+    }
+
+    private func resolutionSourceTitle(_ source: DNSLookupResolutionSource) -> String {
+        switch source {
+        case .tunnelResolver:
+            AppLocalization.string("Tunnel DNS")
+        case .systemResolverInTransparentProxy:
+            AppLocalization.string("System DNS (Transparent Proxy)")
+        case .systemResolverWhileDisconnected:
+            AppLocalization.string("System DNS (Disconnected)")
+        case .customHostOverride:
+            AppLocalization.string("Custom Host Override")
+        }
+    }
+
+    private func resolutionSourceSymbol(_ source: DNSLookupResolutionSource) -> String {
+        switch source {
+        case .tunnelResolver:
+            "shield.lefthalf.filled"
+        case .systemResolverInTransparentProxy, .systemResolverWhileDisconnected:
+            "desktopcomputer"
+        case .customHostOverride:
+            "pin.fill"
+        }
+    }
+
+    private func resolutionSourceColor(_ source: DNSLookupResolutionSource) -> Color {
+        switch source {
+        case .tunnelResolver:
+            .green
+        case .systemResolverInTransparentProxy:
+            .blue
+        case .systemResolverWhileDisconnected:
+            .orange
+        case .customHostOverride:
+            .teal
+        }
     }
 
     private func clearDNSCacheAction() {
@@ -1446,6 +1661,7 @@ private struct DNSContentView: View {
         drafts.lookupReport = nil
         drafts.fakeIPReverseLookup = nil
         drafts.hasAttemptedLookup = false
+        lookupActionFeedback = nil
         drafts.simTraceResult = nil
         drafts.simValidationError = nil
         Task {
@@ -1457,6 +1673,7 @@ private struct DNSContentView: View {
         let query = drafts.lookupQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return }
         drafts.hasAttemptedLookup = true
+        lookupActionFeedback = nil
 
         if let normalizedFakeIP = FakeIPAddressMatcher.normalizeFakeIP(query) {
             lookupTask?.cancel()
@@ -1490,6 +1707,8 @@ private struct DNSContentView: View {
         }
         let geoSiteData = tunnel.slicedGeoSiteData(for: summary)
         let targetProfileID = tunnel.activeProfileID
+        let isTunnelConnected = tunnel.isConnected
+        let engineMode = tunnel.networkEngineMode
 
         lookupTask = Task {
             let resolved = await DNSLookupInspector.resolveSystemAddresses(for: normalized)
@@ -1502,7 +1721,9 @@ private struct DNSContentView: View {
                     dnsModeOverride: dnsModeOverride,
                     geoSiteData: geoSiteData,
                     resolvedAddresses: resolved.addresses,
-                    latencyMilliseconds: resolved.latencyMilliseconds
+                    latencyMilliseconds: resolved.latencyMilliseconds,
+                    isTunnelConnected: isTunnelConnected,
+                    engineMode: engineMode
                 )
             }.value
             guard !Task.isCancelled, tunnel.activeProfileID == targetProfileID else {
@@ -1697,6 +1918,298 @@ private struct DNSContentView: View {
             )
             drafts.diagnosticReport = NetworkDiagnosticDoctor.evaluate(snapshot: snapshot)
             isRunningDiagnostics = false
+        }
+    }
+
+    private func ipv6LeakCheckSection(summary: ProfileConfigurationSummary) -> some View {
+        FeatureSection(title: AppLocalization.string("IPv6 Connectivity & Leak Check")) {
+            VStack(alignment: .leading, spacing: AetherVisual.s3) {
+                Text(
+                    AppLocalization.string(
+                        "On-demand probe checking IPv4 and IPv6 egress visibility through the active proxy or system path to detect unexpected IPv6 bypass leaks."
+                    )
+                )
+                .font(.caption)
+                .foregroundStyle(AetherVisual.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: AetherVisual.s2) {
+                    Button {
+                        runIPv6LeakCheck(summary: summary)
+                    } label: {
+                        AetherProgressButtonLabel(
+                            isCheckingIPv6
+                                ? AppLocalization.string("Checking IPv6…")
+                                : AppLocalization.string("Check IPv6 & Leaks"),
+                            systemImage: "6.circle",
+                            isWorking: isCheckingIPv6
+                        )
+                    }
+                    .aetherButton(prominent: true)
+                    .disabled(isCheckingIPv6)
+                    .accessibilityIdentifier("ipv6-leak-check-button")
+
+                    Spacer(minLength: AetherVisual.s2)
+
+                    if let report = ipv6LeakReport {
+                        StatePill(
+                            title: ipv6StatusTitle(report.status),
+                            color: ipv6StatusColor(report.status),
+                            symbol: ipv6StatusSymbol(report.status)
+                        )
+                        .accessibilityIdentifier("ipv6-leak-check-status")
+                    }
+                }
+
+                if let report = ipv6LeakReport {
+                    Divider()
+
+                    if report.status == .potentialLeak {
+                        AetherInlineMessage(
+                            text: report.summary,
+                            kind: .warning,
+                            isCompact: true
+                        )
+                    } else {
+                        Text(verbatim: report.summary)
+                            .font(.caption)
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Grid(alignment: .leading, horizontalSpacing: AetherVisual.s3, verticalSpacing: AetherVisual.s2) {
+                        if let proxyIPv4 = report.proxyIPv4 {
+                            GridRow {
+                                Text(AppLocalization.string("Proxy IPv4"))
+                                    .foregroundStyle(AetherVisual.secondaryText)
+                                Text(verbatim: proxyIPv4)
+                                    .font(.callout.monospaced())
+                                    .textSelection(.enabled)
+                            }
+                        }
+                        if let proxyIPv6 = report.proxyIPv6 {
+                            GridRow {
+                                Text(AppLocalization.string("Proxy IPv6"))
+                                    .foregroundStyle(AetherVisual.secondaryText)
+                                Text(verbatim: proxyIPv6)
+                                    .font(.callout.monospaced())
+                                    .textSelection(.enabled)
+                            }
+                        }
+                        GridRow {
+                            Text(report.isConnected ? AppLocalization.string("Tunnel / System IPv4") : AppLocalization.string("System IPv4"))
+                                .foregroundStyle(AetherVisual.secondaryText)
+                            Text(report.systemIPv4 ?? AppLocalization.string("Unavailable"))
+                                .font(.callout.monospaced())
+                                .foregroundStyle(
+                                    report.systemIPv4 == nil
+                                        ? AnyShapeStyle(AetherVisual.secondaryText)
+                                        : AnyShapeStyle(.primary)
+                                )
+                                .textSelection(.enabled)
+                        }
+                        GridRow {
+                            Text(report.isConnected ? AppLocalization.string("Tunnel / System IPv6") : AppLocalization.string("System IPv6"))
+                                .foregroundStyle(AetherVisual.secondaryText)
+                            Text(report.systemIPv6 ?? AppLocalization.string("Unreachable / Blocked"))
+                                .font(.callout.monospaced())
+                                .foregroundStyle(
+                                    report.systemIPv6 == nil
+                                        ? AnyShapeStyle(AetherVisual.secondaryText)
+                                        : (report.status == .potentialLeak
+                                            ? AnyShapeStyle(AetherReadableTint(color: .orange))
+                                            : AnyShapeStyle(.primary))
+                                )
+                                .textSelection(.enabled)
+                        }
+                        GridRow {
+                            Text(AppLocalization.string("Interface Global IPv6"))
+                                .foregroundStyle(AetherVisual.secondaryText)
+                            Text(
+                                report.physicalInterfaceGlobalIPv6.isEmpty
+                                    ? AppLocalization.string("None detected")
+                                    : report.physicalInterfaceGlobalIPv6.joined(separator: ", ")
+                            )
+                            .font(.caption.monospaced())
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .textSelection(.enabled)
+                        }
+                    }
+                    .font(.subheadline)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("ipv6-leak-check-results")
+                }
+            }
+            .padding(AetherVisual.cardPadding)
+            .aetherPanel()
+        }
+    }
+
+    private func runIPv6LeakCheck(summary: ProfileConfigurationSummary) {
+        guard !isCheckingIPv6 else { return }
+        ipv6CheckTask?.cancel()
+        isCheckingIPv6 = true
+
+        let targetProfileID = tunnel.activeProfileID
+        let isConnected = tunnel.isConnected
+        let engineMode = tunnel.networkEngineMode
+        let profileAllowsIPv6 = summary.allowsIPv6
+        let dnsAllowsIPv6 = tunnel.dnsRuntimePolicy.effectivePacketTunnelAllowsIPv6(
+            for: summary.dns,
+            profileAllowsIPv6: profileAllowsIPv6
+        )
+        let effectiveIPv6Enabled = engineMode == .tun ? (profileAllowsIPv6 && dnsAllowsIPv6) : profileAllowsIPv6
+        let proxyConfig = tunnel.currentEgressProxyConfiguration
+        let isUIReview = tunnel.isUIReviewMode
+
+        ipv6CheckTask = Task {
+            let report: IPv6LeakCheckReport
+            if isUIReview {
+                let simulatedSystemIPv4 = "203.0.113.10"
+                let simulatedStatus: IPv6LeakCheckStatus = isConnected
+                    ? (effectiveIPv6Enabled ? .dualStackProxied : .cleanIPv4Only)
+                    : .disconnected
+                report = IPv6LeakCheckReport(
+                    checkedAt: Date(),
+                    isConnected: isConnected,
+                    engineMode: engineMode,
+                    profileAllowsIPv6: profileAllowsIPv6,
+                    systemIPv4: simulatedSystemIPv4,
+                    systemIPv6: effectiveIPv6Enabled ? "2001:db8::10" : nil,
+                    proxyIPv4: proxyConfig != nil ? simulatedSystemIPv4 : nil,
+                    proxyIPv6: proxyConfig != nil && effectiveIPv6Enabled ? "2001:db8::10" : nil,
+                    physicalInterfaceGlobalIPv6: [],
+                    status: simulatedStatus,
+                    summary: ipv6StatusSummary(
+                        status: simulatedStatus,
+                        isConnected: isConnected,
+                        hasPhysicalIPv6: false
+                    )
+                )
+            } else {
+                report = await Task.detached(priority: .userInitiated) {
+                    let physicalIPv6 = IPv6LeakProbe.physicalGlobalIPv6Addresses()
+                    async let systemIPv4Task = IPv6LeakProbe.probeEgressIP(family: .ipv4, proxy: nil)
+                    async let systemIPv6Task = IPv6LeakProbe.probeEgressIP(family: .ipv6, proxy: nil)
+                    async let proxyIPv4Task: String? = proxyConfig != nil
+                        ? IPv6LeakProbe.probeEgressIP(family: .ipv4, proxy: proxyConfig)
+                        : nil
+                    async let proxyIPv6Task: String? = proxyConfig != nil
+                        ? IPv6LeakProbe.probeEgressIP(family: .ipv6, proxy: proxyConfig)
+                        : nil
+
+                    let (systemIPv4, systemIPv6, proxyIPv4, proxyIPv6) = await (
+                        systemIPv4Task,
+                        systemIPv6Task,
+                        proxyIPv4Task,
+                        proxyIPv6Task
+                    )
+
+                    let status: IPv6LeakCheckStatus
+                    if !isConnected {
+                        status = .disconnected
+                    } else if let sys6 = systemIPv6, let prox6 = proxyIPv6, sys6 != prox6 {
+                        status = .potentialLeak
+                    } else if systemIPv6 != nil && proxyConfig != nil && proxyIPv6 == nil {
+                        status = .potentialLeak
+                    } else if systemIPv6 != nil && !effectiveIPv6Enabled {
+                        status = .potentialLeak
+                    } else if systemIPv6 != nil || proxyIPv6 != nil {
+                        status = .dualStackProxied
+                    } else {
+                        status = .cleanIPv4Only
+                    }
+
+                    return IPv6LeakCheckReport(
+                        checkedAt: Date(),
+                        isConnected: isConnected,
+                        engineMode: engineMode,
+                        profileAllowsIPv6: profileAllowsIPv6,
+                        systemIPv4: systemIPv4,
+                        systemIPv6: systemIPv6,
+                        proxyIPv4: proxyIPv4,
+                        proxyIPv6: proxyIPv6,
+                        physicalInterfaceGlobalIPv6: physicalIPv6,
+                        status: status,
+                        summary: ""
+                    )
+                }.value
+            }
+
+            guard !Task.isCancelled, tunnel.activeProfileID == targetProfileID else {
+                isCheckingIPv6 = false
+                return
+            }
+            let summaryText = report.summary.isEmpty
+                ? ipv6StatusSummary(
+                    status: report.status,
+                    isConnected: report.isConnected,
+                    hasPhysicalIPv6: !report.physicalInterfaceGlobalIPv6.isEmpty
+                )
+                : report.summary
+            ipv6LeakReport = IPv6LeakCheckReport(
+                checkedAt: report.checkedAt,
+                isConnected: report.isConnected,
+                engineMode: report.engineMode,
+                profileAllowsIPv6: report.profileAllowsIPv6,
+                systemIPv4: report.systemIPv4,
+                systemIPv6: report.systemIPv6,
+                proxyIPv4: report.proxyIPv4,
+                proxyIPv6: report.proxyIPv6,
+                physicalInterfaceGlobalIPv6: report.physicalInterfaceGlobalIPv6,
+                status: report.status,
+                summary: summaryText
+            )
+            isCheckingIPv6 = false
+        }
+    }
+
+    private func ipv6StatusTitle(_ status: IPv6LeakCheckStatus) -> String {
+        switch status {
+        case .cleanIPv4Only: AppLocalization.string("IPv4 Only (No Leak)")
+        case .dualStackProxied: AppLocalization.string("Dual-Stack Routed")
+        case .potentialLeak: AppLocalization.string("Potential IPv6 Leak")
+        case .disconnected: AppLocalization.string("Disconnected")
+        }
+    }
+
+    private func ipv6StatusColor(_ status: IPv6LeakCheckStatus) -> Color {
+        switch status {
+        case .cleanIPv4Only: .green
+        case .dualStackProxied: .blue
+        case .potentialLeak: .orange
+        case .disconnected: .secondary
+        }
+    }
+
+    private func ipv6StatusSymbol(_ status: IPv6LeakCheckStatus) -> String {
+        switch status {
+        case .cleanIPv4Only: "checkmark.shield.fill"
+        case .dualStackProxied: "network"
+        case .potentialLeak: "exclamationmark.triangle.fill"
+        case .disconnected: "minus.circle"
+        }
+    }
+
+    private func ipv6StatusSummary(
+        status: IPv6LeakCheckStatus,
+        isConnected: Bool,
+        hasPhysicalIPv6: Bool
+    ) -> String {
+        switch status {
+        case .cleanIPv4Only:
+            if hasPhysicalIPv6 {
+                return AppLocalization.string("No IPv6 egress leak detected. A local global IPv6 address exists on this Mac, and IPv6 probe traffic was blocked/unrouted as expected.")
+            }
+            return AppLocalization.string("No IPv6 egress detected. Outbound traffic uses IPv4 cleanly.")
+        case .dualStackProxied:
+            return AppLocalization.string("Both IPv4 and IPv6 egress are reachable under the active connection policy.")
+        case .potentialLeak:
+            return AppLocalization.string("IPv6 egress responded outside the expected proxy/tunnel policy. Direct IPv6 traffic may bypass the proxy.")
+        case .disconnected:
+            return isConnected
+                ? AppLocalization.string("IPv6 check completed.")
+                : AppLocalization.string("Tunnel is disconnected; results reflect your direct network ISP IPv4/IPv6 visibility.")
         }
     }
 
@@ -2051,12 +2564,23 @@ private struct DNSCacheClearStatusBanner: View {
     }
 }
 
+private struct RouteSimulatorTrigger: Equatable {
+    let id = UUID()
+    let host: String
+    let ip: String?
+}
+
 private struct RouteSimulatorSection: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @ObservedObject var drafts: DNSPageDraftState
+    var externalTrigger: RouteSimulatorTrigger? = nil
+    var onAddCustomHost: ((String, String?) -> Void)? = nil
+    var onResolveInLookup: ((String) -> Void)? = nil
 
     @State private var isSimulating = false
     @State private var simulationTask: Task<Void, Never>?
+    @State private var lastConsumedTriggerID: UUID?
+    @State private var simActionFeedback: DNSQuickActionFeedback?
 
     var body: some View {
         FeatureSection(title: AppLocalization.string("Route & DNS Simulator")) {
@@ -2223,6 +2747,29 @@ private struct RouteSimulatorSection: View {
                                     .foregroundStyle(AetherVisual.secondaryText)
                             }
                         }
+
+                        let simTargetHost = drafts.simHostInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let simFallbackIP = drafts.simIPInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let actionHost = simTargetHost.isEmpty ? simFallbackIP : simTargetHost
+                        let suggestedActionIP: String? = {
+                            if !simFallbackIP.isEmpty { return simFallbackIP }
+                            return result.dnsAddresses.first { !DNSLookupInspector.isFakeIPAddress($0) }
+                        }()
+                        if !actionHost.isEmpty {
+                            DNSDestinationQuickActionsBar(
+                                host: actionHost,
+                                suggestedIP: suggestedActionIP,
+                                onAddCustomHost: onAddCustomHost.map { handler in
+                                    { handler(actionHost, suggestedActionIP) }
+                                },
+                                onResolveInLookup: onResolveInLookup.map { handler in
+                                    { handler(actionHost) }
+                                },
+                                onFeedback: { feedback in
+                                    simActionFeedback = feedback
+                                }
+                            )
+                        }
                     }
                     .padding(AetherVisual.s3)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2234,12 +2781,46 @@ private struct RouteSimulatorSection: View {
                         RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
                             .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
                     )
+                    .contextMenu {
+                        let simTargetHost = drafts.simHostInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let simFallbackIP = drafts.simIPInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let actionHost = simTargetHost.isEmpty ? simFallbackIP : simTargetHost
+                        let suggestedActionIP: String? = {
+                            if !simFallbackIP.isEmpty { return simFallbackIP }
+                            return result.dnsAddresses.first { !DNSLookupInspector.isFakeIPAddress($0) }
+                        }()
+                        if !actionHost.isEmpty {
+                            DNSDestinationContextMenuItems(
+                                host: actionHost,
+                                suggestedIP: suggestedActionIP,
+                                onAddCustomHost: onAddCustomHost.map { handler in
+                                    { handler(actionHost, suggestedActionIP) }
+                                },
+                                onResolveInLookup: onResolveInLookup.map { handler in
+                                    { handler(actionHost) }
+                                },
+                                onFeedback: { feedback in
+                                    simActionFeedback = feedback
+                                }
+                            )
+                        }
+                    }
                     .transition(AetherVisual.insertion)
                     .accessibilityIdentifier("route-sim-result")
+                }
+
+                if let simActionFeedback {
+                    DNSQuickActionFeedbackBanner(feedback: simActionFeedback)
                 }
             }
             .padding(AetherVisual.cardPadding)
             .aetherPanel()
+        }
+        .onAppear {
+            consumeExternalTrigger()
+        }
+        .onChange(of: externalTrigger) { _, _ in
+            consumeExternalTrigger()
         }
         .onChange(of: tunnel.activeProfileID) { _, _ in
             clearSimulation()
@@ -2251,10 +2832,20 @@ private struct RouteSimulatorSection: View {
         }
     }
 
+    private func consumeExternalTrigger() {
+        guard let trigger = externalTrigger, trigger.id != lastConsumedTriggerID else { return }
+        lastConsumedTriggerID = trigger.id
+        drafts.simHostInput = trigger.host
+        drafts.simIPInput = trigger.ip ?? ""
+        simActionFeedback = nil
+        runSimulation()
+    }
+
     private func clearSimulation() {
         simulationTask?.cancel()
         simulationTask = nil
         isSimulating = false
+        simActionFeedback = nil
         drafts.simHostInput = ""
         drafts.simIPInput = ""
         drafts.simPortInput = "443"
@@ -2354,6 +2945,10 @@ private struct RecentDNSQueriesCard: View {
     let telemetry: NetworkTelemetryViewModel
     @Binding var selectedFilter: DNSRecentQueryFilter
     let onSelectDomain: (String) -> Void
+    let onAddCustomHost: (String, String?) -> Void
+    let onTestInSimulator: (String, String?) -> Void
+
+    @State private var actionFeedback: DNSQuickActionFeedback?
 
     private var filteredEntries: [DNSRecentQueryRecord] {
         viewModel.store.entries(matching: selectedFilter)
@@ -2372,6 +2967,10 @@ private struct RecentDNSQueriesCard: View {
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(AetherVisual.secondaryText)
                         .accessibilityIdentifier("dns-recent-queries-count")
+                }
+
+                if let actionFeedback {
+                    DNSQuickActionFeedbackBanner(feedback: actionFeedback)
                 }
 
                 if filteredEntries.isEmpty {
@@ -2448,77 +3047,144 @@ private struct RecentDNSQueriesCard: View {
     }
 
     private func queryRow(_ record: DNSRecentQueryRecord) -> some View {
-        HStack(spacing: AetherVisual.s2) {
-            Text(verbatim: AppLocalization.date(record.timestamp, date: .omitted, time: .standard))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(AetherVisual.secondaryText)
-                .lineLimit(1)
-                .fixedSize()
-
-            Text(verbatim: record.queryType.rawValue)
-                .font(.caption2.monospaced().weight(.semibold))
-                .foregroundStyle(AetherVisual.secondaryText)
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, AetherVisual.s1)
-                .padding(.vertical, AetherVisual.sMicro)
-                .background(
-                    AetherVisual.neutralFill,
-                    in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
-                )
-
-            Button {
-                onSelectDomain(record.domain)
-            } label: {
-                Text(verbatim: record.domain)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .buttonStyle(.plain)
-            .help(AppLocalization.string("Resolve this domain above"))
-            .accessibilityHint(AppLocalization.string("Resolves this domain in the lookup panel above"))
-
-            Image(systemName: "arrow.right")
-                .font(.caption2)
-                .foregroundStyle(AetherVisual.secondaryText)
-                .accessibilityHidden(true)
-
-            Text(localizedResolvedValue(record))
-                .font(record.resolvedPolicyKind == nil ? .caption.monospaced() : .caption.weight(.semibold))
-                .foregroundStyle(kindTextStyle(record.kind))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .textSelection(.enabled)
-
-            Spacer(minLength: AetherVisual.s2)
-
-            if let sourceApp = record.sourceApp, !sourceApp.isEmpty {
-                Text(verbatim: sourceApp)
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .lineLimit(1)
-                    .truncationMode(.head)
-            }
-
-            Text(AppLocalization.string(record.upstreamLabel))
-                .font(.caption2)
-                .foregroundStyle(kindTextStyle(record.kind))
-                .lineLimit(1)
-                .padding(.horizontal, AetherVisual.s1)
-                .padding(.vertical, AetherVisual.sMicro)
-                .background(
-                    AetherVisual.tintFill(kindColor(record.kind)),
-                    in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
-                )
-
-            if let latencyMs = record.latencyMs {
-                Text(AppLocalization.format("%lld ms", Int64(latencyMs)))
+        let suggestedIP = DNSQuickActionHelpers.literalIPAddress(record.resolvedValue)
+        let candidates = DNSQuickActionHelpers.ruleCandidates(for: record.domain, fallbackIP: suggestedIP)
+        return VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+            HStack(spacing: AetherVisual.s2) {
+                Text(verbatim: AppLocalization.date(record.timestamp, date: .omitted, time: .standard))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(AetherVisual.secondaryText)
                     .lineLimit(1)
                     .fixedSize()
+
+                Text(verbatim: record.queryType.rawValue)
+                    .font(.caption2.monospaced().weight(.semibold))
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, AetherVisual.s1)
+                    .padding(.vertical, AetherVisual.sMicro)
+                    .background(
+                        AetherVisual.neutralFill,
+                        in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                    )
+
+                Button {
+                    onSelectDomain(record.domain)
+                } label: {
+                    Text(verbatim: record.domain)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .buttonStyle(.plain)
+                .help(AppLocalization.string("Resolve this domain above"))
+                .accessibilityHint(AppLocalization.string("Resolves this domain in the lookup panel above"))
+
+                Image(systemName: "arrow.right")
+                    .font(.caption2)
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .accessibilityHidden(true)
+
+                Text(localizedResolvedValue(record))
+                    .font(record.resolvedPolicyKind == nil ? .caption.monospaced() : .caption.weight(.semibold))
+                    .foregroundStyle(kindTextStyle(record.kind))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .textSelection(.enabled)
+
+                Spacer(minLength: AetherVisual.s2)
+
+                if let sourceApp = record.sourceApp, !sourceApp.isEmpty {
+                    Text(verbatim: sourceApp)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                }
+
+                Text(AppLocalization.string(record.upstreamLabel))
+                    .font(.caption2)
+                    .foregroundStyle(kindTextStyle(record.kind))
+                    .lineLimit(1)
+                    .padding(.horizontal, AetherVisual.s1)
+                    .padding(.vertical, AetherVisual.sMicro)
+                    .background(
+                        AetherVisual.tintFill(kindColor(record.kind)),
+                        in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                    )
+
+                if let latencyMs = record.latencyMs {
+                    Text(AppLocalization.format("%lld ms", Int64(latencyMs)))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+
+                HStack(spacing: AetherVisual.sMicro) {
+                    if !candidates.isEmpty {
+                        Menu {
+                            DNSCreateRuleSubmenu(
+                                candidates: candidates,
+                                onFeedback: { feedback in
+                                    actionFeedback = feedback
+                                }
+                            )
+                        } label: {
+                            AetherRowIconLabel(symbol: "arrow.triangle.branch")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .help(AppLocalization.string("Create Rule"))
+                        .accessibilityLabel(AppLocalization.string("Create Rule"))
+                    }
+
+                    Button {
+                        onAddCustomHost(record.domain, suggestedIP)
+                    } label: {
+                        AetherRowIconLabel(symbol: "pin")
+                    }
+                    .buttonStyle(.aetherPressable)
+                    .help(AppLocalization.string("Add to Custom Hosts"))
+                    .accessibilityLabel(AppLocalization.string("Add to Custom Hosts"))
+
+                    Button {
+                        onTestInSimulator(record.domain, suggestedIP)
+                    } label: {
+                        AetherRowIconLabel(symbol: "bolt.badge.clock", tint: .accentColor)
+                    }
+                    .buttonStyle(.aetherPressable)
+                    .help(AppLocalization.string("Test in Route Simulator"))
+                    .accessibilityLabel(AppLocalization.string("Test in Route Simulator"))
+                }
+            }
+
+            if record.matchedRuleSummary != nil || record.matchedRouteTarget != nil {
+                HStack(spacing: AetherVisual.s1) {
+                    if let matchedRule = record.matchedRuleSummary, !matchedRule.isEmpty {
+                        Text(verbatim: matchedRule)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    if let matchedTarget = record.matchedRouteTarget, !matchedTarget.isEmpty {
+                        if record.matchedRuleSummary != nil {
+                            Image(systemName: "arrow.right")
+                                .font(.caption2)
+                                .foregroundStyle(AetherVisual.secondaryText)
+                                .accessibilityHidden(true)
+                        }
+                        Text(verbatim: DNSQuickActionHelpers.localizedTargetTitle(matchedTarget))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(DNSQuickActionHelpers.targetTextStyle(matchedTarget))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+                .accessibilityIdentifier("dns-recent-query-rule-meta")
             }
         }
         .padding(.horizontal, AetherVisual.s3)
@@ -2530,6 +3196,24 @@ private struct RecentDNSQueriesCard: View {
         .overlay {
             RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
                 .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+        }
+        .contextMenu {
+            DNSDestinationContextMenuItems(
+                host: record.domain,
+                suggestedIP: suggestedIP,
+                onAddCustomHost: {
+                    onAddCustomHost(record.domain, suggestedIP)
+                },
+                onTestInSimulator: {
+                    onTestInSimulator(record.domain, suggestedIP)
+                },
+                onResolveInLookup: {
+                    onSelectDomain(record.domain)
+                },
+                onFeedback: { feedback in
+                    actionFeedback = feedback
+                }
+            )
         }
     }
 
@@ -2579,6 +3263,358 @@ private struct RecentDNSQueriesCard: View {
         case .direct: AnyShapeStyle(AetherReadableTint(color: .teal))
         case .rejected: AnyShapeStyle(AetherReadableTint(color: .orange))
         case .failed: AnyShapeStyle(AetherReadableTint(color: .red))
+        }
+    }
+}
+
+private struct DNSQuickActionFeedback: Equatable {
+    let text: String
+    let isError: Bool
+}
+
+private struct DNSQuickActionFeedbackBanner: View {
+    let feedback: DNSQuickActionFeedback
+
+    var body: some View {
+        if feedback.isError {
+            AetherInlineMessage(text: feedback.text, kind: .failure, isCompact: true)
+        } else {
+            Label(feedback.text, systemImage: "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(AetherReadableTint(color: .green))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private enum DNSQuickActionHelpers {
+    static func literalIPAddress(_ raw: String) -> String? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !DNSLookupInspector.isFakeIPAddress(trimmed) else { return nil }
+        if trimmed.hasPrefix("["), trimmed.hasSuffix("]"), trimmed.count >= 2 {
+            trimmed = String(trimmed.dropFirst().dropLast())
+        }
+        var v4 = in_addr()
+        var v6 = in6_addr()
+        let valid = trimmed.withCString { cstr in
+            inet_pton(AF_INET, cstr, &v4) == 1 || inet_pton(AF_INET6, cstr, &v6) == 1
+        }
+        return valid ? trimmed : nil
+    }
+
+    static func ruleCandidates(for host: String, fallbackIP: String?) -> [ConnectionDestinationRuleCandidate] {
+        let primary = ConnectionDestinationRulePlanner.candidates(for: host)
+        if !primary.isEmpty {
+            return primary
+        }
+        if let fallbackIP {
+            return ConnectionDestinationRulePlanner.candidates(for: fallbackIP)
+        }
+        return []
+    }
+
+    @MainActor
+    static func availableTargets(for tunnel: TunnelManager) -> [CustomRuleTarget] {
+        let groups = (tunnel.activeProfileSummary?.proxyGroups ?? []).map(\.name)
+        return [.direct] + groups.map { .proxy($0) } + [.reject]
+    }
+
+    static func localizedTargetTitle(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "DIRECT": AppLocalization.string("Direct")
+        case "REJECT", "REJECT-DROP": AppLocalization.string("Reject")
+        default: raw
+        }
+    }
+
+    static func targetTextStyle(_ raw: String) -> AnyShapeStyle {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "DIRECT": AnyShapeStyle(AetherReadableTint(color: .green))
+        case "REJECT", "REJECT-DROP": AnyShapeStyle(AetherReadableTint(color: .red))
+        default: AnyShapeStyle(AetherReadableTint(color: .indigo))
+        }
+    }
+}
+
+private struct DNSCreateRuleSubmenu: View {
+    @EnvironmentObject private var tunnel: TunnelManager
+    let candidates: [ConnectionDestinationRuleCandidate]
+    let onFeedback: (DNSQuickActionFeedback) -> Void
+
+    var body: some View {
+        let targets = DNSQuickActionHelpers.availableTargets(for: tunnel)
+        ForEach(candidates, id: \.self) { candidate in
+            let existing = tunnel.destinationRule(kind: candidate.kind, value: candidate.value)
+            Menu(AppLocalization.format("Rule for %@", candidate.value)) {
+                ForEach(targets, id: \.rawString) { target in
+                    Button {
+                        Task {
+                            let saved = await tunnel.setDestinationRule(
+                                kind: candidate.kind,
+                                value: candidate.value,
+                                noResolve: candidate.noResolve,
+                                target: target
+                            )
+                            let text = tunnel.customRuleMessage
+                                ?? (saved
+                                    ? AppLocalization.string("Custom rule updated")
+                                    : AppLocalization.string("Rule validation failed"))
+                            onFeedback(DNSQuickActionFeedback(text: text, isError: !saved))
+                        }
+                    } label: {
+                        if existing?.target == target {
+                            Label(targetTitle(target), systemImage: "checkmark")
+                        } else {
+                            Text(targetTitle(target))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func targetTitle(_ target: CustomRuleTarget) -> String {
+        switch target {
+        case .direct: AppLocalization.string("Direct")
+        case .reject: AppLocalization.string("Reject")
+        case let .proxy(group): group
+        }
+    }
+}
+
+private struct DNSDestinationQuickActionsBar: View {
+    @EnvironmentObject private var tunnel: TunnelManager
+    let host: String
+    let suggestedIP: String?
+    var onAddCustomHost: (() -> Void)? = nil
+    var onTestInSimulator: (() -> Void)? = nil
+    var onResolveInLookup: (() -> Void)? = nil
+    let onFeedback: (DNSQuickActionFeedback) -> Void
+
+    var body: some View {
+        let candidates = DNSQuickActionHelpers.ruleCandidates(for: host, fallbackIP: suggestedIP)
+        AetherFlowLayout(spacing: AetherVisual.s2) {
+            if !candidates.isEmpty {
+                Menu {
+                    DNSCreateRuleSubmenu(candidates: candidates, onFeedback: onFeedback)
+                } label: {
+                    Label(AppLocalization.string("Create Rule"), systemImage: "arrow.triangle.branch")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .disabled(tunnel.isTransitioning || tunnel.isUpdatingCustomRules)
+            }
+
+            if let onAddCustomHost {
+                Button {
+                    onAddCustomHost()
+                } label: {
+                    Label(AppLocalization.string("Add to Custom Hosts"), systemImage: "pin")
+                }
+                .aetherButton()
+                .controlSize(.small)
+            }
+
+            if let onTestInSimulator {
+                Button {
+                    onTestInSimulator()
+                } label: {
+                    Label(AppLocalization.string("Test in Route Simulator"), systemImage: "bolt.badge.clock")
+                }
+                .aetherButton()
+                .controlSize(.small)
+            }
+
+            if let onResolveInLookup {
+                Button {
+                    onResolveInLookup()
+                } label: {
+                    Label(AppLocalization.string("Resolve in DNS Lookup"), systemImage: "magnifyingglass")
+                }
+                .aetherButton()
+                .controlSize(.small)
+            }
+        }
+    }
+}
+
+private struct DNSDestinationContextMenuItems: View {
+    let host: String
+    let suggestedIP: String?
+    var onAddCustomHost: (() -> Void)? = nil
+    var onTestInSimulator: (() -> Void)? = nil
+    var onResolveInLookup: (() -> Void)? = nil
+    let onFeedback: (DNSQuickActionFeedback) -> Void
+
+    var body: some View {
+        let candidates = DNSQuickActionHelpers.ruleCandidates(for: host, fallbackIP: suggestedIP)
+        if !candidates.isEmpty {
+            Menu {
+                DNSCreateRuleSubmenu(candidates: candidates, onFeedback: onFeedback)
+            } label: {
+                Label(AppLocalization.string("Create Rule"), systemImage: "arrow.triangle.branch")
+            }
+        }
+
+        if let onAddCustomHost {
+            Button {
+                onAddCustomHost()
+            } label: {
+                Label(AppLocalization.string("Add to Custom Hosts"), systemImage: "pin")
+            }
+        }
+
+        if let onTestInSimulator {
+            Button {
+                onTestInSimulator()
+            } label: {
+                Label(AppLocalization.string("Test in Route Simulator"), systemImage: "bolt.badge.clock")
+            }
+        }
+
+        if let onResolveInLookup {
+            Button {
+                onResolveInLookup()
+            } label: {
+                Label(AppLocalization.string("Resolve in DNS Lookup"), systemImage: "magnifyingglass")
+            }
+        }
+
+        Divider()
+
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(host, forType: .string)
+        } label: {
+            Label(AppLocalization.string("Copy Host"), systemImage: "doc.on.doc")
+        }
+    }
+}
+
+private enum IPv6LeakCheckStatus: Equatable {
+    case cleanIPv4Only
+    case dualStackProxied
+    case potentialLeak
+    case disconnected
+}
+
+private struct IPv6LeakCheckReport: Equatable {
+    let checkedAt: Date
+    let isConnected: Bool
+    let engineMode: NetworkEngineMode
+    let profileAllowsIPv6: Bool
+    let systemIPv4: String?
+    let systemIPv6: String?
+    let proxyIPv4: String?
+    let proxyIPv6: String?
+    let physicalInterfaceGlobalIPv6: [String]
+    let status: IPv6LeakCheckStatus
+    let summary: String
+}
+
+private enum IPv6LeakProbe {
+    enum AddressFamily {
+        case ipv4
+        case ipv6
+    }
+
+    private static let ipv4Endpoints: [URL] = [
+        URL(string: "https://api4.ipify.org")!,
+        URL(string: "https://v4.ident.me")!,
+    ]
+
+    private static let ipv6Endpoints: [URL] = [
+        URL(string: "https://api6.ipify.org")!,
+        URL(string: "https://v6.ident.me")!,
+    ]
+
+    static func probeEgressIP(
+        family: AddressFamily,
+        proxy: EgressProxyConfiguration?,
+        timeoutSeconds: TimeInterval = 4.0
+    ) async -> String? {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeoutSeconds
+        config.timeoutIntervalForResource = timeoutSeconds + 0.5
+        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.waitsForConnectivity = false
+        if let proxy {
+            config.connectionProxyDictionary = proxy.connectionProxyDictionary
+        }
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+
+        let endpoints = family == .ipv4 ? ipv4Endpoints : ipv6Endpoints
+        for url in endpoints {
+            guard !Task.isCancelled else { return nil }
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            if let (data, response) = try? await session.data(for: request),
+               let http = response as? HTTPURLResponse,
+               (200...299).contains(http.statusCode),
+               let raw = String(data: data.prefix(128), encoding: .utf8)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+               isValidIP(raw, family: family) {
+                return raw
+            }
+        }
+        return nil
+    }
+
+    static func physicalGlobalIPv6Addresses() -> [String] {
+        var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else {
+            return []
+        }
+        defer { freeifaddrs(first) }
+
+        var addresses: [String] = []
+        var seen = Set<String>()
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = cursor {
+            defer { cursor = current.pointee.ifa_next }
+            guard let namePtr = current.pointee.ifa_name,
+                  let addrPtr = current.pointee.ifa_addr,
+                  addrPtr.pointee.sa_family == sa_family_t(AF_INET6) else {
+                continue
+            }
+            let name = String(cString: namePtr)
+            let isUp = (Int32(current.pointee.ifa_flags) & IFF_UP) != 0
+            let isLoopback = (Int32(current.pointee.ifa_flags) & IFF_LOOPBACK) != 0
+            guard isUp, !isLoopback,
+                  name.hasPrefix("en") else {
+                continue
+            }
+            let sin6 = addrPtr.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { $0.pointee }
+            var addrCopy = sin6.sin6_addr
+            let isGlobalUnicast = withUnsafeBytes(of: addrCopy) { bytes -> Bool in
+                bytes.count == 16 && (bytes[0] & 0xE0) == 0x20
+            }
+            guard isGlobalUnicast else { continue }
+            var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+            if inet_ntop(AF_INET6, &addrCopy, &buffer, socklen_t(INET6_ADDRSTRLEN)) != nil {
+                let nullIndex = buffer.firstIndex(of: 0) ?? buffer.endIndex
+                let ip = String(decoding: buffer[..<nullIndex].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                if !ip.isEmpty, seen.insert(ip).inserted {
+                    addresses.append(ip)
+                }
+            }
+        }
+        return addresses
+    }
+
+    private static func isValidIP(_ value: String, family: AddressFamily) -> Bool {
+        switch family {
+        case .ipv4:
+            var v4 = in_addr()
+            return value.withCString { inet_pton(AF_INET, $0, &v4) == 1 }
+        case .ipv6:
+            var v6 = in6_addr()
+            return value.withCString { inet_pton(AF_INET6, $0, &v6) == 1 }
         }
     }
 }

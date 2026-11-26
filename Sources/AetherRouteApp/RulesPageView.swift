@@ -1,5 +1,7 @@
 import AetherRouteKit
+import Darwin
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum RulesPageSectionFilter: String, CaseIterable, Identifiable {
     case all
@@ -47,6 +49,60 @@ enum RuleActionFilter: String, CaseIterable, Identifiable {
         case .direct: return upper == "DIRECT"
         case .reject: return upper == "REJECT" || upper == "REJECT-DROP"
         case .proxy: return upper != "DIRECT" && upper != "REJECT" && upper != "REJECT-DROP"
+        }
+    }
+}
+
+enum RuleKindFilter: String, CaseIterable, Identifiable {
+    case all
+    case domain
+    case geoSite
+    case ipCIDR
+    case process
+    case ruleSet
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: AppLocalization.string("All")
+        case .domain: AppLocalization.string("Domain")
+        case .geoSite: AppLocalization.string("GeoSite")
+        case .ipCIDR: AppLocalization.string("IP/CIDR")
+        case .process: AppLocalization.string("Process")
+        case .ruleSet: AppLocalization.string("Rule Set")
+        }
+    }
+
+    func accepts(kind rawKind: String) -> Bool {
+        if self == .all { return true }
+        let upper = rawKind.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        switch self {
+        case .all:
+            return true
+        case .domain:
+            return upper == "DOMAIN"
+                || upper == "DOMAIN-SUFFIX"
+                || upper == "DOMAIN-KEYWORD"
+                || upper == "DOMAIN-WILDCARD"
+                || upper == "DOMAIN-REGEX"
+        case .geoSite:
+            return upper == "GEOSITE"
+        case .ipCIDR:
+            return upper == "IP-CIDR"
+                || upper == "IP-CIDR6"
+                || upper == "SRC-IP-CIDR"
+                || upper == "GEOIP"
+                || upper == "IP-ASN"
+        case .process:
+            return upper == "PROCESS-NAME"
+                || upper == "PROCESS-PATH"
+                || upper == "PROCESS-NAME-REGEX"
+                || upper == "PROCESS-PATH-REGEX"
+                || upper == "AETHER-APP"
+        case .ruleSet:
+            return upper == "RULE-SET"
+                || upper == "SUB-RULE"
         }
     }
 }
@@ -111,6 +167,31 @@ struct RuleDistributionBar: View {
 private struct RouteTestRequest: Equatable {
     let id = UUID()
     let query: String
+    var port: Int? = nil
+    var network: RouteTraceNetwork? = nil
+    var processPath: String? = nil
+}
+
+private struct IndexedProfileRule: Equatable {
+    let rule: RuleConfigurationSummary
+    let kindFilter: RuleKindFilter
+    let searchableText: String
+
+    init(rule: RuleConfigurationSummary) {
+        self.rule = rule
+        self.kindFilter = Self.classifyKind(rule.kind)
+        let criteriaLower = rule.criteria?.lowercased() ?? ""
+        self.searchableText = "\(rule.kind.lowercased())\n\(criteriaLower)\n\(rule.target.lowercased())\n\(rule.order)"
+    }
+
+    private static func classifyKind(_ rawKind: String) -> RuleKindFilter {
+        for candidate in RuleKindFilter.allCases where candidate != .all {
+            if candidate.accepts(kind: rawKind) {
+                return candidate
+            }
+        }
+        return .all
+    }
 }
 
 private enum RulesSheet: Identifiable {
@@ -135,12 +216,31 @@ struct RulesView: View {
     @Environment(\.openSettings) private var openSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedSection: RulesPageSectionFilter = .all
+    // Profile rules filter state (decoupled from custom rules)
     @State private var searchText = ""
     @State private var debouncedSearchText = ""
     @State private var selectedAction: RuleActionFilter = .all
+    @State private var selectedProfileKindFilter: RuleKindFilter = .all
+    // Custom rules filter state (decoupled from profile rules)
+    @State private var customSearchText = ""
+    @State private var debouncedCustomSearchText = ""
+    @State private var selectedCustomAction: RuleActionFilter = .all
+    @State private var selectedCustomKindFilter: RuleKindFilter = .all
+    // Cached pre-lowercased & filtered profile rules (recomputed only on input changes)
+    @State private var cachedIndexedFullRules: [IndexedProfileRule] = []
+    @State private var cachedIndexedFullSummary: ProfileConfigurationSummary?
+    @State private var cachedIndexedPreviewRules: [IndexedProfileRule] = []
+    @State private var cachedIndexedPreviewSummary: ProfileConfigurationSummary?
+    @State private var cachedDisplayedProfileRules: [RuleConfigurationSummary] = []
+    // Debounced drag-and-drop & arrow reordering for custom rules
+    @State private var pendingDestinationOrder: [CustomRule]?
+    @State private var draggingCustomRuleID: UUID?
+    @State private var reorderCommitTask: Task<Void, Never>?
+
     @State private var externalRouteTestRequest: RouteTestRequest? = nil
     @State private var usesCompactSectionFilter = false
     @State private var usesCompactActionFilter = false
+    @State private var usesCompactCustomActionFilter = false
     @State private var highlightedRuleID: Int? = nil
     @State private var showsAllProfileRules: Bool = false
     @State private var activeSheet: RulesSheet? = nil
@@ -153,26 +253,24 @@ struct RulesView: View {
         tunnel.isTransitioning || tunnel.isUpdatingCustomRules
     }
 
-    private var isFiltered: Bool {
+    private var isProfileFiltered: Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !debouncedSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || selectedAction != .all
+            || selectedProfileKindFilter != .all
+    }
+
+    private var isCustomFiltered: Bool {
+        !customSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !debouncedCustomSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || selectedCustomAction != .all
+            || selectedCustomKindFilter != .all
     }
 
     var body: some View {
         let summary = tunnel.activeProfileSummary
         let showsProfileRules = summary != nil && (selectedSection == .all || selectedSection == .profileRules)
-        let hasActiveFilter = isFiltered
-        let useFullRules = showsProfileRules && (
-            hasActiveFilter
-                || showsAllProfileRules
-                || (highlightedRuleID.map { $0 >= (summary?.rules.count ?? 0) } ?? false)
-        )
-        let displayedRules: [RuleConfigurationSummary] = if let summary, showsProfileRules {
-            filteredRules(from: useFullRules ? summary.allRules : summary.rules)
-        } else {
-            []
-        }
+        let displayedRules = showsProfileRules ? cachedDisplayedProfileRules : []
 
         ScrollViewReader { scrollProxy in
             ScrollView {
@@ -241,9 +339,8 @@ struct RulesView: View {
                             .transition(.opacity)
 
                         customRulesSection(
-                            showsFilterControls: !showsProfileRules,
-                            onTestDestination: { query in
-                                scrollToRouteTester(using: scrollProxy, query: query)
+                            onTestRequest: { request in
+                                scrollToRouteTester(using: scrollProxy, request: request)
                             }
                         )
                         .transition(.opacity)
@@ -323,7 +420,7 @@ struct RulesView: View {
                             )
                             .transition(.opacity)
 
-                            if !isFiltered {
+                            if !isProfileFiltered {
                                 TruncationNotice(
                                     visibleCount: displayedRules.count,
                                     totalCount: summary.ruleCount
@@ -355,6 +452,7 @@ struct RulesView: View {
                 .accessibilityLabel(AppLocalization.string("Routing rules content"))
             }
             .onAppear {
+                rebuildDisplayedProfileRules()
                 if let summary {
                     consumePendingRuleTestDestination(summary: summary, scrollProxy: scrollProxy)
                 }
@@ -370,6 +468,38 @@ struct RulesView: View {
                 searchText = ""
                 debouncedSearchText = ""
                 selectedAction = .all
+                selectedProfileKindFilter = .all
+                cachedIndexedFullRules = []
+                cachedIndexedFullSummary = nil
+                cachedIndexedPreviewRules = []
+                cachedIndexedPreviewSummary = nil
+                rebuildDisplayedProfileRules()
+            }
+            .onChange(of: tunnel.activeProfileSummary) { _, _ in
+                rebuildDisplayedProfileRules()
+            }
+            .onChange(of: tunnel.customRules) { _, _ in
+                if reorderCommitTask == nil {
+                    pendingDestinationOrder = nil
+                }
+            }
+            .onChange(of: selectedSection) { _, _ in
+                rebuildDisplayedProfileRules()
+            }
+            .onChange(of: debouncedSearchText) { _, _ in
+                rebuildDisplayedProfileRules()
+            }
+            .onChange(of: selectedAction) { _, _ in
+                rebuildDisplayedProfileRules()
+            }
+            .onChange(of: selectedProfileKindFilter) { _, _ in
+                rebuildDisplayedProfileRules()
+            }
+            .onChange(of: showsAllProfileRules) { _, _ in
+                rebuildDisplayedProfileRules()
+            }
+            .onChange(of: highlightedRuleID) { _, _ in
+                rebuildDisplayedProfileRules()
             }
             .task(id: searchText) {
                 let current = searchText
@@ -381,10 +511,21 @@ struct RulesView: View {
                 guard !Task.isCancelled else { return }
                 debouncedSearchText = current
             }
+            .task(id: customSearchText) {
+                let current = customSearchText
+                if current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    debouncedCustomSearchText = ""
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                debouncedCustomSearchText = current
+            }
         }
         .onDisappear {
             locateRuleTask?.cancel()
             locateRuleTask = nil
+            flushPendingCustomRuleOrderOnDisappear()
         }
         .accessibilityIdentifier("rules-page")
 #if DEBUG
@@ -527,15 +668,14 @@ struct RulesView: View {
     // MARK: Custom rules
 
     private func customRulesSection(
-        showsFilterControls: Bool,
-        onTestDestination: @escaping (String) -> Void
+        onTestRequest: @escaping (RouteTestRequest) -> Void
     ) -> some View {
-        let allRulesList = destinationRules
+        let allRulesList = pendingDestinationOrder ?? destinationRules
         return section(
             title: AppLocalization.string("Custom rules"),
             note: AppLocalization.string("Checked after application rules")
         ) {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 if let msg = tunnel.customRuleMessage {
                     Label(msg, systemImage: tunnel.customRuleMessageIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .font(.caption)
@@ -561,14 +701,12 @@ struct RulesView: View {
                     .padding(AetherVisual.s4)
                 } else {
                     let visibleRules = filteredDestinationRules(from: allRulesList)
-                    let reorderingDisabled = isFiltered
+                    let reorderingDisabled = isCustomFiltered
                     let indexByID = Dictionary(
                         allRulesList.enumerated().map { ($1.id, $0) },
                         uniquingKeysWith: { first, _ in first }
                     )
-                    if showsFilterControls {
-                        customRulesFilterBar(rules: allRulesList)
-                    }
+                    customRulesFilterBar(rules: allRulesList)
                     if reorderingDisabled {
                         HStack(spacing: AetherVisual.s2) {
                             Image(systemName: "line.3.horizontal.decrease.circle")
@@ -580,9 +718,10 @@ struct RulesView: View {
                                 .foregroundStyle(AetherVisual.secondaryText)
                             Spacer(minLength: 0)
                             Button(AppLocalization.string("Clear Filters")) {
-                                searchText = ""
-                                debouncedSearchText = ""
-                                selectedAction = .all
+                                customSearchText = ""
+                                debouncedCustomSearchText = ""
+                                selectedCustomAction = .all
+                                selectedCustomKindFilter = .all
                             }
                             .buttonStyle(.link)
                             .font(.caption)
@@ -601,45 +740,67 @@ struct RulesView: View {
                             .frame(maxWidth: .infinity)
                             .padding(AetherVisual.s4)
                     } else {
-                        LazyVStack(spacing: AetherVisual.sCompact) {
-                            ForEach(visibleRules) { rule in
-                                let fullIndex = indexByID[rule.id] ?? 0
-                                CustomRuleRow(
-                                    rule: rule,
-                                    isBusy: isRuleMutationBusy,
-                                    canMoveUp: !reorderingDisabled && fullIndex > 0,
-                                    canMoveDown: !reorderingDisabled && fullIndex + 1 < allRulesList.count,
-                                    isReorderingDisabledByFilter: reorderingDisabled,
-                                    onMoveUp: {
-                                        Task { await tunnel.moveCustomRule(id: rule.id, direction: .up) }
-                                    },
-                                    onMoveDown: {
-                                        Task { await tunnel.moveCustomRule(id: rule.id, direction: .down) }
-                                    },
-                                    onMoveToTop: {
-                                        Task { await tunnel.moveCustomRule(id: rule.id, direction: .top) }
-                                    },
-                                    onMoveToBottom: {
-                                        Task { await tunnel.moveCustomRule(id: rule.id, direction: .bottom) }
-                                    },
-                                    onToggle: {
-                                        Task { await tunnel.toggleCustomRule(id: rule.id) }
-                                    },
-                                    onEdit: {
-                                        activeSheet = .addOrEditRule(rule)
-                                    },
-                                    onDelete: {
-                                        Task { await tunnel.deleteCustomRule(id: rule.id) }
-                                    },
-                                    onTest: {
-                                        let query = rule.kind == .dstPort ? "example.com:\(rule.value)" : rule.value
-                                        onTestDestination(query)
+                        ForEach(visibleRules) { rule in
+                            let fullIndex = indexByID[rule.id] ?? 0
+                            let rowView = CustomRuleRow(
+                                rule: rule,
+                                isBusy: isRuleMutationBusy,
+                                canMoveUp: !reorderingDisabled && fullIndex > 0,
+                                canMoveDown: !reorderingDisabled && fullIndex + 1 < allRulesList.count,
+                                isReorderingDisabledByFilter: reorderingDisabled,
+                                isDragging: draggingCustomRuleID == rule.id,
+                                onMoveUp: {
+                                    scheduleCustomRuleMove(id: rule.id, direction: .up)
+                                },
+                                onMoveDown: {
+                                    scheduleCustomRuleMove(id: rule.id, direction: .down)
+                                },
+                                onMoveToTop: {
+                                    scheduleCustomRuleMove(id: rule.id, direction: .top)
+                                },
+                                onMoveToBottom: {
+                                    scheduleCustomRuleMove(id: rule.id, direction: .bottom)
+                                },
+                                onToggle: {
+                                    Task { await tunnel.toggleCustomRule(id: rule.id) }
+                                },
+                                onEdit: {
+                                    activeSheet = .addOrEditRule(rule)
+                                },
+                                onDelete: {
+                                    Task { await deleteCustomRuleWithCompanion(rule) }
+                                },
+                                onTest: {
+                                    onTestRequest(routeTestRequest(for: rule))
+                                }
+                            )
+                            .padding(.horizontal, AetherVisual.listCardInset)
+                            .padding(.vertical, AetherVisual.sMicro)
+                            .transition(AetherVisual.insertion)
+
+                            if !reorderingDisabled && !isRuleMutationBusy {
+                                rowView
+                                    .onDrag {
+                                        draggingCustomRuleID = rule.id
+                                        return NSItemProvider(object: rule.id.uuidString as NSString)
                                     }
-                                )
-                                .transition(AetherVisual.insertion)
+                                    .onDrop(
+                                        of: [.text],
+                                        delegate: CustomRuleDropDelegate(
+                                            targetRuleID: rule.id,
+                                            reduceMotion: reduceMotion,
+                                            draggingRuleID: $draggingCustomRuleID,
+                                            currentRules: { pendingDestinationOrder ?? destinationRules },
+                                            onReorder: { reordered in
+                                                scheduleCustomRuleReorder(reordered)
+                                            }
+                                        )
+                                    )
+                            } else {
+                                rowView
                             }
                         }
-                        .padding(AetherVisual.listCardInset)
+                        Spacer(minLength: AetherVisual.listCardInset)
                     }
                 }
             }
@@ -653,9 +814,9 @@ struct RulesView: View {
         let rejectCount = rules.filter { RuleActionFilter.reject.accepts($0.target.rawString) }.count
         let proxyCount = rules.filter { RuleActionFilter.proxy.accepts($0.target.rawString) }.count
         let totalCount = rules.count
-        return VStack(spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             AetherRulesFilterBarLayout {
-                actionFilterMenuOrSegments(
+                customActionFilterMenuOrSegments(
                     totalCount: totalCount,
                     proxyCount: proxyCount,
                     directCount: directCount,
@@ -669,17 +830,170 @@ struct RulesView: View {
                     routingMode: tunnel.effectiveRoutingMode
                 )
                 .accessibilityHidden(true)
-                rulesSearchField
+                customRulesSearchField
             }
-            .padding(AetherVisual.s3)
+            .padding(.horizontal, AetherVisual.s3)
+            .padding(.top, AetherVisual.s3)
+            .padding(.bottom, AetherVisual.s2)
             .onGeometryChange(for: Bool.self) { proxy in
                 proxy.size.width > 0 && proxy.size.width < 520
             } action: { isCompact in
-                if usesCompactActionFilter != isCompact {
-                    usesCompactActionFilter = isCompact
+                if usesCompactCustomActionFilter != isCompact {
+                    usesCompactCustomActionFilter = isCompact
                 }
             }
+
+            RuleKindFilterStrip(
+                selection: $selectedCustomKindFilter,
+                accessibilityIdentifierPrefix: "custom-rules-kind-filter"
+            )
+            .padding(.horizontal, AetherVisual.s3)
+            .padding(.bottom, AetherVisual.s3)
+
             Divider().padding(.horizontal, AetherVisual.s4)
+        }
+    }
+
+    private func routeTestRequest(for rule: CustomRule) -> RouteTestRequest {
+        switch rule.kind {
+        case .dstPort:
+            let port = Int(rule.value.trimmingCharacters(in: .whitespacesAndNewlines))
+            return RouteTestRequest(query: "example.com", port: port)
+        case .network:
+            let net: RouteTraceNetwork = rule.value.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "UDP"
+                ? .udp
+                : .tcp
+            return RouteTestRequest(query: "example.com", network: net)
+        case .processPath:
+            return RouteTestRequest(query: "example.com", processPath: rule.value)
+        case .processName:
+            return RouteTestRequest(query: "example.com", processPath: "/usr/bin/\(rule.value)")
+        default:
+            return RouteTestRequest(query: rule.value)
+        }
+    }
+
+    private func deleteCustomRuleWithCompanion(_ rule: CustomRule) async {
+        let companionID: UUID? = {
+            guard rule.kind == .processPath else { return nil }
+            let basename = URL(fileURLWithPath: rule.value).lastPathComponent
+            guard !basename.isEmpty else { return nil }
+            let hasOtherProcessPathWithSameBasename = tunnel.customRules.contains {
+                $0.id != rule.id
+                    && $0.kind == .processPath
+                    && URL(fileURLWithPath: $0.value).lastPathComponent == basename
+            }
+            guard !hasOtherProcessPathWithSameBasename else { return nil }
+            let localizedComment = AppLocalization.format("%@ (process name)", basename)
+            let legacyComment = "\(basename) (basename fallback)"
+            return tunnel.customRules.first { candidate in
+                candidate.kind == .processName
+                    && candidate.value == basename
+                    && (candidate.comment == localizedComment || candidate.comment == legacyComment)
+            }?.id
+        }()
+        guard await tunnel.deleteCustomRule(id: rule.id) else { return }
+        if let companionID {
+            _ = await tunnel.deleteCustomRule(id: companionID)
+        }
+    }
+
+    private func scheduleCustomRuleMove(id: UUID, direction: CustomRuleMoveDirection) {
+        var working = pendingDestinationOrder ?? destinationRules
+        guard let pos = working.firstIndex(where: { $0.id == id }) else { return }
+        switch direction {
+        case .up:
+            guard pos > 0 else { return }
+            working.swapAt(pos, pos - 1)
+        case .down:
+            guard pos + 1 < working.count else { return }
+            working.swapAt(pos, pos + 1)
+        case .top:
+            guard pos > 0 else { return }
+            let moved = working.remove(at: pos)
+            working.insert(moved, at: 0)
+        case .bottom:
+            guard pos + 1 < working.count else { return }
+            let moved = working.remove(at: pos)
+            working.append(moved)
+        }
+        withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+            scheduleCustomRuleReorder(working)
+        }
+    }
+
+    private func scheduleCustomRuleReorder(_ orderedDestinationRules: [CustomRule]) {
+        pendingDestinationOrder = orderedDestinationRules
+        reorderCommitTask?.cancel()
+        reorderCommitTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            await commitPendingCustomRuleOrder(orderedDestinationRules)
+        }
+    }
+
+    private func flushPendingCustomRuleOrderOnDisappear() {
+        guard reorderCommitTask != nil, let pending = pendingDestinationOrder else { return }
+        reorderCommitTask?.cancel()
+        reorderCommitTask = nil
+        Task { @MainActor in
+            await commitPendingCustomRuleOrder(pending)
+        }
+    }
+
+    private func commitPendingCustomRuleOrder(_ orderedDestinationRules: [CustomRule]) async {
+        defer {
+            if pendingDestinationOrder == orderedDestinationRules {
+                reorderCommitTask = nil
+            }
+        }
+        while tunnel.isTransitioning || tunnel.isUpdatingCustomRules {
+            try? await Task.sleep(for: .milliseconds(100))
+            if Task.isCancelled { return }
+        }
+        let currentAll = tunnel.customRules
+        let orderedByID = Dictionary(uniqueKeysWithValues: orderedDestinationRules.map { ($0.id, $0) })
+        let nonAppCurrent = currentAll.filter { $0.kind != .application }
+        guard nonAppCurrent.count == orderedDestinationRules.count,
+              nonAppCurrent.allSatisfy({ orderedByID[$0.id] != nil }) else {
+            if pendingDestinationOrder == orderedDestinationRules {
+                pendingDestinationOrder = nil
+            }
+            return
+        }
+
+        var merged: [CustomRule] = []
+        merged.reserveCapacity(currentAll.count)
+        var destCursor = orderedDestinationRules.makeIterator()
+        for existing in currentAll {
+            if existing.kind == .application {
+                merged.append(existing)
+            } else if let nextDest = destCursor.next() {
+                merged.append(nextDest)
+            }
+        }
+
+        tunnel.isUpdatingCustomRules = true
+        defer { tunnel.isUpdatingCustomRules = false }
+        do {
+            if !tunnel.isUIReviewMode {
+                let toSave = merged
+                try await Task.detached(priority: .userInitiated) {
+                    try CustomRuleStore.applicationGroup().save(toSave)
+                }.value
+            }
+            tunnel.customRules = merged
+            tunnel.customRuleMessage = nil
+            tunnel.customRuleMessageIsError = false
+            await tunnel.refreshActiveProfileSummaryOffMainActor()
+            await tunnel.reloadCustomRulesLive()
+            if pendingDestinationOrder == orderedDestinationRules {
+                pendingDestinationOrder = nil
+            }
+        } catch {
+            tunnel.customRuleMessage = tunnel.localizedCustomRuleError(error)
+            tunnel.customRuleMessageIsError = true
+            pendingDestinationOrder = nil
         }
     }
 
@@ -725,11 +1039,12 @@ struct RulesView: View {
     }
 
     private func filteredDestinationRules(from rules: [CustomRule]) -> [CustomRule] {
-        let trimmedQuery = debouncedSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedQuery = debouncedCustomSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = trimmedQuery.lowercased()
         return rules.filter { rule in
-            guard selectedAction.accepts(rule.target.rawString) else { return false }
-            guard !trimmedQuery.isEmpty else { return true }
-            let query = trimmedQuery.lowercased()
+            guard selectedCustomAction.accepts(rule.target.rawString) else { return false }
+            guard selectedCustomKindFilter.accepts(kind: rule.kind.rawValue) else { return false }
+            guard !query.isEmpty else { return true }
             return rule.kind.rawValue.lowercased().contains(query)
                 || rule.value.lowercased().contains(query)
                 || rule.target.rawString.lowercased().contains(query)
@@ -746,10 +1061,14 @@ struct RulesView: View {
     }
 
     private func scrollToRouteTester(using scrollProxy: ScrollViewProxy, query: String) {
+        scrollToRouteTester(using: scrollProxy, request: RouteTestRequest(query: query))
+    }
+
+    private func scrollToRouteTester(using scrollProxy: ScrollViewProxy, request: RouteTestRequest) {
         if selectedSection != .all && selectedSection != .routeTester {
             selectedSection = .all
         }
-        externalRouteTestRequest = RouteTestRequest(query: query)
+        externalRouteTestRequest = request
         Task { @MainActor in
             await Task.yield()
             withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
@@ -798,7 +1117,9 @@ struct RulesView: View {
         searchText = ""
         debouncedSearchText = ""
         selectedAction = .all
+        selectedProfileKindFilter = .all
         highlightedRuleID = ruleID
+        rebuildDisplayedProfileRules()
         locateRuleTask?.cancel()
         locateRuleTask = Task { @MainActor in
             for attempt in 0..<4 {
@@ -944,12 +1265,20 @@ struct RulesView: View {
         let proxyCount = summary.proxyRuleCount
         let totalCount = summary.ruleCount
         let overrideTargets = ruleOverrideTargets(summary: summary)
-        let isFiltered = !debouncedSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedAction != .all
+        let hasActiveProfileFilter = isProfileFiltered
+        let destinationRuleTargets: [String: CustomRuleTarget] = Dictionary(
+            tunnel.customRules
+                .filter(\.isEnabled)
+                .map { ("\($0.kind.rawValue)|\($0.value.lowercased())", $0.target) },
+            uniquingKeysWith: { first, _ in first }
+        )
         return section(
             title: AppLocalization.string("Profile rules"),
             note: AppLocalization.string("Matched top to bottom; the first match wins")
         ) {
-            VStack(alignment: .leading, spacing: 0) {
+            // Single LazyVStack directly inside .aetherPanel() (no redundant outer VStack)
+            // so 10k-rule profiles stay lazy without nested stack measurement overhead.
+            LazyVStack(alignment: .leading, spacing: 0) {
                 if summary.rules.isEmpty {
                     FeatureEmptyState(
                         symbol: "list.bullet.rectangle.portrait",
@@ -969,7 +1298,9 @@ struct RulesView: View {
                         .accessibilityHidden(true)
                         rulesSearchField
                     }
-                    .padding(AetherVisual.s3)
+                    .padding(.horizontal, AetherVisual.s3)
+                    .padding(.top, AetherVisual.s3)
+                    .padding(.bottom, AetherVisual.s2)
                     .onGeometryChange(for: Bool.self) { proxy in
                         proxy.size.width > 0 && proxy.size.width < 520
                     } action: { isCompact in
@@ -977,6 +1308,13 @@ struct RulesView: View {
                             usesCompactActionFilter = isCompact
                         }
                     }
+
+                    RuleKindFilterStrip(
+                        selection: $selectedProfileKindFilter,
+                        accessibilityIdentifierPrefix: "rules-kind-filter"
+                    )
+                    .padding(.horizontal, AetherVisual.s3)
+                    .padding(.bottom, AetherVisual.s3)
 
                     if let modeNote {
                         Label(modeNote, systemImage: "info.circle")
@@ -996,62 +1334,45 @@ struct RulesView: View {
                             .frame(maxWidth: .infinity)
                             .padding(AetherVisual.s5)
                     } else {
-                        let destinationRuleTargets: [String: CustomRuleTarget] = Dictionary(
-                            tunnel.customRules
-                                .filter(\.isEnabled)
-                                .map { ("\($0.kind.rawValue)|\($0.value.lowercased())", $0.target) },
-                            uniquingKeysWith: { first, _ in first }
-                        )
-                        // Lazy: a profile can carry thousands of rules, and
-                        // only the rows on screen should be built.
-                        LazyVStack(spacing: 0) {
-                            ForEach(displayedRules) { rule in
-                                Divider().padding(.leading, AetherVisual.s4)
-                                let existingOverrideTarget = rule.overrideCustomRuleKind.flatMap { kind -> CustomRuleTarget? in
-                                    guard let criteria = rule.criteria?.trimmingCharacters(in: .whitespacesAndNewlines) else {
-                                        return nil
-                                    }
-                                    return destinationRuleTargets["\(kind.rawValue)|\(criteria.lowercased())"]
+                        ForEach(displayedRules) { rule in
+                            Divider().padding(.leading, AetherVisual.s4)
+                            let existingOverrideTarget = rule.overrideCustomRuleKind.flatMap { kind -> CustomRuleTarget? in
+                                guard let criteria = rule.criteria?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                                    return nil
                                 }
-                                RuleRow(
-                                    rule: rule,
-                                    isHighlighted: highlightedRuleID == rule.id,
-                                    overrideTargets: rule.overrideCustomRuleKind == nil ? [] : overrideTargets,
-                                    existingOverrideTarget: existingOverrideTarget,
-                                    onTest: { destination in
-                                        onTestDestination(destination)
-                                    },
-                                    onOverride: { target in
-                                        guard let customRule = rule.makeCustomRuleOverride(target: target) else { return }
-                                        Task {
-                                            await tunnel.setDestinationRule(
-                                                kind: customRule.kind,
-                                                value: customRule.value,
-                                                noResolve: customRule.noResolve,
-                                                target: customRule.target
-                                            )
-                                        }
-                                    }
-                                )
-                                .id(rule.id)
+                                return destinationRuleTargets["\(kind.rawValue)|\(criteria.lowercased())"]
                             }
+                            RuleRow(
+                                rule: rule,
+                                isHighlighted: highlightedRuleID == rule.id,
+                                overrideTargets: rule.overrideCustomRuleKind == nil ? [] : overrideTargets,
+                                existingOverrideTarget: existingOverrideTarget,
+                                onTest: { destination in
+                                    onTestDestination(destination)
+                                },
+                                onOverride: { target in
+                                    guard let customRule = rule.makeCustomRuleOverride(target: target) else { return }
+                                    Task {
+                                        await tunnel.setDestinationRule(
+                                            kind: customRule.kind,
+                                            value: customRule.value,
+                                            noResolve: customRule.noResolve,
+                                            target: customRule.target
+                                        )
+                                    }
+                                }
+                            )
+                            .id(rule.id)
                         }
-                        .padding(.bottom, AetherVisual.s1)
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(AppLocalization.string("Ordered routing rules"))
-                        .animation(
-                            displayedRules.count <= 60
-                                ? AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)
-                                : nil,
-                            value: displayedRules.count
-                        )
 
-                        if summary.allRules.count > summary.rules.count, !isFiltered {
+                        if summary.allRules.count > summary.rules.count, !hasActiveProfileFilter {
                             Divider().padding(.leading, AetherVisual.s4)
                             HStack {
                                 Spacer()
                                 Button {
-                                    withAnimation(AetherVisual.animation(AetherVisual.gentleSpring)) {
+                                    withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
                                         showsAllProfileRules.toggle()
                                     }
                                 } label: {
@@ -1067,11 +1388,19 @@ struct RulesView: View {
                                 Spacer()
                             }
                             .padding(.vertical, AetherVisual.s2)
+                        } else {
+                            Spacer(minLength: AetherVisual.s1)
                         }
                     }
                 }
             }
             .aetherPanel()
+            .animation(
+                displayedRules.count <= 60
+                    ? AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)
+                    : nil,
+                value: displayedRules.count
+            )
 
             AetherFlowLayout(spacing: AetherVisual.s1) {
                 Text(AppLocalization.string("This is a summary of the profile; bypass rules and runtime optimization can also affect traffic."))
@@ -1144,6 +1473,44 @@ struct RulesView: View {
         }
     }
 
+    @ViewBuilder
+    private func customActionFilterMenuOrSegments(
+        totalCount: Int,
+        proxyCount: Int,
+        directCount: Int,
+        rejectCount: Int
+    ) -> some View {
+        let items: [(filter: RuleActionFilter, title: String)] = RuleActionFilter.allCases.map { action in
+            let count: Int = switch action {
+            case .all: totalCount
+            case .direct: directCount
+            case .proxy: proxyCount
+            case .reject: rejectCount
+            }
+            return (action, "\(action.shortTitle) \(count)")
+        }
+        if usesCompactCustomActionFilter {
+            Picker(AppLocalization.string("Filter custom rules by target"), selection: $selectedCustomAction) {
+                ForEach(items, id: \.filter.id) { entry in
+                    Text(verbatim: entry.title).tag(entry.filter)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .accessibilityLabel(AppLocalization.string("Filter custom rules by target"))
+            .accessibilityIdentifier("custom-rules-action-filter")
+        } else {
+            AetherSegmentedPicker(
+                selection: $selectedCustomAction,
+                options: items.map { .init(value: $0.filter, title: $0.title) },
+                accessibilityLabel: AppLocalization.string("Filter custom rules by target"),
+                accessibilityIdentifier: "custom-rules-action-filter"
+            )
+            .fixedSize()
+        }
+    }
+
     private var rulesSearchField: some View {
         AetherSearchField(
             text: $searchText,
@@ -1152,21 +1519,121 @@ struct RulesView: View {
         )
     }
 
-    private func filteredRules(from rules: [RuleConfigurationSummary]) -> [RuleConfigurationSummary] {
+    private var customRulesSearchField: some View {
+        AetherSearchField(
+            text: $customSearchText,
+            prompt: AppLocalization.string("Search custom rules"),
+            accessibilityIdentifier: "custom-rules-search-field"
+        )
+    }
+
+    private func rebuildDisplayedProfileRules() {
+        let summary = tunnel.activeProfileSummary
+        let showsProfileRules = summary != nil && (selectedSection == .all || selectedSection == .profileRules)
+        guard let summary, showsProfileRules else {
+            cachedDisplayedProfileRules = []
+            return
+        }
+        let useFullRules = isProfileFiltered
+            || showsAllProfileRules
+            || (highlightedRuleID.map { $0 >= summary.rules.count } ?? false)
+        let indexed: [IndexedProfileRule]
+        if useFullRules {
+            if cachedIndexedFullSummary != summary {
+                cachedIndexedFullRules = summary.allRules.map(IndexedProfileRule.init(rule:))
+                cachedIndexedFullSummary = summary
+            }
+            indexed = cachedIndexedFullRules
+        } else {
+            if cachedIndexedPreviewSummary != summary {
+                cachedIndexedPreviewRules = summary.rules.map(IndexedProfileRule.init(rule:))
+                cachedIndexedPreviewSummary = summary
+            }
+            indexed = cachedIndexedPreviewRules
+        }
+
         let trimmed = debouncedSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if selectedAction == .all, trimmed.isEmpty {
-            return rules
+        if selectedAction == .all, selectedProfileKindFilter == .all, trimmed.isEmpty {
+            cachedDisplayedProfileRules = indexed.map(\.rule)
+            return
         }
-        let text = trimmed.lowercased()
-        return rules.filter { rule in
-            guard selectedAction.accepts(rule.target) else { return false }
-            if text.isEmpty { return true }
-            if rule.kind.lowercased().contains(text) { return true }
-            if let criteria = rule.criteria, criteria.lowercased().contains(text) { return true }
-            if rule.target.lowercased().contains(text) { return true }
-            if String(rule.order) == text { return true }
-            return false
+        let query = trimmed.lowercased()
+        cachedDisplayedProfileRules = indexed.compactMap { entry in
+            guard selectedAction.accepts(entry.rule.target) else { return nil }
+            if selectedProfileKindFilter != .all, entry.kindFilter != selectedProfileKindFilter {
+                return nil
+            }
+            if !query.isEmpty, !entry.searchableText.contains(query) {
+                return nil
+            }
+            return entry.rule
         }
+    }
+}
+
+private struct RuleKindFilterStrip: View {
+    @Binding var selection: RuleKindFilter
+    let accessibilityIdentifierPrefix: String
+
+    var body: some View {
+        AetherFlowLayout(spacing: AetherVisual.s1) {
+            ForEach(RuleKindFilter.allCases) { kind in
+                let isSelected = selection == kind
+                Button {
+                    selection = kind
+                } label: {
+                    Text(kind.title)
+                        .font(.caption.weight(isSelected ? .semibold : .medium))
+                        .foregroundStyle(
+                            isSelected
+                                ? AnyShapeStyle(AetherReadableTint(color: .accentColor))
+                                : AnyShapeStyle(AetherVisual.secondaryText)
+                        )
+                        .padding(.horizontal, AetherVisual.pillHorizontalPadding)
+                        .padding(.vertical, AetherVisual.pillVerticalPadding)
+                        .background(
+                            isSelected ? AetherVisual.selectionFill : AetherVisual.neutralFill,
+                            in: Capsule()
+                        )
+                }
+                .buttonStyle(.aetherPressable)
+                .accessibilityIdentifier("\(accessibilityIdentifierPrefix)-\(kind.rawValue)")
+            }
+        }
+    }
+}
+
+private struct CustomRuleDropDelegate: DropDelegate {
+    let targetRuleID: UUID
+    let reduceMotion: Bool
+    @Binding var draggingRuleID: UUID?
+    let currentRules: () -> [CustomRule]
+    let onReorder: ([CustomRule]) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let draggedID = draggingRuleID, draggedID != targetRuleID else { return }
+        var rules = currentRules()
+        guard let fromIndex = rules.firstIndex(where: { $0.id == draggedID }),
+              let toIndex = rules.firstIndex(where: { $0.id == targetRuleID }),
+              fromIndex != toIndex else {
+            return
+        }
+        withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+            rules.move(
+                fromOffsets: IndexSet(integer: fromIndex),
+                toOffset: toIndex > fromIndex ? toIndex + 1 : toIndex
+            )
+            onReorder(rules)
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggingRuleID = nil
+        return true
     }
 }
 
@@ -1179,24 +1646,16 @@ private struct RouteTesterCard: View {
     let onLocateRule: (Int) -> Void
 
     @State private var testQuery: String = ""
-    @State private var testResult: RouteMatchResult? = nil
+    @State private var portInput: String = "443"
+    @State private var selectedNetwork: RouteTraceNetwork = .tcp
+    @State private var ipOverrideInput: String = ""
+    @State private var processPathInput: String = ""
+    @State private var traceResult: RouteTraceResult? = nil
+    @State private var validationError: String? = nil
     @State private var hasAttemptedMatch: Bool = false
-    @State private var matchExplanation: String = ""
+    @State private var isSimulating: Bool = false
+    @State private var simulationTask: Task<Void, Never>? = nil
     @State private var lastConsumedRequestID: UUID? = nil
-
-    private var customOnlyRules: [RuleConfigurationSummary] {
-        tunnel.customRules.filter(\.isEnabled).enumerated().map { idx, rule in
-            RuleConfigurationSummary(
-                id: -(idx + 1),
-                order: idx + 1,
-                kind: rule.kind.rawValue,
-                criteria: rule.value,
-                target: rule.target.rawString,
-                isCustom: true,
-                noResolve: rule.noResolve
-            )
-        }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AetherVisual.s3) {
@@ -1215,10 +1674,7 @@ private struct RouteTesterCard: View {
                     .accessibilityIdentifier("rule-test-field")
                     if !testQuery.isEmpty {
                         Button {
-                            testQuery = ""
-                            testResult = nil
-                            hasAttemptedMatch = false
-                            matchExplanation = ""
+                            clearTester()
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(AetherVisual.secondaryText)
@@ -1231,55 +1687,196 @@ private struct RouteTesterCard: View {
                 .frame(minHeight: AetherVisual.tableRowHeight)
                 .background(AetherVisual.neutralFill, in: Capsule())
 
-                Button(AppLocalization.string("Test")) {
+                TextField(
+                    AppLocalization.string("Port"),
+                    text: $portInput
+                )
+                .textFieldStyle(.roundedBorder)
+                .font(.callout.monospacedDigit())
+                .frame(width: 72)
+                .onSubmit { performMatch() }
+                .accessibilityIdentifier("rule-test-port-field")
+
+                AetherSegmentedPicker(
+                    selection: $selectedNetwork,
+                    options: [
+                        .init(value: .tcp, title: "TCP"),
+                        .init(value: .udp, title: "UDP"),
+                    ],
+                    accessibilityLabel: AppLocalization.string("Protocol"),
+                    accessibilityIdentifier: "rule-test-network-picker",
+                    fillsWidth: false
+                )
+                .fixedSize()
+
+                Button {
                     performMatch()
+                } label: {
+                    AetherProgressButtonLabel(
+                        AppLocalization.string("Test"),
+                        isWorking: isSimulating
+                    )
                 }
                 .aetherButton(prominent: true)
                 .controlSize(.large)
-                .disabled(testQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(
+                    isSimulating
+                        || (testQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            && ipOverrideInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                )
                 .accessibilityIdentifier("rule-test-button")
             }
 
-            if let result = testResult {
-                AetherFlowLayout(spacing: AetherVisual.s2) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(AetherReadableTint(color: .green))
-                        .accessibilityHidden(true)
-                    Text(AppLocalization.format("Matched Rule #%lld", Int64(result.order)))
-                        .font(.callout.weight(.semibold))
-                    RuleKindTag(kind: result.matchedRule.kind)
-                    if let criteria = result.matchedRule.criteria {
-                        Text(verbatim: criteria)
-                            .font(.callout.monospaced())
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+            HStack(spacing: AetherVisual.s2) {
+                TextField(
+                    AppLocalization.string("Optional IP override (for IP-ASN / IP-CIDR)"),
+                    text: $ipOverrideInput
+                )
+                .textFieldStyle(.roundedBorder)
+                .font(.caption.monospaced())
+                .onSubmit { performMatch() }
+                .accessibilityIdentifier("rule-test-ip-field")
+
+                TextField(
+                    AppLocalization.string("Optional process path (e.g. /usr/bin/curl)"),
+                    text: $processPathInput
+                )
+                .textFieldStyle(.roundedBorder)
+                .font(.caption.monospaced())
+                .onSubmit { performMatch() }
+                .accessibilityIdentifier("rule-test-process-field")
+
+                if traceResult != nil
+                    || !testQuery.isEmpty
+                    || !ipOverrideInput.isEmpty
+                    || !processPathInput.isEmpty
+                    || portInput != "443" {
+                    Button(AppLocalization.string("Clear")) {
+                        clearTester()
                     }
-                    Image(systemName: "arrow.right")
-                        .font(.caption)
-                        .foregroundStyle(AetherVisual.secondaryText)
-                        .accessibilityHidden(true)
-                    RuleTargetLabel(target: result.target)
-                    if result.matchedRule.id >= 0 {
-                        Button {
-                            onLocateRule(result.matchedRule.id)
-                        } label: {
-                            Label(AppLocalization.string("Locate"), systemImage: "scope")
+                    .aetherButton()
+                    .controlSize(.small)
+                    .disabled(isSimulating)
+                    .accessibilityIdentifier("rule-test-clear-button")
+                }
+            }
+
+            if let validationError {
+                AetherInlineMessage(text: validationError, kind: .failure, isCompact: true)
+                    .accessibilityIdentifier("rule-test-explanation")
+            }
+
+            if let result = traceResult {
+                VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                    AetherFlowLayout(spacing: AetherVisual.s2) {
+                        Text(
+                            result.source == .liveProvider
+                                ? AppLocalization.string("Live Engine")
+                                : AppLocalization.string("Static Fallback")
+                        )
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(
+                            result.source == .liveProvider
+                                ? AnyShapeStyle(AetherReadableTint(color: .green))
+                                : AnyShapeStyle(AetherVisual.secondaryText)
+                        )
+                        .padding(.horizontal, AetherVisual.pillHorizontalPadding)
+                        .padding(.vertical, AetherVisual.pillVerticalPadding)
+                        .background(
+                            result.source == .liveProvider
+                                ? AetherVisual.tintFill(.green)
+                                : AetherVisual.neutralFill,
+                            in: Capsule()
+                        )
+
+                        if let order = result.matchedRuleOrder {
+                            Text(AppLocalization.format("Matched Rule #%lld", Int64(order)))
+                                .font(.callout.weight(.semibold))
                         }
-                        .aetherButton()
-                        .controlSize(.small)
+
+                        RuleKindTag(kind: result.matchedRuleKind)
+
+                        if let criteria = result.matchedRuleCriteria, !criteria.isEmpty {
+                            Text(verbatim: criteria)
+                                .font(.callout.monospaced())
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+
+                        Image(systemName: "arrow.right")
+                            .font(.caption)
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .accessibilityHidden(true)
+
+                        RuleTargetLabel(target: result.targetOutbound)
+
+                        if let matchedOrder = result.matchedRuleOrder,
+                           let summaryMatch = summary?.allRules.first(where: { $0.order == matchedOrder && !$0.isCustom })
+                            ?? summary?.allRules.first(where: { $0.order == matchedOrder }) {
+                            Button {
+                                onLocateRule(summaryMatch.id)
+                            } label: {
+                                Label(AppLocalization.string("Locate"), systemImage: "scope")
+                            }
+                            .aetherButton()
+                            .controlSize(.small)
+                        }
+                    }
+
+                    if !result.outboundChain.isEmpty {
+                        HStack(spacing: AetherVisual.s1) {
+                            Text(AppLocalization.string("Outbound:"))
+                                .font(.caption)
+                                .foregroundStyle(AetherVisual.secondaryText)
+                            Text(verbatim: result.outboundChain.map(localizedPolicyOrOutbound).joined(separator: " → "))
+                                .font(.callout.weight(.medium))
+                                .textSelection(.enabled)
+                        }
+                    }
+
+                    if result.resolvedHostAlias != nil || !result.dnsAddresses.isEmpty || result.isFakeIP || result.dnsLatencyMilliseconds != nil {
+                        AetherFlowLayout(spacing: AetherVisual.s2) {
+                            if let alias = result.resolvedHostAlias {
+                                Text(AppLocalization.format("Hosts: %@", alias))
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(AetherVisual.secondaryText)
+                            }
+                            ForEach(result.dnsAddresses, id: \.self) { address in
+                                Text(verbatim: address)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(AetherVisual.secondaryText)
+                                    .padding(.horizontal, AetherVisual.s1)
+                                    .padding(.vertical, AetherVisual.sMicro)
+                                    .background(AetherVisual.neutralFill, in: Capsule())
+                                    .textSelection(.enabled)
+                            }
+                            if result.isFakeIP {
+                                Text(AppLocalization.string("Fake-IP"))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(AetherReadableTint(color: .accentColor))
+                            }
+                            if let ms = result.dnsLatencyMilliseconds {
+                                Text(AppLocalization.format("DNS %lld ms", Int64(ms)))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(AetherVisual.secondaryText)
+                            }
+                        }
                     }
                 }
+                .padding(AetherVisual.s3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    AetherVisual.cardFill,
+                    in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                        .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+                )
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("rule-test-result")
                 .transition(AetherVisual.insertion)
-            } else if hasAttemptedMatch && !testQuery.isEmpty {
-                Label(matchExplanation, systemImage: "info.circle")
-                    .font(.callout)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("rule-test-explanation")
-                    .transition(AetherVisual.insertion)
-            } else {
+            } else if !hasAttemptedMatch || testQuery.isEmpty {
                 AetherFlowLayout(spacing: AetherVisual.s1) {
                     Text(AppLocalization.string("Try:"))
                         .font(.caption)
@@ -1305,62 +1902,145 @@ private struct RouteTesterCard: View {
         .padding(AetherVisual.cardPadding)
         .aetherPanel()
         .id("route-tester-card")
-        .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: testResult?.matchedRule.id)
+        .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: traceResult)
         .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: hasAttemptedMatch)
         .onChange(of: testQuery) { _, _ in
-            testResult = nil
+            traceResult = nil
             hasAttemptedMatch = false
-            matchExplanation = ""
+            validationError = nil
         }
         .onChange(of: summary?.ruleCount ?? 0) { _, _ in
-            testResult = nil
+            traceResult = nil
             hasAttemptedMatch = false
-            matchExplanation = ""
+            validationError = nil
+        }
+        .onDisappear {
+            simulationTask?.cancel()
+            simulationTask = nil
+            isSimulating = false
         }
         .onAppear { consumeExternalRequest() }
         .onChange(of: externalRequest) { _, _ in consumeExternalRequest() }
     }
 
+    private func clearTester() {
+        simulationTask?.cancel()
+        simulationTask = nil
+        isSimulating = false
+        testQuery = ""
+        portInput = "443"
+        selectedNetwork = .tcp
+        ipOverrideInput = ""
+        processPathInput = ""
+        traceResult = nil
+        validationError = nil
+        hasAttemptedMatch = false
+    }
+
     private func consumeExternalRequest() {
         guard let request = externalRequest, request.id != lastConsumedRequestID else { return }
         lastConsumedRequestID = request.id
-        testQuery = request.query
+        let (parsedHost, parsedPort) = Self.splitHostAndPort(request.query)
+        testQuery = parsedHost
+        if let port = request.port ?? parsedPort {
+            portInput = String(port)
+        }
+        if let network = request.network {
+            selectedNetwork = network
+        }
+        if let processPath = request.processPath {
+            processPathInput = processPath
+        }
         performMatch()
     }
 
+    private func localizedPolicyOrOutbound(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "DIRECT": AppLocalization.string("Direct")
+        case "REJECT", "REJECT-DROP": AppLocalization.string("Reject")
+        default: raw
+        }
+    }
+
+    private static func isValidIPAddress(_ raw: String) -> Bool {
+        var v4 = in_addr()
+        var v6 = in6_addr()
+        return raw.withCString { cstr in
+            inet_pton(AF_INET, cstr, &v4) == 1 || inet_pton(AF_INET6, cstr, &v6) == 1
+        }
+    }
+
+    private static func splitHostAndPort(_ raw: String) -> (host: String, port: Int?) {
+        let normalized = normalizedQuery(raw)
+        guard !normalized.isEmpty else { return ("", nil) }
+        if !normalized.contains("://"),
+           normalized.filter({ $0 == ":" }).count == 1,
+           let colonIdx = normalized.lastIndex(of: ":") {
+            let portText = String(normalized[normalized.index(after: colonIdx)...])
+            if let port = Int(portText), (1...65_535).contains(port) {
+                return (String(normalized[..<colonIdx]), port)
+            }
+        }
+        return (normalized, nil)
+    }
+
     private func performMatch() {
+        let (parsedHost, embeddedPort) = Self.splitHostAndPort(testQuery)
+        let ip = ipOverrideInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !parsedHost.isEmpty || !ip.isEmpty else { return }
+
+        let trimmedPort = portInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let port: Int
+        if let embeddedPort, trimmedPort.isEmpty || trimmedPort == "443" {
+            port = embeddedPort
+            portInput = String(embeddedPort)
+        } else if trimmedPort.isEmpty {
+            port = 443
+        } else if let parsedPort = Int(trimmedPort), (1...65_535).contains(parsedPort) {
+            port = parsedPort
+        } else {
+            validationError = AppLocalization.string("Enter a valid port between 1 and 65535.")
+            traceResult = nil
+            return
+        }
+
+        if !ip.isEmpty, !Self.isValidIPAddress(ip) {
+            validationError = AppLocalization.string("Enter a valid IPv4 or IPv6 address.")
+            traceResult = nil
+            return
+        }
+
+        let effectiveHost = parsedHost.isEmpty ? ip : parsedHost
+        if !parsedHost.isEmpty,
+           DNSLookupInspector.normalizeHost(effectiveHost) == nil,
+           !Self.isValidIPAddress(effectiveHost) {
+            validationError = AppLocalization.string("Enter a valid domain, IP address, or URL.")
+            traceResult = nil
+            return
+        }
+
+        validationError = nil
         hasAttemptedMatch = true
-        testResult = nil
-        matchExplanation = ""
-        let normalized = Self.normalizedQuery(testQuery)
-        let customHosts = Dictionary(
-            tunnel.effectiveCustomHosts
-                .filter(\.isEnabled)
-                .map { ($0.domain.lowercased(), $0.ip) },
-            uniquingKeysWith: { _, last in last }
+        let processPath = processPathInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let request = RouteTraceRequest(
+            host: effectiveHost,
+            ip: ip.isEmpty ? nil : ip,
+            port: port,
+            network: selectedNetwork,
+            processPath: processPath.isEmpty ? nil : processPath
         )
-        let rules = summary?.allRules ?? customOnlyRules
-        let totalCount = summary?.ruleCount ?? customOnlyRules.count
-        let assessment = Self.evaluateMatch(
-            query: normalized,
-            rules: rules,
-            totalRuleCount: totalCount,
-            customHosts: customHosts,
-            geoSiteData: effectiveGeoSiteData()
-        )
-        switch assessment {
-        case let .matched(result): testResult = result
-        case let .indeterminate(ruleOrder?):
-            matchExplanation = AppLocalization.format(
-                "Rule #%lld needs data only available once connected, so the route is decided by the core.",
-                Int64(ruleOrder)
-            )
-        case .indeterminate:
-            matchExplanation = AppLocalization.string("Cannot determine the route: runtime data or rules outside this preview are required.")
-        case .noMatch:
-            matchExplanation = AppLocalization.string("No preview rule matched. The runtime routing mode remains authoritative.")
-        case .invalidDestination:
-            matchExplanation = AppLocalization.string("Enter a valid domain, IP address, or URL.")
+
+        simulationTask?.cancel()
+        isSimulating = true
+        let targetProfileID = tunnel.activeProfileID
+        simulationTask = Task {
+            let result = await tunnel.traceRoute(request)
+            guard !Task.isCancelled, tunnel.activeProfileID == targetProfileID else {
+                isSimulating = false
+                return
+            }
+            traceResult = result
+            isSimulating = false
         }
     }
 
@@ -1670,6 +2350,7 @@ struct CustomRuleRow: View {
     var canMoveUp: Bool = false
     var canMoveDown: Bool = false
     var isReorderingDisabledByFilter: Bool = false
+    var isDragging: Bool = false
     var onMoveUp: (() -> Void)? = nil
     var onMoveDown: (() -> Void)? = nil
     var onMoveToTop: (() -> Void)? = nil
@@ -1683,6 +2364,20 @@ struct CustomRuleRow: View {
 
     var body: some View {
         HStack(spacing: AetherVisual.s3) {
+            Image(systemName: "line.3.horizontal")
+                .font(.caption)
+                .foregroundStyle(
+                    isReorderingDisabledByFilter || isBusy
+                        ? AetherVisual.tertiaryText
+                        : AetherVisual.secondaryText
+                )
+                .help(
+                    isReorderingDisabledByFilter
+                        ? AppLocalization.string("Clear search and filters to reorder custom rules.")
+                        : AppLocalization.string("Drag to reorder priority")
+                )
+                .accessibilityHidden(true)
+
             Toggle(isOn: Binding(
                 get: { rule.isEnabled },
                 set: { _ in onToggle() }
@@ -1815,7 +2510,9 @@ struct CustomRuleRow: View {
         .padding(.horizontal, AetherVisual.sRow)
         .padding(.vertical, AetherVisual.sCompact)
         .background(
-            isHovered ? AetherVisual.hoverFill : Color.clear,
+            isDragging
+                ? AetherVisual.selectionFill
+                : (isHovered ? AetherVisual.hoverFill : Color.clear),
             in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)
         )
         .onHover { hovering in

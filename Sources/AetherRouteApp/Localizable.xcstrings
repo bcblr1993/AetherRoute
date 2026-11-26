@@ -2672,6 +2672,22 @@
         }
       }
     },
+    "Add to Custom Hosts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to Custom Hosts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加到自定义 Hosts"
+          }
+        }
+      }
+    },
     "Additional SOCKS5-only port": {
       "extractionState": "manual",
       "localizations": {
@@ -3572,6 +3588,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已存在"
+          }
+        }
+      }
+    },
+    "Also add PROCESS-NAME fallback": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also add PROCESS-NAME fallback"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时添加 PROCESS-NAME 兜底规则"
           }
         }
       }
@@ -4494,6 +4526,38 @@
         }
       }
     },
+    "Binary": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Binary"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "二进制文件"
+          }
+        }
+      }
+    },
+    "Binary Executable Rule": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Binary Executable Rule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "二进制可执行文件规则"
+          }
+        }
+      }
+    },
     "Binary MRS rule sets cannot be previewed as text": {
       "localizations": {
         "zh-Hans": {
@@ -4571,6 +4635,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "引导解析"
+          }
+        }
+      }
+    },
+    "Both IPv4 and IPv6 egress are reachable under the active connection policy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Both IPv4 and IPv6 egress are reachable under the active connection policy."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前连接策略下 IPv4 与 IPv6 出口均可达。"
           }
         }
       }
@@ -5266,6 +5346,22 @@
         }
       }
     },
+    "Check IPv6 & Leaks": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check IPv6 & Leaks"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测 IPv6 与泄露"
+          }
+        }
+      }
+    },
     "Check Now": {
       "localizations": {
         "zh-Hans": {
@@ -5374,6 +5470,22 @@
         }
       }
     },
+    "Checking IPv6…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking IPv6…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检测 IPv6…"
+          }
+        }
+      }
+    },
     "Checking for Updates": {
       "localizations": {
         "en": {
@@ -5476,6 +5588,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "国内域名、私有局域网与国内 GeoIP 直连不绕路"
+          }
+        }
+      }
+    },
+    "Choose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择"
           }
         }
       }
@@ -5684,6 +5812,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "请为分组选择地区、关键词或节点。"
+          }
+        }
+      }
+    },
+    "Choose the routing policy for this binary.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the routing policy for this binary."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择此二进制文件的路由策略。"
           }
         }
       }
@@ -7159,6 +7303,22 @@
         }
       }
     },
+    "Copy Host": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Host"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制主机"
+          }
+        }
+      }
+    },
     "Copy Link": {
       "localizations": {
         "en": {
@@ -7776,6 +7936,22 @@
         }
       }
     },
+    "Create Rule": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create Rule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建规则"
+          }
+        }
+      }
+    },
     "Create a password-encrypted copy of every profile for another Mac. The password is never stored.": {
       "localizations": {
         "zh-Hans": {
@@ -7988,6 +8164,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "自定义"
+          }
+        }
+      }
+    },
+    "Custom Host Override": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom Host Override"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义 Hosts 覆盖"
           }
         }
       }
@@ -9749,6 +9941,22 @@
         }
       }
     },
+    "Drag to reorder priority": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag to reorder priority"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动以调整优先级"
+          }
+        }
+      }
+    },
     "Drop": {
       "localizations": {
         "zh-Hans": {
@@ -9765,6 +9973,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "松开即可导入配置"
+          }
+        }
+      }
+    },
+    "Dual-Stack Routed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dual-Stack Routed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "双栈已路由"
           }
         }
       }
@@ -11684,6 +11908,22 @@
         }
       }
     },
+    "Filter custom rules by target": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter custom rules by target"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按目标筛选自定义规则"
+          }
+        }
+      }
+    },
     "Filter lines": {
       "localizations": {
         "en": {
@@ -12190,6 +12430,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已生成新的 MITM 根证书。"
+          }
+        }
+      }
+    },
+    "GeoSite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GeoSite"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GeoSite"
           }
         }
       }
@@ -13553,6 +13809,22 @@
         }
       }
     },
+    "IP/CIDR": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IP/CIDR"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IP/CIDR"
+          }
+        }
+      }
+    },
     "IPv4 CIDR must include a slash prefix, e.g. 100.64.0.0/10": {
       "localizations": {
         "en": {
@@ -13581,6 +13853,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "IPv4 CIDR 前缀长度必须在 1 到 32 之间"
+          }
+        }
+      }
+    },
+    "IPv4 Only (No Leak)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv4 Only (No Leak)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅 IPv4（无泄露）"
           }
         }
       }
@@ -13627,12 +13915,92 @@
         }
       }
     },
+    "IPv6 Connectivity & Leak Check": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6 Connectivity & Leak Check"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6 连通性与泄露检测"
+          }
+        }
+      }
+    },
     "IPv6 answers": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "IPv6 响应"
+          }
+        }
+      }
+    },
+    "IPv6 answers is On, but the active profile does not enable top-level IPv6 routing (ipv6 is off). The profile setting gates IPv6 answers in TUN mode.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6 answers is On, but the active profile does not enable top-level IPv6 routing (ipv6 is off). The profile setting gates IPv6 answers in TUN mode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“IPv6 解析结果”已设为开启，但当前配置未开启顶层 IPv6 路由（ipv6 为关闭状态）。TUN 模式下的 IPv6 解析受配置项限制。"
+          }
+        }
+      }
+    },
+    "IPv6 answers is On, but the active profile's DNS configuration does not allow IPv6 (dns.ipv6 is off). The profile setting gates AAAA responses and IPv6 tunnel routing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6 answers is On, but the active profile's DNS configuration does not allow IPv6 (dns.ipv6 is off). The profile setting gates AAAA responses and IPv6 tunnel routing."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“IPv6 解析结果”已设为开启，但当前配置的 DNS 设置未允许 IPv6（dns.ipv6 为关闭状态）。该配置项会限制 AAAA 响应和 IPv6 隧道路由。"
+          }
+        }
+      }
+    },
+    "IPv6 check completed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6 check completed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6 检测完成。"
+          }
+        }
+      }
+    },
+    "IPv6 egress responded outside the expected proxy/tunnel policy. Direct IPv6 traffic may bypass the proxy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6 egress responded outside the expected proxy/tunnel policy. Direct IPv6 traffic may bypass the proxy."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6 出口响应超出预期的代理/隧道策略，直连 IPv6 流量可能绕过代理。"
           }
         }
       }
@@ -14303,6 +14671,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在安装更新并重新启动 AetherRoute…"
+          }
+        }
+      }
+    },
+    "Interface Global IPv6": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interface Global IPv6"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网卡公网 IPv6"
           }
         }
       }
@@ -16887,6 +17271,38 @@
         }
       }
     },
+    "No IPv6 egress detected. Outbound traffic uses IPv4 cleanly.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No IPv6 egress detected. Outbound traffic uses IPv4 cleanly."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到 IPv6 出口，出站流量正常使用 IPv4。"
+          }
+        }
+      }
+    },
+    "No IPv6 egress leak detected. A local global IPv6 address exists on this Mac, and IPv6 probe traffic was blocked/unrouted as expected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No IPv6 egress leak detected. A local global IPv6 address exists on this Mac, and IPv6 probe traffic was blocked/unrouted as expected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到 IPv6 出口泄露。本机虽存在公网 IPv6 地址，但 IPv6 探测流量已按预期被阻断或未走直连。"
+          }
+        }
+      }
+    },
     "No Matching Captures": {
       "localizations": {
         "en": {
@@ -17868,6 +18284,22 @@
         }
       }
     },
+    "None detected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None detected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到"
+          }
+        }
+      }
+    },
     "Normal": {
       "localizations": {
         "zh-Hans": {
@@ -18370,6 +18802,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "按需检测"
+          }
+        }
+      }
+    },
+    "On-demand probe checking IPv4 and IPv6 egress visibility through the active proxy or system path to detect unexpected IPv6 bypass leaks.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On-demand probe checking IPv4 and IPv6 egress visibility through the active proxy or system path to detect unexpected IPv6 bypass leaks."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按需探测经由当前代理或系统路径的 IPv4 与 IPv6 出口可见性，检测是否存在意外的 IPv6 绕过泄露。"
           }
         }
       }
@@ -19770,6 +20218,22 @@
         }
       }
     },
+    "Policy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Policy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "策略"
+          }
+        }
+      }
+    },
     "Port": {
       "localizations": {
         "zh-Hans": {
@@ -19908,6 +20372,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "位置"
+          }
+        }
+      }
+    },
+    "Potential IPv6 Leak": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potential IPv6 Leak"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存在 IPv6 泄露风险"
           }
         }
       }
@@ -20399,6 +20879,22 @@
         }
       }
     },
+    "Process": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Process"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进程"
+          }
+        }
+      }
+    },
     "Process rules match the originating local binary or process name at connection time.": {
       "extractionState": "manual",
       "localizations": {
@@ -20820,6 +21316,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Proxy Group"
+          }
+        }
+      }
+    },
+    "Proxy IPv4": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy IPv4"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代理 IPv4"
+          }
+        }
+      }
+    },
+    "Proxy IPv6": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy IPv6"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代理 IPv6"
           }
         }
       }
@@ -22788,6 +23316,22 @@
         }
       }
     },
+    "Resolve in DNS Lookup": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resolve in DNS Lookup"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 DNS 查询中解析"
+          }
+        }
+      }
+    },
     "Resolve this domain above": {
       "localizations": {
         "zh-Hans": {
@@ -23644,6 +24188,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "规则策略"
+          }
+        }
+      }
+    },
+    "Rule Set": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rule Set"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "规则集"
           }
         }
       }
@@ -24649,6 +25209,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "搜索连接"
+          }
+        }
+      }
+    },
+    "Search custom rules": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search custom rules"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索自定义规则"
           }
         }
       }
@@ -27387,6 +27963,70 @@
         }
       }
     },
+    "System DNS (Disconnected)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System DNS (Disconnected)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统 DNS（未连接）"
+          }
+        }
+      }
+    },
+    "System DNS (Transparent Proxy)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System DNS (Transparent Proxy)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统 DNS（透明代理）"
+          }
+        }
+      }
+    },
+    "System IPv4": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System IPv4"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统 IPv4"
+          }
+        }
+      }
+    },
+    "System IPv6": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System IPv6"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统 IPv6"
+          }
+        }
+      }
+    },
     "System Proxy will activate automatically when connected.": {
       "extractionState": "manual",
       "localizations": {
@@ -27876,6 +28516,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "测试指定目标的规则命中、DNS / Fake-IP 状态与策略组出站链路；已连接时直接查询运行中核心，未连接时使用静态规则解析。"
+          }
+        }
+      }
+    },
+    "Test in Route Simulator": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test in Route Simulator"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在路由模拟器中测试"
           }
         }
       }
@@ -30691,6 +31347,22 @@
         }
       }
     },
+    "Transparent Proxy uses macOS system DNS (getaddrinfo); Fake-IP mapping applies only in TUN mode.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transparent Proxy uses macOS system DNS (getaddrinfo); Fake-IP mapping applies only in TUN mode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透明代理模式使用 macOS 系统 DNS（getaddrinfo）；Fake-IP 映射仅在 TUN 模式下生效。"
+          }
+        }
+      }
+    },
     "Transparent Proxy · domain": {
       "localizations": {
         "zh-Hans": {
@@ -30939,6 +31611,54 @@
         }
       }
     },
+    "Tunnel / System IPv4": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnel / System IPv4"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隧道 / 系统 IPv4"
+          }
+        }
+      }
+    },
+    "Tunnel / System IPv6": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnel / System IPv6"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隧道 / 系统 IPv6"
+          }
+        }
+      }
+    },
+    "Tunnel DNS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnel DNS"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隧道 DNS"
+          }
+        }
+      }
+    },
     "Tunnel Disconnected": {
       "localizations": {
         "zh-Hans": {
@@ -30977,6 +31697,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "隧道未启用"
+          }
+        }
+      }
+    },
+    "Tunnel is disconnected; addresses below come from macOS system DNS (getaddrinfo), not Fake-IP.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnel is disconnected; addresses below come from macOS system DNS (getaddrinfo), not Fake-IP."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隧道未连接；下方地址来自 macOS 系统 DNS（getaddrinfo），并非 Fake-IP。"
+          }
+        }
+      }
+    },
+    "Tunnel is disconnected; results reflect your direct network ISP IPv4/IPv6 visibility.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnel is disconnected; results reflect your direct network ISP IPv4/IPv6 visibility."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隧道未连接；结果反映您当前直连网络运营商的 IPv4/IPv6 可见性。"
           }
         }
       }
@@ -31275,6 +32027,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "取消固定悬浮窗"
+          }
+        }
+      }
+    },
+    "Unreachable / Blocked": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unreachable / Blocked"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不可达 / 已阻断"
           }
         }
       }
