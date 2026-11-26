@@ -542,8 +542,8 @@ struct MacUISmoothnessAndPolishTests {
         if !contentView.contains(".disabled(isCommandPalettePresented)") {
             v.append("[SHELL-04] ContentView background NavigationSplitView missing .disabled(isCommandPalettePresented)")
         }
-        if !palette.contains("isSelectable") || !palette.contains("proxySelectionRequests") || !palette.contains(".onKeyPress(.return)") {
-            v.append("[SHELL-04] CommandPaletteView must block !isSelectable/non-select/in-flight rows and support container .onKeyPress(.return)")
+        if !palette.contains("isSelectable") || !palette.contains("proxySelectionRequests") || !palette.contains(".onSubmit(runSelected)") || palette.contains(".onKeyPress(.return)") {
+            v.append("[SHELL-04] CommandPaletteView must block !isSelectable/non-select/in-flight rows and use TextField .onSubmit(runSelected) without .onKeyPress(.return)")
         }
 
         // SHELL-05 / SYS-04 / MENU-10: routingModeMessage & proxySelectionMessages & MenuBar engine/routing feedback must have UI readers
