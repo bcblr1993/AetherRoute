@@ -6,6 +6,8 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-11-29
+
 ### Added
 - **独立浮动悬浮控制面板与 `Cmd+K` 全局命令面板（`DetachedMenuPanelController.swift` / `AetherRouteApp.swift` / `CommandPaletteView.swift` / `ContentView.swift`）**：
   - 菜单栏弹窗顶部新增图钉按钮，可将菜单栏控制中心一键固定/取消固定为常驻置顶的非激活浮动窗（`NSPanel` 记忆窗口位置），无须切换当前应用焦点即可实时查看速率、切换路由模式、网络引擎与节点。
@@ -43,16 +45,26 @@ All notable changes to AetherRoute are recorded here. The format follows
   - 完成本地化词条审计（补齐 `"Command"` → `"命令符"`，修正 `"Showing %lld of %lld lines"` 等长句与窄窗/菜单栏术语一致性）；清理 `ThirdPartyLicensesView` 弹窗内冗余 `.navigationTitle` 与重复 `.bar` 背景、统一 `AboutAetherRouteView` 许可底部操作区尺寸、移除 `AppUpdateWindow` `.upToDate`/`.error` 阶段与 `.onExitCommand` 重复的 `0×0` 隐藏按钮，并完善 `AppUninstallView` 失败态 Esc 恢复退出与窗口前置激活。
 
 ### Verification & Qualification
-- **本机快速门禁与核心回归**：
-  - `PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_network_switch_gate.py`、`Tests/EngineReconnect/run.sh`、`Tests/RuntimeEnvironment/run.sh`、`Tests/MenuBarIcon/run.sh`（41 款双态图标与红点像素校验）、`Tests/AllowLAN/run.sh`（模型与 20 项本地 Socket 代理测试）、`Tests/CLI/run.sh`（`aetherroute` CLI 端到端 mock 服务器集成测试）全部 PASS。
-  - `./scripts/test_fast_lane.sh` **14/14 PASS**（`70s`，`outputs/fast-lane-20261126T103153Z`，含 `engine-unit`、`differential-e2e`、`engine-capabilities`、`recovery-subscription-compat`、`large-upload-gate`）。
-  - `./scripts/verify_localizations.sh`（`2,441` 直接字面量 / `2,674` 目录键 `en + zh-Hans`）、`./scripts/verify_ui_design_tokens.sh`、`./scripts/test_ui_design_token_guards.sh`、`./scripts/test_motion_guards.sh`、`./scripts/test_telemetry_observation_scope.sh` 与 `./scripts/test_source_manifest.sh`（`306` 文件）全部 PASS。
-- **隔离 ARM64 虚拟机全量 `scripts/test.sh`（`vm:macos27` `--no-graphics`）**：
-  - `AETHERROUTE_ALLOW_REMOTE_GATE=YES AETHERROUTE_INTEROP_TEST_BINARY=... ./scripts/test_remote_arm64.sh "chenxu@<VM_IP>" fast` PASS（`outputs/test-evidence/remote-arm64-20261126T105403Z-fast`，源码清单 `20d8bd1d0be3da9e431f9c3397d9c52e8b94511bd7951824ef07b66afcbc8e0f` 与前后网络控制面 SHA-256 零变动），完整覆盖 `test_product_build.sh`（`AetherRouteTests` + `151` Swift Testing + `AetherRouteTransparentProxySupportTests` + `AetherRouteFlowCoreBridgeTests` `29/29`）、`Tests/AetherRouteTests/run.sh`（`MacUISmoothnessAndPolishTests` + `MacFuncLifecycleAndV3FixTests` `53/53`）、`SparkleAutoUpdateDebounce`（`17` 场景 & `13×2` 布局阶段）、`MenuBarTraffic`、`AllowLAN`、`CLI`、`verify_protocol_matrix.sh`、DMG 升级回滚、UDP 完整性及 TCP 吞吐门禁。
-- **UI 卡顿与内存预算门禁（`vm:macos27`，`300s / 300s`，`outputs/perf-gate-v33-20261126T111840Z`，`status=passed`）**：
-  - 预算：`p95 <= 180 ms`、`max <= 300 ms`、`median <= 90 MB`、`max <= 110 MB`、`growth <= 8 MB`；
-  - `showcase`（`n=420`）：切页 `p50=104.1 ms / p95=159.6 ms / max=194.8 ms`，内存 `median=82 MB / max=96 MB / growth=+4 MB`；
-  - `large`（`n=420`）：切页 `p50=103.2 ms / p95=159.3 ms / max=213.4 ms`，内存 `median=80 MB / max=94 MB / growth=+3 MB`。
+- **TDD（Red -> Green）与本机/隔离全量单元回归（Build `2026112901`）**：
+  - 所有波次修复与新特性均补齐 TDD 回归测试（`Wave1KitFixesTests`、`Wave1AutomationTests`、`Wave3MITMTests`、`Tests/CLI/run.sh`、`Tests/MenuBarIcon` 41 图标像素差异断言、`Tests/MenuBarTraffic` `1024.0` 进位裁剪断言、`MacFuncLifecycleAndV3FixTests` `53/53` 与 `MacUISmoothnessAndPolishTests`）。
+  - `./scripts/test_fast_lane.sh` **14/14 PASS**（`72s`，`outputs/fast-lane-20261129T131809Z`，含 `engine-unit`、`differential-e2e`、`engine-capabilities`、`recovery-subscription-compat`、`large-upload-gate`）。
+  - `./scripts/verify_localizations.sh`（`2,441` 直接字面量 / `2,674` 目录键 `en + zh-Hans`）、`./scripts/verify_ui_design_tokens.sh`、`./scripts/test_ui_design_token_guards.sh`、`./scripts/test_motion_guards.sh`、`./scripts/test_telemetry_observation_scope.sh`、`./scripts/verify_protocol_matrix.sh`（`protocols=16 interop_cases=34 independent_tests=10 uncovered_claims=0`）与 `./scripts/verify_licenses.sh source`（`458 components`）全部 PASS。
+  - 全量 `./scripts/test.sh` 于隔离 ARM64 VM（`vm:macos27`，`outputs/test-evidence/remote-arm64-20261129T135647Z-fast`）全绿零警告：`785` XCTest、`151` Swift Testing（`23` suites）、`114` `TransparentProxySupportTests`、`29` `FlowCoreBridgeTests`、500 轮双引擎泄漏检查（`max_rss_bytes=12795904`，`fd_growth=0`）、吞吐压测（`flow_engine_mibps=3641.743` / `packet_engine_mibps=3863.801`）、`SparkleAutoUpdateDebounce`（`17` 场景 & `13×2` 布局阶段）、`MenuBarIcon`、`MenuBarTraffic`、`AllowLAN` 与 `CLI` 门禁全通。
+- **双指纹 12 协议互通、Chrome 真实站点与 43 节点实网对照（`Core/Engine` `a42eefa6ccce39831df617b440ec8e2a21340e7b`）**：
+  - 默认指纹（`outputs/interop-default-3.3.0-2026112901`）与 Chrome 指纹（`outputs/interop-chrome-3.3.0-2026112901`）12 协议互通均 **11/11 suites PASS**（各 `68` 项互通 + `34` 项证书拒签，测试二进制 SHA-256 `a416dbbdc28b2be0b09a1fd791db723650e51b81c39524cc7b35ad02b8ce51fd`）。
+  - Chrome `real_site_tests` **2/2 PASS**（`3.10s`，Cloudflare ECH + 9 站 ALPS 全通）；`vm:macos27` 43 节点实网对照 Mihomo（`outputs/protocol-lab-diff-3.3.0-2026112901`）`both_ok=41, mihomo_fail=1, both_fail=1, ours_missing=0, ours_fail=0, mihomo_missing=0`。
+- **完整隔离并行验收（`vm:macos27`，总耗时 `53m 45s`，`outputs/acceptance-3.3.0-2026112901`，Build `2026112901`）**：
+  - 6 维 Tart VM 矩阵：**`160 PASS / 0 FAIL / 50 SKIP`**（透明代理 5 大专项门禁各 `3 passed`）。
+  - UI 卡顿与内存预算门禁（`300s / 300s`，`status=passed`，预算 `p95<=180 ms`、`max<=300 ms`、`median<=90 MB`、`max<=110 MB`、`growth<=8 MB`）：
+    - `showcase`（`n=420`）：切页 `p50=109.9 ms / p95=160.9 ms / max=179.4 ms`，内存 `median=82 MB / max=95 MB / growth=+3 MB`；
+    - `large`（`n=420`）：切页 `p50=109.0 ms / p95=160.6 ms / max=165.8 ms`（峰值对比 `3.2.2` 的 `160.2–197.5 ms` 稳定保持在 `165.8 ms`），内存 `median=80 MB / max=95 MB / growth=+3 MB`。
+  - 公证稳定候选与双引擎运行时证据（候选 DMG `ec7c7afe75bdc500cd2f5d11651e3445cf4a6f7e1ac8308dc2d0d340fc5f57ae`，App Notary ID `1568a9cc-60c1-4a7f-8716-e183ef747f3f`，候选 DMG Notary ID `38b3988c-53b6-463f-b911-0c6e27697528`）：
+    - TUN：`50s` 空闲复用 PASS、`2 MiB` 上传 `1.434559s`、3 轮 6 次网卡切换恢复 `0/2/2/1/1/1 s`；
+    - 透明代理：`50s` 空闲复用 PASS、`2 MiB` 上传 `1.337368s`、3 轮 6 次网卡切换恢复 `1/3/3/2/3/3 s`。
+
+### Distribution
+- `AetherRoute-3.3.0-build-2026112901-arm64.dmg`: `36,123,594` bytes, SHA-256 `25db8d88d03b4de8bd18809572013b4326acc738d99cf09a568061373d72dbcf`
+- Sparkle Ed25519 Signature: `1dy7OAjQgvGfGBNNnPm5jv6zTrNocqvxzs+2JYhCGbUawa8rwsOiscLgcgsMASycZHOKepqR6Q17g/RKzLgkBg==`
 
 ## [3.2.2] - 2026-11-25
 
