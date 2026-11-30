@@ -2980,4 +2980,58 @@ extension ProfileConfigurationSummary {
         }
         return selectable.first?.name ?? candidates.first?.name
     }
+
+    /// The primary user-facing node-selection group: unwraps wrapper `select`
+    /// groups (such as ACL4SSR `🐟 漏网之鱼` -> `🚀 节点选择`) up to 3 hops until
+    /// reaching a `select` group that contains at least one direct leaf proxy
+    /// (not another group name and not a built-in target/notice). Falls back to
+    /// `primaryOutboundGroup(excluding:)` when no deeper `select` child exists.
+    public func primaryNodeSelectionGroup(
+        persistedSelections: [String: String] = [:],
+        excluding excluded: Set<String> = []
+    ) -> String? {
+        guard var current = primaryOutboundGroup(excluding: excluded) else {
+            return nil
+        }
+        let groupByName = Dictionary(
+            proxyGroups.map { ($0.name, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let allGroupNames = Set(proxyGroups.map(\.name))
+
+        func hasDirectLeafProxy(_ group: ProxyGroupConfigurationSummary) -> Bool {
+            group.members.contains { member in
+                InitialProxySelectionPolicy.isRouteCandidate(member)
+                    && !allGroupNames.contains(member)
+            }
+        }
+
+        var visited: Set<String> = []
+        for _ in 0..<3 {
+            guard visited.insert(current).inserted,
+                  let currentGroup = groupByName[current] else {
+                break
+            }
+            if hasDirectLeafProxy(currentGroup) {
+                return current
+            }
+            let isSelectableChild: (String) -> Bool = { member in
+                guard !excluded.contains(member),
+                      !visited.contains(member),
+                      let child = groupByName[member] else {
+                    return false
+                }
+                return child.strategy.caseInsensitiveCompare("select") == .orderedSame
+            }
+            if let persisted = persistedSelections[current],
+               isSelectableChild(persisted) {
+                current = persisted
+            } else if let firstChild = currentGroup.members.first(where: isSelectableChild) {
+                current = firstChild
+            } else {
+                break
+            }
+        }
+        return current
+    }
 }

@@ -52,8 +52,15 @@ struct ProxiesView: View {
     @State private var cachedInventory: ProxyInventoryIndex = .empty
     @State private var cachedShareKey: ProxyShareCacheKey? = nil
     @State private var cachedSharePayloads: [String: ProxySharePayload] = [:]
-    @AppStorage("aetherroute.proxies.gridLayout") private var usesGridLayout = false
+    @AppStorage("aetherroute.proxies.layoutStyle") private var layoutStyle = "grid"
     @AppStorage("aetherroute.proxies.showsSubscriptionNotices") private var showsSubscriptionNotices = false
+
+    private var usesGridLayoutBinding: Binding<Bool> {
+        Binding(
+            get: { layoutStyle != "list" },
+            set: { layoutStyle = $0 ? "grid" : "list" }
+        )
+    }
 
     var body: some View {
         Group {
@@ -63,7 +70,14 @@ struct ProxiesView: View {
             } else if tunnel.activeProfile != nil {
                 ScrollView {
                     VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
-                        AetherPageHeader(.proxies)
+                        AetherPageHeader(.proxies) {
+                            if !tunnel.profiles.isEmpty {
+                                ProfileSwitcherMenu(
+                                    style: .toolbarPill,
+                                    accessibilityIdentifier: "proxies-profile-switcher"
+                                )
+                            }
+                        }
                         VStack(spacing: AetherVisual.s3) {
                             ProgressView()
                                 .controlSize(.regular)
@@ -81,7 +95,14 @@ struct ProxiesView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
-                        AetherPageHeader(.proxies)
+                        AetherPageHeader(.proxies) {
+                            if !tunnel.profiles.isEmpty {
+                                ProfileSwitcherMenu(
+                                    style: .toolbarPill,
+                                    accessibilityIdentifier: "proxies-profile-switcher"
+                                )
+                            }
+                        }
                         ContentUnavailableView {
                             Label(
                                 AppLocalization.string("No proxies yet"),
@@ -180,10 +201,8 @@ struct ProxiesView: View {
 
     private func content(summary: ProfileConfigurationSummary) -> some View {
         let measuredWidth = pageWidth ?? 700
-        let isWideGroupLayout = measuredWidth >= Self.wideGroupLayoutWidth
         return groupsAndCard(
             summary: summary,
-            isWideGroupLayout: isWideGroupLayout,
             pageWidth: measuredWidth
         )
         .onGeometryChange(for: CGFloat.self) { proxy in
@@ -191,9 +210,7 @@ struct ProxiesView: View {
         } action: { newWidth in
             guard newWidth > 0 else { return }
             if let existing = pageWidth {
-                let wasWide = existing >= Self.wideGroupLayoutWidth
-                let isWide = newWidth >= Self.wideGroupLayoutWidth
-                if isWide != wasWide {
+                if Self.gridColumnCount(for: existing) != Self.gridColumnCount(for: newWidth) {
                     withAnimation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion)) {
                         pageWidth = newWidth
                     }
@@ -249,13 +266,20 @@ struct ProxiesView: View {
 
     private func groupsAndCard(
         summary: ProfileConfigurationSummary,
-        isWideGroupLayout: Bool,
         pageWidth: CGFloat
     ) -> some View {
         let groups = displayedGroups(summary: summary)
-        let usesWideSplit = groups.count > 1 && isWideGroupLayout
+        let columns = Self.gridColumnCount(for: pageWidth)
         return VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
-            AetherPageHeader(.proxies) { overrideActions(in: summary) }
+            AetherPageHeader(.proxies) {
+                if !tunnel.profiles.isEmpty {
+                    ProfileSwitcherMenu(
+                        style: .toolbarPill,
+                        accessibilityIdentifier: "proxies-profile-switcher"
+                    )
+                }
+                overrideActions(in: summary)
+            }
             ProfileCompatibilityNotice(report: summary.compatibility)
             if let notice = summary.subscriptionNotice {
                 ProxySubscriptionNoticeBar(notice: notice)
@@ -263,35 +287,21 @@ struct ProxiesView: View {
             routingModeBanner
 
             if !groups.isEmpty {
-                ProxyGroupsAdaptiveLayout(
-                    isSideBySide: usesWideSplit,
-                    sidebarWidth: Self.groupColumnWidth(for: pageWidth),
-                    spacing: usesWideSplit ? AetherVisual.s4 : AetherVisual.sectionSpacing
-                ) {
-                    if usesWideSplit {
-                        proxyGroupColumn(groups: groups, summary: summary)
+                VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                    if groups.count > 1 {
+                        proxyGroupStrip(groups: groups, summary: summary)
                     } else {
-                        // One group needs no switcher; the card names it.
                         HStack(spacing: AetherVisual.s2) {
-                            if groups.count > 1 {
-                                proxyGroupTabBar(groups: groups, summary: summary)
-                            }
                             Spacer(minLength: 0)
                             newGroupButton(in: summary)
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: AetherVisual.s2) {
-                        if usesWideSplit {
-                            AetherSectionHeader(
-                                title: AppLocalization.string("Nodes"),
-                                count: activeGroupMemberCount(from: groups, summary: summary)
-                            )
-                            .frame(minHeight: AetherVisual.s5)
-                        }
-                        activeGroupView(summary: summary, groups: groups)
-                            .frame(maxHeight: .infinity, alignment: .top)
-                    }
+                    activeGroupView(
+                        summary: summary,
+                        groups: groups,
+                        gridColumnCount: columns
+                    )
                     .frame(maxHeight: .infinity, alignment: .top)
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -450,29 +460,17 @@ struct ProxiesView: View {
             && !tunnel.isRefreshingSubscription
     }
 
-    nonisolated private static let wideGroupLayoutWidth: CGFloat = 560
-    private static func groupColumnWidth(for pageWidth: CGFloat) -> CGFloat {
-        min(236, max(204, floor(pageWidth * 0.32)))
-    }
-
-    private func activeGroupMemberCount(
-        from groups: [ProxyGroupConfigurationSummary],
-        summary: ProfileConfigurationSummary
-    ) -> Int? {
-        guard let group = currentGroup(from: groups, summary: summary) else { return nil }
-        let all = ProxyPageNodeOrder.uniqueMembersPreservingOrder(
-            tunnel.proxySelections[group.name]?.members ?? group.members
-        )
-        let filtered = showsSubscriptionNotices
-            ? all
-            : all.filter { !InitialProxySelectionPolicy.isSubscriptionMetadata($0) }
-        return filtered.count
+    private static func gridColumnCount(for pageWidth: CGFloat) -> Int {
+        if pageWidth >= 980 { return 4 }
+        if pageWidth >= 680 { return 3 }
+        return 2
     }
 
     @ViewBuilder
     private func activeGroupView(
         summary: ProfileConfigurationSummary,
-        groups: [ProxyGroupConfigurationSummary]
+        groups: [ProxyGroupConfigurationSummary],
+        gridColumnCount: Int
     ) -> some View {
         if let activeGroup = currentGroup(from: groups, summary: summary) {
             let inventory = (cachedSummary == summary)
@@ -522,11 +520,12 @@ struct ProxiesView: View {
                 inputs: inputs,
                 canEditOverrides: canEditOverrides,
                 sharePayloads: cachedSharePayloads,
+                gridColumnCount: gridColumnCount,
                 sort: $sort,
                 searchText: $searchText,
                 hidesTimedOutNodes: $hidesTimedOutNodes,
                 filtersAIAvailableOnly: $filtersAIAvailableOnly,
-                usesGridLayout: $usesGridLayout,
+                usesGridLayout: usesGridLayoutBinding,
                 isBatchSelectionMode: $isBatchSelectionMode,
                 selectedNodeNames: $selectedNodeNames,
                 showsSubscriptionNotices: showsSubscriptionNotices,
@@ -544,49 +543,110 @@ struct ProxiesView: View {
                         members: members,
                         defaultParent: catchAllGroup(in: summary)
                     )
+                },
+                onDrillIntoGroup: { member in
+                    withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+                        selectedGroupName = member
+                    }
                 }
             )
         }
     }
 
-    /// The groups as a vertical list beside the members of the chosen one;
-    /// the list scrolls on its own.
-    private func proxyGroupColumn(
+    private func proxyGroupStrip(
         groups: [ProxyGroupConfigurationSummary],
         summary: ProfileConfigurationSummary
     ) -> some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s2) {
-            AetherSectionHeader(title: AppLocalization.string("Proxy groups"), count: groups.count) {
-                newGroupButton(in: summary)
-            }
-            .frame(minHeight: AetherVisual.s5)
-            ScrollView {
-                LazyVStack(spacing: AetherVisual.sMicro) {
-                    ForEach(groups) { group in
-                        groupButton(group, in: groups, summary: summary, fillsWidth: true)
+        let activeGroupName = currentGroup(from: groups, summary: summary)?.name
+        return HStack(alignment: .center, spacing: AetherVisual.s2) {
+            ScrollViewReader { scroller in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: AetherVisual.s2) {
+                        ForEach(groups) { group in
+                            groupButton(group, in: groups, summary: summary, fillsWidth: false)
+                                .id(group.name)
+                        }
                     }
+                    .padding(AetherVisual.sMicro)
                 }
-                .padding(AetherVisual.listCardInset)
+                .fixedSize(horizontal: false, vertical: true)
+                .onAppear {
+                    scrollGroupStrip(scroller, to: activeGroupName, animated: false)
+                }
+                .onChange(of: activeGroupName) { _, target in
+                    scrollGroupStrip(scroller, to: target, animated: true)
+                }
+                .onChange(of: tunnel.activeProfileID) { _, _ in
+                    scrollGroupStrip(scroller, to: currentGroup(from: groups, summary: summary)?.name, animated: false)
+                }
+                .onChange(of: tunnel.effectiveRoutingMode) { _, _ in
+                    scrollGroupStrip(scroller, to: currentGroup(from: groups, summary: summary)?.name, animated: true)
+                }
             }
-            .frame(maxHeight: .infinity, alignment: .top)
-            .aetherPanel()
-            .accessibilityIdentifier("proxy-group-column")
+
+            if groups.count > 4 {
+                allGroupsOverflowMenu(groups: groups, activeGroupName: activeGroupName)
+            }
+
+            newGroupButton(in: summary)
         }
     }
 
-    /// Narrow windows: the same buttons in a row that scrolls sideways.
-    private func proxyGroupTabBar(
+    private func scrollGroupStrip(
+        _ scroller: ScrollViewProxy,
+        to groupName: String?,
+        animated: Bool
+    ) {
+        guard let groupName else { return }
+        if animated {
+            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+                scroller.scrollTo(groupName, anchor: .center)
+            }
+        } else {
+            scroller.scrollTo(groupName, anchor: .center)
+        }
+    }
+
+    private func allGroupsOverflowMenu(
         groups: [ProxyGroupConfigurationSummary],
-        summary: ProfileConfigurationSummary
+        activeGroupName: String?
     ) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: AetherVisual.s1) {
-                ForEach(groups) { group in
-                    groupButton(group, in: groups, summary: summary, fillsWidth: false)
+        Menu {
+            ForEach(groups) { group in
+                let isSelected = activeGroupName == group.name
+                let displayName = proxyGroupDisplayName(group.name)
+                let member = currentMemberDescription(for: group)
+                let title = member.map { "\(displayName) · \($0)" } ?? displayName
+                Button {
+                    withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+                        selectedGroupName = group.name
+                    }
+                } label: {
+                    if isSelected {
+                        Label {
+                            Text(verbatim: title)
+                        } icon: {
+                            Image(systemName: "checkmark")
+                        }
+                    } else {
+                        Text(verbatim: title)
+                    }
                 }
             }
-            .padding(AetherVisual.sMicro)
+        } label: {
+            Label(
+                AppLocalization.format("All groups (%lld)", Int64(groups.count)),
+                systemImage: "square.stack.3d.up"
+            )
+            .font(.caption.weight(.medium))
         }
+        .menuIndicator(.hidden)
+        .aetherButton()
+        .controlSize(.small)
+        .fixedSize()
+        .help(AppLocalization.string("All proxy groups"))
+        .accessibilityLabel(AppLocalization.string("All proxy groups"))
+        .accessibilityIdentifier("proxy-groups-all-menu")
     }
 
     private func groupButton(
@@ -681,6 +741,10 @@ struct ProxiesView: View {
            let found = groups.first(where: { $0.name == global.name }) {
             return found
         }
+        if let primary = tunnel.resolvedPrimaryNodeSelectionGroup(),
+           let found = groups.first(where: { $0.name == primary.name }) {
+            return found
+        }
         if let summary, let primary = primaryProxyGroup(in: summary, tunnel: tunnel),
            let found = groups.first(where: { $0.name == primary.name }) {
             return found
@@ -689,65 +753,9 @@ struct ProxiesView: View {
     }
 }
 
-/// Preserves subview structural identity across narrow/wide breakpoints so
-/// `ActiveProxyGroupView` keeps scroll position and in-flight state on resize.
-private struct ProxyGroupsAdaptiveLayout: Layout {
-    let isSideBySide: Bool
-    let sidebarWidth: CGFloat
-    let spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 700
-        let height = proposal.height ?? 500
-        guard subviews.count >= 2 else {
-            return subviews.first?.sizeThatFits(proposal) ?? .zero
-        }
-        if isSideBySide {
-            return CGSize(width: width, height: height)
-        }
-        let barSize = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
-        let contentHeight = max(0, height - barSize.height - spacing)
-        let cardSize = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: contentHeight))
-        let totalHeight = proposal.height ?? (barSize.height + spacing + cardSize.height)
-        return CGSize(width: width, height: totalHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count >= 2 else { return }
-        if isSideBySide {
-            let leadingWidth = min(sidebarWidth, max(0, bounds.width - spacing))
-            let trailingWidth = max(0, bounds.width - leadingWidth - spacing)
-            subviews[0].place(
-                at: CGPoint(x: bounds.minX, y: bounds.minY),
-                anchor: .topLeading,
-                proposal: ProposedViewSize(width: leadingWidth, height: bounds.height)
-            )
-            subviews[1].place(
-                at: CGPoint(x: bounds.minX + leadingWidth + spacing, y: bounds.minY),
-                anchor: .topLeading,
-                proposal: ProposedViewSize(width: trailingWidth, height: bounds.height)
-            )
-        } else {
-            let barSize = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-            subviews[0].place(
-                at: CGPoint(x: bounds.minX, y: bounds.minY),
-                anchor: .topLeading,
-                proposal: ProposedViewSize(width: bounds.width, height: barSize.height)
-            )
-            let contentY = bounds.minY + barSize.height + spacing
-            let contentHeight = max(0, bounds.maxY - contentY)
-            subviews[1].place(
-                at: CGPoint(x: bounds.minX, y: contentY),
-                anchor: .topLeading,
-                proposal: ProposedViewSize(width: bounds.width, height: contentHeight)
-            )
-        }
-    }
-}
-
-/// The group a person most likely means by "the proxy": the target of the
-/// profile's catch-all rule, skipping groups this app added. Shared by the
-/// proxies page and the command palette.
+/// The group a person most likely means by "the proxy": the unwrapped node
+/// selection target of the profile's catch-all rule, skipping groups this app
+/// added. Shared by the proxies page and the command palette.
 @MainActor
 func primaryProxyGroup(
     in summary: ProfileConfigurationSummary,
@@ -756,6 +764,11 @@ func primaryProxyGroup(
     let groups = summary.proxyGroups
     let excluded = Set(tunnel.activeProfileOverrides.groups.map(\.name))
         .union(tunnel.standaloneChainedProxyGroupName.map { [$0] } ?? [])
+    let selections = tunnel.proxySelections.compactMapValues(\.selectedMember)
+    if let name = summary.primaryNodeSelectionGroup(persistedSelections: selections, excluding: excluded),
+       let found = groups.first(where: { $0.name == name }) {
+        return found
+    }
     if let name = summary.primaryOutboundGroup(excluding: excluded),
        let found = groups.first(where: { $0.name == name }) {
         return found
@@ -890,6 +903,7 @@ private struct ProxyGroupTabButton: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                .frame(maxWidth: fillsWidth ? nil : 180, alignment: .leading)
                 if fillsWidth {
                     Spacer(minLength: AetherVisual.s1)
                 }
@@ -908,11 +922,18 @@ private struct ProxyGroupTabButton: View {
             .padding(.vertical, AetherVisual.s2)
             .contentShape(RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous))
             .background(
-                isSelected
-                    ? AetherVisual.selectionFill
-                    : (isHovered ? AetherVisual.hoverFill : Color.clear),
+                chipFill,
                 in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
             )
+            .overlay {
+                if !fillsWidth || isSelected {
+                    RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                        .strokeBorder(
+                            isSelected ? AetherVisual.tintBorder(.accentColor) : Color(nsColor: .separatorColor),
+                            lineWidth: isSelected ? 1 : 0.5
+                        )
+                }
+            }
         }
         .buttonStyle(.aetherPressable)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
@@ -923,6 +944,16 @@ private struct ProxyGroupTabButton: View {
             }
         }
         .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: isSelected)
+    }
+
+    private var chipFill: Color {
+        if isSelected {
+            return AetherVisual.selectionFill
+        }
+        if isHovered {
+            return AetherVisual.hoverFill
+        }
+        return fillsWidth ? Color.clear : AetherVisual.subtleFill
     }
 
     /// "Manual select · Singapore Edge"; a group with no node yet says what
@@ -1290,6 +1321,7 @@ private struct ActiveProxyGroupView: View {
     /// A choice made while disconnected takes effect later; say so for a
     /// moment instead of keeping a permanent caption on the card.
     @State private var showsNextConnectionNote = false
+    @State private var lastSelectedNodeName: String?
     @State private var nextConnectionNoteToken = UUID()
     @State private var showsSwitchHistory = false
     /// The row just clicked, per group, so only it shows a spinner while
@@ -1306,6 +1338,7 @@ private struct ActiveProxyGroupView: View {
     let inputs: ActiveProxyGroupInputs
     let canEditOverrides: Bool
     let sharePayloads: [String: ProxySharePayload]
+    let gridColumnCount: Int
     @Binding var sort: ProxyNodeSort
     @Binding var searchText: String
     @Binding var hidesTimedOutNodes: Bool
@@ -1318,12 +1351,14 @@ private struct ActiveProxyGroupView: View {
     let onEditChainedProxy: (ChainedProxyOverride) -> Void
     let onShowQRCode: (_ title: String, _ payload: String, _ subtitle: String?) -> Void
     let onCreateGroupFromSelection: ([String]) -> Void
+    let onDrillIntoGroup: (String) -> Void
 
     init(
         tunnel: TunnelManager,
         inputs: ActiveProxyGroupInputs,
         canEditOverrides: Bool,
         sharePayloads: [String: ProxySharePayload],
+        gridColumnCount: Int,
         sort: Binding<ProxyNodeSort>,
         searchText: Binding<String>,
         hidesTimedOutNodes: Binding<Bool>,
@@ -1335,12 +1370,14 @@ private struct ActiveProxyGroupView: View {
         onEditCustomGroup: @escaping (CustomProxyGroup) -> Void,
         onEditChainedProxy: @escaping (ChainedProxyOverride) -> Void,
         onShowQRCode: @escaping (_ title: String, _ payload: String, _ subtitle: String?) -> Void,
-        onCreateGroupFromSelection: @escaping ([String]) -> Void
+        onCreateGroupFromSelection: @escaping ([String]) -> Void,
+        onDrillIntoGroup: @escaping (String) -> Void
     ) {
         self.tunnel = tunnel
         self.inputs = inputs
         self.canEditOverrides = canEditOverrides
         self.sharePayloads = sharePayloads
+        self.gridColumnCount = gridColumnCount
         self._sort = sort
         self._searchText = searchText
         self._hidesTimedOutNodes = hidesTimedOutNodes
@@ -1353,6 +1390,7 @@ private struct ActiveProxyGroupView: View {
         self.onEditChainedProxy = onEditChainedProxy
         self.onShowQRCode = onShowQRCode
         self.onCreateGroupFromSelection = onCreateGroupFromSelection
+        self.onDrillIntoGroup = onDrillIntoGroup
         let initialQuery = ActiveProxyGroupListModel.Query(
             inputs: inputs,
             sort: sort.wrappedValue,
@@ -1457,6 +1495,15 @@ private struct ActiveProxyGroupView: View {
                         .transition(AetherVisual.insertion)
                 }
 
+                if !inputs.isConnected,
+                   showsNextConnectionNote,
+                   let nodeName = lastSelectedNodeName {
+                    quickConnectBanner(nodeName: nodeName)
+                        .padding(.horizontal, AetherVisual.s4)
+                        .padding(.bottom, AetherVisual.s3)
+                        .transition(AetherVisual.insertion)
+                }
+
                 Divider().padding(.horizontal, AetherVisual.s4)
 
                 ScrollView {
@@ -1478,7 +1525,8 @@ private struct ActiveProxyGroupView: View {
                             onEgressChange: { listModel.refreshForEgressChange() },
                             nodeRow: { row in nodeRow(row, isCompact: usesGridLayout) },
                             emptyView: { filteredEmptyState },
-                            usesGridLayout: usesGridLayout
+                            usesGridLayout: usesGridLayout,
+                            gridColumnCount: gridColumnCount
                         )
                     } else if filtersAIAvailableOnly {
                         ActiveProxyGroupAIObservingList(
@@ -1487,7 +1535,8 @@ private struct ActiveProxyGroupView: View {
                             onEgressChange: { listModel.refreshForEgressChange() },
                             nodeRow: { row in nodeRow(row, isCompact: usesGridLayout) },
                             emptyView: { filteredEmptyState },
-                            usesGridLayout: usesGridLayout
+                            usesGridLayout: usesGridLayout,
+                            gridColumnCount: gridColumnCount
                         )
                     } else if rows.isEmpty {
                         filteredEmptyState
@@ -1500,17 +1549,10 @@ private struct ActiveProxyGroupView: View {
                 .accessibilityIdentifier("proxy-node-scroll")
             }
             .onChange(of: group.name) { _, _ in
-                activeLatencyTask?.cancel()
-                activeLatencyTask = nil
-                activeBatchLatencyTask?.cancel()
-                activeBatchLatencyTask = nil
-                isBatchTestingLatency = false
-                selectedNodeNames.removeAll()
-                overrideActionError = nil
-                batchCopiedCount = nil
-                showsNextConnectionNote = false
-                showsSwitchHistory = false
-                scroller.scrollTo(Self.listTopAnchor, anchor: .top)
+                resetTransientGroupState(scroller: scroller)
+            }
+            .onChange(of: inputs.profileID) { _, _ in
+                resetTransientGroupState(scroller: scroller)
             }
         }
         .aetherPanel()
@@ -1525,7 +1567,7 @@ private struct ActiveProxyGroupView: View {
         .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: backupMember)
         .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isBatchSelectionMode)
         .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: overrideActionError)
-        .task(id: "\(group.name)|\(inputs.isConnected)") {
+        .task(id: "\(inputs.profileID?.uuidString ?? "none")|\(group.name)|\(inputs.isConnected)") {
             if isManuallySelectable {
                 await tunnel.refreshProxySelection(group: group.name)
             }
@@ -1542,12 +1584,14 @@ private struct ActiveProxyGroupView: View {
         }
         .task(id: nextConnectionNoteToken) {
             guard showsNextConnectionNote else { return }
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(6))
             guard !Task.isCancelled else { return }
             showsNextConnectionNote = false
+            lastSelectedNodeName = nil
         }
         .onChange(of: inputs.isConnected) { _, _ in
             showsNextConnectionNote = false
+            lastSelectedNodeName = nil
         }
         .onChange(of: selectionMode) { _, mode in
             if !mode.switchesAutomatically {
@@ -1566,6 +1610,56 @@ private struct ActiveProxyGroupView: View {
             activeBatchLatencyTask = nil
             isBatchTestingLatency = false
         }
+    }
+
+    private func resetTransientGroupState(scroller: ScrollViewProxy) {
+        activeLatencyTask?.cancel()
+        activeLatencyTask = nil
+        activeBatchLatencyTask?.cancel()
+        activeBatchLatencyTask = nil
+        isBatchTestingLatency = false
+        selectedNodeNames.removeAll()
+        overrideActionError = nil
+        batchCopiedCount = nil
+        showsNextConnectionNote = false
+        lastSelectedNodeName = nil
+        showsSwitchHistory = false
+        scroller.scrollTo(Self.listTopAnchor, anchor: .top)
+    }
+
+    private func quickConnectBanner(nodeName: String) -> some View {
+        HStack(spacing: AetherVisual.s3) {
+            Label {
+                Text(AppLocalization.format("Selected “%@”. It will take effect when connected.", nodeName))
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Color.accentColor)
+            }
+            .font(.callout)
+            .foregroundStyle(AetherVisual.secondaryText)
+            Spacer(minLength: AetherVisual.s2)
+            Button(AppLocalization.string("Connect Now")) {
+                Task { await tunnel.setEnabled(true) }
+            }
+            .aetherButton(prominent: true)
+            .controlSize(.small)
+            .disabled(!tunnel.canPerformPrimaryAction)
+            .accessibilityIdentifier("proxy-quick-connect-button")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, AetherVisual.s3)
+        .padding(.vertical, AetherVisual.s2)
+        .background(
+            AetherVisual.tintWash(.accentColor),
+            in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                .strokeBorder(AetherVisual.tintBorder(.accentColor), lineWidth: 0.5)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("proxy-quick-connect-banner")
     }
 
     // MARK: Header
@@ -1604,15 +1698,6 @@ private struct ActiveProxyGroupView: View {
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("proxy-group-automatic-note")
-                }
-                if showsNextConnectionNote {
-                    Label(
-                        AppLocalization.string("The selected node will be used on the next connection."),
-                        systemImage: "checkmark.circle"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .transition(AetherVisual.insertion)
                 }
             }
             Spacer(minLength: AetherVisual.s2)
@@ -2188,39 +2273,23 @@ private struct ActiveProxyGroupView: View {
     @ViewBuilder
     private func nodeList(rows: [ProxyMemberTableItem]) -> some View {
         // Lazy: a group can hold hundreds of nodes.
-        Group {
-            if usesGridLayout {
-                LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: AetherVisual.s2),
-                        GridItem(.flexible(), spacing: AetherVisual.s2),
-                    ],
-                    spacing: AetherVisual.s2
-                ) {
-                    ForEach(rows) { row in
-                        nodeRow(row, isCompact: true)
-                    }
-                }
-            } else {
-                LazyVStack(spacing: AetherVisual.sMicro) {
-                    ForEach(rows) { row in
-                        nodeRow(row, isCompact: false)
-                    }
-                }
-            }
+        ProxyMembersCollectionView(
+            rows: rows,
+            usesGridLayout: usesGridLayout,
+            gridColumnCount: gridColumnCount
+        ) { row in
+            nodeRow(row, isCompact: usesGridLayout)
         }
         .animation(
             rows.count <= 60 ? AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion) : nil,
             value: rows.map(\.id)
         )
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(AppLocalization.string("Proxy group members"))
-        .accessibilityIdentifier("proxy-group-members-table")
     }
 
     private func nodeRow(_ row: ProxyMemberTableItem, isCompact: Bool) -> some View {
         let shareInfo = sharePayloads[row.member]
         let canHideThisNode = !isBuiltInOutlet(row.member) && !inputs.groupNames.contains(row.member)
+        let canDrillIntoGroup = inputs.groupNames.contains(row.member) && row.member != group.name
         return ProxyNodeRow(
             groupName: group.name,
             row: row,
@@ -2247,6 +2316,7 @@ private struct ActiveProxyGroupView: View {
                     if !tunnel.isConnected,
                        tunnel.proxySelectionMessages[group.name] == nil,
                        tunnel.proxySelections[group.name]?.selectedMember == row.member {
+                        lastSelectedNodeName = row.member
                         nextConnectionNoteToken = UUID()
                         showsNextConnectionNote = true
                     }
@@ -2279,6 +2349,9 @@ private struct ActiveProxyGroupView: View {
             },
             onHideNode: canHideThisNode ? {
                 hideNodes([row.member])
+            } : nil,
+            onDrillIntoGroup: canDrillIntoGroup ? {
+                onDrillIntoGroup(row.member)
             } : nil
         )
         .id(row.member)
@@ -2426,6 +2499,36 @@ private struct ProxyLocateSelectedButton: View {
     }
 }
 
+private struct ProxyMembersCollectionView<RowContent: View>: View {
+    let rows: [ProxyMemberTableItem]
+    let usesGridLayout: Bool
+    let gridColumnCount: Int
+    let nodeRow: (ProxyMemberTableItem) -> RowContent
+
+    var body: some View {
+        Group {
+            if usesGridLayout {
+                LazyVGrid(
+                    columns: Array(
+                        repeating: GridItem(.flexible(), spacing: AetherVisual.s2),
+                        count: max(1, gridColumnCount)
+                    ),
+                    spacing: AetherVisual.s2
+                ) {
+                    ForEach(rows, content: nodeRow)
+                }
+            } else {
+                LazyVStack(spacing: AetherVisual.sMicro) {
+                    ForEach(rows, content: nodeRow)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(AppLocalization.string("Proxy group members"))
+        .accessibilityIdentifier("proxy-group-members-table")
+    }
+}
+
 private struct ActiveProxyGroupAIObservingList<RowContent: View, EmptyContent: View>: View {
     @ObservedObject var egressStore: EgressProbeStore
     let rows: [ProxyMemberTableItem]
@@ -2433,33 +2536,20 @@ private struct ActiveProxyGroupAIObservingList<RowContent: View, EmptyContent: V
     let nodeRow: (ProxyMemberTableItem) -> RowContent
     let emptyView: () -> EmptyContent
     let usesGridLayout: Bool
+    let gridColumnCount: Int
 
     var body: some View {
         Group {
             if rows.isEmpty {
                 emptyView()
             } else {
-                Group {
-                    if usesGridLayout {
-                        LazyVGrid(
-                            columns: [
-                                GridItem(.flexible(), spacing: AetherVisual.s2),
-                                GridItem(.flexible(), spacing: AetherVisual.s2),
-                            ],
-                            spacing: AetherVisual.s2
-                        ) {
-                            ForEach(rows, content: nodeRow)
-                        }
-                    } else {
-                        LazyVStack(spacing: AetherVisual.sMicro) {
-                            ForEach(rows, content: nodeRow)
-                        }
-                    }
-                }
+                ProxyMembersCollectionView(
+                    rows: rows,
+                    usesGridLayout: usesGridLayout,
+                    gridColumnCount: gridColumnCount,
+                    nodeRow: nodeRow
+                )
                 .padding(AetherVisual.listCardInset)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(AppLocalization.string("Proxy group members"))
-                .accessibilityIdentifier("proxy-group-members-table")
             }
         }
         .onChange(of: egressStore.cache) { _, _ in
@@ -2481,6 +2571,7 @@ private struct ActiveProxyGroupLatencySortedList<RowContent: View, EmptyContent:
     let nodeRow: (ProxyMemberTableItem) -> RowContent
     let emptyView: () -> EmptyContent
     let usesGridLayout: Bool
+    let gridColumnCount: Int
     @State private var coalescedLatencyTask: Task<Void, Never>?
 
     var body: some View {
@@ -2489,27 +2580,13 @@ private struct ActiveProxyGroupLatencySortedList<RowContent: View, EmptyContent:
             if rows.isEmpty {
                 emptyView()
             } else {
-                Group {
-                    if usesGridLayout {
-                        LazyVGrid(
-                            columns: [
-                                GridItem(.flexible(), spacing: AetherVisual.s2),
-                                GridItem(.flexible(), spacing: AetherVisual.s2),
-                            ],
-                            spacing: AetherVisual.s2
-                        ) {
-                            ForEach(rows, content: nodeRow)
-                        }
-                    } else {
-                        LazyVStack(spacing: AetherVisual.sMicro) {
-                            ForEach(rows, content: nodeRow)
-                        }
-                    }
-                }
+                ProxyMembersCollectionView(
+                    rows: rows,
+                    usesGridLayout: usesGridLayout,
+                    gridColumnCount: gridColumnCount,
+                    nodeRow: nodeRow
+                )
                 .padding(AetherVisual.listCardInset)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(AppLocalization.string("Proxy group members"))
-                .accessibilityIdentifier("proxy-group-members-table")
             }
         }
         .onChange(of: latencyStore.proxyLatencies[groupName]) { _, _ in
@@ -2665,6 +2742,7 @@ private struct ProxyNodeRow: View {
     var onCopyShareLink: (() -> Void)? = nil
     var onShowQRCode: (() -> Void)? = nil
     var onHideNode: (() -> Void)? = nil
+    var onDrillIntoGroup: (() -> Void)? = nil
     @State private var isHovered = false
 
     private var isSelectionDisabled: Bool {
@@ -2686,8 +2764,25 @@ private struct ProxyNodeRow: View {
         isBatchSelectionMode ? onToggleBatchSelection : onSelect
     }
 
+    private var subgroupLeafHint: String? {
+        guard onDrillIntoGroup != nil else { return nil }
+        let leaf = tunnel.resolvedLeafNode(from: row.member)
+        if !leaf.isEmpty, leaf != row.member {
+            return leaf
+        }
+        if let selected = tunnel.proxySelections[row.member]?.selectedMember,
+           !selected.isEmpty,
+           selected != row.member {
+            return selected
+        }
+        return nil
+    }
+
     private var accessibilityValueSummary: String {
         var parts: [String] = []
+        if let leafHint = subgroupLeafHint {
+            parts.append(leafHint)
+        }
         if let protocolName = row.protocolName {
             if let transportName = row.transportName, !transportName.isEmpty {
                 parts.append("\(protocolName) \(transportName)")
@@ -2794,6 +2889,27 @@ private struct ProxyNodeRow: View {
                     .modifier(OptionalChainedProxyActionModifier(action: canEditOverrides ? onEditChained : nil))
             }
 
+            if let leafHint = subgroupLeafHint {
+                HStack(spacing: AetherVisual.s1) {
+                    Image(systemName: "arrow.turn.down.right")
+                        .font(.caption2)
+                    Text(verbatim: leafHint)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .font(.caption)
+                .foregroundStyle(AetherVisual.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard isRowInteractive, !isSelectionDisabled else { return }
+                    rowPrimaryAction()
+                }
+                .accessibilityHidden(true)
+            }
+
+            Spacer(minLength: 0)
+
             HStack(alignment: .center, spacing: AetherVisual.s1) {
                 gridMetadataBadges
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2818,11 +2934,15 @@ private struct ProxyNodeRow: View {
                         onTest: onTest
                     )
                 }
+                if let onDrillIntoGroup, !isBatchSelectionMode {
+                    drillIntoGroupButton(onDrillIntoGroup)
+                }
             }
         }
         .padding(.horizontal, AetherVisual.s3)
         .padding(.vertical, AetherVisual.s2)
-        .frame(minHeight: AetherVisual.twoLineRowHeight)
+        .frame(maxWidth: .infinity, minHeight: AetherVisual.twoLineRowHeight, maxHeight: .infinity, alignment: .topLeading)
+        .contentShape(RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous))
         .background(
             cardFill,
             in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
@@ -2917,6 +3037,10 @@ private struct ProxyNodeRow: View {
                     onTest: onTest
                 )
             }
+
+            if let onDrillIntoGroup, !isBatchSelectionMode {
+                drillIntoGroupButton(onDrillIntoGroup)
+            }
         }
         .padding(.horizontal, AetherVisual.s3)
         .frame(minHeight: AetherVisual.listRowHeight)
@@ -2945,6 +3069,17 @@ private struct ProxyNodeRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(memberTooltip)
+            if let leafHint = subgroupLeafHint {
+                HStack(spacing: AetherVisual.sMicro) {
+                    Image(systemName: "arrow.right")
+                        .font(.caption2)
+                    Text(verbatim: leafHint)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .font(.caption)
+                .foregroundStyle(AetherVisual.secondaryText)
+            }
             if let dialer = row.dialerProxy {
                 dialerBadge(dialer)
             }
@@ -3066,6 +3201,17 @@ private struct ProxyNodeRow: View {
         .help(AppLocalization.string("Edit chained proxy"))
         .accessibilityLabel(AppLocalization.string("Edit chained proxy"))
         .accessibilityIdentifier("proxy-edit-chained-\(row.member)")
+    }
+
+    private func drillIntoGroupButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "chevron.right.circle")
+        }
+        .aetherButton()
+        .controlSize(.small)
+        .help(AppLocalization.string("View nodes in this group"))
+        .accessibilityLabel(AppLocalization.string("View nodes in this group"))
+        .accessibilityIdentifier("proxy-drill-group-\(row.member)")
     }
 
     private var cardFill: Color {

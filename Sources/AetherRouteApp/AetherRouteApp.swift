@@ -410,8 +410,8 @@ private enum NavigationShortcutMonitor {
         switch key {
         case "1": return .overview
         case "2": return .proxies
-        case "3": return .connections
-        case "4": return .profiles
+        case "3": return .profiles
+        case "4": return .connections
         case "5": return .rules
         case "6": return .dns
         default: return nil
@@ -1221,6 +1221,14 @@ private struct MenuBarContent: View {
     private var routeGroup: some View {
         let isAllowLANDisabled = !tunnel.canModifyLocalProxySettings
         return VStack(spacing: 0) {
+            if !tunnel.profiles.isEmpty {
+                ProfileSwitcherMenu(
+                    style: .menuBarRow,
+                    opensMainWindowOnManage: true,
+                    accessibilityIdentifier: "menu-profile-switcher"
+                )
+                rowDivider
+            }
             if tunnel.effectiveRoutingMode == .direct, tunnel.activeProfileSummary != nil {
                 directExitRow
                 rowDivider
@@ -1395,7 +1403,7 @@ private struct MenuBarContent: View {
         .buttonStyle(.aetherPressable)
         .help(Text(verbatim: member ?? (isLoadBalance ? group.name : AppLocalization.string("Select Node"))))
         .accessibilityIdentifier("menu-proxy-node-selector")
-        .task(id: "\(group.name):\(tunnel.isConnected):\(tunnel.effectiveRoutingMode.rawValue):\(isMenuVisible)") {
+        .task(id: "\(group.name):\(tunnel.activeProfileID?.uuidString ?? "none"):\(tunnel.isConnected):\(tunnel.effectiveRoutingMode.rawValue):\(isMenuVisible)") {
             guard isMenuVisible else { return }
             if group.name == "GLOBAL" {
                 tunnel.seedGlobalSelectionIfNeeded()
@@ -1608,7 +1616,7 @@ private struct MenuBarContent: View {
     }
 
     private var primaryGroup: ProxyGroupConfigurationSummary? {
-        tunnel.resolvedPrimaryRoutingGroup()
+        tunnel.resolvedPrimaryNodeSelectionGroup()
     }
 
     private var selectableMenuGroups: [ProxyGroupConfigurationSummary] {

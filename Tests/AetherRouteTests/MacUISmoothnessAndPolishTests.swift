@@ -15,7 +15,7 @@ enum AppLocalization {
 }
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case overview, proxies, connections, profiles, rules, dns
+    case overview, proxies, profiles, connections, rules, dns
     var id: Self { self }
     var title: String { rawValue.capitalized }
     var subtitle: String { rawValue }
@@ -41,6 +41,7 @@ struct MacUISmoothnessAndPolishTests {
         try testV312UIRegressionGuards(rootURL: rootURL)
         try testV313UIAuditRegressionGuards(rootURL: rootURL)
         try testWave1To4RegressionGuards(rootURL: rootURL)
+        try testProfileAndNodeUXRegressionGuards(rootURL: rootURL)
 
         print("All MacUISmoothnessAndPolishTests passed.")
     }
@@ -2230,6 +2231,126 @@ struct MacUISmoothnessAndPolishTests {
         precondition(
             v.isEmpty,
             "Wave 1-4 UI regression guard failures (\(v.count)):\n - " + v.joined(separator: "\n - ")
+        )
+    }
+
+    private static func testProfileAndNodeUXRegressionGuards(rootURL: URL) throws {
+        var v: [String] = []
+        let contentView = try readRepoFile(rootURL, "Sources/AetherRouteApp/ContentView.swift")
+        let aetherApp = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteApp.swift")
+        let commandPalette = try readRepoFile(rootURL, "Sources/AetherRouteApp/CommandPaletteView.swift")
+        let proxiesView = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProxiesPageView.swift")
+
+        // 1. AppSection order (overview, proxies, profiles, connections, rules, dns) must match
+        //    AppSection.keyboardShortcut (1..6) and NavigationShortcutMonitor (1..6).
+        let expectedSections: [(name: String, key: String)] = [
+            ("overview", "1"),
+            ("proxies", "2"),
+            ("profiles", "3"),
+            ("connections", "4"),
+            ("rules", "5"),
+            ("dns", "6"),
+        ]
+        if let appSectionSlice = slice(in: contentView, from: "enum AppSection: String, CaseIterable, Identifiable", maxChars: 250) {
+            var cursor = appSectionSlice.startIndex
+            for item in expectedSections {
+                guard let found = appSectionSlice.range(of: "case \(item.name)", range: cursor..<appSectionSlice.endIndex) else {
+                    v.append("[UX-NAV-01] AppSection missing or out of order for case \(item.name)")
+                    break
+                }
+                cursor = found.upperBound
+            }
+        } else {
+            v.append("[UX-NAV-01] Could not locate enum AppSection in ContentView.swift")
+        }
+
+        if let shortcutSlice = slice(in: contentView, from: "var keyboardShortcut: KeyEquivalent", maxChars: 350) {
+            for item in expectedSections {
+                if !shortcutSlice.contains("case .\(item.name): \"\(item.key)\"") {
+                    v.append("[UX-NAV-01] AppSection.keyboardShortcut must map .\(item.name) -> \"\(item.key)\"")
+                }
+            }
+        } else {
+            v.append("[UX-NAV-01] Could not locate AppSection.keyboardShortcut in ContentView.swift")
+        }
+
+        if let monitorSlice = slice(in: aetherApp, from: "private static func section(for key: String) -> AppSection?", maxChars: 350) {
+            for item in expectedSections {
+                if !monitorSlice.contains("case \"\(item.key)\": return .\(item.name)") {
+                    v.append("[UX-NAV-01] NavigationShortcutMonitor must map \"\(item.key)\" -> .\(item.name)")
+                }
+            }
+        } else {
+            v.append("[UX-NAV-01] Could not locate NavigationShortcutMonitor.section(for:) in AetherRouteApp.swift")
+        }
+
+        // 2. ProfileSwitcherMenu must be wired in ProxiesPageView, OverviewView, and MenuBarContent,
+        //    and CommandPaletteView must include case profile + updated placeholder.
+        if !proxiesView.contains("ProfileSwitcherMenu(")
+            || !proxiesView.contains("accessibilityIdentifier: \"proxies-profile-switcher\"") {
+            v.append("[UX-PROFILE-01] ProxiesPageView must wire ProfileSwitcherMenu with identifier proxies-profile-switcher")
+        }
+        if let controlsSlice = slice(in: contentView, from: "private var controlsSection: some View", maxChars: 2_900) {
+            if !controlsSlice.contains("ProfileSwitcherMenu(")
+                || !controlsSlice.contains("accessibilityIdentifier: \"overview-profile-switcher\"") {
+                v.append("[UX-PROFILE-01] OverviewView.controlsSection must wire ProfileSwitcherMenu with identifier overview-profile-switcher")
+            }
+        } else {
+            v.append("[UX-PROFILE-01] Could not locate OverviewView.controlsSection in ContentView.swift")
+        }
+        if let routeGroupSlice = slice(in: aetherApp, from: "private var routeGroup: some View", maxChars: 1_500) {
+            if !routeGroupSlice.contains("ProfileSwitcherMenu(")
+                || !routeGroupSlice.contains("accessibilityIdentifier: \"menu-profile-switcher\"") {
+                v.append("[UX-PROFILE-01] MenuBarContent.routeGroup must wire ProfileSwitcherMenu with identifier menu-profile-switcher")
+            }
+        } else {
+            v.append("[UX-PROFILE-01] Could not locate MenuBarContent.routeGroup in AetherRouteApp.swift")
+        }
+
+        if let kindSlice = slice(in: commandPalette, from: "enum Kind: Int", maxChars: 200) {
+            if let actionRange = kindSlice.range(of: "case action"),
+               let profileRange = kindSlice.range(of: "case profile"),
+               let nodeRange = kindSlice.range(of: "case node"),
+               let pageRange = kindSlice.range(of: "case page") {
+                if !(actionRange.lowerBound < profileRange.lowerBound
+                    && profileRange.lowerBound < nodeRange.lowerBound
+                    && nodeRange.lowerBound < pageRange.lowerBound) {
+                    v.append("[UX-PALETTE-01] CommandPaletteItem.Kind must order action -> profile -> node -> page")
+                }
+            } else {
+                v.append("[UX-PALETTE-01] CommandPaletteItem.Kind must include case profile alongside action, node, page")
+            }
+        } else {
+            v.append("[UX-PALETTE-01] Could not locate CommandPaletteItem.Kind in CommandPaletteView.swift")
+        }
+        if !commandPalette.contains("AppLocalization.string(\"Search actions, profiles, pages and nodes\")") {
+            v.append("[UX-PALETTE-01] CommandPaletteContentView search placeholder must mention profiles")
+        }
+
+        // 3. ProxiesPageView must use resolvedPrimaryNodeSelectionGroup(), scope ActiveProxyGroupView .task(id:)
+        //    with inputs.profileID, and default layoutStyle to "grid".
+        if !proxiesView.contains("tunnel.resolvedPrimaryNodeSelectionGroup()") {
+            v.append("[UX-PROXIES-01] ProxiesPageView must use tunnel.resolvedPrimaryNodeSelectionGroup() for default group resolution")
+        }
+        if let activeGroupSlice = slice(in: proxiesView, from: "private struct ActiveProxyGroupView: View", maxChars: 16_000) {
+            if let taskLineRange = activeGroupSlice.range(of: ".task(id:") {
+                let taskTail = String(activeGroupSlice[taskLineRange.lowerBound..<activeGroupSlice.index(taskLineRange.lowerBound, offsetBy: min(160, activeGroupSlice.distance(from: taskLineRange.lowerBound, to: activeGroupSlice.endIndex)))])
+                if !taskTail.contains("inputs.profileID") {
+                    v.append("[UX-PROXIES-01] ActiveProxyGroupView .task(id:) must include inputs.profileID to refresh same-name groups across profile switches")
+                }
+            } else {
+                v.append("[UX-PROXIES-01] Could not locate .task(id:) in ActiveProxyGroupView")
+            }
+        } else {
+            v.append("[UX-PROXIES-01] Could not locate ActiveProxyGroupView in ProxiesPageView.swift")
+        }
+        if !proxiesView.contains("@AppStorage(\"aetherroute.proxies.layoutStyle\") private var layoutStyle = \"grid\"") {
+            v.append("[UX-PROXIES-01] ProxiesPageView must default aetherroute.proxies.layoutStyle to \"grid\"")
+        }
+
+        precondition(
+            v.isEmpty,
+            "Profile & Node UX regression guard failures (\(v.count)):\n - " + v.joined(separator: "\n - ")
         )
     }
 }

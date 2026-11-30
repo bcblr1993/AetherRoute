@@ -955,6 +955,10 @@ final class AetherRouteUITests: XCTestCase {
         defer { app.terminate() }
 
         XCTAssertTrue(mainProductRoot(in: app).waitForExistence(timeout: 5))
+        app.typeKey("3", modifierFlags: .command)
+        XCTAssertTrue(app.descendants(matching: .any)["profiles-page"].waitForExistence(timeout: 2))
+        app.typeKey("4", modifierFlags: .command)
+        XCTAssertTrue(app.descendants(matching: .any)["connections-page"].waitForExistence(timeout: 2))
         app.typeKey("5", modifierFlags: .command)
         // The route tester leads the Rules page; lower sections are lazy.
         XCTAssertTrue(app.descendants(matching: .any)["rule-test-field"].waitForExistence(timeout: 2))
@@ -979,7 +983,7 @@ final class AetherRouteUITests: XCTestCase {
         XCTAssertTrue(app.buttons["断开连接"].isEnabled)
         XCTAssertTrue(navigationButton(in: app, title: "代理").isHittable)
         XCTAssertTrue(navigationButton(in: app, title: "连接").isHittable)
-        XCTAssertTrue(app.buttons["配置"].isHittable)
+        XCTAssertTrue(navigationButton(in: app, title: "配置").isHittable)
         XCTAssertTrue(navigationButton(in: app, title: "规则").isHittable)
         XCTAssertFalse(
             app.staticTexts.matching(
@@ -3230,6 +3234,7 @@ final class AetherRouteUITests: XCTestCase {
                     return true
                 }
                 for identifier in [
+                    "proxy-group-members-table",
                     "proxy-node-inventory-table",
                     "connections-table",
                 ] {

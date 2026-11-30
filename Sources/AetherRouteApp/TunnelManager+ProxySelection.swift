@@ -743,6 +743,10 @@ extension TunnelManager {
             return global
         }
         guard let summary = activeProfileSummary else { return nil }
+        if let primaryNodeGroup = resolvedPrimaryNodeSelectionGroup(),
+           isEligible(primaryNodeGroup) {
+            return primaryNodeGroup
+        }
         let customGroupNames = Set(activeProfileOverrides.groups.map(\.name))
         if let primaryName = summary.primaryOutboundGroup(excluding: customGroupNames),
            let primaryGroup = summary.proxyGroups.first(where: { $0.name == primaryName }),

@@ -6,8 +6,8 @@ import UniformTypeIdentifiers
 enum AppSection: String, CaseIterable, Identifiable {
     case overview
     case proxies
-    case connections
     case profiles
+    case connections
     case rules
     case dns
 
@@ -17,8 +17,8 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: AppLocalization.string("Overview")
         case .proxies: AppLocalization.string("Proxies")
-        case .connections: AppLocalization.string("Connections")
         case .profiles: AppLocalization.string("Profiles")
+        case .connections: AppLocalization.string("Connections")
         case .rules: AppLocalization.string("Rules")
         case .dns: AppLocalization.string("DNS")
         }
@@ -28,8 +28,8 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: AppLocalization.string("Connection health and the active route.")
         case .proxies: AppLocalization.string("Choose an exit node and see which one is fastest.")
-        case .connections: AppLocalization.string("Review the current session and available telemetry.")
         case .profiles: AppLocalization.string("Manage local and subscribed configurations.")
+        case .connections: AppLocalization.string("Review the current session and available telemetry.")
         case .rules: AppLocalization.string("Inspect ordered routing decisions and targets.")
         case .dns: AppLocalization.string("How domain names are turned into addresses.")
         }
@@ -39,8 +39,8 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "gauge.with.dots.needle.67percent"
         case .proxies: "globe"
-        case .connections: "arrow.left.arrow.right"
         case .profiles: "doc.text.fill"
+        case .connections: "arrow.left.arrow.right"
         case .rules: "list.bullet"
         case .dns: "server.rack"
         }
@@ -51,8 +51,8 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: .blue
         case .proxies: .indigo
-        case .connections: .green
         case .profiles: .orange
+        case .connections: .green
         case .rules: .purple
         case .dns: .teal
         }
@@ -62,8 +62,8 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "1"
         case .proxies: "2"
-        case .connections: "3"
-        case .profiles: "4"
+        case .profiles: "3"
+        case .connections: "4"
         case .rules: "5"
         case .dns: "6"
         }
@@ -1165,7 +1165,7 @@ private struct OverviewView: View {
     }
 
     /// Core connection controls above Live Traffic:
-    /// 1. Network engine -> 2. Routing mode -> 3. Exit node (with inline drawer).
+    /// 1. Network engine -> 2. Routing mode -> 3. Profile -> 4. Exit node (with inline drawer).
     private var controlsSection: some View {
         VStack(spacing: 0) {
             OverviewModeRows(
@@ -1213,6 +1213,11 @@ private struct OverviewView: View {
                 OverviewRowDivider()
                 routingModeFeedbackRow(message)
             }
+            OverviewRowDivider()
+            ProfileSwitcherMenu(
+                style: .overviewRow,
+                accessibilityIdentifier: "overview-profile-switcher"
+            )
             OverviewRowDivider()
             OverviewExitRow()
         }
@@ -2153,7 +2158,7 @@ private struct OverviewExitRow: View {
         OverviewExitDrawerPolicy.resolvedActiveGroup(
             mode: effectiveRoutingMode,
             selectedGroupName: selectedGroupName,
-            primaryGroup: tunnel.resolvedPrimaryRoutingGroup(),
+            primaryGroup: tunnel.resolvedPrimaryNodeSelectionGroup(),
             manualGroups: manualGroups,
             globalGroup: tunnel.globalProxyGroup ?? tunnel.menuGlobalProxyGroup
         )
@@ -2464,7 +2469,7 @@ private struct OverviewExitRow: View {
         }
         .padding(.horizontal, AetherVisual.s3)
         .padding(.vertical, AetherVisual.s2)
-        .task(id: "\(group.name):\(tunnel.isConnected)") {
+        .task(id: "\(activeProfileID?.uuidString ?? "none"):\(group.name):\(tunnel.isConnected)") {
             if group.name == "GLOBAL" {
                 tunnel.seedGlobalSelectionIfNeeded()
             }
@@ -2637,7 +2642,7 @@ private struct OverviewExitRow: View {
     }
 
     private var primaryGroupName: String? {
-        tunnel.resolvedPrimaryRoutingGroup()?.name
+        tunnel.resolvedPrimaryNodeSelectionGroup()?.name
     }
 
     private struct HeaderLatencyLeaf: View {

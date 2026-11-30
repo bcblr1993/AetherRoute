@@ -13,6 +13,7 @@ extension Notification.Name {
 struct CommandPaletteItem: Identifiable {
     enum Kind: Int {
         case action
+        case profile
         case node
         case page
     }
@@ -85,8 +86,8 @@ struct CommandPaletteView: View {
                 return lhs.1 < rhs.1
             }
             .map(\.0)
-            // An empty query lists actions and pages, not every node of a
-            // large subscription.
+            // An empty query lists actions, profiles, and pages, not every
+            // node of a large subscription.
             .filter { trimmed.isEmpty ? $0.kind != .node || $0.isCurrent : true }
     }
 
@@ -151,6 +152,34 @@ struct CommandPaletteView: View {
                 symbol: "bolt",
                 isEnabled: !latencyMembers.isEmpty && !tunnel.latencyStore.proxyLatencyRequests.contains(targetGroup.name),
                 perform: { Task { await tunnel.testProxyLatency(group: targetGroup.name) } }
+            ))
+        }
+
+        for managed in tunnel.profiles {
+            let subtitle: String
+            let symbol: String
+            if managed.profile.subscription != nil {
+                subtitle = AppLocalization.string("HTTPS subscription")
+                symbol = "link"
+            } else if managed.profile.nativeNodes != nil {
+                subtitle = AppLocalization.string("Manual nodes")
+                symbol = "point.3.connected.trianglepath.dotted"
+            } else {
+                subtitle = AppLocalization.string("Local profile")
+                symbol = "doc.text.fill"
+            }
+            items.append(CommandPaletteItem(
+                id: "profile.\(managed.id.uuidString)",
+                kind: .profile,
+                title: managed.profile.name,
+                subtitle: subtitle,
+                symbol: symbol,
+                isCurrent: managed.id == tunnel.activeProfileID,
+                isEnabled: tunnel.canActivateProfile && tunnel.activatingProfileID == nil,
+                perform: {
+                    guard managed.id != tunnel.activeProfileID else { return }
+                    Task { await tunnel.activateProfile(id: managed.id) }
+                }
             ))
         }
 
@@ -249,14 +278,14 @@ struct CommandPaletteView: View {
 
     private var primaryGroup: ProxyGroupConfigurationSummary? {
         switch tunnel.effectiveRoutingMode {
-        case .direct:
+        case .direct, .rule:
+            if let resolved = tunnel.resolvedPrimaryNodeSelectionGroup() {
+                return resolved
+            }
             guard let summary = tunnel.activeProfileSummary else { return nil }
             return primaryProxyGroup(in: summary, tunnel: tunnel)
         case .global:
             return tunnel.globalProxyGroup
-        case .rule:
-            guard let summary = tunnel.activeProfileSummary else { return nil }
-            return primaryProxyGroup(in: summary, tunnel: tunnel)
         }
     }
 
@@ -358,7 +387,7 @@ private struct CommandPaletteContentView: View {
                     .font(.title3)
                     .foregroundStyle(AetherVisual.secondaryText)
                     .accessibilityHidden(true)
-                TextField(AppLocalization.string("Search actions, pages and nodes"), text: $query)
+                TextField(AppLocalization.string("Search actions, profiles, pages and nodes"), text: $query)
                     .textFieldStyle(.plain)
                     .font(.title3)
                     .focused($isSearchFocused)
@@ -496,6 +525,7 @@ private struct CommandPaletteContentView: View {
     private func sectionTitle(_ kind: CommandPaletteItem.Kind) -> some View {
         let title: String = switch kind {
         case .action: AppLocalization.string("Actions")
+        case .profile: AppLocalization.string("Profiles")
         case .node: AppLocalization.string("Nodes")
         case .page: AppLocalization.string("Pages")
         }

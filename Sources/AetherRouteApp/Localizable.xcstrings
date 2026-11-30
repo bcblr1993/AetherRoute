@@ -3450,12 +3450,56 @@
         }
       }
     },
+    "All groups (%lld)": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "All groups (%lld)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "All groups (%lld)"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部策略组（%lld）"
+          }
+        }
+      }
+    },
     "All network layers, Fake-IP resolution, domestic and outbound proxy tunnels are working properly.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "所有网络层、Fake-IP 解析、国内直连与出海代理隧道均工作正常。"
+          }
+        }
+      }
+    },
+    "All proxy groups": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All proxy groups"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部策略组"
           }
         }
       }
@@ -5636,6 +5680,22 @@
         }
       }
     },
+    "Choose Nodes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Nodes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择节点"
+          }
+        }
+      }
+    },
     "Choose Private Key…": {
       "localizations": {
         "zh-Hans": {
@@ -6715,6 +6775,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用当前激活配置连接 AetherRoute。"
+          }
+        }
+      }
+    },
+    "Connect Now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect Now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即连接"
           }
         }
       }
@@ -11235,6 +11311,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "当前出口地区（%@）通常受 AI 服务商限制，建议在规则页将 AI 流量分流至美/日/新节点。"
+          }
+        }
+      }
+    },
+    "Exit: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exit: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出口：%@"
           }
         }
       }
@@ -16126,6 +16218,22 @@
         }
       }
     },
+    "Manage Profiles…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Profiles…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理配置…"
+          }
+        }
+      }
+    },
     "Manage bypass rules": {
       "localizations": {
         "en": {
@@ -17375,6 +17483,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "无会员区"
+          }
+        }
+      }
+    },
+    "No Profile": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Profile"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无配置"
           }
         }
       }
@@ -20908,6 +21032,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "进程规则会在发起连接时按本地进程名或可执行文件路径实时匹配。"
+          }
+        }
+      }
+    },
+    "Profile": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profile"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置"
           }
         }
       }
@@ -25176,13 +25316,18 @@
         }
       }
     },
-    "Search actions, pages and nodes": {
-      "extractionState": "manual",
+    "Search actions, profiles, pages and nodes": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search actions, profiles, pages and nodes"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "搜索操作、页面和节点"
+            "value": "搜索操作、配置、页面和节点"
           }
         }
       }
@@ -25376,6 +25521,22 @@
         }
       }
     },
+    "Select Profile": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select Profile"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择配置"
+          }
+        }
+      }
+    },
     "Select Proxy Node": {
       "localizations": {
         "en": {
@@ -25542,6 +25703,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "所选页面内容"
+          }
+        }
+      }
+    },
+    "Selected “%@”. It will take effect when connected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected “%@”. It will take effect when connected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选择“%@”，连接后生效。"
           }
         }
       }
@@ -27880,6 +28057,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在切换配置…"
+          }
+        }
+      }
+    },
+    "Switching…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switching…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换中…"
           }
         }
       }
@@ -33023,6 +33216,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "查看许可表达式、源代码仓库和完整声明文本。"
+          }
+        }
+      }
+    },
+    "View nodes in this group": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View nodes in this group"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看该策略组内节点"
           }
         }
       }

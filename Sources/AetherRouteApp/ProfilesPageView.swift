@@ -728,6 +728,18 @@ struct ProfilesView: View {
 
             Spacer(minLength: AetherVisual.s2)
 
+            if !isError && tunnel.activeProfile != nil && tunnel.activatingProfileID == nil {
+                Button(AppLocalization.string("Choose Nodes")) {
+                    NotificationCenter.default.post(
+                        name: .aetherRouteNavigateToSection,
+                        object: AppSection.proxies.rawValue
+                    )
+                }
+                .aetherButton()
+                .controlSize(.small)
+                .accessibilityIdentifier("profiles-banner-choose-nodes")
+            }
+
             Button {
                 tunnel.clearProfileMessage()
             } label: {
@@ -932,10 +944,20 @@ struct ProfilesView: View {
                     ManagedProfileRow(
                         managed: managed,
                         isActive: managed.id == tunnel.activeProfileID,
+                        isActivating: managed.id == tunnel.activatingProfileID,
+                        activeExitSummary: managed.id == tunnel.activeProfileID
+                            ? tunnel.resolvedActiveExitSummary()
+                            : nil,
                         canActivate: tunnel.canActivateProfile,
                         canModify: tunnel.canModifyProfile(id: managed.id),
                         activate: {
                             Task { await tunnel.activateProfile(id: managed.id) }
+                        },
+                        openProxies: {
+                            NotificationCenter.default.post(
+                                name: .aetherRouteNavigateToSection,
+                                object: AppSection.proxies.rawValue
+                            )
                         },
                         rename: {
                             tunnel.clearProfileMessage()
@@ -1377,11 +1399,16 @@ struct RoutingResourcesCard: View {
 /// A profile as a System Settings row: kind tile, name, details, and on the
 /// trailing edge either "Current" or a Use button.
 private struct ManagedProfileRowHoverModifier: ViewModifier {
+    let isActive: Bool
     @State private var isHovered = false
 
     func body(content: Content) -> some View {
         content
-            .background(isHovered ? AetherVisual.hoverFill : Color.clear)
+            .background(
+                isActive
+                    ? AetherVisual.tintWash(.accentColor)
+                    : (isHovered ? AetherVisual.hoverFill : Color.clear)
+            )
             .onHover { isHovered = $0 }
     }
 }
@@ -1394,9 +1421,12 @@ private struct ManagedProfileRow: View {
     @State private var inspectedCompatibility: ProfileCompatibilityReport?
     let managed: ManagedProfile
     let isActive: Bool
+    let isActivating: Bool
+    let activeExitSummary: String?
     let canActivate: Bool
     let canModify: Bool
     let activate: () -> Void
+    let openProxies: () -> Void
     let rename: () -> Void
     let editNative: (() -> Void)?
     let editSubscriptionURL: (() -> Void)?
@@ -1416,45 +1446,63 @@ private struct ManagedProfileRow: View {
 
     var body: some View {
         HStack(spacing: AetherVisual.s3) {
-            AetherIconTile(symbol: iconName, color: iconTint, size: Self.tileSize)
+            HStack(spacing: AetherVisual.s3) {
+                AetherIconTile(symbol: iconName, color: iconTint, size: Self.tileSize)
 
-            VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
-                HStack(spacing: AetherVisual.s2) {
-                    Text(managed.profile.name)
-                        .help(managed.profile.name)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if let compatibilityReport {
-                        ProfileCompatibilityBadge(report: compatibilityReport)
-                            .layoutPriority(1)
+                VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+                    HStack(spacing: AetherVisual.s2) {
+                        Text(managed.profile.name)
+                            .help(managed.profile.name)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        if let compatibilityReport {
+                            ProfileCompatibilityBadge(report: compatibilityReport)
+                                .layoutPriority(1)
+                        }
                     }
-                }
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .lineLimit(1)
-                if let usage = managed.profile.subscription?.usage
-                    ?? inspectedFallbackUsage
-                    ?? ProfileNodeCountCache.fallbackUsages[ProfileNodeCountCache.key(for: managed)] {
-                    SubscriptionUsageLine(usage: usage)
-                }
-                if let updateFailure = tunnel.subscriptionUpdateErrors[managed.id] {
-                    HStack(spacing: AetherVisual.s1) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .accessibilityHidden(true)
-                        Text(verbatim: updateFailure.message)
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .lineLimit(1)
+                    if isActive, let activeExitSummary, !activeExitSummary.isEmpty {
+                        Text(AppLocalization.format("Exit: %@", activeExitSummary))
+                            .font(.caption)
+                            .foregroundStyle(AetherVisual.secondaryText)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                            .accessibilityIdentifier("profile-active-exit-\(managed.id.uuidString)")
                     }
-                    .font(.caption)
-                    .foregroundStyle(AetherReadableTint(color: .orange))
-                    .help(Text(verbatim: updateFailure.message))
-                    .accessibilityIdentifier("profile-update-error-\(managed.id.uuidString)")
+                    if let usage = managed.profile.subscription?.usage
+                        ?? inspectedFallbackUsage
+                        ?? ProfileNodeCountCache.fallbackUsages[ProfileNodeCountCache.key(for: managed)] {
+                        SubscriptionUsageLine(usage: usage)
+                    }
+                    if let updateFailure = tunnel.subscriptionUpdateErrors[managed.id] {
+                        HStack(spacing: AetherVisual.s1) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .accessibilityHidden(true)
+                            Text(verbatim: updateFailure.message)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(AetherReadableTint(color: .orange))
+                        .help(Text(verbatim: updateFailure.message))
+                        .accessibilityIdentifier("profile-update-error-\(managed.id.uuidString)")
+                    }
                 }
             }
-
-            Spacer(minLength: AetherVisual.s2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard !isActive, canActivate, !isActivating else { return }
+                activate()
+            }
+            .accessibilityAction(named: AppLocalization.string("Use")) {
+                guard !isActive, canActivate, !isActivating else { return }
+                activate()
+            }
 
             if isSubscription {
                 Button {
@@ -1472,12 +1520,35 @@ private struct ManagedProfileRow: View {
                 .accessibilityIdentifier("refresh-subscription-\(managed.id.uuidString)")
             }
 
-            if isActive {
+            if isActivating {
+                HStack(spacing: AetherVisual.s1) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(AppLocalization.string("Switching…"))
+                        .font(.subheadline)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                }
+                .accessibilityIdentifier("profile-switching-\(managed.id.uuidString)")
+            } else if isActive {
                 Label(AppLocalization.string("Current profile"), systemImage: "checkmark")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(AetherReadableTint(color: .accentColor))
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
                     .accessibilityIdentifier("profile-current-\(managed.id.uuidString)")
+
+                Button {
+                    openProxies()
+                } label: {
+                    HStack(spacing: AetherVisual.sMicro) {
+                        Text(AppLocalization.string("Choose Nodes"))
+                        Image(systemName: "arrow.right")
+                            .font(.caption2.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                }
+                .aetherButton()
+                .controlSize(.small)
+                .accessibilityIdentifier("profile-choose-nodes-\(managed.id.uuidString)")
             } else {
                 Button(AppLocalization.string("Use")) {
                     activate()
@@ -1590,13 +1661,9 @@ private struct ManagedProfileRow: View {
         .padding(.vertical, AetherVisual.sRow)
         .frame(minHeight: AetherVisual.twoLineRowHeight)
         .contentShape(Rectangle())
-        .modifier(ManagedProfileRowHoverModifier())
+        .modifier(ManagedProfileRowHoverModifier(isActive: isActive))
         .aetherAnimation(AetherVisual.gentleSpring, value: isActive)
-        .onTapGesture(count: 2) {
-            if !isActive && canActivate {
-                activate()
-            }
-        }
+        .aetherAnimation(AetherVisual.gentleSpring, value: isActivating)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("activate-profile-\(managed.id.uuidString)")
         .task(id: ProfileNodeCountCache.key(for: managed)) {

@@ -121,6 +121,194 @@ final class ProxyUXAndKitFixesTests: XCTestCase {
         XCTAssertEqual(summary.primaryOutboundGroup(excluding: ["Mine"]), "Main")
     }
 
+    // MARK: - Primary node selection group
+
+    func testPrimaryNodeSelectionGroupUnwrapsACL4SSRWrapper() {
+        let summary = SummaryFixture.summary(
+            groups: [
+                ProxyGroupConfigurationSummary(
+                    id: 0,
+                    name: "🐟 漏网之鱼",
+                    strategy: "select",
+                    memberCount: 3,
+                    members: ["🚀 节点选择", "DIRECT", "♻️ 自动选择"]
+                ),
+                ProxyGroupConfigurationSummary(
+                    id: 1,
+                    name: "🚀 节点选择",
+                    strategy: "select",
+                    memberCount: 3,
+                    members: ["♻️ 自动选择", "🇭🇰 香港 01", "🇯🇵 日本 01"]
+                ),
+                ProxyGroupConfigurationSummary(
+                    id: 2,
+                    name: "♻️ 自动选择",
+                    strategy: "url-test",
+                    memberCount: 2,
+                    members: ["🇭🇰 香港 01", "🇯🇵 日本 01"]
+                ),
+            ],
+            rules: [
+                RuleConfigurationSummary(id: 0, order: 0, kind: "MATCH", criteria: nil, target: "🐟 漏网之鱼"),
+            ]
+        )
+        XCTAssertEqual(summary.primaryOutboundGroup(), "🐟 漏网之鱼")
+        XCTAssertEqual(summary.primaryNodeSelectionGroup(), "🚀 节点选择")
+    }
+
+    func testPrimaryNodeSelectionGroupFollowsPersistedSelectSubgroup() {
+        let summary = SummaryFixture.summary(
+            groups: [
+                ProxyGroupConfigurationSummary(
+                    id: 0,
+                    name: "🐟 漏网之鱼",
+                    strategy: "select",
+                    memberCount: 2,
+                    members: ["🚀 节点选择", "📺 流媒体"]
+                ),
+                ProxyGroupConfigurationSummary(
+                    id: 1,
+                    name: "🚀 节点选择",
+                    strategy: "select",
+                    memberCount: 1,
+                    members: ["🇭🇰 香港 01"]
+                ),
+                ProxyGroupConfigurationSummary(
+                    id: 2,
+                    name: "📺 流媒体",
+                    strategy: "select",
+                    memberCount: 2,
+                    members: ["🇯🇵 日本 01", "🇺🇸 美国 01"]
+                ),
+            ],
+            rules: [
+                RuleConfigurationSummary(id: 0, order: 0, kind: "MATCH", criteria: nil, target: "🐟 漏网之鱼"),
+            ]
+        )
+        XCTAssertEqual(
+            summary.primaryNodeSelectionGroup(persistedSelections: ["🐟 漏网之鱼": "📺 流媒体"]),
+            "📺 流媒体"
+        )
+    }
+
+    func testPrimaryNodeSelectionGroupStaysWhenCatchAllHasDirectLeafProxies() {
+        let summary = SummaryFixture.summary(
+            groups: [
+                ProxyGroupConfigurationSummary(
+                    id: 0,
+                    name: "Proxy",
+                    strategy: "select",
+                    memberCount: 3,
+                    members: ["Auto", "HK 01", "JP 01"]
+                ),
+                ProxyGroupConfigurationSummary(
+                    id: 1,
+                    name: "Auto",
+                    strategy: "url-test",
+                    memberCount: 2,
+                    members: ["HK 01", "JP 01"]
+                ),
+            ],
+            rules: [
+                RuleConfigurationSummary(id: 0, order: 0, kind: "MATCH", criteria: nil, target: "Proxy"),
+            ]
+        )
+        XCTAssertEqual(summary.primaryNodeSelectionGroup(), "Proxy")
+    }
+
+    func testPrimaryNodeSelectionGroupStopsAtWrapperWhenOnlyChildIsAutomatic() {
+        let summary = SummaryFixture.summary(
+            groups: [
+                ProxyGroupConfigurationSummary(
+                    id: 0,
+                    name: "🐟 漏网之鱼",
+                    strategy: "select",
+                    memberCount: 2,
+                    members: ["DIRECT", "♻️ 自动选择"]
+                ),
+                ProxyGroupConfigurationSummary(
+                    id: 1,
+                    name: "♻️ 自动选择",
+                    strategy: "url-test",
+                    memberCount: 2,
+                    members: ["🇭🇰 香港 01", "🇯🇵 日本 01"]
+                ),
+            ],
+            rules: [
+                RuleConfigurationSummary(id: 0, order: 0, kind: "MATCH", criteria: nil, target: "🐟 漏网之鱼"),
+            ]
+        )
+        XCTAssertEqual(summary.primaryNodeSelectionGroup(), "🐟 漏网之鱼")
+    }
+
+    func testPrimaryNodeSelectionGroupTerminatesSafelyOnCycle() {
+        let summary = SummaryFixture.summary(
+            groups: [
+                ProxyGroupConfigurationSummary(
+                    id: 0,
+                    name: "GroupA",
+                    strategy: "select",
+                    memberCount: 1,
+                    members: ["GroupB"]
+                ),
+                ProxyGroupConfigurationSummary(
+                    id: 1,
+                    name: "GroupB",
+                    strategy: "select",
+                    memberCount: 1,
+                    members: ["GroupA"]
+                ),
+            ],
+            rules: [
+                RuleConfigurationSummary(id: 0, order: 0, kind: "MATCH", criteria: nil, target: "GroupA"),
+            ]
+        )
+        let resolved = summary.primaryNodeSelectionGroup()
+        XCTAssertTrue(resolved == "GroupA" || resolved == "GroupB")
+    }
+
+    func testPrimaryNodeSelectionGroupSkipsCustomExcludedGroups() {
+        let summary = SummaryFixture.summary(
+            groups: [
+                ProxyGroupConfigurationSummary(
+                    id: 0,
+                    name: "CustomWrapper",
+                    strategy: "select",
+                    memberCount: 1,
+                    members: ["HK 01"]
+                ),
+                ProxyGroupConfigurationSummary(
+                    id: 1,
+                    name: "🐟 漏网之鱼",
+                    strategy: "select",
+                    memberCount: 2,
+                    members: ["CustomChild", "🚀 节点选择"]
+                ),
+                ProxyGroupConfigurationSummary(
+                    id: 2,
+                    name: "CustomChild",
+                    strategy: "select",
+                    memberCount: 1,
+                    members: ["SG 01"]
+                ),
+                ProxyGroupConfigurationSummary(
+                    id: 3,
+                    name: "🚀 节点选择",
+                    strategy: "select",
+                    memberCount: 2,
+                    members: ["🇭🇰 香港 01", "🇯🇵 日本 01"]
+                ),
+            ],
+            rules: [
+                RuleConfigurationSummary(id: 0, order: 0, kind: "MATCH", criteria: nil, target: "🐟 漏网之鱼"),
+            ]
+        )
+        XCTAssertEqual(
+            summary.primaryNodeSelectionGroup(excluding: ["CustomWrapper", "CustomChild"]),
+            "🚀 节点选择"
+        )
+    }
+
     // MARK: - Custom groups are appended
 
     func testCustomGroupsAreAppendedAfterProfileGroups() throws {

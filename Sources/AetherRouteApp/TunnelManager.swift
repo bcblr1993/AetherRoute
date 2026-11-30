@@ -91,9 +91,54 @@ struct ProfileCatalogProjection: Sendable {
     let summary: ProfileConfigurationSummary?
     let dnsPolicy: DNSRuntimePolicy
     let dnsErrorDescription: String?
+    let initialProxySelections: [String: ProxySelectionState]
+
+    init(
+        catalog: ProfileCatalog,
+        summary: ProfileConfigurationSummary?,
+        dnsPolicy: DNSRuntimePolicy,
+        dnsErrorDescription: String?,
+        initialProxySelections: [String: ProxySelectionState] = [:]
+    ) {
+        self.catalog = catalog
+        self.summary = summary
+        self.dnsPolicy = dnsPolicy
+        self.dnsErrorDescription = dnsErrorDescription
+        self.initialProxySelections = initialProxySelections
+    }
 }
 
 enum ProfileCatalogProjectionBuilder {
+    static func buildInitialProxySelections(
+        summary: ProfileConfigurationSummary?,
+        persisted: [String: String],
+        excludingCustomGroups customGroupNames: Set<String>
+    ) -> [String: ProxySelectionState] {
+        guard let summary else { return [:] }
+        let selectedMap = InitialProxySelectionPolicy.selections(
+            persisted: persisted,
+            summary: summary,
+            includeGlobal: true,
+            excludingCustomGroups: customGroupNames
+        )
+        var result: [String: ProxySelectionState] = [:]
+        for group in summary.proxyGroups where
+            group.strategy.caseInsensitiveCompare("select") == .orderedSame
+        {
+            result[group.name] = ProxySelectionState(
+                selectedMember: selectedMap[group.name],
+                members: group.members
+            )
+        }
+        let globalName = ProxyConnectionReadinessPolicy.globalGroupName
+        let globalMembers = InitialProxySelectionPolicy.globalMembers(summary: summary)
+        result[globalName] = ProxySelectionState(
+            selectedMember: selectedMap[globalName],
+            members: globalMembers
+        )
+        return result
+    }
+
     static func production(
         _ catalog: ProfileCatalog,
         customRules: [CustomRule] = [],
@@ -102,20 +147,22 @@ enum ProfileCatalogProjectionBuilder {
         externalRuleProviders: [RuleProviderMetadata] = [],
         bypassPolicy: BypassPolicy = .empty,
         enableDomesticDirect: Bool = DomesticRoutingOptimizer.isEnabled,
-        loadSavedDNSPolicy: ((String) throws -> DNSRuntimePolicy?)? = nil
+        loadSavedDNSPolicy: ((String) throws -> DNSRuntimePolicy?)? = nil,
+        loadSavedSelections: ((String) throws -> [String: String])? = nil
     ) -> ProfileCatalogProjection {
         let active = catalog.activeProfile?.profile
         let resolvedGlobalOverride = globalOverride
             ?? ProfileOverrideStore.applicationGroup().loadGlobalOverride()
         let effectiveCustomRules = TunnelManager.bypassDomainCustomRules(for: bypassPolicy) + customRules
-        let effectiveYAML = active.map { profile in
+        let overrideResult = active.map { profile in
             ProfileOverrideCompiler.apply(
                 profile.overrides,
                 globalOverride: resolvedGlobalOverride,
                 externalRuleProviders: externalRuleProviders,
                 to: ProfileRuntimeYAML.canonicalize(profile.yaml)
-            ).yaml
+            )
         }
+        let effectiveYAML = overrideResult?.yaml
         let rawSummary = effectiveYAML.map { yaml in
             ProfileConfigurationInspector.inspect(
                 yaml: yaml,
@@ -141,9 +188,29 @@ enum ProfileCatalogProjectionBuilder {
                 catalog: catalog,
                 summary: summary,
                 dnsPolicy: .inherited,
-                dnsErrorDescription: nil
+                dnsErrorDescription: nil,
+                initialProxySelections: [:]
             )
         }
+        var customGroupNames = Set(
+            (active.overrides?.groups ?? []).map(\.name)
+                + resolvedGlobalOverride.groups.map(\.name)
+        )
+        if let chainedGroup = overrideResult?.standaloneChainedProxyGroupName {
+            customGroupNames.insert(chainedGroup)
+        }
+        let savedSelections: [String: String] = (try? {
+            if let loadSavedSelections {
+                return try loadSavedSelections(active.yaml)
+            }
+            return try ProxySelectionStore.applicationGroup()
+                .selections(forProfileYAML: active.yaml)
+        }()) ?? [:]
+        let initialProxySelections = buildInitialProxySelections(
+            summary: summary,
+            persisted: savedSelections,
+            excludingCustomGroups: customGroupNames
+        )
         do {
             let compatibilityDefault = rawSummary.map {
                 DNSRuntimePolicy.packetTunnelCompatibilityDefault(
@@ -160,14 +227,16 @@ enum ProfileCatalogProjectionBuilder {
                 catalog: catalog,
                 summary: summary,
                 dnsPolicy: savedPolicy ?? compatibilityDefault,
-                dnsErrorDescription: nil
+                dnsErrorDescription: nil,
+                initialProxySelections: initialProxySelections
             )
         } catch {
             return ProfileCatalogProjection(
                 catalog: catalog,
                 summary: summary,
                 dnsPolicy: .inherited,
-                dnsErrorDescription: error.localizedDescription
+                dnsErrorDescription: error.localizedDescription,
+                initialProxySelections: initialProxySelections
             )
         }
     }
@@ -175,28 +244,49 @@ enum ProfileCatalogProjectionBuilder {
     static func review(
         _ catalog: ProfileCatalog,
         globalOverride: ProfileOverride = ProfileOverride(),
-        bypassPolicy: BypassPolicy = .empty
+        bypassPolicy: BypassPolicy = .empty,
+        loadSavedSelections: ((String) throws -> [String: String])? = nil
     ) -> ProfileCatalogProjection {
         let effectiveCustomRules = TunnelManager.bypassDomainCustomRules(for: bypassPolicy)
+        let active = catalog.activeProfile?.profile
+        let overrideResult = active.map { profile in
+            ProfileOverrideCompiler.apply(
+                profile.overrides,
+                globalOverride: globalOverride,
+                to: ProfileRuntimeYAML.canonicalize(profile.yaml)
+            )
+        }
+        let summary = overrideResult.map { result in
+            ProfileConfigurationInspector.inspect(
+                yaml: result.yaml,
+                customRules: effectiveCustomRules
+            )
+        }
+        var customGroupNames = Set(
+            (active?.overrides?.groups ?? []).map(\.name)
+                + globalOverride.groups.map(\.name)
+        )
+        if let chainedGroup = overrideResult?.standaloneChainedProxyGroupName {
+            customGroupNames.insert(chainedGroup)
+        }
+        let savedSelections: [String: String] = (try? active.flatMap { profile in
+            try loadSavedSelections?(profile.yaml)
+        }) ?? [:]
+        let initialProxySelections = buildInitialProxySelections(
+            summary: summary,
+            persisted: savedSelections,
+            excludingCustomGroups: customGroupNames
+        )
         return ProfileCatalogProjection(
             catalog: catalog,
-            summary: catalog.activeProfile.map { managed in
-                let compiled = ProfileOverrideCompiler.apply(
-                    managed.profile.overrides,
-                    globalOverride: globalOverride,
-                    to: ProfileRuntimeYAML.canonicalize(managed.profile.yaml)
-                ).yaml
-                return ProfileConfigurationInspector.inspect(
-                    yaml: compiled,
-                    customRules: effectiveCustomRules
-                )
-            },
+            summary: summary,
             dnsPolicy: DNSRuntimePolicy(
                 resolutionMode: .fakeIP,
                 ipv6: .disabled,
                 respectsRules: .enabled
             ),
-            dnsErrorDescription: nil
+            dnsErrorDescription: nil,
+            initialProxySelections: initialProxySelections
         )
     }
 }
@@ -504,6 +594,7 @@ final class TunnelManager: ObservableObject {
     @Published var isUnifiedDelayEnabled: Bool
     @Published var isImportingProfile = false
     @Published var isUpdatingProfiles = false
+    @Published var activatingProfileID: UUID? = nil
     @Published var isUpdatingBypassPolicy = false
     @Published var isUpdatingDNSRuntimePolicy = false
     @Published var isUpdatingRoutingMode = false
@@ -3556,6 +3647,61 @@ final class TunnelManager: ObservableObject {
 
     func resolvedPrimaryRoutingGroup() -> ProxyGroupConfigurationSummary? {
         activeProfileSummary.flatMap(Self.resolvedPrimaryRoutingGroup(in:))
+    }
+
+    nonisolated static func resolvedPrimaryNodeSelectionGroup(
+        in summary: ProfileConfigurationSummary,
+        selections: [String: String] = [:],
+        excluding excluded: Set<String> = []
+    ) -> ProxyGroupConfigurationSummary? {
+        if let name = summary.primaryNodeSelectionGroup(
+            persistedSelections: selections,
+            excluding: excluded
+        ),
+           let group = summary.proxyGroups.first(where: {
+               $0.name == name && $0.name != ProxyConnectionReadinessPolicy.globalGroupName
+           }) {
+            return group
+        }
+        return resolvedPrimaryRoutingGroup(in: summary)
+    }
+
+    func resolvedPrimaryNodeSelectionGroup() -> ProxyGroupConfigurationSummary? {
+        guard let summary = activeProfileSummary else { return nil }
+        let selections = proxySelections.compactMapValues(\.selectedMember)
+        let excluded = Set(activeProfileOverrides.groups.map(\.name))
+            .union(standaloneChainedProxyGroupName.map { [$0] } ?? [])
+        return Self.resolvedPrimaryNodeSelectionGroup(
+            in: summary,
+            selections: selections,
+            excluding: excluded
+        )
+    }
+
+    func resolvedActiveExitSummary() -> String? {
+        guard activeProfile != nil else { return nil }
+        switch effectiveRoutingMode {
+        case .direct:
+            return AppLocalization.string("Direct outbound (no proxy)")
+        case .global:
+            guard let summary = activeProfileSummary else { return nil }
+            let selected = proxySelections[ProxyConnectionReadinessPolicy.globalGroupName]?.selectedMember
+                ?? Self.resolvedGlobalTargetMember(in: summary)
+            guard let selected else { return nil }
+            let leaf = resolvedLeafNode(from: selected)
+            return leaf.isEmpty ? nil : leaf
+        case .rule:
+            guard let group = resolvedPrimaryRoutingGroup() else { return nil }
+            let selected: String? = if group.strategy.caseInsensitiveCompare("select") == .orderedSame {
+                proxySelections[group.name]?.selectedMember
+            } else {
+                proxySelections[group.name]?.selectedMember
+                    ?? resolvedAutomaticGroupMember(for: group.name)
+            }
+            guard let selected else { return nil }
+            let leaf = resolvedLeafNode(from: selected)
+            return leaf.isEmpty ? nil : leaf
+        }
     }
 
     nonisolated static func validGlobalSelectorMembers(

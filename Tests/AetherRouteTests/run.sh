@@ -92,31 +92,46 @@ if [ -z "$SPARKLE_DIR" ]; then
   exit 0
 fi
 
-echo "Running MacFuncLifecycleAndV3FixTests..."
-xcrun --sdk macosx swiftc -sdk "$SDK_PATH" -swift-version 6 -warnings-as-errors \
-  -D DEBUG -D AETHERROUTE_INDEPENDENT -parse-as-library \
-  -F "$TEST_TEMP" -F "$SPARKLE_DIR" \
-  -Xlinker -rpath -Xlinker "$TEST_TEMP" \
-  -Xlinker -rpath -Xlinker "$SPARKLE_DIR" \
-  -framework AetherRouteKit -framework Sparkle \
-  "$ROOT/Sources/AetherRouteApp/ProxyLatencyStore.swift" \
-  "$ROOT"/Sources/AetherRouteApp/TunnelManager*.swift \
-  "$ROOT/Sources/AetherRouteApp/ExternalControllerCoordinator.swift" \
-  "$ROOT/Sources/AetherRouteApp/LANProxyServer.swift" \
-  "$ROOT/Sources/AetherRouteApp/AppAutomationController.swift" \
-  "$ROOT/Sources/AetherRouteApp/AppStartupController.swift" \
-  "$ROOT/Sources/AetherRouteApp/SystemExtensionActivationCoordinator.swift" \
-  "$ROOT/Sources/AetherRouteApp/IndependentDistributionController.swift" \
-  "$ROOT/Sources/AetherRouteApp/AppUpdateWindow.swift" \
-  "$ROOT/Sources/AetherRouteApp/SparkleUpdaterController.swift" \
-  "$ROOT/Sources/AetherRouteApp/AppLanguageController.swift" \
-  "$ROOT/Sources/AetherRouteApp/AppRuntimeEnvironmentController.swift" \
-  "$ROOT/Sources/AetherRouteApp/TrafficHistory.swift" \
-  "$ROOT/Sources/AetherRouteApp/ConnectionTableItem.swift" \
-  "$ROOT/Sources/AetherRouteApp/SourceAppDirectory.swift" \
-  "$ROOT/Sources/AetherRouteApp/ProxyNodeStatus.swift" \
-  "$ROOT/Sources/AetherRouteApp/ProxyPageNodeOrder.swift" \
-  "$ROOT/Sources/AetherRouteApp/MenuProxyNodeOrder.swift" \
+run_sparkle_suite() {
+  SUITE_NAME=$1
+  SUITE_SOURCE=$2
+  SUITE_BIN=$3
+  echo "Running $SUITE_NAME..."
+  xcrun --sdk macosx swiftc -sdk "$SDK_PATH" -swift-version 6 -warnings-as-errors \
+    -D DEBUG -D AETHERROUTE_INDEPENDENT -parse-as-library \
+    -F "$TEST_TEMP" -F "$SPARKLE_DIR" \
+    -Xlinker -rpath -Xlinker "$TEST_TEMP" \
+    -Xlinker -rpath -Xlinker "$SPARKLE_DIR" \
+    -framework AetherRouteKit -framework Sparkle \
+    "$ROOT/Sources/AetherRouteApp/ProxyLatencyStore.swift" \
+    "$ROOT"/Sources/AetherRouteApp/TunnelManager*.swift \
+    "$ROOT/Sources/AetherRouteApp/ExternalControllerCoordinator.swift" \
+    "$ROOT/Sources/AetherRouteApp/LANProxyServer.swift" \
+    "$ROOT/Sources/AetherRouteApp/AppAutomationController.swift" \
+    "$ROOT/Sources/AetherRouteApp/AppStartupController.swift" \
+    "$ROOT/Sources/AetherRouteApp/SystemExtensionActivationCoordinator.swift" \
+    "$ROOT/Sources/AetherRouteApp/IndependentDistributionController.swift" \
+    "$ROOT/Sources/AetherRouteApp/AppUpdateWindow.swift" \
+    "$ROOT/Sources/AetherRouteApp/SparkleUpdaterController.swift" \
+    "$ROOT/Sources/AetherRouteApp/AppLanguageController.swift" \
+    "$ROOT/Sources/AetherRouteApp/AppRuntimeEnvironmentController.swift" \
+    "$ROOT/Sources/AetherRouteApp/TrafficHistory.swift" \
+    "$ROOT/Sources/AetherRouteApp/ConnectionTableItem.swift" \
+    "$ROOT/Sources/AetherRouteApp/SourceAppDirectory.swift" \
+    "$ROOT/Sources/AetherRouteApp/ProxyNodeStatus.swift" \
+    "$ROOT/Sources/AetherRouteApp/ProxyPageNodeOrder.swift" \
+    "$ROOT/Sources/AetherRouteApp/MenuProxyNodeOrder.swift" \
+    "$SUITE_SOURCE" \
+    -o "$SUITE_BIN"
+  "$SUITE_BIN"
+}
+
+run_sparkle_suite \
+  "MacFuncLifecycleAndV3FixTests" \
   "$ROOT/Tests/AetherRouteTests/MacFuncLifecycleAndV3FixTests.swift" \
-  -o "$TEST_TEMP/mac-func-lifecycle-tests"
-"$TEST_TEMP/mac-func-lifecycle-tests"
+  "$TEST_TEMP/mac-func-lifecycle-tests"
+
+run_sparkle_suite \
+  "ProfileNodeUXFlowTests" \
+  "$ROOT/Tests/AetherRouteTests/ProfileNodeUXFlowTests.swift" \
+  "$TEST_TEMP/profile-node-ux-flow-tests"

@@ -545,7 +545,11 @@ extension TunnelManager {
         let shouldReconnect = isEnabled || managerConnectionIsActive
         let intentEpoch = userIntentEpoch
         isUpdatingProfiles = true
-        defer { isUpdatingProfiles = false }
+        activatingProfileID = id
+        defer {
+            isUpdatingProfiles = false
+            activatingProfileID = nil
+        }
 
         // Preflight target profile existence, syntax/plugin safety, and native
         // dialer-proxy links BEFORE touching the active profile or tearing down
@@ -1597,11 +1601,24 @@ extension TunnelManager {
                 customRules: effectiveRules,
                 remoteRules: compiledRemoteRulesCache
             )
+            var customGroupNames = Set(
+                (active.overrides?.groups ?? []).map(\.name)
+                    + currentGlobalOverride.groups.map(\.name)
+            )
+            if let chainedGroup = effectiveOverrideResult(for: active).standaloneChainedProxyGroupName {
+                customGroupNames.insert(chainedGroup)
+            }
+            let initialProxySelections = ProfileCatalogProjectionBuilder.buildInitialProxySelections(
+                summary: summary,
+                persisted: [:],
+                excludingCustomGroups: customGroupNames
+            )
             projection = ProfileCatalogProjection(
                 catalog: projection.catalog,
                 summary: summary,
                 dnsPolicy: projection.dnsPolicy,
-                dnsErrorDescription: projection.dnsErrorDescription
+                dnsErrorDescription: projection.dnsErrorDescription,
+                initialProxySelections: initialProxySelections
             )
         }
         installProfileProjection(
@@ -1616,6 +1633,7 @@ extension TunnelManager {
     ) {
         if !(preserveConnectedRuntimeState && state == .connected) {
             clearProxySelectionRuntimeState()
+            proxySelections = projection.initialProxySelections
         }
         profiles = projection.catalog.profiles
         activeProfileID = projection.catalog.activeProfileID
