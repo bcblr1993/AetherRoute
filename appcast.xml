@@ -6,12 +6,12 @@
         <description>Most recent updates for AetherRoute</description>
         <language>en</language>
         <item>
-            <title>Version 3.4.0 (Build 2026113002)</title>
-            <pubDate>Mon, 30 Nov 2026 21:42:19 +0800</pubDate>
-            <sparkle:version>2026113002</sparkle:version>
-            <sparkle:shortVersionString>3.4.0</sparkle:shortVersionString>
+            <title>Version 3.4.1 (Build 2026113003)</title>
+            <pubDate>Tue, 01 Dec 2026 00:51:04 +0800</pubDate>
+            <sparkle:version>2026113003</sparkle:version>
+            <sparkle:shortVersionString>3.4.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.4.0/</sparkle:fullReleaseNotesLink>
+            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.4.1/</sparkle:fullReleaseNotesLink>
             <description xml:lang="en"><![CDATA[
 <style>
   :root {
@@ -120,41 +120,34 @@
 </style>
 
 <div class="release-header">
-  <span class="release-title">AetherRoute 3.4.0 更新要点</span>
-  <span class="release-badge">Build 2026113002 · 正式发布</span>
+  <span class="release-title">AetherRoute 3.4.1 更新要点</span>
+  <span class="release-badge">Build 2026113003 · 正式发布</span>
 </div>
-<p class="summary">重塑配置切换与节点选择全链路体验：上线多入口统一配置切换菜单、代理页水平策略组胶囊条与子策略组叶子下钻、主策略组直达选节点与订阅公告自动折叠，同时完善 ⌘K 全局命令面板与结构化更新日志解析。</p>
-<div class="section">
-  <span class="section-tag tag-feature">新增功能</span>
-  <ul>
-    <li><strong>配置切换与节点选择全链路重构</strong>：在工具栏、概览页与菜单栏统一上线 <code>ProfileSwitcherMenu</code>，配置激活后支持直达主代理分组并展示当前出口摘要与未连接快速引导横幅，同时接入 <code>⌘K</code> 命令面板实现无断层切配置选节点。</li>
-    <li><strong>代理页水平策略组胶囊条与多层级下钻</strong>：新增可滚动策略组胶囊条与全部策略组溢出菜单，支持从子策略组一键下钻直达实际叶子节点，切换配置或分组时自动重置瞬态过滤词。</li>
-    <li><strong>订阅公告折叠与真实节点统计</strong>：自动识别机场配置中携带剩余流量、有效期等信息的公告伪节点并折叠为订阅信息栏，不再将其计入节点总数或误展示为超时死节点。</li>
-  </ul>
-</div>
+<p class="summary">重绘菜单栏控制中心与概览页配置切换行、修复重名同域配置消歧与原生菜单勾选标记，并修正代理网格卡片火花线拉伸与策略组胶囊条排版截断，代理页切页 p95 进一步降至 65–67 ms。</p>
 <div class="section">
   <span class="section-tag tag-improve">体验优化</span>
   <ul>
-    <li><strong>应用内更新弹窗排版优化</strong>：扩大 <code>AppUpdateWindowView</code> 更新日志阅读区至 340 pt，为新增功能、体验优化与问题修复分类增添条目数量徽章。</li>
-    <li><strong>视图偏好持久化与双语交互完善</strong>：保留代理列表/网格视图布局选择，平滑过渡活跃策略组聚焦状态，并补全 215+ 行中英文界面词条。</li>
+    <li><strong>菜单栏与概览配置内联抽屉</strong>：将配置切换行改为整行 <code>.aetherPressable</code> 点击就地展开列表，展现配置来源徽章、副标题区分及「管理配置…」入口，避免浮层菜单遮挡下方分段控件。</li>
+    <li><strong>原生勾选状态与重名多级消歧</strong>：代理页配置下拉改用 <code>.pickerStyle(.inline)</code> 显示原生 <code>✓</code> 对勾，同时通过 <code>ProfileSwitcherFormatting</code> 对重名同域名订阅自动补充路径、时间与序号区分。</li>
+    <li><strong>策略组胶囊条紧凑排版</strong>：精简标签卡副标题前缀并改为尾部省略与悬停提示，在滚动标签 strip 与操作按钮间补齐分隔线及边框样式新建按钮。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-fix">问题修复</span>
   <ul>
-    <li><strong>修复更新日志分组解析与元数据校验</strong>：重写 <code>AppUpdateReleaseNotesParser</code> 以准确识别各类 group/tag 分组标签并保留正文链接，同时新增发布说明结构化校验门禁。</li>
-    <li><strong>修复 SSR 互通夹具端口冲突</strong>：迁移测试固定端口并增加连续 TCP/UDP 空闲端口动态探测，消除宿主机后台占用引发的测试误报。</li>
+    <li><strong>修复菜单栏「配置」行坍缩为居中白图标</strong>：移除导致 macOS 26/27 将整行样式压扁的 <code>.menuStyle(.borderlessButton)</code>，恢复与路由模式、网络引擎对齐的标准行布局。</li>
+    <li><strong>修复代理网格卡片延迟火花线纵向拉伸</strong>：锁定 <code>ProxyNodeLatencyAccessory</code> 与历史火花线胶囊 <code>.fixedSize()</code> 及卡片底部竖向尺寸，紧凑网格下隐藏冗余内联抖动文字。</li>
   </ul>
 </div>
 <div class="footer-bar">
   <span>已通过 Apple 官方公证 · Ed25519 签名验证</span>
-  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.4.0/" target="_blank">查看网页完整更新日志 ↗</a>
+  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.4.1/" target="_blank">查看网页完整更新日志 ↗</a>
 </div>
             ]]></description>
             <enclosure
-                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.4.0/AetherRoute-3.4.0-build-2026113002-arm64.dmg"
-                sparkle:edSignature="bYJ6l2nAxnwr3dOMs9YxLD5Pkx7IgWZgQGHU8kv+Q2kJBNrE22wlUhm6rRvY/pRbbqX+b4Y7QdoIA/aT81oCDQ=="
-                length="36181795"
+                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.4.1/AetherRoute-3.4.1-build-2026113003-arm64.dmg"
+                sparkle:edSignature="eBqujsFI1xIK/N98FtMgfK8fzds6TGgu8WlGwqkjicim5vG4ByXzD/eB5A9CD0KPU8O2Ly6JrIsRSNH14PifBQ=="
+                length="36275948"
                 type="application/octet-stream" />
         </item>
     </channel>

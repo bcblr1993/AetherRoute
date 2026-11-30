@@ -6,6 +6,41 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.4.1] - 2026-11-30
+
+### Fixed & Improved
+- **菜单栏与概览页配置切换行重绘为内联展开抽屉** (`95dd9a0`, TDD: `MacUISmoothnessAndPolishTests` `[UX-PROFILE-02]`, `ProfileNodeUXFlowTests`):
+  - 移除 `ProfileSwitcherMenu` 在 `.menuBarRow` 与 `.overviewRow` 中误用的 `.menuStyle(.borderlessButton)`（解决 macOS 26/27 将整行样式压扁成居中白图标的问题），改为整行 `.aetherPressable` 点击展开内联列表，清晰展示来源徽章、副标题、选中对勾及「管理配置…」入口。
+  - `.toolbarPill`（代理页配置下拉菜单）改用原生 `.pickerStyle(.inline)`，恢复 macOS 原生 `✓` 勾选标记。
+  - 新增 `Sources/AetherRouteKit/ProfileSwitcherFormatting.swift`，针对重名且相同域名（如多条 `gnfv (mdha.x2clouds.cc)`）自动按路径特征、本地化更新时间与 `#1`/`#2` 序号多级消歧。
+- **代理网格卡片火花线与策略组胶囊条排版修复** (`95dd9a0`, TDD: `MacUISmoothnessAndPolishTests` `[UX-PROXIES-02]`):
+  - 为 `ProxyNodeLatencyAccessory` 与 `historySparklineButton` 添加 `.fixedSize()` 并将网格卡片底部操作行约束为紧凑高度（网格卡片仅在有 `>=2` 采样或丢包时显示火花线，±抖动数值收入悬停及历史弹窗），消除卡片高度被纵向拉高的问题。
+  - 精简 `ProxyGroupTabButton` 副标题冗余策略前缀、改为 `.truncationMode(.tail)` 并补充悬停提示，在滚动分组条与右侧「全部策略组 / `+`」间添加分隔线与边框样式 `+` 按钮。
+- **官网与 Homebrew Cask 版本同步**：将 `Services/WebDistribution/public/index.html` 与 `Distribution/Homebrew/aetherroute.rb` 同步更新至最新版本元数据并通过 `test_distribution_web.sh` 校验。
+
+### Verification & Qualification (Release Build `3.4.1` / `2026113003`)
+- **Fast Lane (`./scripts/test_fast_lane.sh`)**: `14/14 PASS`（72s，`outputs/fast-lane-20261130T144051Z`）。
+- **Full Test Suite (`./scripts/test.sh`)**: PASS（exit 0，包含 `verify_ui_design_tokens.sh`、`verify_localizations.sh` 2686 keys、`MacUISmoothnessAndPolishTests`、`MacFuncLifecycleAndV3FixTests` 53/53、`ProfileNodeUXFlowTests` 6/6、`test_distribution_web.sh` 及全部 Rust/Swift 核心门禁）。
+- **12-Protocol Interop + Real-Site Chrome ALPS + Protocol Lab Diff**:
+  - Default (`outputs/interop-default-3.4.1-2026113003`): 宿主机 SSR `70s PASS` + `macos27` 其余 10 项套件全 PASS（矩阵 `68 case passes, 34 certificate rejections`）。
+  - Chrome Fingerprint (`AETHER_INTEROP_CLIENT_FINGERPRINT=chrome`, `outputs/interop-chrome-3.4.1-2026113003`): 宿主机 SSR `71s PASS` + `macos27` 其余 10 项套件全 PASS（矩阵 `68 case passes, 34 certificate rejections`）。
+  - Chrome ALPS Real-Site (`real_site_tests`): `2 passed; 0 failed`（2.28s）。
+  - 43-Node Protocol Lab Diff on `vm:macos27` (`outputs/protocol-lab-diff-3.4.1-2026113003`): `both_ok=40, mihomo_fail=1, both_fail=2, ours_missing=0, ours_fail=0, mihomo_missing=0`。
+- **Parallel Release Acceptance (`outputs/acceptance-3.4.1-2026113003`, 54m 55s)**:
+  - `vm-matrix`（`macos27` 6 维矩阵）：`210` 项校验 `160 PASS, 0 FAIL, 50 SKIP`（含透明代理 5 项专项门禁）。
+  - `remote-arm64`（`macos27`, `fast`）：PASS。
+  - **Notarized DMG Runtime Receipts (`vm:macos27`)**（App Notary `666350e1-9739-48eb-a5f3-a48d9667f92a`, DMG Notary `23603dba-16d8-4835-9018-5c30ea8a658b`）:
+    - TUN：idle keep-alive PASS、2 MiB upload PASS、3 轮 6 次网卡切换恢复 `0s / 2s / 2s / 2s / 2s / 1s`（限期 15s）PASS。
+    - Transparent Proxy：idle keep-alive PASS、2 MiB upload PASS、3 轮 6 次网卡切换恢复 `2s / 2s / 1s / 2s / 0s / 2s`（限期 15s）PASS。
+  - **UI Performance & Memory Budget Gate (`vm:macos27`, 300s/profile)**:
+    - `showcase`（420 switches）：p50 `108.5 ms` / p95 `162.6 ms` / max `178.7 ms`（vs `3.4.0`: `116.5 / 171.9 / 185.6 ms`；`main.proxies` p95 `65.4 ms` vs `71.6 ms`）；内存占用中位数 `82 MB` / 峰值 `96 MB` / 增长 `+2 MB`。
+    - `large`（420 switches）：p50 `109.0 ms` / p95 `161.8 ms` / max `181.5 ms`（vs `3.4.0`: `116.8 / 171.1 / 188.0 ms`；`main.proxies` p95 `67.0 ms` vs `69.4 ms`）；内存占用中位数 `81 MB` / 峰值 `95 MB` / 增长 `+2 MB`。
+
+### Distribution
+- **DMG**: `AetherRoute-3.4.1-build-2026113003-arm64.dmg` (`36275948` bytes)
+- **SHA-256**: `89fb0c241f6e1db79b83407361ccf7b0c883a848e6446bad6e603db68db31aa8`
+- **Sparkle Ed25519**: `eBqujsFI1xIK/N98FtMgfK8fzds6TGgu8WlGwqkjicim5vG4ByXzD/eB5A9CD0KPU8O2Ly6JrIsRSNH14PifBQ==`
+
 ## [3.4.0] - 2026-11-30
 
 ### Added
