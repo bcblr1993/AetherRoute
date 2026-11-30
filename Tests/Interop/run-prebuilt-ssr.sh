@@ -56,21 +56,64 @@ activate = 1
 activate = 1
 CNF
 
-grep -Ev '^[[:space:]]*(#|$)' "$CASES" >"$WORK_DIR/cases"
+grep -Ev '^[[:space:]]*(#|$)' "$CASES" >"$WORK_DIR/raw-cases"
+CASE_COUNT=$(wc -l <"$WORK_DIR/raw-cases" | tr -d ' ')
+test "$CASE_COUNT" -gt 0 || {
+  echo "no SSR cases found in $CASES" >&2
+  exit 1
+}
+BASE_PORT=$(python3 -c '
+import socket, sys
+count = int(sys.argv[1])
+for base in range(39060, 39900 - count + 1):
+    ok = True
+    for p in range(base, base + count):
+        for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+            s = socket.socket(socket.AF_INET, kind)
+            try:
+                s.bind(("127.0.0.1", p))
+            except OSError:
+                ok = False
+                break
+            finally:
+                s.close()
+        if not ok:
+            break
+    if ok:
+        print(base)
+        sys.exit(0)
+sys.exit(1)
+' "$CASE_COUNT") || {
+  echo "could not find a free contiguous $CASE_COUNT-port SSR range in 39060..39899" >&2
+  exit 1
+}
+
+python3 -c '
+import sys
+base = int(sys.argv[1])
+src = sys.argv[2]
+dst = sys.argv[3]
+with open(src, "r", encoding="utf-8") as f:
+    lines = [line.strip() for line in f if line.strip()]
+with open(dst, "w", encoding="utf-8") as f:
+    for idx, line in enumerate(lines):
+        parts = line.split()
+        parts[0] = str(base + idx)
+        f.write(" ".join(parts) + "\n")
+' "$BASE_PORT" "$WORK_DIR/raw-cases" "$WORK_DIR/cases"
+
 while read -r port cipher protocol obfs; do
   OPENSSL_CONF="$WORK_DIR/openssl-legacy.cnf" OPENSSL_MODULES="$OPENSSL_LIB/ossl-modules" \
   DYLD_LIBRARY_PATH="$OPENSSL_LIB" python3 "$WORK_DIR/src/shadowsocks/server.py" \
     -s 127.0.0.1 -p "$port" -k "$PASSWORD" -m "$cipher" -O "$protocol" -o "$obfs" \
     --forbidden-ip 192.0.2.1/32 \
     >"$WORK_DIR/server-$port.log" 2>&1 &
-  PIDS="$PIDS $!"
-done <"$WORK_DIR/cases"
-
-while read -r port cipher protocol obfs; do
+  pid=$!
+  PIDS="$PIDS $pid"
   attempt=0
-  while ! lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | grep -F "127.0.0.1:$port" >/dev/null; do
+  while ! lsof -nP -a -p "$pid" -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | grep -F "127.0.0.1:$port" >/dev/null; do
     attempt=$((attempt + 1))
-    if [ "$attempt" -ge 100 ]; then
+    if ! kill -0 "$pid" 2>/dev/null || [ "$attempt" -ge 100 ]; then
       echo "SSR server $port ($cipher $protocol $obfs) did not start" >&2
       cat "$WORK_DIR/server-$port.log" >&2
       exit 1

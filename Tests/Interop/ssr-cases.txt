@@ -3,16 +3,16 @@
 # by proxy::interop_tests::interoperates_with_ssr_python_server.
 # chacha20-ietf is absent: the Python server needs libsodium for it. RC4
 # runs through OpenSSL's legacy provider (enabled by the runner).
-59060 aes-256-cfb origin plain
-59061 aes-128-ctr origin http_simple
-59062 aes-192-cfb origin http_post
-59063 aes-256-cfb origin random_head
-59064 aes-256-cfb origin tls1.2_ticket_auth
-59065 aes-256-cfb auth_sha1_v4 plain
-59066 aes-256-cfb auth_aes128_md5 http_simple
-59067 aes-128-ctr auth_aes128_sha1 tls1.2_ticket_auth
-59068 none auth_chain_a plain
-59069 aes-256-cfb auth_chain_a http_simple
-59070 none auth_chain_b tls1.2_ticket_auth
-59071 aes-256-cfb auth_chain_b http_post
-59072 rc4-md5 auth_aes128_md5 plain
+39060 aes-256-cfb origin plain
+39061 aes-128-ctr origin http_simple
+39062 aes-192-cfb origin http_post
+39063 aes-256-cfb origin random_head
+39064 aes-256-cfb origin tls1.2_ticket_auth
+39065 aes-256-cfb auth_sha1_v4 plain
+39066 aes-256-cfb auth_aes128_md5 http_simple
+39067 aes-128-ctr auth_aes128_sha1 tls1.2_ticket_auth
+39068 none auth_chain_a plain
+39069 aes-256-cfb auth_chain_a http_simple
+39070 none auth_chain_b tls1.2_ticket_auth
+39071 aes-256-cfb auth_chain_b http_post
+39072 rc4-md5 auth_aes128_md5 plain
