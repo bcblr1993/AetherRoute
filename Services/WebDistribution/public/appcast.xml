@@ -6,12 +6,12 @@
         <description>Most recent updates for AetherRoute</description>
         <language>en</language>
         <item>
-            <title>Version 3.3.0 (Build 2026112901)</title>
-            <pubDate>Sun, 29 Nov 2026 22:46:07 +0800</pubDate>
-            <sparkle:version>2026112901</sparkle:version>
-            <sparkle:shortVersionString>3.3.0</sparkle:shortVersionString>
+            <title>Version 3.4.0 (Build 2026113002)</title>
+            <pubDate>Mon, 30 Nov 2026 21:42:19 +0800</pubDate>
+            <sparkle:version>2026113002</sparkle:version>
+            <sparkle:shortVersionString>3.4.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.3.0/</sparkle:fullReleaseNotesLink>
+            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.4.0/</sparkle:fullReleaseNotesLink>
             <description xml:lang="en"><![CDATA[
 <style>
   :root {
@@ -120,52 +120,41 @@
 </style>
 
 <div class="release-header">
-  <span class="release-title">AetherRoute 3.3.0 更新要点</span>
-  <span class="release-badge">Build 2026112901 · 正式发布</span>
+  <span class="release-title">AetherRoute 3.4.0 更新要点</span>
+  <span class="release-badge">Build 2026113002 · 正式发布</span>
 </div>
-<p class="summary">重磅推出菜单栏可拆离置顶浮动窗、⌘K 全局命令面板、HTTP 捕获重放与 HAR 导出工作台、节点二维码分享与批量操作、只读 YAML 差异预览、Apple Shortcuts 与 aetherroute CLI，并修复 P0 情景预设抹除与真实 DNS 诊断等数十项细节体验。</p>
+<p class="summary">重塑配置切换与节点选择全链路体验：上线多入口统一配置切换菜单、代理页水平策略组胶囊条与子策略组叶子下钻、主策略组直达选节点与订阅公告自动折叠，同时完善 ⌘K 全局命令面板与结构化更新日志解析。</p>
 <div class="section">
   <span class="section-tag tag-feature">新增功能</span>
   <ul>
-    <li><strong>独立浮动控制窗</strong>：菜单栏弹窗顶部新增图钉按钮，可一键固定/拆离为常驻置顶的非激活浮动面板并记忆窗口位置，随时查看网速、切模式与换节点。</li>
-    <li><strong><code>⌘K</code> 全局命令面板</strong>：主菜单 <code>Navigate</code> 新增 <code>⌘K</code> 快捷键唤起全局命令面板，支持跨策略组节点检索、快速执行操作及中文输入法安全回车确认。</li>
-    <li><strong>HTTP 捕获工作台与 CA 信任检测</strong>：连接页新增独立 <code>HTTP 捕获</code> 工作台（自动轮询、请求编辑重放、复制 cURL 与标准 HAR 1.2 导出）；MITM 设置新增无弹窗只读 Keychain CA 信任检测，并支持规则与 QuickJS 脚本原地编辑。</li>
-    <li><strong>节点二维码分享与批量多选</strong>：代理页支持右键复制分享链接、高清二维码导出及隐藏节点，工具栏新增多选模式（批量测速/分享/隐藏/新建自定义组）；配置页支持订阅二维码分享与多行链接导入。</li>
-    <li><strong>只读运行时 YAML 与覆写差异预览</strong>：配置页新增异步只读检查面板，可对照查看编译后运行时 YAML、原始配置及逐行覆写差异，支持关键词检索。</li>
-    <li><strong>概览页快捷诊断与热门应用</strong>：新增可折叠卡片，支持单域/单 IP 快速路由测试与实时带宽 Top-5 应用排行（默认折叠，零切页开销）。</li>
-    <li><strong>Apple Shortcuts、<code>aetherroute</code> CLI 与子网自动化</strong>：新增原生 <code>AppIntents</code> 快捷指令与独立 <code>aetherroute</code> 命令行工具；接入 <code>CoreWLAN</code> Wi-Fi SSID 与 <code>NWPathMonitor</code> 事件驱动监控，支持 IPv4/IPv6 子网 CIDR 自动化规则及排序。</li>
+    <li><strong>配置切换与节点选择全链路重构</strong>：在工具栏、概览页与菜单栏统一上线 <code>ProfileSwitcherMenu</code>，配置激活后支持直达主代理分组并展示当前出口摘要与未连接快速引导横幅，同时接入 <code>⌘K</code> 命令面板实现无断层切配置选节点。</li>
+    <li><strong>代理页水平策略组胶囊条与多层级下钻</strong>：新增可滚动策略组胶囊条与全部策略组溢出菜单，支持从子策略组一键下钻直达实际叶子节点，切换配置或分组时自动重置瞬态过滤词。</li>
+    <li><strong>订阅公告折叠与真实节点统计</strong>：自动识别机场配置中携带剩余流量、有效期等信息的公告伪节点并折叠为订阅信息栏，不再将其计入节点总数或误展示为超时死节点。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-improve">体验优化</span>
   <ul>
-    <li><strong>41 款菜单栏图标双态区分</strong>：补全此前 8 款未区分状态的菜单栏图标，全量 41 款矢量图标现均具备清晰可辨的未连接/已连接双态样式。</li>
-    <li><strong>菜单栏网速显示与终端代理预设</strong>：优化网速紧凑进位逻辑（避免 <code>"1024.0 KB/s"</code> 裁剪），限制菜单栏节点列表高度防止小屏溢出，并新增 <code>curl</code> / <code>git</code> / <code>ssh</code> 终端代理环境快捷复制预设。</li>
-    <li><strong>连接列表与流量统计体验</strong>：连接页新增 120 ms 搜索防抖、端口/协议/进程检索与升降序切换，保持高并发断流时的选中态稳定，实时刷新详情决策链路并懒加载流量统计。</li>
-    <li><strong>万级规则流畅筛选与拖拽排序</strong>：规则页缓存小写规则索引并解耦自定义/配置规则搜索，支持自定义规则拖拽排序、类型筛选、应用分流独立策略以及端口/协议/进程路由模拟。</li>
-    <li><strong>DNS 一键建规与 IPv6 泄露自检</strong>：DNS 查询、近期记录与路由模拟器新增一键创建域名/IP 规则与添加 Hosts，并新增按需 IPv6 连通性与旁路泄露自检。</li>
-    <li><strong>语言切换与多页面视觉细节</strong>：切换应用内语言不再重置当前导航页与编辑态；补全多处中英文词条与辅助弹窗（诊断、日志、关于、许可、卸载）的交互细节。</li>
+    <li><strong>应用内更新弹窗排版优化</strong>：扩大 <code>AppUpdateWindowView</code> 更新日志阅读区至 340 pt，为新增功能、体验优化与问题修复分类增添条目数量徽章。</li>
+    <li><strong>视图偏好持久化与双语交互完善</strong>：保留代理列表/网格视图布局选择，平滑过渡活跃策略组聚焦状态，并补全 215+ 行中英文界面词条。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-fix">问题修复</span>
   <ul>
-    <li><strong>修复全局覆写抹除情景预设</strong>：解决 <code>GlobalOverrideSheet</code> 保存时意外丢失 <code>scenarioPresets</code> 与 <code>chainedProxies</code> 的严重数据问题，并完善策略组覆写参数校验。</li>
-    <li><strong>修复 DNS 真实解析来源与代理误标</strong>：<code>DNSLookupInspector</code> 明确区分 Tunnel DNS、透明代理系统 DNS、未连接系统 DNS 与自定义 Hosts，避免宿主机解析被误标为 Fake-IP；近期记录不再将代理链误填为解析 IP。</li>
-    <li><strong>修复菜单栏小分组搜索卡死与测速反馈</strong>：切换策略组自动清空搜索词避免 ≤6 节点分组卡在空态；接管测速错误提示并支持跨入口取消测速，区分故障转移与负载均衡状态表达。</li>
-    <li><strong>修复连接主卡、Fastest 模式与导出兼容性</strong>：修正重连/切引擎时的副标题重复与直连模式无效 AI 探测；统一 <code>.fastest</code> 点击切回手动；补全 <code>vmess://</code> 导出参数，并在局域网地址探测中过滤 <code>vmenet*</code>/<code>feth*</code> 虚拟网卡。</li>
-    <li><strong>修复诊断误报与日志查看器边界</strong>：修正直连/透明代理模式下的诊断误报与取消竞态，为诊断日志补充跳到最新、本地/UTC 时区切换及 <code>.log</code> 导出。</li>
+    <li><strong>修复更新日志分组解析与元数据校验</strong>：重写 <code>AppUpdateReleaseNotesParser</code> 以准确识别各类 group/tag 分组标签并保留正文链接，同时新增发布说明结构化校验门禁。</li>
+    <li><strong>修复 SSR 互通夹具端口冲突</strong>：迁移测试固定端口并增加连续 TCP/UDP 空闲端口动态探测，消除宿主机后台占用引发的测试误报。</li>
   </ul>
 </div>
 <div class="footer-bar">
   <span>已通过 Apple 官方公证 · Ed25519 签名验证</span>
-  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.3.0/" target="_blank">查看网页完整更新日志 ↗</a>
+  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.4.0/" target="_blank">查看网页完整更新日志 ↗</a>
 </div>
             ]]></description>
             <enclosure
-                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.3.0/AetherRoute-3.3.0-build-2026112901-arm64.dmg"
-                sparkle:edSignature="1dy7OAjQgvGfGBNNnPm5jv6zTrNocqvxzs+2JYhCGbUawa8rwsOiscLgcgsMASycZHOKepqR6Q17g/RKzLgkBg=="
-                length="36123594"
+                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.4.0/AetherRoute-3.4.0-build-2026113002-arm64.dmg"
+                sparkle:edSignature="bYJ6l2nAxnwr3dOMs9YxLD5Pkx7IgWZgQGHU8kv+Q2kJBNrE22wlUhm6rRvY/pRbbqX+b4Y7QdoIA/aT81oCDQ=="
+                length="36181795"
                 type="application/octet-stream" />
         </item>
     </channel>

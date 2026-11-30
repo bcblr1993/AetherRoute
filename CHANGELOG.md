@@ -6,6 +6,44 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-11-30
+
+### Added
+- **配置切换与节点选择全链路重塑** (`4c52807`, TDD: `ProxyUXAndKitFixesTests`, `ProfileNodeUXFlowTests`):
+  - 新增统一 `ProfileSwitcherMenu` 组件（覆盖工具栏胶囊、概览页行、菜单栏弹窗），支持在任何视图一处切换配置并实时展示当前活跃出口摘要。
+  - 配置切换/导入激活后支持直达主策略组选节点（`resolvedPrimaryNodeSelectionGroup` / `resolvedActiveExitSummary`）与未连接状态一键连接引导横幅（`quickConnectBanner`），并将全局 `⌘K` 命令面板（`CommandPaletteView`）扩展为跨入口切配置与快选节点。
+  - `ProxiesPageView` 新增水平可滚动策略组胶囊条（`proxyGroupStrip`）与「全部策略组」溢出菜单（`allGroupsOverflowMenu`），支持嵌套子策略组一键下钻至叶子节点（`subgroupLeafHint` / `drillIntoGroupButton`），并在切换配置/分组时自动清空瞬态搜索词（`resetTransientGroupState`）。
+  - `ProfileConfigurationSummary` 自动识别并折叠订阅中的剩余流量、到期提醒等公告条目（`subscriptionNoticeNames`）为订阅信息栏，不再计入代理总数或展示为超时死节点。
+
+### Fixed & Improved
+- **应用内更新弹窗排版与结构化更新日志解析** (`a4de77d`, TDD: `Tests/SparkleAutoUpdateDebounce/main.swift`, `WindowLayoutRegression.swift`):
+  - `AppUpdateReleaseNotesParser` 兼容 `<section|div class="group">` 与 `<h1-6|div|span class="tag">` 分组解析并安全保留正文 URL；`AppUpdateWindowView` 将更新日志阅读区扩大至 `340 pt` 并添加各分类数量徽章；新增 `scripts/verify_release_notes_block.py` 强制校验发布说明中的 `<!-- aethernative -->` 结构化双语 `notes`（禁用已废弃的 `highlights`）。
+- **代理视图偏好持久化与多语言词条对齐** (`4c52807`): 持久化代理页列表/网格布局切换，平滑保持活跃策略组聚焦，并同步补全 `Localizable.xcstrings` 215+ 行中英文双语词条。
+- **ShadowsocksR 互通测试端口冲突修复** (`47b8e57`): 将 `Tests/Interop/ssr-cases.txt` 测试端口迁移至 `39060..39072`，并在 `Tests/Interop/run-prebuilt-ssr.sh` 引入 `39060..39899` 连续 TCP/UDP 空闲端口动态探测。
+
+### Verification & Qualification (Release Build `3.4.0` / `2026113002`)
+- **Fast Lane (`./scripts/test_fast_lane.sh`)**: `14/14 PASS`（73s，`outputs/fast-lane-20261130T083422Z`，涵盖引擎单测 `engine-unit`、`engine-capabilities` 一致性、`test_network_switch_gate.py`、`Tests/EngineReconnect`、`Tests/RuntimeEnvironment`、大上传、`test_recovery_and_subscription_compat_gate.sh` 与 Mihomo 端到端差异对照）。
+- **Static & Policy Gates**: `verify_protocol_matrix.sh` PASS（`protocols=16 interop_cases=34 independent_tests=10 uncovered_claims=0`）、`verify_licenses.sh source` PASS（`458 components`）、`verify_localizations.sh` PASS（`2686 keys, en + zh-Hans`）、`verify_ui_design_tokens.sh` PASS、`verify_release_notes_block.py` PASS（3 sections, 7 items）。
+- **12-Protocol Interop (Default & Chrome Fingerprints) + Real-Site Chrome ALPS**:
+  - Default (`outputs/interop-default-3.4.0-2026113001`): `11/11 suites PASS`（矩阵 68 用例通过 + 34 拒绝证书验证，`core commit a42eefa6ccce39831df617b440ec8e2a21340e7b`）。
+  - Chrome Fingerprint (`AETHER_INTEROP_CLIENT_FINGERPRINT=chrome`, `outputs/interop-chrome-3.4.0-2026113001`): `11/11 suites PASS`（矩阵 68 用例通过 + 34 拒绝证书验证）。
+  - Chrome ALPS Real-Site (`cargo test -p clash-lib --lib ... real_site_tests -- --ignored`): `2 passed; 0 failed`（2.76s）。
+  - 43-Node Protocol Lab Diff on `vm:macos27` (`outputs/protocol-lab-diff-3.4.0-2026113001`): `both_ok=41, mihomo_fail=1, both_fail=1, ours_missing=0, ours_fail=0, mihomo_missing=0`。
+- **Tart VM `macos27` 6-Dimension Matrix & Remote arm64 Source Gate (`outputs/acceptance-3.4.0-2026113002`)**:
+  - `vm-matrix`（`tun` / `transparent` × `rule` / `global` / `direct`）：6/6 全部 PASS（含空闲 keep-alive 复用、2 MiB 上传、透明代理 5 项专项门禁、零崩溃报告与退出清理恢复基线）。
+  - `remote-arm64`（`macos27`, `fast`）：PASS（`outputs/test-evidence/remote-arm64-20261130T105129Z-fast`）。
+- **Notarized DMG Runtime Receipts (`vm:macos27`, `physical-runtime`)**:
+  - **TUN**（App Notary `6af3c552-6f2a-4b64-9b22-b182b0b29674`, DMG Notary `451f691b-0689-47a3-a16c-ef998740a939`）：idle keep-alive PASS、2 MiB upload PASS、3 轮 6 次网卡切换恢复 `1s / 2s / 0s / 0s / 0s / 1s`（限期 15s）PASS。
+  - **Transparent Proxy**：idle keep-alive PASS、2 MiB upload PASS、3 轮 6 次网卡切换恢复 `2s / 1s / 1s / 0s / 0s / 0s`（限期 15s）PASS。
+- **UI Performance & Memory Budget Gate (`vm:macos27`, 300s/profile)**:
+  - `showcase`（420 switches）：p50 `116.5 ms` / p95 `171.9 ms` / max `185.6 ms`（vs `3.3.0`: p50 `109.9` / p95 `160.9` / max `179.4 ms`，预算 `p95<=180, max<=300`）；内存占用中位数 `80 MB` / 峰值 `95 MB` / 增长 `+2 MB`（vs `3.3.0`: median `82 MB`，预算 `90 / 110 / 8`）。
+  - `large`（420 switches，500 节点 / 10,000 规则 / 2,000 连接）：p50 `116.8 ms` / p95 `171.1 ms` / max `188.0 ms`（vs `3.3.0`: p50 `109.0` / p95 `160.6` / max `165.8 ms`）；内存占用中位数 `80 MB` / 峰值 `93 MB` / 增长 `+2 MB`（vs `3.3.0`: median `80 MB`）。
+
+### Distribution
+- **DMG**: `AetherRoute-3.4.0-build-2026113002-arm64.dmg` (`36181795` bytes)
+- **SHA-256**: `8433c09484439760e6e0bbb5eea0df8121c9c300f62e1513a71fcabfef6feae8`
+- **Sparkle Ed25519**: `bYJ6l2nAxnwr3dOMs9YxLD5Pkx7IgWZgQGHU8kv+Q2kJBNrE22wlUhm6rRvY/pRbbqX+b4Y7QdoIA/aT81oCDQ==`
+
 ## [3.3.0] - 2026-11-29
 
 ### Added
