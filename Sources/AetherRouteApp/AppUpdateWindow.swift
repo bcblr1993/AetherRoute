@@ -53,11 +53,7 @@ enum AppUpdateReleaseNotesParser {
         ).flatMap { normalizePlainText($0) }
 
         // Parse structured sections: either aethernative.com (.group) or local appcast (.section).
-        var sections = parseSections(
-            in: cleaned,
-            containerPattern: #"<div[^>]*class\s*=\s*["']([^"']*\bgroup\b[^"']*)["'][^>]*>([\s\S]*?)</div>\s*(?=<div[^>]*class\s*=\s*["'][^"']*\bgroup\b|$|</)"#,
-            tagPattern: #"<(?:div|span)[^>]*class\s*=\s*["']([^"']*\btag\b[^"']*)["'][^>]*>([\s\S]*?)</(?:div|span)>"#
-        )
+        var sections = parseSections(in: cleaned)
 
         if sections.isEmpty {
             sections = parseLocalSections(in: cleaned)
@@ -91,14 +87,10 @@ enum AppUpdateReleaseNotesParser {
         return AppUpdateReleaseNotes(summary: resolvedSummary, sections: sections)
     }
 
-    private static func parseSections(
-        in html: String,
-        containerPattern: String,
-        tagPattern: String
-    ) -> [AppUpdateReleaseNoteSection] {
-        // Split on `<div class="group ...">` boundaries cleanly so nested <div> tags inside .group work.
+    private static func parseSections(in html: String) -> [AppUpdateReleaseNoteSection] {
+        // Split on `<section|div class="group ...">` boundaries cleanly so both aethernative.com (<section>) and legacy (<div>) work.
         let groupRegex = try? NSRegularExpression(
-            pattern: #"<div[^>]*class\s*=\s*["']([^"']*\bgroup\b[^"']*)["'][^>]*>"#,
+            pattern: #"<(?:section|div)[^>]*class\s*=\s*["']([^"']*\bgroup\b[^"']*)["'][^>]*>"#,
             options: [.caseInsensitive]
         )
         guard let groupRegex else { return [] }
@@ -106,6 +98,7 @@ enum AppUpdateReleaseNotesParser {
         let matches = groupRegex.matches(in: html, range: NSRange(location: 0, length: ns.length))
         guard !matches.isEmpty else { return [] }
 
+        let tagPattern = #"<(?:h[1-6]|div|span)[^>]*class\s*=\s*["']([^"']*\btag\b[^"']*)["'][^>]*>([\s\S]*?)</(?:h[1-6]|div|span)>"#
         var result: [AppUpdateReleaseNoteSection] = []
         for (idx, match) in matches.enumerated() {
             let classAttr = ns.substring(with: match.range(at: 1))
@@ -118,11 +111,13 @@ enum AppUpdateReleaseNotesParser {
             guard !items.isEmpty else { continue }
 
             let rawTitle = firstMatchGroups(in: slice, pattern: tagPattern)?.1
-            let title = cleanSectionTitle(rawTitle) ?? defaultTitle(for: kind(from: classAttr))
+            let cleanedTitle = cleanSectionTitle(rawTitle)
+            let resolvedKind = kind(fromClass: classAttr, title: cleanedTitle)
+            let title = cleanedTitle ?? defaultTitle(for: resolvedKind)
             result.append(
                 AppUpdateReleaseNoteSection(
                     id: result.count,
-                    kind: kind(from: classAttr),
+                    kind: resolvedKind,
                     title: title,
                     items: items
                 )
@@ -201,10 +196,36 @@ enum AppUpdateReleaseNotesParser {
             }
 
             if let text = normalizePlainText(inner), !text.isEmpty {
-                items.append(AppUpdateReleaseNoteItem(id: items.count, lead: nil, body: text))
+                if let split = splitPlainTextLead(from: text) {
+                    items.append(AppUpdateReleaseNoteItem(id: items.count, lead: split.lead, body: split.body))
+                } else {
+                    items.append(AppUpdateReleaseNoteItem(id: items.count, lead: nil, body: text))
+                }
             }
         }
         return items
+    }
+
+    private static func splitPlainTextLead(from text: String) -> (lead: String, body: String)? {
+        let separatorRange = text.range(of: "：") ?? text.range(of: ": ")
+        guard let separatorRange else { return nil }
+
+        let lead = text[..<separatorRange.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = text[separatorRange.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !lead.isEmpty,
+              !body.isEmpty,
+              lead.count <= 36,
+              !lead.contains("://"),
+              !lead.contains("http:"),
+              !lead.contains("https:"),
+              !lead.contains("。"),
+              !lead.contains(". "),
+              !lead.contains("！"),
+              !lead.contains("？")
+        else {
+            return nil
+        }
+        return (lead, body)
     }
 
     private static func firstStrongLeadRange(in html: String) -> (full: NSRange, capture: NSRange)? {
@@ -230,10 +251,37 @@ enum AppUpdateReleaseNotesParser {
     }
 
     private static func kind(from classAttr: String) -> AppUpdateSectionKind {
+        kind(fromClass: classAttr, title: nil)
+    }
+
+    private static func kind(fromClass classAttr: String, title: String?) -> AppUpdateSectionKind {
         let lower = classAttr.lowercased()
         if lower.contains("feature") { return .feature }
         if lower.contains("fix") { return .fix }
         if lower.contains("improve") { return .improve }
+
+        if let normalizedTitle = title?.lowercased() {
+            if normalizedTitle.contains("新增")
+                || normalizedTitle.contains("新特性")
+                || normalizedTitle.contains("新功能")
+                || normalizedTitle.contains("feature")
+                || normalizedTitle.contains("added") {
+                return .feature
+            }
+            if normalizedTitle.contains("修复")
+                || normalizedTitle.contains("fix")
+                || normalizedTitle.contains("bug") {
+                return .fix
+            }
+            if normalizedTitle.contains("优化")
+                || normalizedTitle.contains("改进")
+                || normalizedTitle.contains("性能")
+                || normalizedTitle.contains("体验")
+                || normalizedTitle.contains("improve")
+                || normalizedTitle.contains("polish") {
+                return .improve
+            }
+        }
         return .other
     }
 
@@ -927,7 +975,7 @@ private struct AppUpdateWindowView: View {
                         .padding(AetherVisual.s3)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxHeight: 245)
+                    .frame(maxHeight: 340)
                     .background(cardBackground)
                     .overlay(cardBorder)
                 }
@@ -1120,6 +1168,15 @@ private struct AppUpdateWindowView: View {
                 Text(section.title)
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.primary)
+                Text(verbatim: "\(section.items.count)")
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(sectionAccent(for: section.kind))
+                    .padding(.horizontal, AetherVisual.sCompact)
+                    .padding(.vertical, AetherVisual.sMicro)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(sectionBadgeFill(for: section.kind))
+                    )
             }
 
             VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
@@ -1343,6 +1400,15 @@ private struct AppUpdateWindowView: View {
         case .fix: return AnyShapeStyle(AetherReadableTint(color: .green))
         case .improve: return AnyShapeStyle(AetherReadableTint(color: .orange))
         case .other: return AnyShapeStyle(UpdateReadableTextStyle.secondary)
+        }
+    }
+
+    private func sectionBadgeFill(for kind: AppUpdateSectionKind) -> Color {
+        switch kind {
+        case .feature: return AetherVisual.tintFill(.blue)
+        case .fix: return AetherVisual.tintFill(.green)
+        case .improve: return AetherVisual.tintFill(.orange)
+        case .other: return AetherVisual.cardFill
         }
     }
 

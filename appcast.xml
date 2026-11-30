@@ -123,19 +123,38 @@
   <span class="release-title">AetherRoute 3.3.0 更新要点</span>
   <span class="release-badge">Build 2026112901 · 正式发布</span>
 </div>
+<p class="summary">重磅推出菜单栏可拆离置顶浮动窗、⌘K 全局命令面板、HTTP 捕获重放与 HAR 导出工作台、节点二维码分享与批量操作、只读 YAML 差异预览、Apple Shortcuts 与 aetherroute CLI，并修复 P0 情景预设抹除与真实 DNS 诊断等数十项细节体验。</p>
 <div class="section">
-  <span class="section-tag tag-feature">重磅新特性</span>
+  <span class="section-tag tag-feature">新增功能</span>
   <ul>
-    <li><strong>独立浮动控制窗与 <code>⌘K</code> 全局命令面板</strong>：菜单栏控制中心支持一键固定/拆离为置顶非激活浮动面板；主菜单 <code>⌘K</code> 唤起全局命令面板并支持跨组搜索及中文输入法安全确认。</li>
-    <li><strong>HTTP 捕获工作台与节点二维码分享</strong>：连接页新增独立 <code>HTTP 捕获</code> 工作台（支持 Request Replay 编辑重发、HAR 1.2 导出与 Keychain CA 信任检测）；代理与配置页支持节点/订阅二维码导出、批量多选操作与只读运行时 YAML/覆写差异预览。</li>
-    <li><strong>Apple Shortcuts、<code>aetherroute</code> CLI 与智能子网自动化</strong>：新增原生 <code>AppIntents</code> 快捷指令与独立 <code>aetherroute</code> 命令行工具；接入 <code>CoreWLAN</code> Wi-Fi SSID 与 <code>NWPathMonitor</code> 事件驱动子网 CIDR 自动化，概览页新增可折叠快捷诊断与 Top-5 应用排行。</li>
+    <li><strong>独立浮动控制窗</strong>：菜单栏弹窗顶部新增图钉按钮，可一键固定/拆离为常驻置顶的非激活浮动面板并记忆窗口位置，随时查看网速、切模式与换节点。</li>
+    <li><strong><code>⌘K</code> 全局命令面板</strong>：主菜单 <code>Navigate</code> 新增 <code>⌘K</code> 快捷键唤起全局命令面板，支持跨策略组节点检索、快速执行操作及中文输入法安全回车确认。</li>
+    <li><strong>HTTP 捕获工作台与 CA 信任检测</strong>：连接页新增独立 <code>HTTP 捕获</code> 工作台（自动轮询、请求编辑重放、复制 cURL 与标准 HAR 1.2 导出）；MITM 设置新增无弹窗只读 Keychain CA 信任检测，并支持规则与 QuickJS 脚本原地编辑。</li>
+    <li><strong>节点二维码分享与批量多选</strong>：代理页支持右键复制分享链接、高清二维码导出及隐藏节点，工具栏新增多选模式（批量测速/分享/隐藏/新建自定义组）；配置页支持订阅二维码分享与多行链接导入。</li>
+    <li><strong>只读运行时 YAML 与覆写差异预览</strong>：配置页新增异步只读检查面板，可对照查看编译后运行时 YAML、原始配置及逐行覆写差异，支持关键词检索。</li>
+    <li><strong>概览页快捷诊断与热门应用</strong>：新增可折叠卡片，支持单域/单 IP 快速路由测试与实时带宽 Top-5 应用排行（默认折叠，零切页开销）。</li>
+    <li><strong>Apple Shortcuts、<code>aetherroute</code> CLI 与子网自动化</strong>：新增原生 <code>AppIntents</code> 快捷指令与独立 <code>aetherroute</code> 命令行工具；接入 <code>CoreWLAN</code> Wi-Fi SSID 与 <code>NWPathMonitor</code> 事件驱动监控，支持 IPv4/IPv6 子网 CIDR 自动化规则及排序。</li>
   </ul>
 </div>
 <div class="section">
-  <span class="section-tag tag-fix">核心修复与体验打磨</span>
+  <span class="section-tag tag-improve">体验优化</span>
   <ul>
-    <li><strong>数据完整性与真实诊断修复</strong>：修复 <code>GlobalOverrideSheet</code> 保存时抹除情景预设与链式代理的问题；<code>DNSLookupInspector</code> 与 <code>DNSRecentQueryStore</code> 严格区分真实内核 DNS 与宿主机/代理遥测，新增一键建规与 IPv6 泄露自检。</li>
-    <li><strong>菜单栏图标、实时网速与全应用一致性</strong>：全量 41 款菜单栏图标均具备可区分双态符号，修复网速进位裁剪与小分组搜索残留，统一 <code>.fastest</code> 切换、<code>cancelProxyLatency</code> 取消测速、万级规则缓存与拖拽排序，切换语言不再重置页面导航状态。</li>
+    <li><strong>41 款菜单栏图标双态区分</strong>：补全此前 8 款未区分状态的菜单栏图标，全量 41 款矢量图标现均具备清晰可辨的未连接/已连接双态样式。</li>
+    <li><strong>菜单栏网速显示与终端代理预设</strong>：优化网速紧凑进位逻辑（避免 <code>"1024.0 KB/s"</code> 裁剪），限制菜单栏节点列表高度防止小屏溢出，并新增 <code>curl</code> / <code>git</code> / <code>ssh</code> 终端代理环境快捷复制预设。</li>
+    <li><strong>连接列表与流量统计体验</strong>：连接页新增 120 ms 搜索防抖、端口/协议/进程检索与升降序切换，保持高并发断流时的选中态稳定，实时刷新详情决策链路并懒加载流量统计。</li>
+    <li><strong>万级规则流畅筛选与拖拽排序</strong>：规则页缓存小写规则索引并解耦自定义/配置规则搜索，支持自定义规则拖拽排序、类型筛选、应用分流独立策略以及端口/协议/进程路由模拟。</li>
+    <li><strong>DNS 一键建规与 IPv6 泄露自检</strong>：DNS 查询、近期记录与路由模拟器新增一键创建域名/IP 规则与添加 Hosts，并新增按需 IPv6 连通性与旁路泄露自检。</li>
+    <li><strong>语言切换与多页面视觉细节</strong>：切换应用内语言不再重置当前导航页与编辑态；补全多处中英文词条与辅助弹窗（诊断、日志、关于、许可、卸载）的交互细节。</li>
+  </ul>
+</div>
+<div class="section">
+  <span class="section-tag tag-fix">问题修复</span>
+  <ul>
+    <li><strong>修复全局覆写抹除情景预设</strong>：解决 <code>GlobalOverrideSheet</code> 保存时意外丢失 <code>scenarioPresets</code> 与 <code>chainedProxies</code> 的严重数据问题，并完善策略组覆写参数校验。</li>
+    <li><strong>修复 DNS 真实解析来源与代理误标</strong>：<code>DNSLookupInspector</code> 明确区分 Tunnel DNS、透明代理系统 DNS、未连接系统 DNS 与自定义 Hosts，避免宿主机解析被误标为 Fake-IP；近期记录不再将代理链误填为解析 IP。</li>
+    <li><strong>修复菜单栏小分组搜索卡死与测速反馈</strong>：切换策略组自动清空搜索词避免 ≤6 节点分组卡在空态；接管测速错误提示并支持跨入口取消测速，区分故障转移与负载均衡状态表达。</li>
+    <li><strong>修复连接主卡、Fastest 模式与导出兼容性</strong>：修正重连/切引擎时的副标题重复与直连模式无效 AI 探测；统一 <code>.fastest</code> 点击切回手动；补全 <code>vmess://</code> 导出参数，并在局域网地址探测中过滤 <code>vmenet*</code>/<code>feth*</code> 虚拟网卡。</li>
+    <li><strong>修复诊断误报与日志查看器边界</strong>：修正直连/透明代理模式下的诊断误报与取消竞态，为诊断日志补充跳到最新、本地/UTC 时区切换及 <code>.log</code> 导出。</li>
   </ul>
 </div>
 <div class="footer-bar">

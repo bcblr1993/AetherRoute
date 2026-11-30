@@ -452,6 +452,30 @@ enum SparkleAutoUpdateDebounceTests {
         let parsedOnly = AppUpdateReleaseNotesParser.parse(html: summaryOnly)
         precondition(parsedOnly.summary == "仅包含一句话摘要。", "Summary-only text mismatch")
         precondition(parsedOnly.sections.isEmpty, "Summary-only HTML must not emit empty sections")
+
+        // 4. Live aethernative.com appcast format (<section class="group ..."><h3 class="tag"> + escaped plain-text items)
+        let liveSiteHTML = """
+        <style>.summary{color:red}</style>
+        <p class="summary">3.3.0 摘要。</p>
+        <section class="group feature"><h3 class="tag">新增功能</h3><ul><li>独立浮动窗：菜单栏一键固定置顶。</li><li>HTTP 捕获工作台：支持重放与导出，详见 https://aethernative.com/docs。</li></ul></section>
+        <section class="group improve"><h3 class="tag">体验优化</h3><ul><li>Connections Debounce: 120 ms search debounce and stable row IDs.</li></ul></section>
+        <section class="group fix"><h3 class="tag">问题修复</h3><ul><li>修复情景预设保存时丢失的问题。</li><li>访问 https://example.com:8443/path 时保持原样不误切。</li></ul></section>
+        """
+        let parsedLive = AppUpdateReleaseNotesParser.parse(html: liveSiteHTML)
+        precondition(parsedLive.summary == "3.3.0 摘要。", "Live site summary mismatch")
+        precondition(parsedLive.sections.count == 3, "Expected 3 sections from <section class=\"group\">, got \(parsedLive.sections.count)")
+        precondition(parsedLive.sections.map(\.kind) == [.feature, .improve, .fix], "Expected [.feature, .improve, .fix], got \(parsedLive.sections.map(\.kind))")
+        precondition(parsedLive.sections.map(\.title) == ["新增功能", "体验优化", "问题修复"], "Unexpected section titles: \(parsedLive.sections.map(\.title))")
+        precondition(parsedLive.sections[0].items.count == 2, "Expected 2 items in feature section")
+        precondition(parsedLive.sections[0].items[0].lead == "独立浮动窗", "Expected plain-text Chinese colon lead split, got \(String(describing: parsedLive.sections[0].items[0].lead))")
+        precondition(parsedLive.sections[0].items[0].body == "菜单栏一键固定置顶。", "Expected plain-text body after colon, got \(parsedLive.sections[0].items[0].body)")
+        precondition(parsedLive.sections[0].items[1].lead == "HTTP 捕获工作台", "Expected lead split even when body contains URL")
+        precondition(parsedLive.sections[0].items[1].body == "支持重放与导出，详见 https://aethernative.com/docs。", "URL inside body must stay intact")
+        precondition(parsedLive.sections[1].items[0].lead == "Connections Debounce", "Expected English colon-space lead split, got \(String(describing: parsedLive.sections[1].items[0].lead))")
+        precondition(parsedLive.sections[1].items[0].body == "120 ms search debounce and stable row IDs.", "Expected English body after ': '")
+        precondition(parsedLive.sections[2].items[0].lead == nil, "Sentence without colon should not fabricate lead")
+        precondition(parsedLive.sections[2].items[1].lead == nil, "URL with port colon must not be falsely split into lead, got \(String(describing: parsedLive.sections[2].items[1].lead))")
+        precondition(parsedLive.sections[2].items[1].body == "访问 https://example.com:8443/path 时保持原样不误切。", "URL item body mismatch")
     }
 
     @MainActor

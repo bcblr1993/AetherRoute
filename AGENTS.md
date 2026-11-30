@@ -145,7 +145,13 @@
   git tag -a "v<VERSION>" -m "Release v<VERSION>"
   git push origin main --tags
   ```
-- 准备包含官方双语元数据隐藏块的 Release 说明文件（`<NOTES_FILE>` 末尾必须包含 `<!-- aethernative ... -->` 结构化配置，用于同步到新官网 `https://www.aethernative.com`）。
+- 准备包含官方双语元数据隐藏块的 Release 说明文件（`<NOTES_FILE>` 末尾必须包含 `<!-- aethernative ... -->` 结构化配置，用于同步到新官网 `https://www.aethernative.com` 与官方 Sparkle `appcast.xml` 弹窗日志）：
+  - **严格 Schema 规范（Mandatory）**：必须包含双语 `summary` 与分类详述的 `notes` 数组（**严禁使用旧字段 `highlights`**，`aethernative-site` 仅解析 `notes`），固定分为 **`新增功能` / `New Features`**、**`体验优化` / `Improvements`**、**`问题修复` / `Fixes`**（按本版本实际变更省略无条目分组，但不得只写一句话摘要），每条使用清晰具体的 `"标题：详细说明"` / `"Lead: detailed description"` 双语结构；
+  - 仓库本地 `./scripts/generate_sparkle_appcast.sh` 使用的 HTML 更新日志同步按 `tag-feature`（新增功能）、`tag-improve`（体验优化）、`tag-fix`（问题修复）三类展开详细条目；
+  - 执行 `gh release create` / `gh release edit` 前必须校验并通过：
+    ```bash
+    PYTHONDONTWRITEBYTECODE=1 python3 scripts/verify_release_notes_block.py <NOTES_FILE>
+    ```
 - 发布 GitHub Release 并上传公证纯净 DMG 及校验文件（发布后 GitHub Actions 自动触发 `aethernative-sync.yml` 通知新官网部署更新）：
   ```bash
   gh release create "v<VERSION>" <DMG_PATH> <SHA256SUMS_PATH> --title "v<VERSION>" --notes-file <NOTES_FILE>

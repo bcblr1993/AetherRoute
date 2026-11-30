@@ -79,6 +79,28 @@ final class RegressionAppDelegate: NSObject, NSApplicationDelegate {
         </div>
         """
 
+        let liveSiteRichHTML = """
+        <p class="summary">\(zhSummary)</p>
+        <section class="group feature"><h3 class="tag">新增功能</h3><ul>
+          <li>独立浮动控制窗：菜单栏弹窗顶部新增图钉，支持一键固定为常驻置顶非激活浮动面板并记忆位置。</li>
+          <li>全局命令面板：支持跨策略组节点检索、快速切换路由模式及中文输入法安全回车确认。</li>
+          <li>HTTP 捕获工作台：新增独立工作台，支持请求重放、复制 cURL、标准 HAR 1.2 导出与 CA 信任检测。</li>
+          <li>节点二维码与批量操作：代理页支持右键复制分享链接、二维码导出以及批量测速与新建自定义组。</li>
+        </ul></section>
+        <section class="group improve"><h3 class="tag">体验优化</h3><ul>
+          <li>41 款菜单栏图标双态区分：补全全量图标的连接与未连接状态区分，增强桌面识别度。</li>
+          <li>实时网速紧凑进位：避免高带宽下被宽度裁剪，并新增 curl / git / ssh 终端代理复制预设。</li>
+          <li>连接页与规则页流畅度：新增 120 ms 搜索防抖、稳定选中态、万级规则缓存过滤与拖拽排序。</li>
+          <li>DNS 一键建规与语言保活：支持查询结果快速添加规则/Hosts，切换应用语言不再重置页面导航。</li>
+        </ul></section>
+        <section class="group fix"><h3 class="tag">问题修复</h3><ul>
+          <li>修复全局覆写抹除情景预设：解决保存时意外丢失 scenarioPresets 与 chainedProxies 的数据问题。</li>
+          <li>修复 DNS 真实解析来源标识：严格区分 Tunnel DNS 与宿主机 DNS，不再误填代理链。</li>
+          <li>修复菜单栏小分组搜索卡死：切组自动清空搜索词并接入测速错误反馈与取消能力。</li>
+          <li>修复诊断误报与日志查看器：修正直连/透明代理误报并补充跳到最新与 .log 导出。</li>
+        </ul></section>
+        """
+
         struct Step {
             let name: String
             let resizeWindow: Bool
@@ -135,6 +157,26 @@ final class RegressionAppDelegate: NSObject, NSApplicationDelegate {
                 },
                 apply: { model in
                     let notes = AppUpdateReleaseNotesParser.parse(html: zhAppcastHTML)
+                    model.updateReleaseNotes(notes)
+                }
+            ),
+            Step(
+                name: "3b_available_site_section_groups",
+                resizeWindow: true,
+                verifyAfter: { window, _ in
+                    Self.assertValidGeometry(window: window, phase: "3b_available_site_section_groups")
+                    Self.assertDriverMetadata(driver: self.driver, phase: "3b_available_site_section_groups")
+                    precondition(
+                        window.frame.height > self.summaryOnlyHeight,
+                        "Live site 3-section ScrollView must expand beyond summary-only (\(self.summaryOnlyHeight)), got \(window.frame.height)"
+                    )
+                },
+                apply: { model in
+                    let notes = AppUpdateReleaseNotesParser.parse(html: liveSiteRichHTML)
+                    precondition(
+                        notes.sections.count == 3,
+                        "Expected 3 parsed sections from liveSiteRichHTML, got \(notes.sections.count)"
+                    )
                     model.updateReleaseNotes(notes)
                 }
             ),

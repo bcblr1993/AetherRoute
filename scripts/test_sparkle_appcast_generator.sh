@@ -82,4 +82,79 @@ assert "3.0.2" in (items[0].findtext("{http://www.andymatuschak.org/xml-namespac
 assert "2026111702" == (items[0].findtext("{http://www.andymatuschak.org/xml-namespaces/sparkle}version") or "")
 PY
 
-echo "PASS: Sparkle appcast generator guards and CDATA escaping verified."
+# 4. verify_release_notes_block.py must reject 'highlights', reject empty 'notes', and accept rich categorized bilingual 'notes'
+VERIFY_NOTES_SCRIPT="$ROOT/scripts/verify_release_notes_block.py"
+HIGHLIGHTS_NOTES="$TEMP_DIR/highlights-notes.md"
+cat > "$HIGHLIGHTS_NOTES" << 'EOF'
+## v3.3.0
+<!-- aethernative
+{
+  "version": "3.3.0",
+  "build": "2026112901",
+  "releasedAt": "2026-11-29",
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "summary": { "zh": "摘要", "en": "Summary" },
+  "highlights": { "zh": ["旧字段"], "en": ["Legacy field"] }
+}
+-->
+EOF
+if PYTHONDONTWRITEBYTECODE=1 python3 "$VERIFY_NOTES_SCRIPT" "$HIGHLIGHTS_NOTES" >/dev/null 2>&1; then
+  echo "FAIL: verify_release_notes_block.py accepted deprecated 'highlights' key" >&2
+  exit 1
+fi
+
+EMPTY_NOTES="$TEMP_DIR/empty-notes.md"
+cat > "$EMPTY_NOTES" << 'EOF'
+## v3.3.0
+<!-- aethernative
+{
+  "version": "3.3.0",
+  "build": "2026112901",
+  "releasedAt": "2026-11-29",
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "summary": { "zh": "摘要", "en": "Summary" },
+  "notes": []
+}
+-->
+EOF
+if PYTHONDONTWRITEBYTECODE=1 python3 "$VERIFY_NOTES_SCRIPT" "$EMPTY_NOTES" >/dev/null 2>&1; then
+  echo "FAIL: verify_release_notes_block.py accepted empty 'notes' array" >&2
+  exit 1
+fi
+
+VALID_NOTES="$TEMP_DIR/valid-notes.md"
+cat > "$VALID_NOTES" << 'EOF'
+## v3.3.0
+<!-- aethernative
+{
+  "version": "3.3.0",
+  "build": "2026112901",
+  "releasedAt": "2026-11-29",
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "summary": { "zh": "详细摘要", "en": "Detailed summary" },
+  "notes": [
+    {
+      "title": { "zh": "新增功能", "en": "New Features" },
+      "items": [
+        { "zh": "独立浮动窗：支持一键置顶。", "en": "Floating Panel: pin the control center." }
+      ]
+    },
+    {
+      "title": { "zh": "体验优化", "en": "Improvements" },
+      "items": [
+        { "zh": "连接检索：新增 120 ms 防抖。", "en": "Connections Search: added 120 ms debounce." }
+      ]
+    },
+    {
+      "title": { "zh": "问题修复", "en": "Fixes" },
+      "items": [
+        { "zh": "全局覆写：保留情景预设。", "en": "Global Override: preserve scenario presets." }
+      ]
+    }
+  ]
+}
+-->
+EOF
+PYTHONDONTWRITEBYTECODE=1 python3 "$VERIFY_NOTES_SCRIPT" "$VALID_NOTES" >/dev/null
+
+echo "PASS: Sparkle appcast generator guards, CDATA escaping, and release notes schema check verified."
