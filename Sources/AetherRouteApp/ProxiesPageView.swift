@@ -403,8 +403,9 @@ struct ProxiesView: View {
         } label: {
             Image(systemName: "plus")
         }
-        .buttonStyle(.borderless)
+        .aetherButton()
         .controlSize(.small)
+        .fixedSize()
         .disabled(!canEditOverrides)
         .help(AppLocalization.string("New Group"))
         .accessibilityLabel(AppLocalization.string("New Group"))
@@ -585,7 +586,12 @@ struct ProxiesView: View {
             }
 
             if groups.count > 4 {
+                Divider()
+                    .frame(height: AetherVisual.inlineSeparatorHeight)
                 allGroupsOverflowMenu(groups: groups, activeGroupName: activeGroupName)
+            } else {
+                Divider()
+                    .frame(height: AetherVisual.inlineSeparatorHeight)
             }
 
             newGroupButton(in: summary)
@@ -890,7 +896,7 @@ private struct ProxyGroupTabButton: View {
 
     var body: some View {
         Button(action: onSelect) {
-            HStack(spacing: AetherVisual.sRow) {
+            HStack(spacing: AetherVisual.s2) {
                 AetherIconTile(symbol: group.name == "GLOBAL" ? "globe" : proxyGroupSymbol(group.strategy), color: proxyGroupTint(group.strategy), size: AetherVisual.rowTileSize)
                 VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                     Text(title)
@@ -901,9 +907,9 @@ private struct ProxyGroupTabButton: View {
                         .font(.caption)
                         .foregroundStyle(AetherVisual.secondaryText)
                         .lineLimit(1)
-                        .truncationMode(.middle)
+                        .truncationMode(.tail)
                 }
-                .frame(maxWidth: fillsWidth ? nil : 180, alignment: .leading)
+                .frame(maxWidth: fillsWidth ? nil : 168, alignment: .leading)
                 if fillsWidth {
                     Spacer(minLength: AetherVisual.s1)
                 }
@@ -936,6 +942,7 @@ private struct ProxyGroupTabButton: View {
             }
         }
         .buttonStyle(.aetherPressable)
+        .help(Text(verbatim: "\(title) · \(subtitle)"))
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .accessibilityIdentifier("proxy-group-\(group.name)")
         .onHover { hovering in
@@ -956,13 +963,13 @@ private struct ProxyGroupTabButton: View {
         return fillsWidth ? Color.clear : AetherVisual.subtleFill
     }
 
-    /// "Manual select · Singapore Edge"; a group with no node yet says what
-    /// it will do instead.
+    /// Current member (or leaf chain) for the tab; a group with no node yet says
+    /// what its strategy does instead.
     private var subtitle: String {
-        let strategy = proxyGroupStrategyTitle(group.strategy)
         if let currentMember {
-            return "\(strategy) · \(currentMember)"
+            return currentMember
         }
+        let strategy = proxyGroupStrategyTitle(group.strategy)
         return switch group.strategy.lowercased() {
         case "url-test": AppLocalization.string("Auto select fastest")
         case "fallback": AppLocalization.string("Uses the first available node")
@@ -2908,7 +2915,7 @@ private struct ProxyNodeRow: View {
                 .accessibilityHidden(true)
             }
 
-            Spacer(minLength: 0)
+            Spacer(minLength: AetherVisual.s1)
 
             HStack(alignment: .center, spacing: AetherVisual.s1) {
                 gridMetadataBadges
@@ -2929,6 +2936,7 @@ private struct ProxyNodeRow: View {
                         member: row.member,
                         isNodeSelectable: row.isSelectable,
                         recognitionHint: row.recognition?.localizedTitle,
+                        isCompact: true,
                         latencyStore: latencyStore,
                         tunnel: tunnel,
                         onTest: onTest
@@ -2938,6 +2946,7 @@ private struct ProxyNodeRow: View {
                     drillIntoGroupButton(onDrillIntoGroup)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, AetherVisual.s3)
         .padding(.vertical, AetherVisual.s2)
@@ -3248,6 +3257,7 @@ private struct ProxyNodeLatencyAccessory: View {
     let member: String
     var isNodeSelectable = true
     var recognitionHint: String? = nil
+    var isCompact = false
     @ObservedObject var latencyStore: ProxyLatencyStore
     let tunnel: TunnelManager
     let onTest: () -> Void
@@ -3266,9 +3276,12 @@ private struct ProxyNodeLatencyAccessory: View {
             : nil
         let stats = tunnel.latencyStats(for: member)
         let measuredAt = latencyStore.latencyMeasuredAt[groupName]?[member]
+        let showsSparkline = isCompact
+            ? (stats.samples.count >= 2 || stats.lossRate > 0)
+            : !stats.samples.isEmpty
 
         HStack(spacing: AetherVisual.s1) {
-            if !stats.samples.isEmpty {
+            if showsSparkline {
                 historySparklineButton(stats: stats)
             }
             Button(action: onTest) {
@@ -3291,6 +3304,7 @@ private struct ProxyNodeLatencyAccessory: View {
                     : (recognitionHint ?? AppLocalization.string("Unsupported"))
             )
         }
+        .fixedSize()
     }
 
     private func historySparklineButton(stats: ProxyLatencyStats) -> some View {
@@ -3300,10 +3314,10 @@ private struct ProxyNodeLatencyAccessory: View {
             HStack(spacing: AetherVisual.s1) {
                 ProxyLatencySparkline(stats: stats)
                     .frame(
-                        width: AetherVisual.s6 + AetherVisual.s3,
+                        width: isCompact ? AetherVisual.s6 + AetherVisual.s1 : AetherVisual.s6 + AetherVisual.s3,
                         height: AetherVisual.s3
                     )
-                if let jitter = stats.jitterMilliseconds {
+                if !isCompact, let jitter = stats.jitterMilliseconds {
                     Text(AppLocalization.format("±%lld ms", Int64(jitter)))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(AetherVisual.secondaryText)
@@ -3329,17 +3343,15 @@ private struct ProxyNodeLatencyAccessory: View {
                         )
                 }
             }
-            .padding(.horizontal, AetherVisual.s1)
-            .padding(.vertical, AetherVisual.sMicro)
+            .padding(.horizontal, AetherVisual.sCompact)
+            .padding(.vertical, AetherVisual.s1)
             .background(
                 AetherVisual.neutralFill,
-                in: RoundedRectangle(
-                    cornerRadius: AetherVisual.controlRadius,
-                    style: .continuous
-                )
+                in: Capsule()
             )
         }
         .buttonStyle(.plain)
+        .fixedSize()
         .help(AppLocalization.string("Latency history, jitter & packet loss"))
         .accessibilityLabel(AppLocalization.string("Latency history, jitter & packet loss"))
         .accessibilityIdentifier("proxy-latency-sparkline-\(member)")

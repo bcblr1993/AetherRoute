@@ -9,9 +9,13 @@ struct ProfileSwitcherMenu: View {
     }
 
     @EnvironmentObject private var tunnel: TunnelManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let style: Style
     var opensMainWindowOnManage = false
     let accessibilityIdentifier: String
+
+    @State private var isExpanded = false
+    @State private var hoveredProfileID: UUID?
 
     var body: some View {
         switch style {
@@ -26,72 +30,275 @@ struct ProfileSwitcherMenu: View {
 
     private var toolbarPillBody: some View {
         Menu {
-            menuItems
+            toolbarMenuItems
         } label: {
             HStack(spacing: AetherVisual.sCompact) {
                 activeIndicatorContent(font: .callout.weight(.medium))
-                chevronIndicator
+                chevronUpDownIndicator
             }
+            .frame(maxWidth: AetherVisual.searchFieldWidth, alignment: .leading)
         }
         .menuIndicator(.hidden)
         .aetherButton()
         .fixedSize()
         .help(Text(verbatim: activeHelpText))
         .accessibilityLabel(AppLocalization.string("Profile"))
+        .accessibilityValue(Text(verbatim: activeProfileTitle))
         .accessibilityIdentifier(accessibilityIdentifier)
     }
 
     private var overviewRowBody: some View {
-        OverviewRow(
-            symbol: "doc.text.fill",
-            tint: AppSection.profiles.tileColor,
-            title: AppLocalization.string("Profile")
-        ) {
-            Menu {
-                menuItems
+        VStack(spacing: 0) {
+            Button {
+                toggleDrawer()
             } label: {
-                HStack(spacing: AetherVisual.s2) {
-                    activeIndicatorContent(font: .body)
-                    chevronIndicator
+                OverviewRow(
+                    symbol: "doc.text.fill",
+                    tint: AppSection.profiles.tileColor,
+                    title: AppLocalization.string("Profile")
+                ) {
+                    HStack(spacing: AetherVisual.s2) {
+                        activeValueLabel(font: .body)
+                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AetherVisual.tertiaryText)
+                            .accessibilityHidden(true)
+                    }
                 }
+                .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize(horizontal: false, vertical: true)
+            .buttonStyle(.aetherPressable)
             .help(Text(verbatim: activeHelpText))
+            .accessibilityElement(children: .combine)
             .accessibilityLabel(AppLocalization.string("Profile"))
+            .accessibilityValue(Text(verbatim: activeProfileTitle))
             .accessibilityIdentifier(accessibilityIdentifier)
+
+            if isExpanded {
+                OverviewRowDivider()
+                inlineProfileDrawer(isCompact: false)
+                    .transition(.opacity)
+            }
+        }
+        .onChange(of: tunnel.activeProfileID) { _, _ in
+            collapseDrawer()
+        }
+        .onDisappear {
+            isExpanded = false
+            hoveredProfileID = nil
         }
     }
 
     private var menuBarRowBody: some View {
-        Menu {
-            menuItems
+        VStack(spacing: 0) {
+            Button {
+                toggleDrawer()
+            } label: {
+                HStack(spacing: AetherVisual.s2) {
+                    AetherIconTile(
+                        symbol: "doc.text.fill",
+                        color: AppSection.profiles.tileColor,
+                        size: AetherVisual.rowTileSize
+                    )
+                    Text(AppLocalization.string("Profile"))
+                        .font(.callout)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .fixedSize()
+                    Spacer(minLength: AetherVisual.s2)
+                    activeValueLabel(font: .callout.weight(.medium))
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AetherVisual.tertiaryText)
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                        .animation(
+                            AetherVisual.animation(AetherVisual.disclosure, reduceMotion: reduceMotion),
+                            value: isExpanded
+                        )
+                        .frame(width: AetherVisual.s3)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: AetherVisual.compactRowHeight)
+                .padding(.horizontal, AetherVisual.s3)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.aetherPressable)
+            .help(Text(verbatim: activeHelpText))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(AppLocalization.string("Profile"))
+            .accessibilityValue(Text(verbatim: activeProfileTitle))
+            .accessibilityIdentifier(accessibilityIdentifier)
+
+            if isExpanded {
+                Divider()
+                    .padding(.leading, AetherVisual.s3 + AetherVisual.rowTileSize + AetherVisual.s2)
+                inlineProfileDrawer(isCompact: true)
+                    .transition(.opacity)
+            }
+        }
+        .onChange(of: tunnel.activeProfileID) { _, _ in
+            collapseDrawer()
+        }
+        .onDisappear {
+            isExpanded = false
+            hoveredProfileID = nil
+        }
+    }
+
+    @ViewBuilder
+    private func inlineProfileDrawer(isCompact: Bool) -> some View {
+        let items = displayItems
+        let horizontalInset = isCompact ? AetherVisual.s3 : AetherVisual.s4
+        let listMaxHeight = isCompact ? AetherVisual.emptyStateMinHeight : AetherVisual.sheetFormMinHeight
+
+        VStack(alignment: .leading, spacing: AetherVisual.s1) {
+            if !items.isEmpty {
+                Group {
+                    if items.count > 5 {
+                        ScrollView {
+                            drawerRows(items: items, isCompact: isCompact)
+                        }
+                        .frame(maxHeight: listMaxHeight)
+                    } else {
+                        drawerRows(items: items, isCompact: isCompact)
+                    }
+                }
+                Divider()
+                    .padding(.horizontal, horizontalInset)
+            }
+
+            Button {
+                collapseDrawer()
+                openManageProfiles()
+            } label: {
+                HStack(spacing: AetherVisual.s2) {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .frame(width: AetherVisual.iconTileSize, height: AetherVisual.iconTileSize)
+                        .accessibilityHidden(true)
+                    Text(AppLocalization.string("Manage Profiles…"))
+                        .font(isCompact ? .callout : .body)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, AetherVisual.s2)
+                .padding(.vertical, AetherVisual.sCompact)
+                .contentShape(RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+            }
+            .buttonStyle(.aetherPressable)
+            .padding(.horizontal, isCompact ? AetherVisual.s1 : AetherVisual.s2)
+            .accessibilityIdentifier("\(accessibilityIdentifier)-manage-profiles")
+        }
+        .padding(.vertical, AetherVisual.s2)
+        .background(isCompact ? Color.clear : AetherVisual.subtleFill)
+        .accessibilityIdentifier("\(accessibilityIdentifier)-drawer")
+    }
+
+    private func drawerRows(items: [ProfileSwitcherItem], isCompact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+            ForEach(items) { item in
+                drawerItemRow(item, isCompact: isCompact)
+            }
+        }
+        .padding(.horizontal, isCompact ? AetherVisual.s1 : AetherVisual.s2)
+    }
+
+    private func drawerItemRow(_ item: ProfileSwitcherItem, isCompact: Bool) -> some View {
+        let tint = sourceTint(for: item.sourceKind)
+        let isHovered = hoveredProfileID == item.id
+        let isActivatingThis = tunnel.activatingProfileID == item.id
+        let isDisabled = !item.isSelected && (!tunnel.canActivateProfile || tunnel.activatingProfileID != nil)
+
+        return Button {
+            collapseDrawer()
+            guard !item.isSelected else { return }
+            Task { await tunnel.activateProfile(id: item.id) }
         } label: {
             HStack(spacing: AetherVisual.s2) {
-                AetherIconTile(
-                    symbol: "doc.text.fill",
-                    color: AppSection.profiles.tileColor,
-                    size: AetherVisual.rowTileSize
-                )
-                Text(AppLocalization.string("Profile"))
-                    .font(.callout)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .fixedSize()
+                Image(systemName: sourceSymbol(for: item.sourceKind))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AetherReadableTint(color: tint))
+                    .frame(width: AetherVisual.iconTileSize, height: AetherVisual.iconTileSize)
+                    .background(
+                        AetherVisual.tintFill(tint),
+                        in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                    )
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: item.title)
+                        .font(
+                            isCompact
+                                ? .callout.weight(item.isSelected ? .semibold : .regular)
+                                : .body.weight(item.isSelected ? .semibold : .regular)
+                        )
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if let subtitle = item.subtitle, !subtitle.isEmpty {
+                        Text(verbatim: subtitle)
+                            .font(.caption2)
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
                 Spacer(minLength: AetherVisual.s2)
-                activeIndicatorContent(font: .callout)
-                chevronIndicator
+
+                if isActivatingThis {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else if item.isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.callout)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                }
             }
-            .frame(minHeight: AetherVisual.compactRowHeight)
-            .padding(.horizontal, AetherVisual.s3)
-            .contentShape(Rectangle())
+            .padding(.horizontal, AetherVisual.s2)
+            .padding(.vertical, AetherVisual.sCompact)
+            .background(
+                rowBackground(isSelected: item.isSelected, isHovered: isHovered),
+                in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .help(Text(verbatim: activeHelpText))
-        .accessibilityLabel(AppLocalization.string("Profile"))
-        .accessibilityIdentifier(accessibilityIdentifier)
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .onHover { hovering in
+            if hovering {
+                hoveredProfileID = item.id
+            } else if hoveredProfileID == item.id {
+                hoveredProfileID = nil
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(item.isSelected ? [.isSelected] : [])
+        .accessibilityIdentifier("\(accessibilityIdentifier)-profile-\(item.id.uuidString)")
+    }
+
+    @ViewBuilder
+    private func activeValueLabel(font: Font) -> some View {
+        if tunnel.activatingProfileID != nil {
+            HStack(spacing: AetherVisual.s1) {
+                ProgressView()
+                    .controlSize(.mini)
+                Text(AppLocalization.string("Switching…"))
+                    .font(font)
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(1)
+            }
+        } else {
+            Text(verbatim: activeProfileTitle)
+                .font(font)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
     }
 
     @ViewBuilder
@@ -116,7 +323,7 @@ struct ProfileSwitcherMenu: View {
         }
     }
 
-    private var chevronIndicator: some View {
+    private var chevronUpDownIndicator: some View {
         Image(systemName: "chevron.up.chevron.down")
             .font(.caption2.weight(.semibold))
             .foregroundStyle(AetherVisual.tertiaryText)
@@ -124,41 +331,28 @@ struct ProfileSwitcherMenu: View {
     }
 
     @ViewBuilder
-    private var menuItems: some View {
-        let duplicateNames = duplicateProfileNames
-        ForEach(tunnel.profiles) { managed in
-            let isSelected = managed.id == tunnel.activeProfileID
-            let title = menuItemTitle(for: managed, duplicateNames: duplicateNames)
-            Button {
-                guard !isSelected else { return }
-                Task { await tunnel.activateProfile(id: managed.id) }
-            } label: {
-                if isSelected {
-                    Label {
-                        Text(verbatim: title)
-                    } icon: {
-                        Image(systemName: "checkmark")
-                    }
-                } else {
-                    Text(verbatim: title)
+    private var toolbarMenuItems: some View {
+        let items = displayItems
+        if !items.isEmpty {
+            Picker(
+                AppLocalization.string("Profile"),
+                selection: profileSelectionBinding
+            ) {
+                ForEach(items) { item in
+                    Text(verbatim: item.menuTitle)
+                        .tag(Optional(item.id))
+                        .accessibilityIdentifier("\(accessibilityIdentifier)-profile-\(item.id.uuidString)")
                 }
             }
-            .disabled(!isSelected && (!tunnel.canActivateProfile || tunnel.activatingProfileID != nil))
-            .accessibilityIdentifier("\(accessibilityIdentifier)-profile-\(managed.id.uuidString)")
-        }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            .disabled(!tunnel.canActivateProfile || tunnel.activatingProfileID != nil)
 
-        if !tunnel.profiles.isEmpty {
             Divider()
         }
 
         Button {
-            if opensMainWindowOnManage {
-                AppWindowManager.shared.showMainWindow()
-            }
-            NotificationCenter.default.post(
-                name: .aetherRouteNavigateToSection,
-                object: AppSection.profiles.rawValue
-            )
+            openManageProfiles()
         } label: {
             Label {
                 Text(AppLocalization.string("Manage Profiles…"))
@@ -167,6 +361,84 @@ struct ProfileSwitcherMenu: View {
             }
         }
         .accessibilityIdentifier("\(accessibilityIdentifier)-manage-profiles")
+    }
+
+    private var profileSelectionBinding: Binding<UUID?> {
+        Binding(
+            get: { tunnel.activeProfileID },
+            set: { targetID in
+                guard let targetID,
+                      targetID != tunnel.activeProfileID,
+                      tunnel.canActivateProfile,
+                      tunnel.activatingProfileID == nil else {
+                    return
+                }
+                Task { await tunnel.activateProfile(id: targetID) }
+            }
+        )
+    }
+
+    private var displayItems: [ProfileSwitcherItem] {
+        ProfileSwitcherFormatting.displayItems(
+            for: tunnel.profiles,
+            activeProfileID: tunnel.activeProfileID,
+            activeProxyCount: tunnel.activeProfileSummary?.proxyCount,
+            labels: ProfileSwitcherFormattingLabels(
+                httpsSubscription: AppLocalization.string("HTTPS subscription"),
+                manualNodes: AppLocalization.string("Manual nodes"),
+                localProfile: AppLocalization.string("Local profile"),
+                nodeCount: { AppLocalization.format("%lld nodes", Int64($0)) },
+                shortDate: { AppLocalization.date($0, date: .abbreviated, time: .shortened) }
+            )
+        )
+    }
+
+    private func toggleDrawer() {
+        withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+            isExpanded.toggle()
+        }
+    }
+
+    private func collapseDrawer() {
+        withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+            isExpanded = false
+        }
+    }
+
+    private func openManageProfiles() {
+        if opensMainWindowOnManage {
+            AppWindowManager.shared.showMainWindow()
+        }
+        NotificationCenter.default.post(
+            name: .aetherRouteNavigateToSection,
+            object: AppSection.profiles.rawValue
+        )
+    }
+
+    private func rowBackground(isSelected: Bool, isHovered: Bool) -> Color {
+        if isSelected {
+            return AetherVisual.selectionFill
+        }
+        if isHovered {
+            return AetherVisual.hoverFill
+        }
+        return Color.clear
+    }
+
+    private func sourceSymbol(for kind: ProfileSwitcherSourceKind) -> String {
+        switch kind {
+        case .subscription: return "link"
+        case .manualNodes: return "point.3.connected.trianglepath.dotted"
+        case .local: return "doc.text.fill"
+        }
+    }
+
+    private func sourceTint(for kind: ProfileSwitcherSourceKind) -> Color {
+        switch kind {
+        case .subscription: return AetherVisual.subscriptionTint
+        case .manualNodes: return AetherVisual.manualNodesTint
+        case .local: return AetherVisual.localProfileTint
+        }
     }
 
     private var activeProfileTitle: String {
@@ -209,42 +481,5 @@ struct ProfileSwitcherMenu: View {
             return AetherVisual.manualNodesTint
         }
         return AetherVisual.localProfileTint
-    }
-
-    private var duplicateProfileNames: Set<String> {
-        var counts: [String: Int] = [:]
-        for managed in tunnel.profiles {
-            counts[managed.profile.name, default: 0] += 1
-        }
-        return Set(counts.filter { $0.value > 1 }.keys)
-    }
-
-    private func menuItemTitle(
-        for managed: ManagedProfile,
-        duplicateNames: Set<String>
-    ) -> String {
-        let base = managed.profile.name
-        guard duplicateNames.contains(base) else {
-            return base
-        }
-        var qualifiers: [String] = []
-        if let subscription = managed.profile.subscription {
-            if let host = subscription.url.host, !host.isEmpty {
-                qualifiers.append(host)
-            } else {
-                qualifiers.append(AppLocalization.string("HTTPS subscription"))
-            }
-        } else if let nativeNodes = managed.profile.nativeNodes {
-            qualifiers.append(AppLocalization.string("Manual nodes"))
-            qualifiers.append(AppLocalization.format("%lld nodes", Int64(nativeNodes.count)))
-        } else {
-            qualifiers.append(AppLocalization.string("Local profile"))
-        }
-        if managed.id == tunnel.activeProfileID,
-           let count = tunnel.activeProfileSummary?.proxyCount {
-            qualifiers.append(AppLocalization.format("%lld nodes", Int64(count)))
-        }
-        let suffix = qualifiers.joined(separator: " · ")
-        return "\(base) (\(suffix))"
     }
 }

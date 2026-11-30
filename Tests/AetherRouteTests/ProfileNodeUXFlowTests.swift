@@ -129,6 +129,7 @@ enum ProfileNodeUXFlowTests {
             ("testResolvedPrimaryNodeSelectionGroupAndActiveExitSummary", testResolvedPrimaryNodeSelectionGroupAndActiveExitSummary),
             ("testPreferredManualProxyGroupForCyclingPrefersUnwrappedNodeGroup", testPreferredManualProxyGroupForCyclingPrefersUnwrappedNodeGroup),
             ("testActivatingProfileIDTracksAndClears", testActivatingProfileIDTracksAndClears),
+            ("testProfileSwitcherDisambiguatesDuplicateNamesWithSameHost", testProfileSwitcherDisambiguatesDuplicateNamesWithSameHost),
         ]
 
         var passed = 0
@@ -332,5 +333,91 @@ enum ProfileNodeUXFlowTests {
         await tunnel.activateProfile(id: second.id)
         try expect(tunnel.activeProfileID == second.id, "activateProfile should switch activeProfileID in review mode")
         try expect(tunnel.activatingProfileID == nil, "activatingProfileID should clear after activateProfile finishes")
+    }
+
+    @MainActor
+    private static func testProfileSwitcherDisambiguatesDuplicateNamesWithSameHost() async throws {
+        let now = Date(timeIntervalSince1970: 1_764_500_000)
+        let earlier = now.addingTimeInterval(-86_400)
+        let unique = ManagedProfile(
+            profile: ActiveProfile(
+                name: "verge-seoul-optimized",
+                yaml: acl4ssrYAML,
+                importedAt: earlier
+            )
+        )
+        let gnfvOne = ManagedProfile(
+            profile: ActiveProfile(
+                name: "gnfv",
+                yaml: acl4ssrYAML,
+                importedAt: earlier,
+                subscription: try ProfileSubscription(
+                    url: URL(string: "https://mdha.x2clouds.cc/api/v1/client/subscribe?token=aaa111")!,
+                    lastUpdatedAt: earlier
+                )
+            ),
+            updatedAt: earlier
+        )
+        let gnfvTwo = ManagedProfile(
+            profile: ActiveProfile(
+                name: "gnfv",
+                yaml: acl4ssrYAML,
+                importedAt: now,
+                subscription: try ProfileSubscription(
+                    url: URL(string: "https://mdha.x2clouds.cc/api/v1/client/subscribe?token=bbb222")!,
+                    lastUpdatedAt: now
+                )
+            ),
+            updatedAt: now
+        )
+        let dupOne = ManagedProfile(
+            profile: ActiveProfile(
+                name: "dup",
+                yaml: acl4ssrYAML,
+                importedAt: now,
+                subscription: try ProfileSubscription(
+                    url: URL(string: "https://sub.example.com/link")!,
+                    lastUpdatedAt: now
+                )
+            ),
+            updatedAt: now
+        )
+        let dupTwo = ManagedProfile(
+            profile: ActiveProfile(
+                name: "dup",
+                yaml: acl4ssrYAML,
+                importedAt: now,
+                subscription: try ProfileSubscription(
+                    url: URL(string: "https://sub.example.com/link")!,
+                    lastUpdatedAt: now
+                )
+            ),
+            updatedAt: now
+        )
+
+        let items = ProfileSwitcherFormatting.displayItems(
+            for: [unique, gnfvOne, gnfvTwo, dupOne, dupTwo],
+            activeProfileID: unique.id,
+            activeProxyCount: 5,
+            labels: ProfileSwitcherFormattingLabels(
+                httpsSubscription: "HTTPS subscription",
+                manualNodes: "Manual nodes",
+                localProfile: "Local profile",
+                nodeCount: { "\($0) nodes" },
+                shortDate: { $0.formatted(.iso8601) }
+            )
+        )
+
+        try expect(items.count == 5, "Expected 5 display items")
+        try expect(items[0].menuTitle == "verge-seoul-optimized", "Unique profile keeps bare title")
+        try expect(items[0].isSelected, "Active profile should be marked selected")
+
+        let menuTitles = items.map(\.menuTitle)
+        try expect(
+            Set(menuTitles).count == items.count,
+            "All menu titles must be distinct across same-host duplicates, got: \(menuTitles)"
+        )
+        try expect(items[1].subtitle != nil && items[2].subtitle != nil, "Duplicate profiles should expose subtitles")
+        try expect(items[3].menuTitle != items[4].menuTitle, "Identical fallback duplicates must use ordinal suffixes")
     }
 }

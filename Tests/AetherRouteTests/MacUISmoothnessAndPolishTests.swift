@@ -2348,6 +2348,36 @@ struct MacUISmoothnessAndPolishTests {
             v.append("[UX-PROXIES-01] ProxiesPageView must default aetherroute.proxies.layoutStyle to \"grid\"")
         }
 
+        // 4. ProfileSwitcherMenu must not collapse rows under .menuStyle(.borderlessButton);
+        //    use inline disclosure buttons for .menuBarRow/.overviewRow and inline Picker checkmarks in .toolbarPill.
+        let profileSwitcher = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProfileSwitcherMenu.swift")
+        if profileSwitcher.contains(".menuStyle(.borderlessButton)") {
+            v.append("[UX-PROFILE-02] ProfileSwitcherMenu must not use .menuStyle(.borderlessButton) which collapses row layout")
+        }
+        if !profileSwitcher.contains(".pickerStyle(.inline)") {
+            v.append("[UX-PROFILE-02] ProfileSwitcherMenu .toolbarPill must use .pickerStyle(.inline) for native macOS checkmarks")
+        }
+        if !profileSwitcher.contains(".buttonStyle(.aetherPressable)") {
+            v.append("[UX-PROFILE-02] ProfileSwitcherMenu inline disclosure rows must use .buttonStyle(.aetherPressable)")
+        }
+
+        // 5. ProxiesPageView latency sparkline button must not stretch vertically inside grid cards,
+        //    and group tab subtitles must truncate cleanly at the tail.
+        if let sparklineSlice = slice(in: proxiesView, from: "private func historySparklineButton(stats: ProxyLatencyStats) -> some View", maxChars: 2_500) {
+            if !sparklineSlice.contains(".fixedSize()") {
+                v.append("[UX-PROXIES-02] historySparklineButton must apply .fixedSize() so grid cards cannot stretch vertically")
+            }
+        } else {
+            v.append("[UX-PROXIES-02] Could not locate historySparklineButton in ProxiesPageView.swift")
+        }
+        if let groupTabSlice = slice(in: proxiesView, from: "private struct ProxyGroupTabButton: View", maxChars: 2_500) {
+            if !groupTabSlice.contains(".truncationMode(.tail)") || groupTabSlice.contains(".truncationMode(.middle)") {
+                v.append("[UX-PROXIES-02] ProxyGroupTabButton subtitle must use .truncationMode(.tail) instead of .middle")
+            }
+        } else {
+            v.append("[UX-PROXIES-02] Could not locate ProxyGroupTabButton in ProxiesPageView.swift")
+        }
+
         precondition(
             v.isEmpty,
             "Profile & Node UX regression guard failures (\(v.count)):\n - " + v.joined(separator: "\n - ")
