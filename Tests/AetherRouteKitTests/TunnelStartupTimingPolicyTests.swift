@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import AetherRouteKit
 
@@ -191,5 +192,42 @@ struct TunnelStartupTimingPolicyTests {
             TunnelStartupTimingPolicy
                 .selectorReadinessProviderMessageTimeoutSeconds <= 240
         )
+    }
+
+    @Test("routine route health budget, threshold policy, and bidirectional active-traffic tracker")
+    func routeHealthRecoveryThresholdsAndDataPlaneTracker() {
+        #expect(TunnelStartupTimingPolicy.activeRouteProbeTimeoutMilliseconds >= 5_000)
+        #expect(TunnelStartupTimingPolicy.automaticRouteRoutineHealthAttemptCount == 3)
+        #expect(!AutomaticRouteHealthRecoveryPolicy.shouldPresentRouteRecovery(failureCounts: ["Proxy": 1]))
+        #expect(AutomaticRouteHealthRecoveryPolicy.shouldPresentRouteRecovery(failureCounts: ["Proxy": 2]))
+
+        var tracker = DataPlaneTrafficHealthTracker()
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        tracker.recordSample(uploadTotal: 1_000, downloadTotal: 2_000, activeConnections: 10, at: t0)
+        #expect(!tracker.isActivelyTransferring(at: t0))
+
+        // Upload-only growth (blackhole) must NOT count as healthy active traffic.
+        tracker.recordSample(uploadTotal: 50_000, downloadTotal: 2_000, activeConnections: 10, at: t0.addingTimeInterval(1))
+        #expect(!tracker.isActivelyTransferring(at: t0.addingTimeInterval(1)))
+
+        // Zero active connections also must NOT count.
+        tracker.recordSample(uploadTotal: 60_000, downloadTotal: 4_000, activeConnections: 0, at: t0.addingTimeInterval(2))
+        #expect(!tracker.isActivelyTransferring(at: t0.addingTimeInterval(2)))
+
+        // Bidirectional growth with active connections marks data plane healthy for the 15s window.
+        let tActive = t0.addingTimeInterval(3)
+        tracker.recordSample(uploadTotal: 80_000, downloadTotal: 9_000, activeConnections: 12, at: tActive)
+        #expect(tracker.isActivelyTransferring(at: tActive.addingTimeInterval(5)))
+        #expect(tracker.isActivelyTransferring(at: tActive.addingTimeInterval(15)))
+        #expect(!tracker.isActivelyTransferring(at: tActive.addingTimeInterval(16)))
+
+        // Counter reset (extension restart) re-baselines cleanly.
+        tracker.recordSample(uploadTotal: 100, downloadTotal: 200, activeConnections: 1, at: tActive.addingTimeInterval(17))
+        #expect(!tracker.isActivelyTransferring(at: tActive.addingTimeInterval(17)))
+
+        tracker.recordSample(uploadTotal: 1_100, downloadTotal: 1_200, activeConnections: 1, at: tActive.addingTimeInterval(18))
+        #expect(tracker.isActivelyTransferring(at: tActive.addingTimeInterval(18)))
+        tracker.reset()
+        #expect(!tracker.isActivelyTransferring(at: tActive.addingTimeInterval(18)))
     }
 }

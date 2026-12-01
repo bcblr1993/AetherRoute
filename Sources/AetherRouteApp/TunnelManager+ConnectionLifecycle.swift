@@ -319,6 +319,7 @@ extension TunnelManager {
                 automaticReadinessGroupNames.insert(name)
             }
             automaticRouteFailureCounts = [:]
+            dataPlaneTrafficHealthTracker.reset()
             readinessVerifiedConnectionID = connectionID
             isVerifyingProxyReadiness = false
             setConnectionQuality(.verified)

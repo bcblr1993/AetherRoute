@@ -1532,7 +1532,7 @@ private struct ConnectionHero: View {
     /// state's own explanation.
     @ViewBuilder
     private var heroSubtitle: some View {
-        if tunnel.isConnected, !tunnel.isAutomaticRouteRecovering, let since = tunnel.connectedSince {
+        if tunnel.isConnected, let since = tunnel.connectedSince {
             let outlet = ActiveOutlet(tunnel: tunnel)
             let engineTitle = tunnel.effectiveConnectedEngineMode.localizedTitle
             TimelineView(.periodic(from: since, by: 60)) { context in
@@ -1623,7 +1623,6 @@ struct ConnectionMedallion: View {
                 return
             }
             switch tunnel.state {
-            case .connected where tunnel.isAutomaticRouteRecovering: self = .working
             case .connected: self = .connected
             case .connecting, .recovering, .disconnecting: self = .working
             case .failed: self = .failed

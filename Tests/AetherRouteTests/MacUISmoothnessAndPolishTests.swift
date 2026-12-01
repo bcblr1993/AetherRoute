@@ -43,6 +43,7 @@ struct MacUISmoothnessAndPolishTests {
         try testWave1To4RegressionGuards(rootURL: rootURL)
         try testProfileAndNodeUXRegressionGuards(rootURL: rootURL)
         try testV342UIAuditRegressionGuards(rootURL: rootURL)
+        try testV343RouteHealthRegressionGuards(rootURL: rootURL)
 
         print("All MacUISmoothnessAndPolishTests passed.")
     }
@@ -2766,6 +2767,80 @@ struct MacUISmoothnessAndPolishTests {
         precondition(
             v.isEmpty,
             "v3.4.2 UI audit regression guard failures (\(v.count)):\n - " + v.joined(separator: "\n - ")
+        )
+    }
+
+    @MainActor
+    private static func testV343RouteHealthRegressionGuards(rootURL: URL) throws {
+        var v: [String] = []
+        let timingPolicy = try readRepoFile(rootURL, "Sources/AetherRouteKit/TunnelStartupTimingPolicy.swift")
+        let scheduleSource = try readRepoFile(rootURL, "Sources/AetherRouteKit/TelemetryPollingSchedule.swift")
+        let telemetrySource = try readRepoFile(rootURL, "Sources/AetherRouteApp/TunnelManager+Telemetry.swift")
+        let latencySource = try readRepoFile(rootURL, "Sources/AetherRouteApp/TunnelManager+Latency.swift")
+        let tunnelManagerSource = try readRepoFile(rootURL, "Sources/AetherRouteApp/TunnelManager.swift")
+        let contentViewSource = try readRepoFile(rootURL, "Sources/AetherRouteApp/ContentView.swift")
+
+        // 1. Routine probe budget must survive congestion-induced 4-6s HTTPS delays without unifiedDelay double-RTT.
+        if timingPolicy.contains("activeRouteProbeTimeoutMilliseconds: UInt32 = 3_500") {
+            v.append("[HEALTH-AUDIT-TIMEOUT] activeRouteProbeTimeoutMilliseconds is still 3_500 ms (must be >= 5_000 ms)")
+        }
+        if !timingPolicy.contains("automaticRouteRoutineHealthAttemptCount") {
+            v.append("[HEALTH-AUDIT-ATTEMPTS] TunnelStartupTimingPolicy must define automaticRouteRoutineHealthAttemptCount")
+        }
+
+        // 2. TelemetryPollingSchedule must back off route health checks even when realtime traffic telemetry is on.
+        if scheduleSource.contains("guard cadence == .healthOnly || cadence == .statistics else") {
+            v.append("[HEALTH-AUDIT-BACKOFF] TelemetryPollingSchedule must allow route health backoff during .realtime/.background traffic polling")
+        }
+
+        // 3. Routine health checks must check active traffic, use unifiedDelay: false, bound retries to routine count,
+        //    break out immediately when recoveryScan is unavailable, and require threshold >= 2 to mark recovering.
+        if !telemetrySource.contains("isActiveDataPlaneHealthyForRouteCheck")
+            || !telemetrySource.contains("dataPlaneTrafficHealthTracker.recordSample(") {
+            v.append("[HEALTH-AUDIT-DATAPLANE] TunnelManager+Telemetry must track active bidirectional data-plane traffic before blaming the route")
+        }
+        if let healthFn = slice(in: telemetrySource, from: "func refreshAutomaticRouteHealth()", maxChars: 9_000) {
+            if !healthFn.contains("automaticRouteRoutineHealthAttemptCount") {
+                v.append("[HEALTH-AUDIT-ATTEMPTS] refreshAutomaticRouteHealth must use automaticRouteRoutineHealthAttemptCount instead of exhausting 8 cold-start retries")
+            }
+            if !healthFn.contains("unifiedDelay: false") {
+                v.append("[HEALTH-AUDIT-SINGLE-RTT] refreshAutomaticRouteHealth must pass unifiedDelay: false to client.activeLatency")
+            }
+            if let recoveryCatch = slice(in: healthFn, from: "stage=automaticRouteHealth recoveryScan unavailable", maxChars: 220),
+               !recoveryCatch.contains("break") {
+                v.append("[HEALTH-AUDIT-FAST-BAIL] refreshAutomaticRouteHealth must break cleanly when recoveryScan is unavailable")
+            }
+        } else {
+            v.append("[HEALTH-AUDIT-HEALTH-FN] Could not locate refreshAutomaticRouteHealth in TunnelManager+Telemetry.swift")
+        }
+        if let presFn = slice(in: telemetrySource, from: "func updateAutomaticRouteRecoveryPresentation()", maxChars: 400),
+           !presFn.contains("shouldPresentRouteRecovery") {
+            v.append("[HEALTH-AUDIT-THRESHOLD] updateAutomaticRouteRecoveryPresentation must enforce automaticRouteFailureThreshold instead of failure > 0")
+        }
+
+        // 4. Completed user latency measurement must clear transient automatic route failure state.
+        if !latencySource.contains("clearAutomaticRouteRecoveryIfResponsive") {
+            v.append("[HEALTH-AUDIT-LATENCY-CLEAR] TunnelManager+Latency must clear automatic route failure state on responsive user test")
+        }
+
+        // 5. Connected tunnel with automatic route background retry must not impersonate disconnected/recovering TUN state.
+        if tunnelManagerSource.contains("case .connected where isAutomaticRouteRecovering: AppLocalization.string(\"Recovering\")") {
+            v.append("[HEALTH-AUDIT-UI-STATE] TunnelManager.compactStatusTitle must keep Connected while tunnel is connected during background route checks")
+        }
+        if let phaseInit = slice(in: contentViewSource, from: "struct ConnectionMedallion: View", maxChars: 650),
+           phaseInit.contains("case .connected where tunnel.isAutomaticRouteRecovering: self = .working") {
+            v.append("[HEALTH-AUDIT-UI-MEDALLION] ConnectionMedallion.Phase must remain .connected instead of orange spinning .working when tunnel is connected")
+        }
+
+        if !v.isEmpty {
+            print("MacUISmoothnessAndPolishTests v3.4.3 RED summary: \(v.count) route health failure(s)")
+            for item in v {
+                print("RED: \(item)")
+            }
+        }
+        precondition(
+            v.isEmpty,
+            "v3.4.3 route health regression guard failures (\(v.count)):\n - " + v.joined(separator: "\n - ")
         )
     }
 }

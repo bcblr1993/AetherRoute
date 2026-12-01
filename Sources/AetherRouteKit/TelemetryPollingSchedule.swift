@@ -86,19 +86,14 @@ public struct TelemetryPollingSchedule: Equatable, Sendable {
         )
     }
 
-    /// Backs off idle health probes (`healthOnly` / `statistics`) once the route
-    /// stays healthy for 3 consecutive checks (`10s -> 20s -> 40s -> 60s`) so an
-    /// unattended desktop host avoids excess background wakes and connections,
-    /// while resetting immediately back to `baseHealthInterval` on any failure.
+    /// Backs off periodic health probes once the route stays healthy for 3
+    /// consecutive checks (`10s -> 20s -> 40s -> 60s`), including when 1s/10s
+    /// traffic telemetry stays active (e.g. menu bar speed enabled), while
+    /// resetting immediately back to `baseHealthInterval` on any failure.
     public mutating func recordRouteHealthOutcome(
         healthy: Bool,
         maxIdleIntervalSeconds: Int = 60
     ) {
-        guard cadence == .healthOnly || cadence == .statistics else {
-            consecutiveHealthyChecks = 0
-            currentHealthInterval = baseHealthInterval
-            return
-        }
         if healthy {
             consecutiveHealthyChecks = min(consecutiveHealthyChecks + 1, 16)
             if consecutiveHealthyChecks >= 3 {

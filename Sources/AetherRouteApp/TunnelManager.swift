@@ -877,6 +877,7 @@ final class TunnelManager: ObservableObject {
     var automaticReadinessGroupNames: Set<String> = []
     var automaticReadinessChildGroups: [String: String] = [:]
     var automaticRouteFailureCounts: [String: Int] = [:]
+    var dataPlaneTrafficHealthTracker = DataPlaneTrafficHealthTracker()
     var profileImportTask: Task<Void, Never>?
     var routingResourceStatusTask: Task<Void, Never>?
     var routingResourceRefreshTask: Task<Void, Never>?
@@ -3514,7 +3515,7 @@ final class TunnelManager: ObservableObject {
         case .disconnected: AppLocalization.string("Not connected")
         case .connecting: AppLocalization.string("Connecting")
         case .recovering: AppLocalization.string("Recovering")
-        case .connected where isAutomaticRouteRecovering: AppLocalization.string("Recovering")
+        case .connected where isAutomaticRouteRecovering: AppLocalization.string("Connected")
         case .connected: AppLocalization.string("Connected")
         case .disconnecting: AppLocalization.string("Disconnecting")
         case .failed: AppLocalization.string("Unavailable")

@@ -128,6 +128,7 @@ extension TunnelManager {
     func stopTelemetryPolling() {
         cancelTelemetryPollingTask()
         telemetryRateSampler.reset()
+        dataPlaneTrafficHealthTracker.reset()
         // The engine's counters are lifetime totals, so a gap between samples
         // loses nothing and an engine restart is detected from them; the
         // baseline is kept. Write what was counted so far.
@@ -146,6 +147,7 @@ extension TunnelManager {
         case .systemWillSleep:
             isSystemSleeping = true
             automaticRouteFailureCounts.removeAll()
+            dataPlaneTrafficHealthTracker.reset()
             runtimeEnvironmentResetTask?.cancel()
             runtimeEnvironmentResetTask = nil
             stopTelemetryPolling()
@@ -157,6 +159,7 @@ extension TunnelManager {
             lastSystemWakeAt = Date()
             lastNetworkChangeAt = lastSystemWakeAt
             automaticRouteFailureCounts.removeAll()
+            dataPlaneTrafficHealthTracker.reset()
             Self.refreshProbeSession()
             Self.runtimeLogger.info(
                 "stage=handleRuntimeEnvironmentEvent wake entered gracePeriod=\(self.wakeGracePeriodDuration, privacy: .public)"
@@ -170,6 +173,7 @@ extension TunnelManager {
                 return
             }
             lastNetworkChangeAt = Date()
+            dataPlaneTrafficHealthTracker.reset()
             Self.refreshProbeSession()
             if isInWakeGracePeriod {
                 automaticRouteFailureCounts.removeAll()
@@ -295,6 +299,17 @@ extension TunnelManager {
         }
     }
 
+    private var isActiveDataPlaneHealthyForRouteCheck: Bool {
+        let now = Date()
+        guard dataPlaneTrafficHealthTracker.isActivelyTransferring(at: now) else {
+            return false
+        }
+        if let changedAt = lastNetworkChangeAt, now.timeIntervalSince(changedAt) <= 30 {
+            return false
+        }
+        return true
+    }
+
     /// Revalidates only automatic routes. When an active leaf fails, the host
     /// refreshes the delegated automatic child (or explicitly automatic
     /// selector) before retrying the parent route. Manual selections are
@@ -307,6 +322,14 @@ extension TunnelManager {
               !Task.isCancelled,
               proxyLatencyRequests.isEmpty,
               !automaticReadinessGroupNames.isEmpty else { return nil }
+
+        if isActiveDataPlaneHealthyForRouteCheck && automaticRouteFailureCounts.isEmpty {
+            Self.runtimeLogger.debug(
+                "stage=automaticRouteHealth skipped reason=activeDataPlaneTraffic"
+            )
+            setConnectionQuality(.verified)
+            return true
+        }
 
         let client = ProxySelectionProviderClient { [weak self] data in
             guard let self else {
@@ -325,7 +348,7 @@ extension TunnelManager {
             var responsiveLatency: ProxyLatencyState?
             var recoveryAttempted = false
             for attempt in 0..<TunnelStartupTimingPolicy
-                .automaticRouteFailoverAttemptCount
+                .automaticRouteRoutineHealthAttemptCount
             {
                 if attempt == 1 {
                     // Confirm a failure on the same node before moving to
@@ -345,7 +368,8 @@ extension TunnelManager {
                         group: group,
                         url: Self.selectorLatencyTestURL,
                         timeoutMilliseconds: TunnelStartupTimingPolicy
-                            .activeRouteProbeTimeoutMilliseconds
+                            .activeRouteProbeTimeoutMilliseconds,
+                        unifiedDelay: false
                     )
                     if latency.results.count == 1,
                        latency.results[0].delayMilliseconds != nil {
@@ -441,6 +465,7 @@ extension TunnelManager {
                         "stage=automaticRouteHealth recoveryScan unavailable"
                     )
                     Self.diagnosticLog.failure("stage=automaticRouteHealth recoveryScan unavailable")
+                    break
                 }
             }
 
@@ -458,13 +483,20 @@ extension TunnelManager {
                 }
                 setConnectionQuality(.verified)
                 Self.runtimeLogger.debug(
-                    "stage=automaticRouteHealth success attemptsMax=\(TunnelStartupTimingPolicy.automaticRouteFailoverAttemptCount, privacy: .public)"
+                    "stage=automaticRouteHealth success attemptsMax=\(TunnelStartupTimingPolicy.automaticRouteRoutineHealthAttemptCount, privacy: .public)"
                 )
                 if proxySelectionMode(for: group) == .failover,
                    let summary = activeProfileSummary?.proxyGroups
                     .first(where: { $0.name == group }) {
                     await checkFailoverRecovery(group: summary, client: client)
                 }
+                continue
+            }
+
+            if isActiveDataPlaneHealthyForRouteCheck {
+                Self.runtimeLogger.info(
+                    "stage=automaticRouteHealth probeTimedOutUnderActiveTraffic"
+                )
                 continue
             }
 
@@ -535,8 +567,9 @@ extension TunnelManager {
     }
 
     func updateAutomaticRouteRecoveryPresentation() {
-        let recovering = automaticRouteFailureCounts.values
-            .contains(where: { $0 > 0 })
+        let recovering = AutomaticRouteHealthRecoveryPolicy.shouldPresentRouteRecovery(
+            failureCounts: automaticRouteFailureCounts
+        )
         if isAutomaticRouteRecovering != recovering {
             isAutomaticRouteRecovering = recovering
         }
@@ -742,6 +775,14 @@ extension TunnelManager {
             requestedConnectionLimit: requestedConnectionLimit,
             at: now
         )
+        if !isUIReviewMode {
+            dataPlaneTrafficHealthTracker.recordSample(
+                uploadTotal: snapshot.uploadTotal,
+                downloadTotal: snapshot.downloadTotal,
+                activeConnections: snapshot.connections.count,
+                at: now
+            )
+        }
         recordTrafficStatistics(snapshot)
         MenuBarTrafficController.shared.updateTelemetry(
             upload: snapshot.uploadBytesPerSecond,

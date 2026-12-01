@@ -872,6 +872,7 @@ extension TunnelManager {
         automaticReadinessChildGroups = [:]
         automaticRouteFailureCounts = [:]
         isAutomaticRouteRecovering = false
+        dataPlaneTrafficHealthTracker.reset()
         failoverRecoveryTracker.resetAll()
         failoverRecoveryScannedAt = [:]
         proxySelections = [:]

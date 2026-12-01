@@ -114,4 +114,42 @@ struct TelemetryPollingScheduleTests {
         schedule.recordRouteHealthOutcome(healthy: false, maxIdleIntervalSeconds: 60)
         #expect(schedule.next().sleepSeconds == 10)
     }
+
+    @Test("realtime cadence still backs off route health probes after healthy streak while preserving 1 s telemetry")
+    func realtimeCadenceBacksOffRouteHealthAfterHealthyStreakAndResetsOnFailure() {
+        var schedule = TelemetryPollingSchedule(cadence: .realtime, healthIntervalSeconds: 10)
+        for expectedTick in 1...30 {
+            let step = schedule.next()
+            #expect(step.sleepSeconds == 1)
+            #expect(step.refreshesTelemetry)
+            if step.checksRouteHealth {
+                #expect([10, 20, 30].contains(expectedTick))
+                schedule.recordRouteHealthOutcome(healthy: true, maxIdleIntervalSeconds: 60)
+            }
+        }
+        // After 3rd healthy check at 30s, interval doubles to 20s -> next health check at 50s (tick 20 after 30).
+        var healthTicksAfter30: [Int] = []
+        for offset in 1...30 {
+            let step = schedule.next()
+            #expect(step.sleepSeconds == 1)
+            #expect(step.refreshesTelemetry)
+            if step.checksRouteHealth {
+                healthTicksAfter30.append(30 + offset)
+                schedule.recordRouteHealthOutcome(healthy: true, maxIdleIntervalSeconds: 60)
+            }
+        }
+        #expect(healthTicksAfter30 == [50])
+
+        // A single failure resets the interval immediately back to <= 10s.
+        schedule.recordRouteHealthOutcome(healthy: false, maxIdleIntervalSeconds: 60)
+        var firstHealthAfterFailure: Int?
+        for offset in 1...15 {
+            let step = schedule.next()
+            if step.checksRouteHealth {
+                firstHealthAfterFailure = offset
+                break
+            }
+        }
+        #expect(firstHealthAfterFailure == 10)
+    }
 }

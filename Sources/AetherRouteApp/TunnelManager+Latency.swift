@@ -250,6 +250,25 @@ extension TunnelManager {
         }
     }
 
+    func clearAutomaticRouteRecoveryIfResponsive(
+        forGroup groupName: String,
+        measured: [ProxyLatencyResult]
+    ) {
+        guard measured.contains(where: { $0.delayMilliseconds != nil }) else { return }
+        var clearedAny = false
+        if automaticRouteFailureCounts.removeValue(forKey: groupName) != nil {
+            clearedAny = true
+        }
+        for (parentGroup, childGroup) in automaticReadinessChildGroups where childGroup == groupName {
+            if automaticRouteFailureCounts.removeValue(forKey: parentGroup) != nil {
+                clearedAny = true
+            }
+        }
+        if clearedAny {
+            updateAutomaticRouteRecoveryPresentation()
+        }
+    }
+
     func testProxyLatency(group groupName: String) async {
         guard hasLatencyTestableGroup(named: groupName),
               !proxyLatencyRequests.contains(groupName) else {
@@ -328,6 +347,7 @@ extension TunnelManager {
                     let aggregated = self.latencyIndex.aggregateChildGroups(selectedMembers: self.latencySelectedMembers)
                     self.publishLatency(groups: aggregated.union([groupName]), force: true)
                     let measured = self.proxyLatencies[groupName]?.results ?? []
+                    self.clearAutomaticRouteRecoveryIfResponsive(forGroup: groupName, measured: measured)
                     Self.runtimeLogger.info(
                         "stage=proxyLatency success results=\(measured.count, privacy: .public) responsive=\(measured.lazy.filter { $0.delayMilliseconds != nil }.count, privacy: .public)"
                     )

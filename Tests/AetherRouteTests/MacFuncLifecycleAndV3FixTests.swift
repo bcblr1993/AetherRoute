@@ -384,6 +384,7 @@ enum MacFuncLifecycleAndV3FixTests {
             ("testWave2_GlobalOverridePreservesScenarioPresetsAndChainedProxies", testWave2_GlobalOverridePreservesScenarioPresetsAndChainedProxies),
             ("testWave2_CancelProxyLatencyCancelsActiveGroupTest", testWave2_CancelProxyLatencyCancelsActiveGroupTest),
             ("testWave1And3_VMessRoundtripAndMITMHAREncoder", testWave1And3_VMessRoundtripAndMITMHAREncoder),
+            ("testV343_AutomaticRouteHealthRecoveryThresholdLatencyClearAndUIState", testV343_AutomaticRouteHealthRecoveryThresholdLatencyClearAndUIState),
         ]
 
         var passed = 0
@@ -2855,6 +2856,53 @@ enum MacFuncLifecycleAndV3FixTests {
         try expect((req["method"] as? String) == "POST", "Expected POST method in HAR")
         let postData = try expectUnwrap(req["postData"] as? [String: Any], "Expected postData in HAR")
         try expect((postData["text"] as? String) == "{\"hello\":\"world\"}", "Expected postData body in HAR")
+    }
+
+    @MainActor
+    private static func testV343_AutomaticRouteHealthRecoveryThresholdLatencyClearAndUIState() async throws {
+        let (tunnel, _, suiteName) = makeTestTunnel(reviewState: "connected")
+        defer { cleanupDefaults(suiteName) }
+
+        // 1. A single probe failure (below threshold 2) must not mark automatic route recovering.
+        tunnel.automaticRouteFailureCounts = ["Proxy": 1]
+        tunnel.updateAutomaticRouteRecoveryPresentation()
+        try expect(
+            !tunnel.isAutomaticRouteRecovering,
+            "Single consecutive route failure must not set isAutomaticRouteRecovering = true"
+        )
+
+        // 2. Reaching the failure threshold sets isAutomaticRouteRecovering, yet compactStatusTitle stays Connected.
+        tunnel.automaticRouteFailureCounts = ["Proxy": TunnelStartupTimingPolicy.automaticRouteFailureThreshold]
+        tunnel.updateAutomaticRouteRecoveryPresentation()
+        try expect(
+            tunnel.isAutomaticRouteRecovering,
+            "Failure count at threshold must set isAutomaticRouteRecovering = true"
+        )
+        try expect(
+            tunnel.compactStatusTitle == AppLocalization.string("Connected"),
+            "compactStatusTitle must remain Connected during connected route checks, got \(tunnel.compactStatusTitle)"
+        )
+
+        // 3. Responsive latency completion on a delegated child group clears both child and parent failure counts.
+        tunnel.automaticReadinessChildGroups = ["节点选择": "自动选择"]
+        tunnel.automaticRouteFailureCounts = [
+            "节点选择": TunnelStartupTimingPolicy.automaticRouteFailureThreshold,
+            "自动选择": TunnelStartupTimingPolicy.automaticRouteFailureThreshold,
+        ]
+        tunnel.updateAutomaticRouteRecoveryPresentation()
+        try expect(
+            tunnel.isAutomaticRouteRecovering,
+            "Threshold failures on child/parent groups must set isAutomaticRouteRecovering before latency clear"
+        )
+
+        tunnel.clearAutomaticRouteRecoveryIfResponsive(
+            forGroup: "自动选择",
+            measured: [ProxyLatencyResult(member: "NodeA", delayMilliseconds: 45)]
+        )
+        try expect(
+            tunnel.automaticRouteFailureCounts.isEmpty && !tunnel.isAutomaticRouteRecovering,
+            "Responsive child group latency test must clear parent and child automaticRouteFailureCounts"
+        )
     }
 
     private static func expectUnwrap<T>(_ value: T?, _ message: String) throws -> T {

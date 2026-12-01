@@ -23,7 +23,7 @@ public enum TunnelStartupTimingPolicy {
     /// distant nodes from being reported as dead.
     public static let selectorReadinessPerMemberTimeoutMilliseconds: UInt32 = 10_000
     /// Responsive timeout for probing the currently selected route during routine health checks.
-    public static let activeRouteProbeTimeoutMilliseconds: UInt32 = 3_500
+    public static let activeRouteProbeTimeoutMilliseconds: UInt32 = 6_000
     public static let selectorReadinessMaximumMemberCount = 64
     public static let selectorReadinessMaximumConcurrency = 8
     public static let selectorReadinessResponseGraceSeconds = 2
@@ -44,6 +44,9 @@ public enum TunnelStartupTimingPolicy {
     /// check is one active-node latency probe and one 204 request.
     public static let automaticRouteHealthIntervalSeconds = 10
     public static let automaticRouteFailoverAttemptCount = 8
+    /// Routine health checks confirm a timeout once and allow one retry after
+    /// child rescan / failover selection instead of exhausting all 8 cold-start retries.
+    public static let automaticRouteRoutineHealthAttemptCount = 3
     public static let automaticRouteFailureThreshold = 2
     /// A failed check is repeated once on the same node after this pause
     /// before the group moves to another node, so a single lost probe does

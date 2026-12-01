@@ -433,6 +433,68 @@ public enum AutomaticRouteHealthRecoveryPolicy {
         return .reconnectProvider
     }
 
+    /// Only present route recovery once a group reaches the confirmed consecutive failure threshold.
+    public static func shouldPresentRouteRecovery(
+        failureCounts: [String: Int],
+        threshold: Int = TunnelStartupTimingPolicy.automaticRouteFailureThreshold
+    ) -> Bool {
+        failureCounts.values.contains { $0 >= threshold }
+    }
+}
+
+/// Tracks whether the connected data plane is actively forwarding bidirectional
+/// traffic so congestion-delayed background health probes do not trigger false
+/// recovery or unnecessary node rescans during heavy uploads/downloads.
+public struct DataPlaneTrafficHealthTracker: Equatable, Sendable {
+    public static let defaultActivityWindow: TimeInterval = 15
+
+    private var lastUploadTotal: UInt64?
+    private var lastDownloadTotal: UInt64?
+    private var lastBidirectionalProgressAt: Date?
+
+    public init() {}
+
+    public mutating func reset() {
+        lastUploadTotal = nil
+        lastDownloadTotal = nil
+        lastBidirectionalProgressAt = nil
+    }
+
+    public mutating func recordSample(
+        uploadTotal: UInt64,
+        downloadTotal: UInt64,
+        activeConnections: Int,
+        at now: Date = .now
+    ) {
+        guard let prevUp = lastUploadTotal, let prevDown = lastDownloadTotal else {
+            lastUploadTotal = uploadTotal
+            lastDownloadTotal = downloadTotal
+            return
+        }
+        if uploadTotal < prevUp || downloadTotal < prevDown {
+            // Extension restarted or counters reset: re-baseline without false positive.
+            lastUploadTotal = uploadTotal
+            lastDownloadTotal = downloadTotal
+            lastBidirectionalProgressAt = nil
+            return
+        }
+        let hasUploadGrowth = uploadTotal > prevUp
+        let hasDownloadGrowth = downloadTotal > prevDown
+        lastUploadTotal = uploadTotal
+        lastDownloadTotal = downloadTotal
+        if activeConnections > 0 && hasUploadGrowth && hasDownloadGrowth {
+            lastBidirectionalProgressAt = now
+        }
+    }
+
+    public func isActivelyTransferring(
+        at now: Date = .now,
+        window: TimeInterval = DataPlaneTrafficHealthTracker.defaultActivityWindow
+    ) -> Bool {
+        guard let lastBidirectionalProgressAt else { return false }
+        let elapsed = now.timeIntervalSince(lastBidirectionalProgressAt)
+        return elapsed >= 0 && elapsed <= window
+    }
 }
 
 /// Validates a connected selector change before the host persists it. A
