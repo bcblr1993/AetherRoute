@@ -6,6 +6,39 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.4.3] - 2026-12-01
+
+### Fixed
+- **消除高负载上传期间背景路由健康检查误触发「正在恢复」及 21 秒空转重试** (`c1551b4`，TDD：`TelemetryPollingScheduleTests`、`TunnelStartupTimingPolicyTests`、`MacUISmoothnessAndPolishTests` 11 项 `[HEALTH-AUDIT-*]` 守卫与 `MacFuncLifecycleAndV3FixTests` `testV343_AutomaticRouteHealthRecoveryThresholdLatencyClearAndUIState`，均在 `v3.4.2` `2293ac1` 上先验 FAIL 后全部转绿):
+  - **双向活跃流量感知**：新增 `DataPlaneTrafficHealthTracker`（[ProxySelectionStore.swift](Sources/AetherRouteKit/ProxySelectionStore.swift)）与 `isActiveDataPlaneHealthyForRouteCheck`（[TunnelManager+Telemetry.swift](Sources/AetherRouteApp/TunnelManager+Telemetry.swift)），当近 15 秒内上行与下行累计字节均持续推进且活跃连接 `> 0`（且近 30 秒无网络变化）时，背景例行健康探测直接跳过或容忍拥塞引起的单次超时，并在休眠/唤醒/切网与重启探测周期即时清零复位；
+  - **健康退避与 1 秒网速刷新解耦**：调整 [TelemetryPollingSchedule.swift](Sources/AetherRouteKit/TelemetryPollingSchedule.swift) 取消 `.healthOnly || .statistics` 限制，使开启「菜单栏实时网速」（`.realtime`）时健康探测仍可在连续 3 次健康后从 `10s` 退避至 `60s`，仅失败时复位；
+  - **探测超时、单次 RTT 与快退收口**：将 `TunnelStartupTimingPolicy.activeRouteProbeTimeoutMilliseconds` 由 `3_500 ms` 提升至 `6_000 ms`，新增 `automaticRouteRoutineHealthAttemptCount = 3`，常规健康检查传递 `unifiedDelay: false`，且 `recoveryScan unavailable` 时立即 `break` 退出本轮循环；
+  - **阈值校正与测速联动清理**：`updateAutomaticRouteRecoveryPresentation()` 改用 `AutomaticRouteHealthRecoveryPolicy.shouldPresentRouteRecovery(...)`（连续 2 次确认失败才置位），并在 [TunnelManager+Latency.swift](Sources/AetherRouteApp/TunnelManager+Latency.swift) `testProxyLatency(group:)` 完成后调用 `clearAutomaticRouteRecoveryIfResponsive(forGroup:measured:)` 同步清理所属及父级代理组计数；
+  - **状态语义统一**：[TunnelManager.swift](Sources/AetherRouteApp/TunnelManager.swift) `compactStatusTitle` 与 [ContentView.swift](Sources/AetherRouteApp/ContentView.swift) `ConnectionMedallion.Phase`、`heroSubtitle` 在 TUN 已连接期间保持绿色「已连接」及连接时长，不再将后台自动路由重探显示为橙色「正在恢复」。
+
+### Verification & Qualification (Release Build `3.4.3` / `2026120102`)
+- **TDD & 单元测试**: `AetherRouteTests.xctest` `153/153 PASS`（含新增 `.realtime` 退避测试与 `DataPlaneTrafficHealthTracker` 契约测试）、`MacUISmoothnessAndPolishTests` ALL PASS（11 项 `[HEALTH-AUDIT-*]`）、`MacFuncLifecycleAndV3FixTests` `54/54 PASS`、`ProfileNodeUXFlowTests` `6/6 PASS`。
+- **Fast Lane & Full Suite**: `./scripts/test_fast_lane.sh` `14/14 PASS`（`83s`，`outputs/fast-lane-20261201T114308Z`）；`./scripts/test.sh` 全量 PASS（exit 0）；`./scripts/test_distribution_web.sh` PASS。
+- **12-Protocol Interop + Chrome ALPS Real-Site + Protocol Lab Diff**:
+  - Default (`outputs/interop-default-3.4.3-2026120102`): 宿主机 SSR `70s PASS` + `macos27` 其余 10 项套件全 PASS（矩阵 `68 case passes, 34 certificate rejections`）。
+  - Chrome Fingerprint (`AETHER_INTEROP_CLIENT_FINGERPRINT=chrome`, `outputs/interop-chrome-3.4.3-2026120102`): 宿主机 SSR `71s PASS` + `macos27` 其余 10 项套件全 PASS（矩阵 `68 case passes, 34 certificate rejections`）。
+  - Chrome ALPS Real-Site (`real_site_tests`): `2 passed; 0 failed`（`2.54s`）。
+  - 43-Node Protocol Lab Diff on `vm:macos27` (`outputs/protocol-lab-diff-3.4.3-2026120102`): `both_ok=40, mihomo_fail=1, both_fail=2, ours_missing=0, ours_fail=0, mihomo_missing=0`。
+- **Parallel Release Acceptance (`outputs/acceptance-3.4.3-2026120102`, `55m 59s`)**:
+  - `vm-matrix`（`macos27` 6 维矩阵）：`210` 项校验 `160 PASS, 0 FAIL, 50 SKIP`（含透明代理 5 项专项门禁）。
+  - `remote-arm64`（`macos27`, `fast`）：PASS。
+  - **Notarized DMG Runtime Receipts (`vm:macos27`)**（App Notary `6a36224d-52c3-42b5-a432-cb9ada29c504`, DMG Notary `f3930b0b-3fb6-4700-a395-d0878de7af72`）:
+    - TUN：idle keep-alive PASS、2 MiB upload PASS、3 轮 6 次网卡切换恢复 `0s / 2s / 1s / 1s / 2s / 1s`（限期 15s）PASS。
+    - Transparent Proxy：idle keep-alive PASS、2 MiB upload PASS、3 轮 6 次网卡切换恢复 `1s / 2s / 1s / 2s / 1s / 2s`（限期 15s）PASS。
+  - **UI Performance & Memory Budget Gate (`vm:macos27`, 300s/profile)**:
+    - `showcase`（420 switches）：p50 `117.3 ms` / p95 `175.4 ms` / max `188.1 ms`；内存占用中位数 `82 MB` / 峰值 `97 MB` / 增长 `+2 MB`。
+    - `large`（420 switches）：p50 `118.0 ms` / p95 `176.1 ms` / max `196.3 ms`；内存占用中位数 `80 MB` / 峰值 `95 MB` / 增长 `+1 MB`。
+
+### Distribution
+- **DMG**: `AetherRoute-3.4.3-build-2026120102-arm64.dmg` (`36338147` bytes)
+- **SHA-256**: `de19f66c40f83a31b358f4b35d4ae73751297e897f70419096e934702f0524ac`
+- **Sparkle Ed25519**: `dbripN28Ti1TKzk+EwVj/GvziUIw/y7Cf3Ih75vD2dfK7JYhAqenoQKtyGHiKTQUbTVzBXkR1TLA0+4jZ4LoDw==`
+
 ## [3.4.2] - 2026-12-01
 
 ### Fixed & Improved

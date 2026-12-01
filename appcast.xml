@@ -6,12 +6,12 @@
         <description>Most recent updates for AetherRoute</description>
         <language>en</language>
         <item>
-            <title>Version 3.4.2 (Build 2026120101)</title>
-            <pubDate>Tue, 01 Dec 2026 16:40:34 +0800</pubDate>
-            <sparkle:version>2026120101</sparkle:version>
-            <sparkle:shortVersionString>3.4.2</sparkle:shortVersionString>
+            <title>Version 3.4.3 (Build 2026120102)</title>
+            <pubDate>Tue, 01 Dec 2026 23:09:45 +0800</pubDate>
+            <sparkle:version>2026120102</sparkle:version>
+            <sparkle:shortVersionString>3.4.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.4.2/</sparkle:fullReleaseNotesLink>
+            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.4.3/</sparkle:fullReleaseNotesLink>
             <description xml:lang="en"><![CDATA[
 <style>
   :root {
@@ -120,35 +120,34 @@
 </style>
 
 <div class="release-header">
-  <span class="release-title">AetherRoute 3.4.2 更新要点</span>
-  <span class="release-badge">Build 2026120101 · 正式发布</span>
+  <span class="release-title">AetherRoute 3.4.3 更新要点</span>
+  <span class="release-badge">Build 2026120102 · 正式发布</span>
 </div>
-<p class="summary">完成全应用 43 个视图系统性 UI 巡检与 50 项界面/交互修复：消除菜单栏节点选择器蓝色焦点框、连接页内存条与 Outlet 重叠、多处弹窗菜单边框坍缩及内嵌双层卡片与标签重复问题，切页 p95 降至 158 ms。</p>
+<p class="summary">修复高负载持续上传/下载时后台路由健康检查误触发「正在恢复」与 21 秒空转探测的问题，补充双向活跃流量感知与健康退避解耦，并保留切网瞬时自愈与 54/54 生命周期回归全绿。</p>
 <div class="section">
   <span class="section-tag tag-improve">体验优化</span>
   <ul>
-    <li><strong>原生菜单勾选与指示器统一</strong>：全应用 8 处代理组、规则与 DNS 菜单统一迁移至 <code>.pickerStyle(.inline)</code> 显示原生左侧 <code>✓</code> 对勾，节点编辑与策略组预设菜单隐藏重复指示箭头。</li>
-    <li><strong>设置侧边栏与弹窗适配精修</strong>：加宽设置侧边栏至 220–260 pt 完整展示 Privacy &amp; Diagnostics，将关于页内嵌许可卡片改为原生扁平表单行并固定云同步/导入/重放弹窗页眉底栏。</li>
-    <li><strong>表格与滚动背景融合</strong>：为代理节点盘点表、进程选择器与编辑列表补充隐藏系统底色，并为代理策略组标签条增加柔和横向边缘渐变及小窗单行稳态保护。</li>
+    <li><strong>活跃双向流量感知</strong>：新增 <code>DataPlaneTrafficHealthTracker</code>，在隧道正活跃转发双向流量且无近期切网时跳过或容忍拥塞探测超时，避免高速上传期间误报中断。</li>
+    <li><strong>健康退避与实时网速解耦</strong>：开启菜单栏实时网速时健康检查仍可在连续稳定后从 <code>10s</code> 退避至 <code>60s</code>，切网或异常时立即复位，降低后台探测开销。</li>
+    <li><strong>准确区分连接态与断线恢复态</strong>：TUN 保持连通时顶部盾牌与紧凑状态栏继续显示绿色「已连接」及连接时长，仅真实断线重连显示橙色「正在恢复」。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-fix">问题修复</span>
   <ul>
-    <li><strong>修复菜单栏节点选择器整面蓝色焦点框</strong>：为 <code>MenuNodeSelectorPane</code> 添加 <code>.focusEffectDisabled()</code> 并将焦点延迟至列表就绪后，同步清除连接时长列关闭按钮焦点框与多余材质叠层。</li>
-    <li><strong>修复连接页小窗内存文本与 Outlet 重叠</strong>：修正 <code>AetherSessionOptionalSlotLayout</code> 收起返回零宽高并为调用处加上 <code>.clipped()</code>，补充 <code>AetherMemoryStripLayout</code> 三行回退及开关 <code>labelsVisibility</code> 适配。</li>
-    <li><strong>修复全局多处 <code>.menuStyle(.borderlessButton)</code> 按钮坍缩</strong>：清理配置文件行操作、添加应用、DNS 创建规则及许可菜单的 <code>borderlessButton</code> 样式，恢复统一胶囊边框视觉并补全 29 项 TDD 守卫。</li>
+    <li><strong>放宽探测超时并消除 21 秒空转循环</strong>：<code>activeRouteProbeTimeoutMilliseconds</code> 提升至 <code>6000 ms</code>，常规检测改用 <code>unifiedDelay: false</code> 单次往返且上限收口为 3 次，子组重扫不可用时立即退出。</li>
+    <li><strong>修正失败阈值与测速联动清理</strong>：连续 2 轮失败才激活恢复标志，手动或菜单测速成功后立即清除对应组及委托父组的恢复计数。</li>
   </ul>
 </div>
 <div class="footer-bar">
   <span>已通过 Apple 官方公证 · Ed25519 签名验证</span>
-  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.4.2/" target="_blank">查看网页完整更新日志 ↗</a>
+  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.4.3/" target="_blank">查看网页完整更新日志 ↗</a>
 </div>
             ]]></description>
             <enclosure
-                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.4.2/AetherRoute-3.4.2-build-2026120101-arm64.dmg"
-                sparkle:edSignature="1Tb7FU7guExCzxtGkabX/1YnnH06v8F3Bx4fm6xZY5rr/KUdzlRNii95x0W+zODt4YlLj40v7nNoMzP8BqBFCA=="
-                length="36599572"
+                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.4.3/AetherRoute-3.4.3-build-2026120102-arm64.dmg"
+                sparkle:edSignature="dbripN28Ti1TKzk+EwVj/GvziUIw/y7Cf3Ih75vD2dfK7JYhAqenoQKtyGHiKTQUbTVzBXkR1TLA0+4jZ4LoDw=="
+                length="36338147"
                 type="application/octet-stream" />
         </item>
     </channel>
