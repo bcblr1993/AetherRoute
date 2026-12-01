@@ -80,11 +80,12 @@ struct NetworkSetupView: View {
         } actions: {
             HStack(spacing: AetherVisual.s3) {
                 if !isOnboarding, let onClose {
-                    Button(AppLocalization.string("Later"), action: onClose)
-                        .aetherButton()
-                        .controlSize(.extraLarge)
-                        .keyboardShortcut(.cancelAction)
-                        .disabled(isFinishing)
+                    OnboardingSecondaryButton(
+                        title: AppLocalization.string("Later"),
+                        isEnabled: !isFinishing,
+                        action: onClose
+                    )
+                    .keyboardShortcut(.cancelAction)
                 }
                 permissionsPrimaryButton
             }
@@ -268,13 +269,13 @@ struct NetworkSetupView: View {
             OnboardingCard(rows: completionRows)
         } actions: {
             HStack(spacing: AetherVisual.s3) {
-                Button(AppLocalization.string("Back")) {
+                OnboardingSecondaryButton(
+                    title: AppLocalization.string("Back"),
+                    isEnabled: !isFinishing,
+                    identifier: "onboarding-back"
+                ) {
                     showsCompletion = false
                 }
-                .aetherButton()
-                .controlSize(.extraLarge)
-                .disabled(isFinishing)
-                .accessibilityIdentifier("onboarding-back")
 
                 OnboardingPrimaryButton(
                     title: AppLocalization.string("Start Using AetherRoute"),

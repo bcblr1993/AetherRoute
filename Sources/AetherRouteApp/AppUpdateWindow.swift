@@ -977,6 +977,7 @@ private struct AppUpdateWindowView: View {
                     }
                     .frame(maxHeight: 340)
                     .background(cardBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous))
                     .overlay(cardBorder)
                 }
 
@@ -1129,6 +1130,7 @@ private struct AppUpdateWindowView: View {
                         Text(AppLocalization.format("AetherRoute %@ is currently the newest version available.", current))
                             .font(.footnote)
                             .foregroundStyle(UpdateReadableTextStyle.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
                 }
@@ -1234,6 +1236,8 @@ private struct AppUpdateWindowView: View {
                 .buttonStyle(.plain)
                 .font(.footnote)
                 .foregroundStyle(UpdateReadableTextStyle.secondary)
+                .lineLimit(1)
+                .fixedSize()
             }
 
             Spacer()
@@ -1243,12 +1247,16 @@ private struct AppUpdateWindowView: View {
                 Button(AppLocalization.string("Cancel")) {
                     model.triggerSecondaryAction()
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .keyboardShortcut(.cancelAction)
 
             case .available(let info):
                 Button(AppLocalization.string("Remind Me Later")) {
                     model.triggerSecondaryAction()
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .keyboardShortcut(.cancelAction)
 
                 Button(
@@ -1259,18 +1267,24 @@ private struct AppUpdateWindowView: View {
                     model.triggerPrimaryAction()
                 }
                 .buttonStyle(.borderedProminent)
+                .lineLimit(1)
+                .fixedSize()
                 .keyboardShortcut(.defaultAction)
 
             case .downloading:
                 Button(AppLocalization.string("Cancel")) {
                     model.triggerSecondaryAction()
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .keyboardShortcut(.cancelAction)
 
                 Button(AppLocalization.string("Continue in Background")) {
                     model.triggerPrimaryAction()
                 }
                 .buttonStyle(.borderedProminent)
+                .lineLimit(1)
+                .fixedSize()
 
             case .extracting:
                 EmptyView()
@@ -1281,6 +1295,8 @@ private struct AppUpdateWindowView: View {
                         model.triggerPrimaryAction()
                     }
                     .buttonStyle(.borderedProminent)
+                    .lineLimit(1)
+                    .fixedSize()
                     .keyboardShortcut(.defaultAction)
                 }
 
@@ -1288,12 +1304,16 @@ private struct AppUpdateWindowView: View {
                 Button(AppLocalization.string("Later")) {
                     model.triggerSecondaryAction()
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .keyboardShortcut(.cancelAction)
 
                 Button(AppLocalization.string("Restart & Update")) {
                     model.triggerPrimaryAction()
                 }
                 .buttonStyle(.borderedProminent)
+                .lineLimit(1)
+                .fixedSize()
                 .keyboardShortcut(.defaultAction)
 
             case .upToDate, .error:
@@ -1301,6 +1321,8 @@ private struct AppUpdateWindowView: View {
                     model.triggerPrimaryAction()
                 }
                 .buttonStyle(.borderedProminent)
+                .lineLimit(1)
+                .fixedSize()
                 .keyboardShortcut(.defaultAction)
 
             case .idle:

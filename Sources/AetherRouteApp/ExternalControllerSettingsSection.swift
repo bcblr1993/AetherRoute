@@ -59,6 +59,8 @@ struct ExternalControllerSettingsSection: View {
                         }
                         .aetherButton()
                         .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize()
                         .help(
                             AppLocalization.string(
                                 isSecretRevealed ? "Hide API secret" : "Reveal API secret"
@@ -70,6 +72,10 @@ struct ExternalControllerSettingsSection: View {
                             systemImage: "doc.on.doc",
                             action: { tunnel.copyExternalControllerSecret() }
                         )
+                        .aetherButton()
+                        .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize()
                         .accessibilityIdentifier("external-controller-copy-secret")
 
                         Button(AppLocalization.string("Regenerate")) {
@@ -77,6 +83,8 @@ struct ExternalControllerSettingsSection: View {
                         }
                         .aetherButton()
                         .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize()
                         .accessibilityIdentifier("external-controller-regenerate-secret")
                     }
                 }
@@ -91,6 +99,7 @@ struct ExternalControllerSettingsSection: View {
                         .font(.system(.callout, design: .monospaced))
                         .textSelection(.enabled)
                         .lineLimit(1)
+                        .truncationMode(.middle)
 
                         AetherCopyButton(
                             title: Text(AppLocalization.string("Copy API URL")),
@@ -106,6 +115,8 @@ struct ExternalControllerSettingsSection: View {
                         )
                         .aetherButton()
                         .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize()
                         .accessibilityIdentifier("external-controller-copy-api-url")
                     }
                 }
@@ -122,6 +133,8 @@ struct ExternalControllerSettingsSection: View {
                         }
                         .aetherButton()
                         .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize()
                         .disabled(!tunnel.externalControllerIsRunning)
 
                         Button(AppLocalization.string("Open Zashboard")) {
@@ -134,6 +147,8 @@ struct ExternalControllerSettingsSection: View {
                         }
                         .aetherButton()
                         .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize()
                         .disabled(!tunnel.externalControllerIsRunning)
                     }
                 }
@@ -163,6 +178,8 @@ struct ExternalControllerSettingsSection: View {
                         HStack(spacing: AetherVisual.s2) {
                             Text(listener.kind.displayName)
                                 .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                                .fixedSize()
                                 .padding(.horizontal, AetherVisual.sCompact)
                                 .padding(.vertical, AetherVisual.sMicro)
                                 .background(AetherVisual.tintFill(.accentColor), in: Capsule())
@@ -176,6 +193,8 @@ struct ExternalControllerSettingsSection: View {
                             Text(verbatim: "127.0.0.1:\(listener.port)")
                                 .font(.system(.callout, design: .monospaced))
                                 .foregroundStyle(AetherVisual.secondaryText)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
 
                             Button(role: .destructive) {
                                 tunnel.removeControlledListener(id: listener.id)
@@ -183,6 +202,7 @@ struct ExternalControllerSettingsSection: View {
                                 Image(systemName: "trash")
                             }
                             .buttonStyle(.borderless)
+                            .fixedSize()
                             .help(AppLocalization.string("Remove listener"))
                         }
                     }
@@ -209,7 +229,9 @@ struct ExternalControllerSettingsSection: View {
                         submitNewListener()
                     }
                     .aetherButton()
-                    .controlSize(.small)
+                    .controlSize(.regular)
+                    .lineLimit(1)
+                    .fixedSize()
                     .disabled(
                         tunnel.externalControllerSettings.controlledListeners.count
                             >= ExternalControllerSettings.maximumControlledListeners
@@ -228,12 +250,15 @@ struct ExternalControllerSettingsSection: View {
                         Text(AppLocalization.string("Reconnect TUN to apply changes to controlled listeners."))
                             .font(.caption)
                             .foregroundStyle(AetherVisual.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: AetherVisual.s2)
                         Button(AppLocalization.string("Reconnect TUN")) {
                             Task { await tunnel.reconnect() }
                         }
                         .aetherButton()
                         .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize()
                         .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine)
                         .accessibilityIdentifier("controlled-listeners-reconnect-button")
                     }

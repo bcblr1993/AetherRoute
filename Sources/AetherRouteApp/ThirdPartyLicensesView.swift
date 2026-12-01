@@ -72,6 +72,7 @@ struct ThirdPartyLicensesView: View {
             case .loading:
                 ProgressView()
                     .controlSize(.small)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityLabel(AppLocalization.string("Open-Source Software"))
             case let .loaded(report):
                 licenseBrowser(report)
@@ -391,7 +392,6 @@ private struct ComponentLicenseDetail: View {
                 )
                     .licensePillStyle()
                 Text(verbatim: component.license)
-                    .fixedSize(horizontal: false, vertical: true)
                     .licensePillStyle()
             }
 
@@ -425,6 +425,8 @@ private extension View {
     func licensePillStyle() -> some View {
         font(.caption.weight(.medium))
             .foregroundStyle(AetherVisual.secondaryText)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, AetherVisual.s3)
             .padding(.vertical, AetherVisual.s2)
             .background(AetherVisual.neutralFill, in: Capsule())

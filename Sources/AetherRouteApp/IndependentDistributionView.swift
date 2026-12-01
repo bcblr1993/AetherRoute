@@ -32,6 +32,7 @@ struct IndependentDistributionView: View {
                             licenseCard
                             sparkleUpdateCard
                             privacyFooter
+                                .padding(.horizontal, AetherVisual.s1)
                         }
                     }
                     .padding(.horizontal, AetherVisual.pageHorizontalPadding)
@@ -72,10 +73,11 @@ struct IndependentDistributionView: View {
     private var embeddedContent: some View {
         if !distribution.isFreeDistribution {
             Section {
-                licenseCard
-                privacyFooter
+                embeddedLicenseRows
             } header: {
                 Text(AppLocalization.string("License"))
+            } footer: {
+                privacyFooter
             }
         }
         Section {
@@ -88,6 +90,8 @@ struct IndependentDistributionView: View {
                 Button(AppLocalization.string("Check Now")) {
                     sparkle.checkForUpdates()
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .disabled(!sparkle.canCheckOrFocusUpdateSession)
                 .accessibilityIdentifier("check-for-updates-button")
             }
@@ -131,6 +135,37 @@ struct IndependentDistributionView: View {
         .accessibilityIdentifier("free-edition-status")
     }
 
+    @ViewBuilder
+    private var embeddedLicenseRows: some View {
+        HStack(alignment: .top, spacing: AetherVisual.s3) {
+            statusIcon(
+                symbol: licenseSymbol,
+                tint: licenseTint
+            )
+            VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+                Text(licenseTitle)
+                    .font(.subheadline.weight(.medium))
+                Text(licenseDetail)
+                    .font(.caption)
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: AetherVisual.s2)
+            if hasStoredLicense {
+                licenseActionsMenu
+            }
+        }
+
+        if let message = distribution.licenseMessage {
+            AetherInlineMessage(text: message, kind: .warning, isCompact: true)
+                .accessibilityIdentifier("license-service-message")
+        }
+
+        if distribution.isConfigured && !hasStoredLicense {
+            licenseActivationRow
+        }
+    }
+
     private var licenseCard: some View {
         distributionCard {
             HStack(alignment: .top, spacing: AetherVisual.s4) {
@@ -150,19 +185,7 @@ struct IndependentDistributionView: View {
                 }
                 Spacer(minLength: AetherVisual.s3)
                 if hasStoredLicense {
-                    Menu {
-                        Button(AppLocalization.string("Refresh License")) {
-                            Task { await distribution.refreshLicense() }
-                        }
-                        Button(AppLocalization.string("Deactivate This Mac"), role: .destructive) {
-                            isConfirmingDeactivation = true
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                    .menuStyle(.borderlessButton)
-                    .disabled(distribution.isActivating)
-                    .accessibilityLabel(AppLocalization.string("License actions"))
+                    licenseActionsMenu
                 }
             }
 
@@ -173,29 +196,54 @@ struct IndependentDistributionView: View {
 
             if distribution.isConfigured && !hasStoredLicense {
                 Divider()
-                HStack(spacing: AetherVisual.s3) {
-                    SecureField(AppLocalization.string("License key"), text: $licenseKey)
-                        .textFieldStyle(.roundedBorder)
-                        .disabled(distribution.isActivating)
-                        .accessibilityIdentifier("license-key-field")
-                        .onSubmit { activate() }
-                    Button {
-                        activate()
-                    } label: {
-                        AetherProgressButtonLabel(
-                            AppLocalization.string("Activate"),
-                            isWorking: distribution.isActivating
-                        )
-                    }
-                    .aetherButton(prominent: true)
-                    .disabled(
-                        distribution.isActivating
-                            || licenseKey.trimmingCharacters(
-                                in: .whitespacesAndNewlines
-                            ).isEmpty
-                    )
-                }
+                licenseActivationRow
             }
+        }
+    }
+
+    private var licenseActionsMenu: some View {
+        Menu {
+            Button(AppLocalization.string("Refresh License")) {
+                Task { await distribution.refreshLicense() }
+            }
+            Button(AppLocalization.string("Deactivate This Mac"), role: .destructive) {
+                isConfirmingDeactivation = true
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderless)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(distribution.isActivating)
+        .accessibilityLabel(AppLocalization.string("License actions"))
+    }
+
+    private var licenseActivationRow: some View {
+        HStack(spacing: AetherVisual.s3) {
+            SecureField(AppLocalization.string("License key"), text: $licenseKey)
+                .textFieldStyle(.roundedBorder)
+                .disabled(distribution.isActivating)
+                .accessibilityIdentifier("license-key-field")
+                .onSubmit { activate() }
+            Button {
+                activate()
+            } label: {
+                AetherProgressButtonLabel(
+                    AppLocalization.string("Activate"),
+                    isWorking: distribution.isActivating
+                )
+            }
+            .aetherButton(prominent: true)
+            .lineLimit(1)
+            .fixedSize()
+            .disabled(
+                distribution.isActivating
+                    || licenseKey.trimmingCharacters(
+                        in: .whitespacesAndNewlines
+                    ).isEmpty
+            )
         }
     }
 
@@ -277,9 +325,8 @@ struct IndependentDistributionView: View {
             Image(systemName: "lock.shield")
                 .foregroundStyle(Color.accentColor)
         }
-        .font(.body.weight(.medium))
-        .foregroundStyle(.primary)
-        .padding(.horizontal, AetherVisual.s1)
+        .font(isEmbedded ? .footnote : .body.weight(.medium))
+        .foregroundStyle(isEmbedded ? AnyShapeStyle(AetherVisual.secondaryText) : AnyShapeStyle(.primary))
     }
 
     private func distributionCard<Content: View>(

@@ -137,6 +137,7 @@ struct OnboardingPrimaryButton: View {
                     ProgressView().controlSize(.small)
                 }
                 Text(title)
+                    .lineLimit(1)
             }
             .font(.title3.weight(.semibold))
             .frame(minWidth: AetherVisual.onboardingButtonWidth)
@@ -145,9 +146,34 @@ struct OnboardingPrimaryButton: View {
         }
         .aetherButton(prominent: true)
         .controlSize(.extraLarge)
+        .fixedSize()
         .keyboardShortcut(.defaultAction)
         .disabled(!isEnabled || isWorking)
         .accessibilityIdentifier(identifier)
+    }
+}
+
+/// Secondary action paired with `OnboardingPrimaryButton`, matching its height
+/// and control size.
+struct OnboardingSecondaryButton: View {
+    let title: String
+    var isEnabled = true
+    var identifier: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .lineLimit(1)
+                .font(.title3.weight(.semibold))
+                .padding(.vertical, AetherVisual.s1)
+                .padding(.horizontal, AetherVisual.s3)
+        }
+        .aetherButton()
+        .controlSize(.extraLarge)
+        .fixedSize()
+        .disabled(!isEnabled)
+        .aetherAccessibilityIdentifier(identifier)
     }
 }
 
@@ -207,6 +233,7 @@ private struct OnboardingCardRowView: View {
                 Text(row.title)
                     .font(.headline)
                     .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let detail = row.detail {
                     Text(detail)
                         .font(.callout)
@@ -247,12 +274,16 @@ private struct OnboardingCardRowView: View {
             Button(title, action: perform)
                 .aetherButton(prominent: true)
                 .controlSize(.regular)
+                .lineLimit(1)
+                .fixedSize()
                 .disabled(!row.isAccessoryEnabled)
                 .accessibilityIdentifier(identifier)
         case let .retry(title, identifier, perform):
             Button(title, systemImage: "arrow.clockwise", action: perform)
                 .aetherButton()
                 .controlSize(.regular)
+                .lineLimit(1)
+                .fixedSize()
                 .disabled(!row.isAccessoryEnabled)
                 .accessibilityIdentifier(identifier)
         case .unavailable:

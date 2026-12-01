@@ -652,6 +652,7 @@ struct SupportDiagnosticsView: View {
                         Text(AppLocalization.string("Maximum 64 KiB. Review the file before sharing it."))
                             .font(.caption)
                             .foregroundStyle(AetherVisual.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
                     Button {
@@ -664,6 +665,8 @@ struct SupportDiagnosticsView: View {
                         )
                     }
                     .aetherButton(prominent: true)
+                    .lineLimit(1)
+                    .fixedSize()
                     .disabled(isCreatingReport)
                     .accessibilityIdentifier("export-diagnostics")
                 }
@@ -739,6 +742,8 @@ struct SupportDiagnosticsView: View {
                 )
                 Text(tunnel.compactStatusTitle)
                     .font(.body.weight(.medium))
+                    .lineLimit(1)
+                    .fixedSize()
                 Text(tunnel.statusDetail)
                     .foregroundStyle(AetherVisual.secondaryText)
                     .lineLimit(1)
@@ -751,6 +756,8 @@ struct SupportDiagnosticsView: View {
                     AppWindowManager.shared.showMainWindow()
                 }
                 .buttonStyle(.link)
+                .lineLimit(1)
+                .fixedSize()
             }
             HStack(spacing: AetherVisual.s3) {
                 VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
@@ -769,6 +776,8 @@ struct SupportDiagnosticsView: View {
                         }
                         .aetherButton()
                         .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize()
                     }
                 } else {
                     Button(
@@ -778,6 +787,8 @@ struct SupportDiagnosticsView: View {
                     ) {
                         triggerDiagnostics()
                     }
+                    .lineLimit(1)
+                    .fixedSize()
                     .accessibilityIdentifier(diagnosticsEngine.report == nil ? "run-diagnostics" : "rerun-diagnostics")
                 }
             }
@@ -803,6 +814,8 @@ struct SupportDiagnosticsView: View {
                     Button(AppLocalization.string("Show…")) {
                         modalState.activeSheet = .inventory
                     }
+                    .lineLimit(1)
+                    .fixedSize()
                     .accessibilityIdentifier("show-node-inventory")
                 }
             }
@@ -818,6 +831,8 @@ struct SupportDiagnosticsView: View {
                 Button(AppLocalization.string("View Logs…")) {
                     modalState.activeSheet = .logs
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .accessibilityIdentifier("view-logs")
             }
         } header: {
@@ -839,6 +854,8 @@ struct SupportDiagnosticsView: View {
                         isWorking: isCreatingReport
                     )
                 }
+                .lineLimit(1)
+                .fixedSize()
                 .disabled(isCreatingReport)
                 .accessibilityIdentifier("export-diagnostics")
             }
@@ -943,6 +960,7 @@ struct SupportDiagnosticsView: View {
                     Text(liveDiagnosticsDescription)
                         .font(.caption)
                         .foregroundStyle(AetherVisual.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer()
@@ -954,11 +972,15 @@ struct SupportDiagnosticsView: View {
                         Text(AppLocalization.string("Diagnosing..."))
                             .font(.subheadline)
                             .foregroundStyle(AetherVisual.secondaryText)
+                            .lineLimit(1)
+                            .fixedSize()
                         Button(AppLocalization.string("Cancel")) {
                             cancelDiagnostics()
                         }
                         .aetherButton()
                         .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize()
                     }
                     .padding(.horizontal, AetherVisual.s2)
                 } else if diagnosticsEngine.report != nil {
@@ -972,6 +994,8 @@ struct SupportDiagnosticsView: View {
                     }
                     .aetherButton()
                     .controlSize(.small)
+                    .lineLimit(1)
+                    .fixedSize()
                     .accessibilityIdentifier("rerun-diagnostics")
                 } else {
                     Button {
@@ -984,6 +1008,8 @@ struct SupportDiagnosticsView: View {
                     }
                     .aetherButton(prominent: true)
                     .controlSize(.small)
+                    .lineLimit(1)
+                    .fixedSize()
                     .accessibilityIdentifier("run-diagnostics")
                 }
             }
@@ -999,6 +1025,8 @@ struct SupportDiagnosticsView: View {
                 )
                 Text(tunnel.compactStatusTitle)
                     .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                    .fixedSize()
                 Text(tunnel.statusDetail)
                     .font(.callout)
                     .foregroundStyle(AetherVisual.secondaryText)
@@ -1017,6 +1045,8 @@ struct SupportDiagnosticsView: View {
                     }
                 }
                 .buttonStyle(.link)
+                .lineLimit(1)
+                .fixedSize()
             }
 
             // Staged Pipeline Visualization

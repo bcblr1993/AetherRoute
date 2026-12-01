@@ -95,14 +95,20 @@ struct DiagnosticLogViewer: View {
                 Text(summary(filtered))
                     .font(.caption)
                     .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 timeZoneButton
-                Spacer()
+                    .lineLimit(1)
+                    .fixedSize()
+                Spacer(minLength: AetherVisual.s2)
                 Button {
                     scrollToLatestTrigger &+= 1
                 } label: {
                     Label(AppLocalization.string("Jump to Latest"), systemImage: "arrow.down.to.line")
                 }
                 .aetherButton()
+                .lineLimit(1)
+                .fixedSize()
                 .disabled(filtered.isEmpty)
                 .accessibilityIdentifier("logs-jump-latest")
 
@@ -112,6 +118,8 @@ struct DiagnosticLogViewer: View {
                     Label(AppLocalization.string("Clear"), systemImage: "trash")
                 }
                 .aetherButton()
+                .lineLimit(1)
+                .fixedSize()
                 .disabled(lines.isEmpty)
                 .accessibilityIdentifier("logs-clear")
 
@@ -121,6 +129,8 @@ struct DiagnosticLogViewer: View {
                     Label(AppLocalization.string("Export .log…"), systemImage: "square.and.arrow.up")
                 }
                 .aetherButton()
+                .lineLimit(1)
+                .fixedSize()
                 .disabled(filtered.isEmpty)
                 .accessibilityIdentifier("logs-export")
 
@@ -131,14 +141,18 @@ struct DiagnosticLogViewer: View {
                     copyVisible()
                 }
                 .aetherButton()
+                .lineLimit(1)
+                .fixedSize()
                 .disabled(filtered.isEmpty)
                 .accessibilityIdentifier("logs-copy")
                 Button(AppLocalization.string("Done")) { dismiss() }
                     .aetherButton(prominent: true)
+                    .lineLimit(1)
+                    .fixedSize()
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("logs-done")
             }
-            .controlSize(.large)
+            .controlSize(.regular)
         }
         .padding(AetherVisual.dialogPadding)
         .aetherLargeSheetFrame(minWidth: AetherVisual.splitSheetMinWidth)
@@ -292,6 +306,7 @@ struct DiagnosticLogViewer: View {
                 AetherVisual.subtleFill,
                 in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
             )
+            .clipShape(RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous))
             .overlay {
                 if filtered.isEmpty, !lines.isEmpty {
                     let trimmed = searchText.trimmingCharacters(in: .whitespaces)
@@ -428,6 +443,7 @@ private struct LogLineRow: View {
                 .foregroundStyle(AetherVisual.tertiaryText)
             Text(verbatim: processLabel)
                 .foregroundStyle(AetherVisual.secondaryText)
+                .lineLimit(1)
                 .frame(width: AetherVisual.s6 * 2, alignment: .leading)
             Text(verbatim: line.category.isEmpty ? line.message : "[\(line.category)] \(line.message)")
                 .foregroundStyle(messageStyle)
