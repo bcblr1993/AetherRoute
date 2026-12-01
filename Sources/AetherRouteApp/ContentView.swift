@@ -1203,10 +1203,12 @@ private struct OverviewView: View {
                         }
                         .aetherButton()
                         .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize()
                         .accessibilityIdentifier("overview-engine-message-open-setup")
                     }
                 }
-                .padding(.horizontal, AetherVisual.s3)
+                .padding(.horizontal, AetherVisual.s4)
                 .padding(.vertical, AetherVisual.s2)
             }
             if let message = tunnel.routingModeMessage {
@@ -1248,7 +1250,7 @@ private struct OverviewView: View {
                 .accessibilityLabel(AppLocalization.string("Dismiss"))
             }
         }
-        .padding(.horizontal, AetherVisual.s3)
+        .padding(.horizontal, AetherVisual.s4)
         .padding(.vertical, AetherVisual.s2)
         .accessibilityIdentifier("overview-routing-mode-message")
         .task(id: message) {
@@ -1804,6 +1806,7 @@ private struct OverviewModeRow<Control: View>: View {
             AetherSessionOptionalSlotLayout {
                 ModeHint(text: hint)
             }
+            .clipped()
             control
         }
         .frame(minHeight: AetherVisual.rowHeight)
@@ -2335,6 +2338,8 @@ private struct OverviewExitRow: View {
                     }
                     .aetherButton()
                     .controlSize(.small)
+                    .lineLimit(1)
+                    .fixedSize()
                     .accessibilityIdentifier("overview-outlet-switch-to-rule")
                 }
                 .padding(.horizontal, AetherVisual.s2)
@@ -2919,18 +2924,22 @@ struct NetworkEngineSegmentedControl: NSViewRepresentable {
         let height = control.intrinsicContentSize.height
         let titles = NetworkEngineMode.allCases.map(title)
         let targetSize = Self.resolvedControlSize(context.environment.controlSize)
+        if marksSelection {
+            let proportionalWidth = titles.reduce(CGFloat(0)) { total, label in
+                total + AetherSegmentedPicker<NetworkEngineMode>.measureSegmentWidth(
+                    for: [label],
+                    controlSize: targetSize,
+                    dynamicTypeSize: context.environment.dynamicTypeSize
+                )
+            } + NSSegmentedControl.selectionDotReservedWidth
+            return CGSize(width: proportionalWidth, height: height)
+        }
         let segmentWidth = AetherSegmentedPicker<NetworkEngineMode>.measureSegmentWidth(
             for: titles,
             controlSize: targetSize,
             dynamicTypeSize: context.environment.dynamicTypeSize
         )
         let naturalWidth = segmentWidth * CGFloat(titles.count)
-        guard !marksSelection else {
-            guard let width = proposal.width, width.isFinite else {
-                return CGSize(width: naturalWidth, height: height)
-            }
-            return CGSize(width: max(width, naturalWidth), height: height)
-        }
         return CGSize(width: max(240, naturalWidth), height: height)
     }
 
@@ -3047,18 +3056,22 @@ struct RoutingModeSegmentedControl: NSViewRepresentable {
         let height = control.intrinsicContentSize.height
         let titles = RoutingMode.allCases.map(\.localizedTitle)
         let targetSize = Self.resolvedControlSize(context.environment.controlSize)
+        if marksSelection {
+            let proportionalWidth = titles.reduce(CGFloat(0)) { total, label in
+                total + AetherSegmentedPicker<RoutingMode>.measureSegmentWidth(
+                    for: [label],
+                    controlSize: targetSize,
+                    dynamicTypeSize: context.environment.dynamicTypeSize
+                )
+            } + NSSegmentedControl.selectionDotReservedWidth
+            return CGSize(width: proportionalWidth, height: height)
+        }
         let segmentWidth = AetherSegmentedPicker<RoutingMode>.measureSegmentWidth(
             for: titles,
             controlSize: targetSize,
             dynamicTypeSize: context.environment.dynamicTypeSize
         )
         let naturalWidth = segmentWidth * CGFloat(titles.count)
-        guard !marksSelection else {
-            guard let width = proposal.width, width.isFinite else {
-                return CGSize(width: naturalWidth, height: height)
-            }
-            return CGSize(width: max(width, naturalWidth), height: height)
-        }
         return CGSize(width: max(240, naturalWidth), height: height)
     }
 
@@ -3756,11 +3769,17 @@ extension NSSegmentedControl {
         }
     }
 
+    private static let selectionDotDiameter: CGFloat = 7
+    private static let selectionDotSpacing: CGFloat = 3
+    /// Extra width reserved when a segment displays `selectionDot` (dot + trailing
+    /// image padding + AppKit's image-to-title gap).
+    static let selectionDotReservedWidth: CGFloat = selectionDotDiameter + selectionDotSpacing + 2
+
     /// Drawn at display time, so it follows the accent colour and the light
     /// or dark appearance. Not a template: AppKit would recolour it.
     private static let selectionDot: NSImage = {
-        let diameter: CGFloat = 7
-        let image = NSImage(size: NSSize(width: diameter + 3, height: diameter), flipped: false) { _ in
+        let diameter = selectionDotDiameter
+        let image = NSImage(size: NSSize(width: diameter + selectionDotSpacing, height: diameter), flipped: false) { _ in
             NSColor.controlAccentColor.setFill()
             NSBezierPath(ovalIn: NSRect(x: 0, y: 0, width: diameter, height: diameter)).fill()
             return true

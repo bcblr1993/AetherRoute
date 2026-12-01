@@ -646,6 +646,8 @@ private struct OverviewEgressRowContent: View {
             }
             .aetherButton()
             .controlSize(.small)
+            .lineLimit(1)
+            .fixedSize()
             .accessibilityIdentifier("overview-egress-open-rules")
         }
         .padding(AetherVisual.s3)

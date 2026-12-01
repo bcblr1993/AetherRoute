@@ -1039,6 +1039,8 @@ private struct MenuBarContent: View {
                             AppWindowManager.shared.showMainWindow()
                         }
                         .buttonStyle(.aetherGlassCapsule)
+                        .lineLimit(1)
+                        .fixedSize()
                     }
                 }
                 .accessibilityIdentifier("menu-network-engine-message")
@@ -1112,6 +1114,8 @@ private struct MenuBarContent: View {
                 }
             }
             .buttonStyle(.aetherGlassCapsule)
+            .lineLimit(1)
+            .fixedSize()
         }
         .padding(AetherVisual.s3)
         .menuPopoverCard(cornerRadius: Self.groupRadius)
@@ -1245,7 +1249,7 @@ private struct MenuBarContent: View {
                     isEnabled: tunnel.canChangeRoutingMode,
                     marksSelection: true
                 )
-                .frame(width: 168)
+                .frame(minWidth: 168, alignment: .trailing)
             }
 #if AETHERROUTE_INDEPENDENT
             rowDivider
@@ -1264,7 +1268,7 @@ private struct MenuBarContent: View {
                 )
                 // "Transparent" and the selection dot need 184 pt in English; the
                 // trailing edges still line up with the routing control above.
-                .frame(width: 184)
+                .frame(minWidth: 184, alignment: .trailing)
             }
             rowDivider
             panelRow(
@@ -1333,13 +1337,15 @@ private struct MenuBarContent: View {
     ) -> some View {
         HStack(spacing: AetherVisual.s2) {
             AetherIconTile(symbol: symbol, color: tint, size: Self.rowTileSize)
-            Text(title)
-                .font(.callout)
-                .lineLimit(1)
-                .fixedSize()
-            AetherHelpButton(topic: help)
-                .controlSize(.small)
-            Spacer(minLength: AetherVisual.s2)
+            HStack(spacing: AetherVisual.s1) {
+                Text(title)
+                    .font(.callout)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                AetherHelpButton(topic: help)
+                    .controlSize(.small)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             trailing()
         }
         .frame(minHeight: AetherVisual.compactRowHeight)
@@ -1428,7 +1434,14 @@ private struct MenuBarContent: View {
                             .foregroundStyle(AetherReadableTint(color: .green))
                             .padding(.horizontal, AetherVisual.s3)
                             .padding(.vertical, AetherVisual.s1)
-                            .background(AetherVisual.cardFill, in: Capsule())
+                            .background {
+                                if reduceTransparency {
+                                    Capsule().fill(Color(nsColor: .windowBackgroundColor))
+                                } else {
+                                    Color.clear
+                                        .aetherGlass(in: Capsule())
+                                }
+                            }
                             .overlay {
                                 Capsule().strokeBorder(AetherVisual.tintBorder(.green), lineWidth: 0.5)
                             }
@@ -1683,7 +1696,7 @@ private struct MenuBarContent: View {
                     )
                         .frame(maxWidth: .infinity)
                 }
-                .aetherButton(prominent: true)
+                .buttonStyle(.aetherGlassCapsule)
                 .controlSize(.large)
                 .accessibilityIdentifier("menu-privacy-review-button")
             }
@@ -2148,11 +2161,7 @@ private struct MenuNodeSelectorPane: View {
         }
         .focusable(orderedMembers.count <= Self.searchThreshold)
         .focused($isPaneFocused)
-        .onAppear {
-            if orderedMembers.count <= Self.searchThreshold {
-                isPaneFocused = true
-            }
-        }
+        .focusEffectDisabled()
         .onExitCommand(perform: onClose)
         .onKeyPress(.downArrow) {
             moveKeyboardSelection(step: 1, isSelectStrategy: isSelectStrategy)
@@ -2191,9 +2200,11 @@ private struct MenuNodeSelectorPane: View {
                 tunnel.seedGlobalSelectionIfNeeded()
             }
             updateOrder(for: group)
+            isPaneFocused = orderedMembers.count <= Self.searchThreshold
             await tunnel.refreshProxySelection(group: group.name)
             guard !Task.isCancelled else { return }
             updateOrder(for: group)
+            isPaneFocused = orderedMembers.count <= Self.searchThreshold
             if tunnel.isConnected {
                 if !tunnel.isUIReviewMode && group.strategy.lowercased() != "select" {
                     await tunnel.refreshTelemetry()
@@ -3106,7 +3117,7 @@ private struct SettingsView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settings-sidebar-list")
             // Wide enough for "Privacy & Diagnostics" in English.
-            .navigationSplitViewColumnWidth(min: 204, ideal: 214, max: 240)
+            .navigationSplitViewColumnWidth(min: 220, ideal: 232, max: 260)
             .accessibilityLabel(AppLocalization.string("Settings navigation"))
             .accessibilityIdentifier("aetherroute-settings-navigation")
         } detail: {
@@ -3686,6 +3697,7 @@ private struct SettingsView: View {
                     )
                 )
                 .labelsHidden()
+                .toggleStyle(.switch)
                 .disabled(!tunnel.canModifySystemProxySettings)
                 .accessibilityIdentifier("local-proxy-allow-lan-toggle")
             }
@@ -4234,11 +4246,11 @@ private struct ShortcutAssignmentRow: View {
                                         .foregroundStyle(Color.accentColor)
                                 }
                             }
+                            .padding(.horizontal, AetherVisual.s3)
+                            .frame(height: 28)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
-                        .padding(.horizontal, AetherVisual.s3)
-                        .frame(height: 28)
                     }
                 }
             }

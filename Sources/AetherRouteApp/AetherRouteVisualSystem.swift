@@ -828,6 +828,12 @@ struct AetherMemoryStripLayout: Layout {
             return CGSize(width: width, height: inlineHeight)
         }
         let row1Height = max(heading.height, total.height)
+        if core.width + AetherVisual.s4 + app.width > width {
+            return CGSize(
+                width: width,
+                height: row1Height + AetherVisual.s2 + core.height + AetherVisual.s2 + app.height
+            )
+        }
         let row2Height = max(core.height, app.height)
         return CGSize(width: width, height: row1Height + AetherVisual.s2 + row2Height)
     }
@@ -847,6 +853,14 @@ struct AetherMemoryStripLayout: Layout {
             x += core.width + AetherVisual.s4
             subviews[2].place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .unspecified)
             subviews[3].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
+        } else if core.width + AetherVisual.s4 + app.width > bounds.width {
+            let row1Height = max(heading.height, total.height)
+            let row2Y = bounds.minY + row1Height + AetherVisual.s2
+            let row3Y = row2Y + core.height + AetherVisual.s2
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY + row1Height * 0.5), anchor: .leading, proposal: .unspecified)
+            subviews[3].place(at: CGPoint(x: bounds.maxX, y: bounds.minY + row1Height * 0.5), anchor: .trailing, proposal: .unspecified)
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: row2Y + core.height * 0.5), anchor: .leading, proposal: .unspecified)
+            subviews[2].place(at: CGPoint(x: bounds.minX, y: row3Y + app.height * 0.5), anchor: .leading, proposal: .unspecified)
         } else {
             let row1Height = max(heading.height, total.height)
             let row2Y = bounds.minY + row1Height + AetherVisual.s2
@@ -961,7 +975,7 @@ struct AetherSessionOptionalSlotLayout: Layout {
             return ideal
         }
         guard width >= 1, width + 0.5 >= ideal.width else {
-            return CGSize(width: 0, height: ideal.height)
+            return .zero
         }
         return ideal
     }
@@ -1890,32 +1904,44 @@ struct AetherRowToggleStyle: ToggleStyle {
 
     private struct RowBody: View {
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.labelsVisibility) private var labelsVisibility
         let configuration: Configuration
 
         var body: some View {
-            HStack(spacing: AetherVisual.s3) {
-                configuration.label
-                    .foregroundStyle(isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(AetherVisual.secondaryText))
-                    .opacity(isEnabled ? 1 : 0.5)
-                Spacer(minLength: AetherVisual.s3)
+            if labelsVisibility != .hidden {
+                HStack(spacing: AetherVisual.s3) {
+                    configuration.label
+                        .foregroundStyle(isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(AetherVisual.secondaryText))
+                        .opacity(isEnabled ? 1 : 0.5)
+                    Spacer(minLength: AetherVisual.s3)
+                    Toggle(isOn: configuration.$isOn) { EmptyView() }
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .accessibilityHidden(true)
+                }
+                // The whole row toggles, so a click on the label works too (and the
+                // accessibility element, which spans the row, presses the switch).
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard isEnabled else { return }
+                    configuration.isOn.toggle()
+                }
+                .accessibilityRepresentation {
+                    // A hidden label becomes the switch's own name instead of a
+                    // separate text element it merely points to.
+                    Toggle(isOn: configuration.$isOn) { configuration.label }
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+            } else {
                 Toggle(isOn: configuration.$isOn) { EmptyView() }
-                    .toggleStyle(.switch)
                     .labelsHidden()
-                    .accessibilityHidden(true)
-            }
-            // The whole row toggles, so a click on the label works too (and the
-            // accessibility element, which spans the row, presses the switch).
-            .contentShape(Rectangle())
-            .onTapGesture {
-                guard isEnabled else { return }
-                configuration.isOn.toggle()
-            }
-            .accessibilityRepresentation {
-                // A hidden label becomes the switch's own name instead of a
-                // separate text element it merely points to.
-                Toggle(isOn: configuration.$isOn) { configuration.label }
                     .toggleStyle(.switch)
-                    .labelsHidden()
+                    .accessibilityRepresentation {
+                        Toggle(isOn: configuration.$isOn) { configuration.label }
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                    }
             }
         }
     }
