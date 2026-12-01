@@ -1502,9 +1502,13 @@ private struct DNSContentView: View {
                         color: .indigo,
                         symbol: "arrow.triangle.2.circlepath"
                     )
+                    .lineLimit(1)
+                    .fixedSize()
                     Text(verbatim: match.fakeIP)
                         .font(.callout.monospaced())
                         .foregroundStyle(AetherVisual.secondaryText)
+                        .lineLimit(1)
+                        .fixedSize()
                         .textSelection(.enabled)
                     Image(systemName: "arrow.right")
                         .font(.caption2)
@@ -1513,6 +1517,7 @@ private struct DNSContentView: View {
                     Text(verbatim: match.domain)
                         .font(.callout.monospaced().weight(.semibold))
                         .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                     Spacer(minLength: AetherVisual.s2)
                     Button {
@@ -1520,9 +1525,11 @@ private struct DNSContentView: View {
                         runDNSLookup(summary: summary)
                     } label: {
                         Text(AppLocalization.string("Resolve Domain"))
+                            .lineLimit(1)
                     }
                     .buttonStyle(.aetherPressable)
                     .font(.caption.weight(.medium))
+                    .fixedSize()
                     .padding(.horizontal, AetherVisual.s2)
                     .padding(.vertical, AetherVisual.s1)
                     .background(AetherVisual.neutralFill, in: Capsule())
@@ -1533,11 +1540,15 @@ private struct DNSContentView: View {
                         Label(sourceApp, systemImage: "app.dashed")
                             .font(.caption.monospaced())
                             .foregroundStyle(AetherVisual.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                     if let ruleSummary = match.record.matchedRuleSummary {
                         Text(verbatim: ruleSummary)
                             .font(.caption.monospaced())
                             .foregroundStyle(AetherVisual.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
                     if let target = match.record.matchedRouteTarget {
                         if match.record.matchedRuleSummary != nil {
@@ -1552,6 +1563,8 @@ private struct DNSContentView: View {
                     Text(verbatim: AppLocalization.date(match.timestamp, date: .omitted, time: .standard))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(AetherVisual.secondaryText)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
 
                 DNSDestinationQuickActionsBar(
@@ -1575,8 +1588,12 @@ private struct DNSContentView: View {
                         color: .orange,
                         symbol: "questionmark.circle"
                     )
+                    .lineLimit(1)
+                    .fixedSize()
                     Text(verbatim: fakeIP)
                         .font(.callout.monospaced())
+                        .lineLimit(1)
+                        .fixedSize()
                         .textSelection(.enabled)
                 }
                 Text(
@@ -2693,6 +2710,8 @@ private struct RouteSimulatorSection: View {
                                     ? AnyShapeStyle(AetherReadableTint(color: .green))
                                     : AnyShapeStyle(AetherVisual.secondaryText)
                             )
+                            .lineLimit(1)
+                            .fixedSize()
                             .padding(.horizontal, AetherVisual.pillHorizontalPadding)
                             .padding(.vertical, AetherVisual.pillVerticalPadding)
                             .background(
@@ -2704,6 +2723,7 @@ private struct RouteSimulatorSection: View {
 
                             Text(ruleSummaryText(result))
                                 .font(.callout.monospaced())
+                                .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
                         }
 
@@ -2712,8 +2732,11 @@ private struct RouteSimulatorSection: View {
                                 Text(AppLocalization.string("Outbound:"))
                                     .font(.caption)
                                     .foregroundStyle(AetherVisual.secondaryText)
+                                    .lineLimit(1)
+                                    .fixedSize()
                                 Text(verbatim: result.outboundChain.map(localizedPolicyOrOutbound).joined(separator: " → "))
                                     .font(.callout.weight(.medium))
+                                    .fixedSize(horizontal: false, vertical: true)
                                     .textSelection(.enabled)
                             }
                         }
@@ -3101,13 +3124,14 @@ private struct RecentDNSQueriesCard: View {
                         .font(.caption2.monospaced())
                         .foregroundStyle(AetherVisual.secondaryText)
                         .lineLimit(1)
-                        .truncationMode(.head)
+                        .truncationMode(.tail)
                 }
 
                 Text(AppLocalization.string(record.upstreamLabel))
                     .font(.caption2)
                     .foregroundStyle(kindTextStyle(record.kind))
                     .lineLimit(1)
+                    .fixedSize()
                     .padding(.horizontal, AetherVisual.s1)
                     .padding(.vertical, AetherVisual.sMicro)
                     .background(
@@ -3135,7 +3159,9 @@ private struct RecentDNSQueriesCard: View {
                         } label: {
                             AetherRowIconLabel(symbol: "arrow.triangle.branch")
                         }
-                        .menuStyle(.borderlessButton)
+                        .menuStyle(.button)
+                        .menuIndicator(.hidden)
+                        .buttonStyle(.aetherPressable)
                         .fixedSize()
                         .help(AppLocalization.string("Create Rule"))
                         .accessibilityLabel(AppLocalization.string("Create Rule"))
@@ -3346,31 +3372,43 @@ private struct DNSCreateRuleSubmenu: View {
         ForEach(candidates, id: \.self) { candidate in
             let existing = tunnel.destinationRule(kind: candidate.kind, value: candidate.value)
             Menu(AppLocalization.format("Rule for %@", candidate.value)) {
-                ForEach(targets, id: \.rawString) { target in
-                    Button {
-                        Task {
-                            let saved = await tunnel.setDestinationRule(
-                                kind: candidate.kind,
-                                value: candidate.value,
-                                noResolve: candidate.noResolve,
-                                target: target
-                            )
-                            let text = tunnel.customRuleMessage
-                                ?? (saved
-                                    ? AppLocalization.string("Custom rule updated")
-                                    : AppLocalization.string("Rule validation failed"))
-                            onFeedback(DNSQuickActionFeedback(text: text, isError: !saved))
-                        }
-                    } label: {
-                        if existing?.target == target {
-                            Label(targetTitle(target), systemImage: "checkmark")
-                        } else {
-                            Text(targetTitle(target))
-                        }
+                Picker(
+                    AppLocalization.format("Rule for %@", candidate.value),
+                    selection: targetBinding(for: candidate, existingTarget: existing?.target)
+                ) {
+                    ForEach(targets, id: \.rawString) { target in
+                        Text(targetTitle(target)).tag(Optional(target))
                     }
                 }
+                .pickerStyle(.inline)
+                .labelsHidden()
             }
         }
+    }
+
+    private func targetBinding(
+        for candidate: ConnectionDestinationRuleCandidate,
+        existingTarget: CustomRuleTarget?
+    ) -> Binding<CustomRuleTarget?> {
+        Binding<CustomRuleTarget?>(
+            get: { existingTarget },
+            set: { target in
+                guard let target else { return }
+                Task {
+                    let saved = await tunnel.setDestinationRule(
+                        kind: candidate.kind,
+                        value: candidate.value,
+                        noResolve: candidate.noResolve,
+                        target: target
+                    )
+                    let text = tunnel.customRuleMessage
+                        ?? (saved
+                            ? AppLocalization.string("Custom rule updated")
+                            : AppLocalization.string("Rule validation failed"))
+                    onFeedback(DNSQuickActionFeedback(text: text, isError: !saved))
+                }
+            }
+        )
     }
 
     private func targetTitle(_ target: CustomRuleTarget) -> String {
@@ -3400,7 +3438,8 @@ private struct DNSDestinationQuickActionsBar: View {
                 } label: {
                     Label(AppLocalization.string("Create Rule"), systemImage: "arrow.triangle.branch")
                 }
-                .menuStyle(.borderlessButton)
+                .aetherButton()
+                .controlSize(.small)
                 .fixedSize()
                 .disabled(tunnel.isTransitioning || tunnel.isUpdatingCustomRules)
             }

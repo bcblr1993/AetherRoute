@@ -366,6 +366,7 @@ private struct ApplicationRuleRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
+            .frame(minWidth: AetherVisual.searchFieldMinWidth, alignment: .leading)
             .opacity(rule.isEnabled ? 1.0 : 0.65)
             .help(Text(verbatim: [match?.bundleIdentifier, match?.bundlePath]
                 .compactMap { $0 }.joined(separator: "\n")))
@@ -373,36 +374,40 @@ private struct ApplicationRuleRow: View {
             Spacer(minLength: AetherVisual.s2)
 
             Menu {
-                ForEach(pickerTargets, id: \.rawString) { target in
-                    Button {
-                        guard target != rule.target else { return }
-                        Task {
-                            let saved = await tunnel.setApplicationRule(
-                                bundleIdentifier: match?.bundleIdentifier,
-                                bundlePath: match?.bundlePath,
-                                displayName: name,
-                                target: target
-                            )
-                            guard saved, let fallback = companionFallbackRule else { return }
-                            let updatedFallback = CustomRule(
-                                id: fallback.id,
-                                kind: fallback.kind,
-                                value: fallback.value,
-                                target: target,
-                                noResolve: fallback.noResolve,
-                                isEnabled: fallback.isEnabled,
-                                comment: fallback.comment
-                            )
-                            _ = await tunnel.updateCustomRule(updatedFallback)
+                Picker(
+                    AppLocalization.string("Outlet"),
+                    selection: Binding(
+                        get: { rule.target },
+                        set: { target in
+                            guard target != rule.target else { return }
+                            Task {
+                                let saved = await tunnel.setApplicationRule(
+                                    bundleIdentifier: match?.bundleIdentifier,
+                                    bundlePath: match?.bundlePath,
+                                    displayName: name,
+                                    target: target
+                                )
+                                guard saved, let fallback = companionFallbackRule else { return }
+                                let updatedFallback = CustomRule(
+                                    id: fallback.id,
+                                    kind: fallback.kind,
+                                    value: fallback.value,
+                                    target: target,
+                                    noResolve: fallback.noResolve,
+                                    isEnabled: fallback.isEnabled,
+                                    comment: fallback.comment
+                                )
+                                _ = await tunnel.updateCustomRule(updatedFallback)
+                            }
                         }
-                    } label: {
-                        if rule.target == target {
-                            Label(title(target), systemImage: "checkmark")
-                        } else {
-                            Text(title(target))
-                        }
+                    )
+                ) {
+                    ForEach(pickerTargets, id: \.rawString) { target in
+                        Text(title(target)).tag(target)
                     }
                 }
+                .pickerStyle(.inline)
+                .labelsHidden()
             } label: {
                 Text(title(rule.target))
                     .lineLimit(1)
@@ -411,7 +416,8 @@ private struct ApplicationRuleRow: View {
             .menuIndicator(.visible)
             .aetherButton()
             .controlSize(.small)
-            .fixedSize()
+            .lineLimit(1)
+            .frame(maxWidth: AetherVisual.searchFieldWidth, alignment: .trailing)
             .disabled(isBusy)
             .accessibilityLabel(AppLocalization.string("Outlet"))
             .accessibilityValue(Text(title(rule.target)))
@@ -565,7 +571,8 @@ private struct ApplicationRulesAddMenu: View {
         } label: {
             Label(AppLocalization.string("Add App"), systemImage: "plus")
         }
-        .menuStyle(.borderlessButton)
+        .aetherButton()
+        .controlSize(.small)
         .fixedSize()
         .disabled(isBusy)
         .accessibilityIdentifier("add-application-rule")
@@ -761,6 +768,8 @@ private struct RunningCLIProcessPickerSheet: View {
                     prompt: AppLocalization.string("Filter process name or path…"),
                     accessibilityIdentifier: "cli-process-search"
                 )
+                .frame(minWidth: AetherVisual.searchFieldMinWidth)
+                .layoutPriority(1)
 
                 Picker(
                     AppLocalization.string("Match by"),
@@ -770,15 +779,20 @@ private struct RunningCLIProcessPickerSheet: View {
                     Text(verbatim: "PROCESS-PATH").tag(true)
                 }
                 .labelsHidden()
+                .lineLimit(1)
                 .fixedSize()
 
                 Picker(AppLocalization.string("Policy"), selection: $selectedTarget) {
                     ForEach(targets, id: \.rawString) { target in
-                        Text(targetLabel(target)).tag(target)
+                        Text(targetLabel(target))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .tag(target)
                     }
                 }
                 .labelsHidden()
-                .fixedSize()
+                .lineLimit(1)
+                .frame(maxWidth: AetherVisual.searchFieldMinWidth + AetherVisual.s5)
                 .accessibilityIdentifier("cli-process-target-picker")
             }
 
@@ -856,6 +870,8 @@ private struct RunningCLIProcessPickerSheet: View {
                     .padding(.vertical, AetherVisual.sMicro)
                 }
                 .listStyle(.inset)
+                .scrollContentBackground(.hidden)
+                .focusEffectDisabled()
             }
 
             HStack(spacing: AetherVisual.s2) {

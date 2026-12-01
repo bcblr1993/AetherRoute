@@ -134,19 +134,14 @@ private struct ScenarioRulePresetRow: View {
         }
     }
 
-    @ViewBuilder
-    private func targetMenuItem(title: String, target: ScenarioRulePresetTarget) -> some View {
-        Button {
-            if state.target != target {
+    private var targetBinding: Binding<ScenarioRulePresetTarget> {
+        Binding(
+            get: { state.target },
+            set: { target in
+                guard target != state.target else { return }
                 onSelectTarget(target)
             }
-        } label: {
-            if state.target == target {
-                Label(title, systemImage: "checkmark")
-            } else {
-                Text(verbatim: title)
-            }
-        }
+        )
     }
 
     private var enabledBinding: Binding<Bool> {
@@ -183,6 +178,8 @@ private struct ScenarioRulePresetRow: View {
                     Text(verbatim: ruleCountCaption)
                         .font(.caption2)
                         .foregroundStyle(AetherVisual.tertiaryText)
+                        .lineLimit(1)
+                        .fixedSize()
                         .padding(.horizontal, AetherVisual.sCompact)
                         .padding(.vertical, AetherVisual.sMicro)
                         .background(AetherVisual.neutralFill, in: Capsule())
@@ -197,29 +194,25 @@ private struct ScenarioRulePresetRow: View {
             Spacer(minLength: AetherVisual.s2)
 
             Menu {
-                targetMenuItem(title: primaryProxyLabel, target: .primaryProxy)
-                if !availableGroups.isEmpty {
-                    Divider()
-                    ForEach(availableGroups, id: \.self) { group in
-                        targetMenuItem(title: group, target: .group(group))
+                Picker(AppLocalization.string("Target policy"), selection: targetBinding) {
+                    Text(verbatim: primaryProxyLabel).tag(ScenarioRulePresetTarget.primaryProxy)
+                    if !availableGroups.isEmpty {
+                        Divider()
+                        ForEach(availableGroups, id: \.self) { group in
+                            Text(verbatim: group).tag(ScenarioRulePresetTarget.group(group))
+                        }
                     }
-                }
-                if let missingName = missingCustomGroupName {
+                    if let missingName = missingCustomGroupName {
+                        Divider()
+                        Text(verbatim: AppLocalization.format("%@ (Fallback)", missingName))
+                            .tag(ScenarioRulePresetTarget.group(missingName))
+                    }
                     Divider()
-                    targetMenuItem(
-                        title: AppLocalization.format("%@ (Fallback)", missingName),
-                        target: .group(missingName)
-                    )
+                    Text(AppLocalization.string("DIRECT (Bypass)")).tag(ScenarioRulePresetTarget.direct)
+                    Text(AppLocalization.string("REJECT (Block)")).tag(ScenarioRulePresetTarget.reject)
                 }
-                Divider()
-                targetMenuItem(
-                    title: AppLocalization.string("DIRECT (Bypass)"),
-                    target: .direct
-                )
-                targetMenuItem(
-                    title: AppLocalization.string("REJECT (Block)"),
-                    target: .reject
-                )
+                .pickerStyle(.inline)
+                .labelsHidden()
             } label: {
                 Text(verbatim: selectedTargetLabel)
                     .lineLimit(1)

@@ -1165,6 +1165,8 @@ struct RulesView: View {
                         }
                         .aetherButton()
                         .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize()
                         .disabled(tunnel.isRefreshingAllRuleProviders || isRuleMutationBusy)
                         .accessibilityIdentifier("refresh-all-rule-providers")
                     }
@@ -1175,6 +1177,8 @@ struct RulesView: View {
                     }
                     .aetherButton()
                     .controlSize(.small)
+                    .lineLimit(1)
+                    .fixedSize()
                     .disabled(isRuleMutationBusy)
                     .accessibilityIdentifier("add-custom-rule-provider")
                 }
@@ -2270,17 +2274,23 @@ private struct RuleRow: View {
             if !overrideTargets.isEmpty, onOverride != nil {
                 Divider()
                 Menu {
-                    ForEach(overrideTargets, id: \.rawString) { target in
-                        Button {
-                            onOverride?(target)
-                        } label: {
-                            if existingOverrideTarget == target {
-                                Label(overrideTargetTitle(target), systemImage: "checkmark")
-                            } else {
-                                Text(overrideTargetTitle(target))
+                    Picker(
+                        AppLocalization.string("Override with Custom Rule"),
+                        selection: Binding<CustomRuleTarget?>(
+                            get: { existingOverrideTarget },
+                            set: { target in
+                                guard let target else { return }
+                                onOverride?(target)
                             }
+                        )
+                    ) {
+                        ForEach(overrideTargets, id: \.rawString) { target in
+                            Text(overrideTargetTitle(target))
+                                .tag(Optional(target))
                         }
                     }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
                 } label: {
                     Label(AppLocalization.string("Override with Custom Rule"), systemImage: "arrow.triangle.branch")
                 }
@@ -2413,6 +2423,8 @@ struct CustomRuleRow: View {
                         Text(verbatim: "no-resolve")
                             .font(.system(.caption2, design: .monospaced, weight: .medium))
                             .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .fixedSize()
                             .padding(.horizontal, AetherVisual.sMicro)
                             .background(AetherVisual.neutralFill, in: Capsule())
                     }
@@ -2435,8 +2447,9 @@ struct CustomRuleRow: View {
             Spacer(minLength: AetherVisual.s2)
 
             RuleTargetLabel(target: rule.target.rawString)
-                .frame(maxWidth: 150, alignment: .trailing)
+                .frame(minWidth: 64, maxWidth: 150, alignment: .trailing)
                 .opacity(rule.isEnabled ? 1.0 : 0.65)
+                .layoutPriority(1)
 
             HStack(spacing: AetherVisual.sMicro) {
                 if let onMoveUp {
@@ -3026,7 +3039,9 @@ struct CustomRuleEditorSheet: View {
                                     Image(systemName: "chevron.down.circle")
                                         .foregroundStyle(AetherVisual.secondaryText)
                                 }
-                                .menuStyle(.borderlessButton)
+                                .menuStyle(.button)
+                                .menuIndicator(.hidden)
+                                .buttonStyle(.aetherPressable)
                                 .fixedSize()
                                 .help(AppLocalization.string("Choose from profile groups"))
                             }
@@ -3538,9 +3553,14 @@ private struct RuleProviderEditorSheet: View {
                 subtitle: AppLocalization.string("Subscribe to an HTTPS rule provider list."),
                 tint: AppSection.rules.tileColor
             )
-            .padding([.horizontal, .top], AetherVisual.dialogPadding)
+            .padding(AetherVisual.dialogPadding)
+
+            Divider()
 
             formContent
+
+            Divider()
+
             footerControls
         }
         .aetherSheetFrame()
@@ -3641,7 +3661,7 @@ private struct RuleProviderEditorSheet: View {
                 .accessibilityIdentifier("save-rule-provider-button")
             }
         }
-        .padding([.horizontal, .bottom], AetherVisual.dialogPadding)
+        .padding(AetherVisual.dialogPadding)
     }
 
     private var preferredDefaultTarget: String {
@@ -3840,6 +3860,7 @@ private struct RuleProviderPreviewSheet: View {
                     idealHeight: AetherVisual.sheetFormIdealHeight,
                     maxHeight: AetherVisual.sheetFormMaxHeight
                 )
+                .clipShape(RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous))
                 .aetherPanel()
             }
 
@@ -3946,6 +3967,8 @@ private struct RoutingResourceMirrorSettingsCard: View {
                 }
                 .aetherButton()
                 .controlSize(.small)
+                .lineLimit(1)
+                .fixedSize()
                 .accessibilityIdentifier("routing-resource-mirrors-toggle")
             }
 
