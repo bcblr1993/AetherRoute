@@ -345,7 +345,7 @@ struct ManualNodeEditorSheet: View {
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("manual-node-tuic-version")
-                .fieldRow("TUIC version")
+                .fieldRow("TUIC version", maxWidth: nil)
                 if isTUICv4 {
                     SecureField(AppLocalization.string("TUIC v4 token"), text: $node.tuicToken)
                         .accessibilityIdentifier("manual-node-tuic-token")
@@ -805,57 +805,72 @@ struct ManualNodeEditorSheet: View {
                     .accessibilityIdentifier("manual-node-validation-message")
             }
             storageStatusLabel
-            HStack(spacing: AetherVisual.s2) {
-                Button {
-                    pasteNodeLink()
-                } label: {
-                    Label(AppLocalization.string("Paste Node Link"), systemImage: "doc.on.clipboard")
-                }
-                .aetherButton()
-                .disabled(isSaving)
-                .accessibilityIdentifier("paste-manual-node-link")
-
-                if let shareURI = validatedCandidate.flatMap({ try? AetherNodeURIParser.format($0) }) {
-                    AetherCopyButton(title: Text(AppLocalization.string("Copy Node Link"))) {
-                        NSPasteboard.general.clearContents()
-                        return NSPasteboard.general.setString(shareURI, forType: .string)
-                    }
-                    .aetherButton()
-                    .accessibilityIdentifier("copy-manual-node-link")
-
+            HStack(alignment: .bottom, spacing: AetherVisual.s3) {
+                AetherFlowLayout(spacing: AetherVisual.s2) {
                     Button {
-                        if let candidate = validatedCandidate {
-                            qrSharePayload = QRSharePayload(
-                                title: candidate.name,
-                                payload: shareURI,
-                                subtitle: "\(candidate.protocolID.displayName) · \(candidate.server):\(candidate.port)"
-                            )
-                        }
+                        pasteNodeLink()
                     } label: {
-                        Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
+                        Label(AppLocalization.string("Paste Node Link"), systemImage: "doc.on.clipboard")
+                            .lineLimit(1)
                     }
                     .aetherButton()
-                    .accessibilityIdentifier("show-manual-node-qr-code")
-                }
-
-                Spacer()
-                Button(AppLocalization.string("Cancel"), role: .cancel) { requestsCancel = true }
-                    .aetherButton()
-                    .keyboardShortcut(.cancelAction)
+                    .fixedSize()
                     .disabled(isSaving)
-                Button {
-                    submit()
-                } label: {
-                    AetherProgressButtonLabel(primaryButtonTitle, isWorking: isSaving)
+                    .accessibilityIdentifier("paste-manual-node-link")
+
+                    if let shareURI = validatedCandidate.flatMap({ try? AetherNodeURIParser.format($0) }) {
+                        AetherCopyButton(title: Text(AppLocalization.string("Copy Node Link"))) {
+                            NSPasteboard.general.clearContents()
+                            return NSPasteboard.general.setString(shareURI, forType: .string)
+                        }
+                        .lineLimit(1)
+                        .aetherButton()
+                        .fixedSize()
+                        .accessibilityIdentifier("copy-manual-node-link")
+
+                        Button {
+                            if let candidate = validatedCandidate {
+                                qrSharePayload = QRSharePayload(
+                                    title: candidate.name,
+                                    payload: shareURI,
+                                    subtitle: "\(candidate.protocolID.displayName) · \(candidate.server):\(candidate.port)"
+                                )
+                            }
+                        } label: {
+                            Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
+                                .lineLimit(1)
+                        }
+                        .aetherButton()
+                        .fixedSize()
+                        .accessibilityIdentifier("show-manual-node-qr-code")
+                    }
                 }
-                .aetherButton(prominent: true)
-                .keyboardShortcut(.defaultAction)
-                .disabled(
-                    validatedCandidate == nil
-                        || (!hasCustomSaveHandler && tunnel.isUpdatingProfiles)
-                        || isSaving
-                )
-                .accessibilityIdentifier("create-manual-node")
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: AetherVisual.s2) {
+                    Button(AppLocalization.string("Cancel"), role: .cancel) { requestsCancel = true }
+                        .lineLimit(1)
+                        .aetherButton()
+                        .fixedSize()
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(isSaving)
+                    Button {
+                        submit()
+                    } label: {
+                        AetherProgressButtonLabel(primaryButtonTitle, isWorking: isSaving)
+                            .lineLimit(1)
+                    }
+                    .aetherButton(prominent: true)
+                    .fixedSize()
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(
+                        validatedCandidate == nil
+                            || (!hasCustomSaveHandler && tunnel.isUpdatingProfiles)
+                            || isSaving
+                    )
+                    .accessibilityIdentifier("create-manual-node")
+                }
+                .fixedSize()
             }
         }
         .padding(AetherVisual.dialogPadding)
@@ -1002,6 +1017,9 @@ struct ManualNodeEditorSheet: View {
             } label: {
                 Image(systemName: "chevron.down")
             }
+            .menuIndicator(.hidden)
+            .aetherButton()
+            .controlSize(.small)
             .fixedSize()
             .help(AppLocalization.string("Choose preset"))
             .accessibilityLabel(AppLocalization.string("Choose preset"))
@@ -1433,12 +1451,12 @@ extension AetherNodeURIError {
 private extension View {
     /// A field in the glass form: its title leads and the field trails, as
     /// in System Settings. Modifiers chained before stay on the field itself.
-    func fieldRow(_ title: String.LocalizationValue) -> some View {
+    func fieldRow(_ title: String.LocalizationValue, maxWidth: CGFloat? = 280) -> some View {
         LabeledContent(AppLocalization.string(title)) {
             self
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 280, alignment: .trailing)
+                .frame(maxWidth: maxWidth, alignment: .trailing)
         }
     }
 }

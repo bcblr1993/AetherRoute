@@ -570,6 +570,7 @@ struct ProxiesView: View {
                     }
                     .padding(AetherVisual.sMicro)
                 }
+                .aetherHorizontalSoftScrollEdgeEffect()
                 .fixedSize(horizontal: false, vertical: true)
                 .onAppear {
                     scrollGroupStrip(scroller, to: activeGroupName, animated: false)
@@ -618,27 +619,27 @@ struct ProxiesView: View {
         activeGroupName: String?
     ) -> some View {
         Menu {
-            ForEach(groups) { group in
-                let isSelected = activeGroupName == group.name
-                let displayName = proxyGroupDisplayName(group.name)
-                let member = currentMemberDescription(for: group)
-                let title = member.map { "\(displayName) · \($0)" } ?? displayName
-                Button {
-                    withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
-                        selectedGroupName = group.name
-                    }
-                } label: {
-                    if isSelected {
-                        Label {
-                            Text(verbatim: title)
-                        } icon: {
-                            Image(systemName: "checkmark")
+            Picker(
+                AppLocalization.string("All proxy groups"),
+                selection: Binding(
+                    get: { activeGroupName ?? "" },
+                    set: { nextName in
+                        guard !nextName.isEmpty else { return }
+                        withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+                            selectedGroupName = nextName
                         }
-                    } else {
-                        Text(verbatim: title)
                     }
+                )
+            ) {
+                ForEach(groups) { group in
+                    let displayName = proxyGroupDisplayName(group.name)
+                    let member = currentMemberDescription(for: group)
+                    let title = member.map { "\(displayName) · \($0)" } ?? displayName
+                    Text(verbatim: title).tag(group.name)
                 }
             }
+            .pickerStyle(.inline)
+            .labelsHidden()
         } label: {
             Label(
                 AppLocalization.format("All groups (%lld)", Int64(groups.count)),
@@ -1552,7 +1553,7 @@ private struct ActiveProxyGroupView: View {
                             .padding(AetherVisual.listCardInset)
                     }
                 }
-                .frame(maxHeight: .infinity, alignment: .top)
+                .frame(minHeight: AetherVisual.rowHeight * 2, maxHeight: .infinity, alignment: .top)
                 .accessibilityIdentifier("proxy-node-scroll")
             }
             .onChange(of: group.name) { _, _ in
@@ -2181,6 +2182,8 @@ private struct ActiveProxyGroupView: View {
             HStack(spacing: AetherVisual.s1) {
                 Text(AppLocalization.string("Current node"))
                     .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(1)
+                    .fixedSize()
                 Text(selectedMember)
                     .fontWeight(.semibold)
                     .lineLimit(1)
@@ -2200,6 +2203,7 @@ private struct ActiveProxyGroupView: View {
                         latencyStore: tunnel.latencyStore,
                         tunnel: tunnel
                     )
+                    .fixedSize()
                 }
             }
             .font(.subheadline)
@@ -2907,11 +2911,6 @@ private struct ProxyNodeRow: View {
                 .font(.caption)
                 .foregroundStyle(AetherVisual.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    guard isRowInteractive, !isSelectionDisabled else { return }
-                    rowPrimaryAction()
-                }
                 .accessibilityHidden(true)
             }
 
@@ -2920,11 +2919,6 @@ private struct ProxyNodeRow: View {
             HStack(alignment: .center, spacing: AetherVisual.s1) {
                 gridMetadataBadges
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        guard isRowInteractive, !isSelectionDisabled else { return }
-                        rowPrimaryAction()
-                    }
                     .accessibilityHidden(true)
 
                 if let onEditChained, !isBatchSelectionMode {
@@ -2952,6 +2946,10 @@ private struct ProxyNodeRow: View {
         .padding(.vertical, AetherVisual.s2)
         .frame(maxWidth: .infinity, minHeight: AetherVisual.twoLineRowHeight, maxHeight: .infinity, alignment: .topLeading)
         .contentShape(RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous))
+        .onTapGesture {
+            guard isRowInteractive, !isSelectionDisabled else { return }
+            rowPrimaryAction()
+        }
         .background(
             cardFill,
             in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
@@ -3917,31 +3915,34 @@ struct ProxyInventorySheet: View {
                 subtitle: AppLocalization.string("For troubleshooting subscription parsing or protocol support."),
                 tint: AppSection.proxies.tileColor
             )
-            ScrollView {
-                VStack(alignment: .leading, spacing: AetherVisual.s4) {
-                    if let summary = tunnel.activeProfileSummary {
-                        if !summary.proxies.isEmpty {
-                            ProxyNodeInventory(
-                                proxies: summary.proxies,
-                                groups: summary.proxyGroups,
-                                totalProxyCount: summary.proxyCount
-                            )
-                        }
-                        if !summary.proxyProviders.isEmpty {
-                            FeatureSection(title: AppLocalization.string("Providers")) {
-                                VStack(spacing: 0) {
-                                    ForEach(summary.proxyProviders) { provider in
-                                        ProviderRow(provider: provider)
-                                        if provider.id != summary.proxyProviders.last?.id {
-                                            Divider().padding(.leading, AetherVisual.rowDividerInset)
-                                        }
-                                    }
-                                }
+            if let summary = tunnel.activeProfileSummary {
+                if !summary.proxies.isEmpty {
+                    ProxyNodeInventory(
+                        proxies: summary.proxies,
+                        groups: summary.proxyGroups,
+                        totalProxyCount: summary.proxyCount
+                    )
+                    .frame(maxHeight: .infinity)
+                }
+                if !summary.proxyProviders.isEmpty {
+                    FeatureSection(title: AppLocalization.string("Providers")) {
+                        if summary.proxyProviders.count <= 3 && !summary.proxies.isEmpty {
+                            providersList(summary.proxyProviders)
                                 .aetherPanel()
+                        } else {
+                            ScrollView {
+                                providersList(summary.proxyProviders)
                             }
+                            .frame(maxHeight: summary.proxies.isEmpty ? .infinity : AetherVisual.emptyStateMinHeight)
+                            .aetherPanel()
                         }
                     }
                 }
+                if summary.proxies.isEmpty && summary.proxyProviders.isEmpty {
+                    Spacer(minLength: 0)
+                }
+            } else {
+                Spacer(minLength: 0)
             }
             HStack {
                 Spacer()
@@ -3953,6 +3954,17 @@ struct ProxyInventorySheet: View {
         .padding(AetherVisual.dialogPadding)
         .aetherLargeSheetFrame()
         .accessibilityIdentifier("proxy-inventory-sheet")
+    }
+
+    private func providersList(_ providers: [ProviderConfigurationSummary]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(providers) { provider in
+                ProviderRow(provider: provider)
+                if provider.id != providers.last?.id {
+                    Divider().padding(.leading, AetherVisual.rowDividerInset)
+                }
+            }
+        }
     }
 }
 
@@ -4012,11 +4024,12 @@ private struct ProxyNodeInventory: View {
                     .width(min: 128, ideal: 176, max: 260)
                 }
                 .tableStyle(.inset(alternatesRowBackgrounds: false))
+                .scrollContentBackground(.hidden)
                 .accessibilityLabel(AppLocalization.string("Proxy nodes"))
                 .accessibilityIdentifier("proxy-node-inventory-table")
                 .scrollIndicators(.hidden, axes: .horizontal)
-                .environment(\.defaultMinListRowHeight, 36)
-                .frame(height: min(CGFloat(proxies.count * 36 + 34), 320))
+                .environment(\.defaultMinListRowHeight, AetherVisual.tableRowHeight)
+                .frame(minHeight: AetherVisual.twoLineRowHeight * 2, maxHeight: .infinity)
                 .clipShape(
                     RoundedRectangle(
                         cornerRadius: AetherVisual.panelRadius,
@@ -4775,5 +4788,20 @@ private struct BatchCreateCustomGroupSheet: View {
                     ?? AppLocalization.string("Could not save overrides. Check the active profile and try again.")
             }
         }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func aetherHorizontalSoftScrollEdgeEffect() -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            scrollEdgeEffectStyle(.soft, for: .horizontal)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }

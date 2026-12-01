@@ -102,60 +102,7 @@ struct NativeProfileEditorSheet: View {
     private var populatedNodeList: some View {
         List {
             ForEach(nodes) { node in
-                HStack(spacing: AetherVisual.s4) {
-                    Image(systemName: "line.3.horizontal")
-                        .foregroundStyle(AetherVisual.tertiaryText)
-                        .help(AppLocalization.string("Drag to reorder"))
-                        .accessibilityHidden(true)
-
-                    AetherMonogramTile(
-                        text: String(node.protocolID.displayName.prefix(1)),
-                        color: AetherVisual.manualNodesTint
-                    )
-
-                    VStack(alignment: .leading, spacing: AetherVisual.s1) {
-                        Text(node.name)
-                            .font(.body.weight(.medium))
-                            .lineLimit(1)
-                        Text(verbatim: nodeSubtitle(for: node))
-                            .font(.caption)
-                            .foregroundStyle(AetherVisual.secondaryText)
-                            .lineLimit(1)
-                    }
-
-                    Spacer(minLength: AetherVisual.s3)
-
-                    Button {
-                        nodeToEdit = node
-                    } label: {
-                        AetherRowIconLabel(symbol: "pencil", tint: .secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canModify)
-                    .help(
-                        !canModify
-                            ? (tunnel.profileEditLockReason ?? AppLocalization.string("Stop the secure connection before changing profiles."))
-                            : AppLocalization.string("Edit Node")
-                    )
-                    .accessibilityLabel(AppLocalization.string("Edit Node"))
-
-                    Button(role: .destructive) {
-                        removeNode(id: node.id)
-                    } label: {
-                        AetherRowIconLabel(symbol: "trash", tint: .red)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!tunnel.canModifyProfile(id: profile.id) || nodes.count <= 1)
-                    .help(
-                        !tunnel.canModifyProfile(id: profile.id)
-                            ? (tunnel.profileEditLockReason ?? AppLocalization.string("Stop the secure connection before changing profiles."))
-                            : (nodes.count <= 1
-                                ? AppLocalization.string("A native profile must keep at least one node.")
-                                : AppLocalization.string("Remove Node"))
-                    )
-                    .accessibilityLabel(AppLocalization.string("Remove Node"))
-                }
-                .padding(.vertical, AetherVisual.s2)
+                nodeRow(node)
             }
             .onMove { offsets, destination in
                 guard canModify else { return }
@@ -164,7 +111,65 @@ struct NativeProfileEditorSheet: View {
             .moveDisabled(!canModify)
         }
         .listStyle(.inset)
+        .scrollContentBackground(.hidden)
         .accessibilityIdentifier("native-profile-node-list")
+    }
+
+    private func nodeRow(_ node: AetherNode) -> some View {
+        HStack(spacing: AetherVisual.s4) {
+            Image(systemName: "line.3.horizontal")
+                .foregroundStyle(AetherVisual.tertiaryText)
+                .help(AppLocalization.string("Drag to reorder"))
+                .accessibilityHidden(true)
+
+            AetherMonogramTile(
+                text: String(node.protocolID.displayName.prefix(1)),
+                color: AetherVisual.manualNodesTint
+            )
+
+            VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                Text(node.name)
+                    .font(.body.weight(.medium))
+                    .lineLimit(1)
+                Text(verbatim: nodeSubtitle(for: node))
+                    .font(.caption)
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: AetherVisual.s3)
+
+            Button {
+                nodeToEdit = node
+            } label: {
+                AetherRowIconLabel(symbol: "pencil", tint: .secondary)
+            }
+            .buttonStyle(.plain)
+            .disabled(!canModify)
+            .help(
+                !canModify
+                    ? (tunnel.profileEditLockReason ?? AppLocalization.string("Stop the secure connection before changing profiles."))
+                    : AppLocalization.string("Edit Node")
+            )
+            .accessibilityLabel(AppLocalization.string("Edit Node"))
+
+            Button(role: .destructive) {
+                removeNode(id: node.id)
+            } label: {
+                AetherRowIconLabel(symbol: "trash", tint: .red)
+            }
+            .buttonStyle(.plain)
+            .disabled(!tunnel.canModifyProfile(id: profile.id) || nodes.count <= 1)
+            .help(
+                !tunnel.canModifyProfile(id: profile.id)
+                    ? (tunnel.profileEditLockReason ?? AppLocalization.string("Stop the secure connection before changing profiles."))
+                    : (nodes.count <= 1
+                        ? AppLocalization.string("A native profile must keep at least one node.")
+                        : AppLocalization.string("Remove Node"))
+            )
+            .accessibilityLabel(AppLocalization.string("Remove Node"))
+        }
+        .padding(.vertical, AetherVisual.s2)
     }
 
     private func removeNode(id: AetherNode.ID) {

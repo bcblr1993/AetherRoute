@@ -359,6 +359,9 @@ struct CustomProxyGroupSheet: View {
                         } label: {
                             Image(systemName: "chevron.down")
                         }
+                        .menuIndicator(.hidden)
+                        .aetherButton()
+                        .controlSize(.small)
                         .fixedSize()
                         .help(AppLocalization.string("Preset health-check URLs"))
                         .accessibilityLabel(AppLocalization.string("Preset health-check URLs"))

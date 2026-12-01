@@ -113,106 +113,121 @@ struct ShareLinkImportSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s4) {
+        VStack(spacing: 0) {
             AetherSheetHeader(
                 symbol: "qrcode.viewfinder",
                 title: AppLocalization.string("Import Node Links"),
                 subtitle: AppLocalization.string("Paste links such as vless://, ss:// or hy2://, one per line, or read them from a QR code image."),
                 tint: AetherVisual.manualNodesTint
             )
+            .padding(AetherVisual.dialogPadding)
 
-            LabeledContent(AppLocalization.string("Profile name")) {
-                TextField(suggestedProfileNamePlaceholder, text: $customProfileName)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(isImporting)
-                    .accessibilityIdentifier("share-link-profile-name")
-            }
+            Divider()
 
-            TextEditor(text: $text)
-                .font(.system(.callout, design: .monospaced))
-                .scrollContentBackground(.hidden)
-                .padding(AetherVisual.s2)
-                .frame(minHeight: AetherVisual.s6 * 6)
-                .background(
-                    AetherVisual.subtleFill,
-                    in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-                )
-                .overlay(alignment: .topLeading) {
-                    if text.isEmpty {
-                        Text(verbatim: "vless://…\nhy2://…")
-                            .font(.system(.callout, design: .monospaced))
-                            .foregroundStyle(AetherVisual.tertiaryText)
-                            .padding(AetherVisual.s3)
-                            .allowsHitTesting(false)
+            ScrollView {
+                VStack(alignment: .leading, spacing: AetherVisual.s4) {
+                    LabeledContent(AppLocalization.string("Profile name")) {
+                        TextField(suggestedProfileNamePlaceholder, text: $customProfileName)
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(isImporting)
+                            .accessibilityIdentifier("share-link-profile-name")
                     }
-                }
-                .focused($isEditorFocused)
-                .disabled(isImporting)
-                .onDrop(of: [.image, .fileURL], isTargeted: nil, perform: readDroppedImage)
-                .accessibilityLabel(AppLocalization.string("Node links"))
-                .accessibilityIdentifier("share-link-text")
 
-            AetherFlowLayout(spacing: AetherVisual.s2) {
-                Button(AppLocalization.string("Paste"), systemImage: "doc.on.clipboard") {
-                    pasteFromClipboard()
-                }
-                .aetherButton()
-                .disabled(isImporting)
-                .accessibilityIdentifier("share-link-paste")
-                Button(AppLocalization.string("Choose QR Code Image…"), systemImage: "qrcode") {
-                    isImagePickerPresented = true
-                }
-                .aetherButton()
-                .disabled(isImporting)
-                .accessibilityIdentifier("share-link-choose-image")
-                Button {
-                    scanScreen()
-                } label: {
-                    AetherProgressButtonLabel(
-                        AppLocalization.string("Scan Screen"),
-                        systemImage: "viewfinder",
-                        isWorking: isScanningScreen
-                    )
-                }
-                .aetherButton()
-                .disabled(isImporting || isScanningScreen)
-                .help(AppLocalization.string("Reads a QR code shown in another app's window, such as a browser or chat."))
-                .accessibilityIdentifier("share-link-scan-screen")
-            }
+                    TextEditor(text: $text)
+                        .font(.system(.callout, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .padding(AetherVisual.s2)
+                        .frame(minHeight: AetherVisual.s6 * 6)
+                        .background(
+                            AetherVisual.subtleFill,
+                            in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                        )
+                        .overlay(alignment: .topLeading) {
+                            if text.isEmpty {
+                                Text(verbatim: "vless://…\nhy2://…")
+                                    .font(.system(.callout, design: .monospaced))
+                                    .foregroundStyle(AetherVisual.tertiaryText)
+                                    .padding(AetherVisual.s3)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .focused($isEditorFocused)
+                        .disabled(isImporting)
+                        .onDrop(of: [.image, .fileURL], isTargeted: nil, perform: readDroppedImage)
+                        .accessibilityLabel(AppLocalization.string("Node links"))
+                        .accessibilityIdentifier("share-link-text")
 
-            if let qrMessage {
-                VStack(alignment: .leading, spacing: AetherVisual.s2) {
-                    if qrMessageIsError {
-                        AetherInlineMessage(text: qrMessage, kind: .warning, isCompact: true)
-                    } else {
-                        Label(qrMessage, systemImage: "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(AetherReadableTint(color: .green))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if qrNeedsScreenPermission {
-                        Button(AppLocalization.string("Open System Settings")) {
-                            openScreenRecordingSettings()
+                    AetherFlowLayout(spacing: AetherVisual.s2) {
+                        Button(AppLocalization.string("Paste"), systemImage: "doc.on.clipboard") {
+                            pasteFromClipboard()
                         }
                         .aetherButton()
-                        .controlSize(.small)
-                        .accessibilityIdentifier("share-link-open-screen-recording-settings")
+                        .disabled(isImporting)
+                        .accessibilityIdentifier("share-link-paste")
+                        Button(AppLocalization.string("Choose QR Code Image…"), systemImage: "qrcode") {
+                            isImagePickerPresented = true
+                        }
+                        .aetherButton()
+                        .disabled(isImporting)
+                        .accessibilityIdentifier("share-link-choose-image")
+                        Button {
+                            scanScreen()
+                        } label: {
+                            AetherProgressButtonLabel(
+                                AppLocalization.string("Scan Screen"),
+                                systemImage: "viewfinder",
+                                isWorking: isScanningScreen
+                            )
+                        }
+                        .aetherButton()
+                        .disabled(isImporting || isScanningScreen)
+                        .help(AppLocalization.string("Reads a QR code shown in another app's window, such as a browser or chat."))
+                        .accessibilityIdentifier("share-link-scan-screen")
+                    }
+
+                    if let qrMessage {
+                        VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                            if qrMessageIsError {
+                                AetherInlineMessage(text: qrMessage, kind: .warning, isCompact: true)
+                            } else {
+                                Label(qrMessage, systemImage: "checkmark.circle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(AetherReadableTint(color: .green))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if qrNeedsScreenPermission {
+                                Button(AppLocalization.string("Open System Settings")) {
+                                    openScreenRecordingSettings()
+                                }
+                                .aetherButton()
+                                .controlSize(.small)
+                                .accessibilityIdentifier("share-link-open-screen-recording-settings")
+                            }
+                        }
+                    }
+
+                    if let parsedPreview {
+                        livePreviewSection(parsedPreview)
+                    }
+
+                    Text(AppLocalization.string("Links are parsed on this Mac; AetherRoute does not contact any of the servers until you connect."))
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let importErrorMessage {
+                        AetherInlineMessage(text: importErrorMessage)
                     }
                 }
+                .padding(AetherVisual.dialogPadding)
             }
+            .frame(
+                minHeight: AetherVisual.sheetFormMinHeight,
+                idealHeight: AetherVisual.sheetFormIdealHeight,
+                maxHeight: AetherVisual.sheetFormMaxHeight
+            )
 
-            if let parsedPreview {
-                livePreviewSection(parsedPreview)
-            }
-
-            Text(AppLocalization.string("Links are parsed on this Mac; AetherRoute does not contact any of the servers until you connect."))
-                .font(.caption)
-                .foregroundStyle(AetherVisual.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if let importErrorMessage {
-                AetherInlineMessage(text: importErrorMessage)
-            }
+            Divider()
 
             HStack {
                 // Cancel and the primary action share the trailing edge, as in
@@ -251,8 +266,8 @@ struct ShareLinkImportSheet: View {
                 .accessibilityIdentifier("share-link-import")
             }
             .controlSize(.large)
+            .padding(AetherVisual.dialogPadding)
         }
-        .padding(AetherVisual.dialogPadding)
         .aetherSheetFrame()
         .interactiveDismissDisabled(isImporting)
         .modifier(DiscardChangesModifier(

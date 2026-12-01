@@ -1342,7 +1342,6 @@ struct RoutingResourcesCard: View {
             .disabled(!tunnel.canModifyProfiles || isWorking)
             .help(editLockReason ?? "")
         }
-        .padding(.horizontal, AetherVisual.s5)
         .padding(.vertical, AetherVisual.s3)
     }
 
@@ -1456,9 +1455,10 @@ private struct ManagedProfileRow: View {
                             .font(.body.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
+                            .truncationMode(.tail)
                         if let compatibilityReport {
                             ProfileCompatibilityBadge(report: compatibilityReport)
-                                .layoutPriority(1)
+                                .lineLimit(1)
                         }
                     }
                     Text(detail)
@@ -1504,158 +1504,79 @@ private struct ManagedProfileRow: View {
                 activate()
             }
 
-            if isSubscription {
-                Button {
-                    Task { await tunnel.refreshSubscription(id: managed.id) }
-                } label: {
-                    AetherProgressButtonLabel(
-                        AppLocalization.string("Check for Updates"),
-                        systemImage: "arrow.clockwise",
-                        isWorking: tunnel.refreshingSubscriptionProfileIDs.contains(managed.id)
-                    )
-                }
-                .aetherButton()
-                .controlSize(.small)
-                .disabled(!tunnel.canRefreshSubscription(id: managed.id))
-                .accessibilityIdentifier("refresh-subscription-\(managed.id.uuidString)")
-            }
+            if isActive && !isActivating {
+                VStack(alignment: .trailing, spacing: AetherVisual.s1) {
+                    Label(AppLocalization.string("Current profile"), systemImage: "checkmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AetherReadableTint(color: .accentColor))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                        .accessibilityIdentifier("profile-current-\(managed.id.uuidString)")
 
-            if isActivating {
-                HStack(spacing: AetherVisual.s1) {
-                    ProgressView()
+                    HStack(spacing: AetherVisual.s2) {
+                        if isSubscription {
+                            refreshSubscriptionButton
+                        }
+
+                        Button {
+                            openProxies()
+                        } label: {
+                            HStack(spacing: AetherVisual.sMicro) {
+                                Text(AppLocalization.string("Choose Nodes"))
+                                Image(systemName: "arrow.right")
+                                    .font(.caption2.weight(.semibold))
+                                    .accessibilityHidden(true)
+                            }
+                            .lineLimit(1)
+                        }
+                        .aetherButton()
                         .controlSize(.small)
-                    Text(AppLocalization.string("Switching…"))
-                        .font(.subheadline)
-                        .foregroundStyle(AetherVisual.secondaryText)
-                }
-                .accessibilityIdentifier("profile-switching-\(managed.id.uuidString)")
-            } else if isActive {
-                Label(AppLocalization.string("Current profile"), systemImage: "checkmark")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AetherReadableTint(color: .accentColor))
-                    .transition(.scale(scale: 0.8).combined(with: .opacity))
-                    .accessibilityIdentifier("profile-current-\(managed.id.uuidString)")
+                        .fixedSize()
+                        .accessibilityIdentifier("profile-choose-nodes-\(managed.id.uuidString)")
 
-                Button {
-                    openProxies()
-                } label: {
-                    HStack(spacing: AetherVisual.sMicro) {
-                        Text(AppLocalization.string("Choose Nodes"))
-                        Image(systemName: "arrow.right")
-                            .font(.caption2.weight(.semibold))
-                            .accessibilityHidden(true)
+                        profileActionsMenu
                     }
                 }
-                .aetherButton()
-                .controlSize(.small)
-                .accessibilityIdentifier("profile-choose-nodes-\(managed.id.uuidString)")
             } else {
-                Button(AppLocalization.string("Use")) {
-                    activate()
-                }
-                .aetherButton()
-                .controlSize(.small)
-                .disabled(!canActivate)
-                .help(
-                    canActivate
-                        ? AppLocalization.string("Use this profile")
-                        : (tunnel.profileEditLockReason
-                            ?? AppLocalization.string("Wait for the current network operation to finish before changing profiles."))
-                )
-                .transition(.opacity)
-                .accessibilityIdentifier("radio-select-\(managed.id.uuidString)")
-            }
-
-            Menu {
-                if let editNative {
-                    Button(action: editNative) {
-                        Label(AppLocalization.string("Edit Nodes…"), systemImage: "point.3.connected.trianglepath.dotted")
+                HStack(spacing: AetherVisual.s2) {
+                    if isSubscription {
+                        refreshSubscriptionButton
                     }
-                    .disabled(!canModify)
-                }
 
-                if let editSubscriptionURL {
-                    Button(action: editSubscriptionURL) {
-                        Label(AppLocalization.string("Edit Subscription URL…"), systemImage: "link")
-                    }
-                    .disabled(!canModify)
-                    .accessibilityIdentifier("edit-subscription-url-\(managed.id.uuidString)")
-                }
-
-                if let subscriptionURL = managed.profile.subscription?.url {
-                    Button {
-                        copySubscriptionURL(subscriptionURL)
-                    } label: {
-                        Label(AppLocalization.string("Copy Subscription URL"), systemImage: "doc.on.doc")
-                    }
-                    .accessibilityIdentifier("copy-subscription-url-\(managed.id.uuidString)")
-
-                    Button {
-                        showQRCode(managed.profile.name, subscriptionURL.absoluteString, subscriptionURL.host)
-                    } label: {
-                        Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
-                    }
-                    .accessibilityIdentifier("show-subscription-qr-\(managed.id.uuidString)")
-                } else if let singleNodeShare = singleNodeQRPayload {
-                    Button {
-                        showQRCode(managed.profile.name, singleNodeShare.uri, singleNodeShare.subtitle)
-                    } label: {
-                        Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
-                    }
-                    .accessibilityIdentifier("show-node-qr-\(managed.id.uuidString)")
-                }
-
-                Button(action: viewYAMLPreview) {
-                    Label(AppLocalization.string("View Runtime YAML & Override Diff…"), systemImage: "doc.text.magnifyingglass")
-                }
-                .accessibilityIdentifier("view-yaml-preview-\(managed.id.uuidString)")
-
-                Button(action: rename) {
-                    Label(AppLocalization.string("Rename…"), systemImage: "pencil")
-                }
-                .disabled(!canModify)
-
-                if managed.mergedSpec != nil {
-                    Button {
-                        Task { await tunnel.rebuildMergedProfile(id: managed.id) }
-                    } label: {
-                        Label(
-                            AppLocalization.string("Rebuild Merged Profile"),
-                            systemImage: "arrow.triangle.merge"
+                    if isActivating {
+                        HStack(spacing: AetherVisual.s1) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text(AppLocalization.string("Switching…"))
+                                .font(.subheadline)
+                                .foregroundStyle(AetherVisual.secondaryText)
+                                .lineLimit(1)
+                        }
+                        .fixedSize()
+                        .accessibilityIdentifier("profile-switching-\(managed.id.uuidString)")
+                    } else {
+                        Button(AppLocalization.string("Use")) {
+                            activate()
+                        }
+                        .lineLimit(1)
+                        .aetherButton()
+                        .controlSize(.small)
+                        .fixedSize()
+                        .disabled(!canActivate)
+                        .help(
+                            canActivate
+                                ? AppLocalization.string("Use this profile")
+                                : (tunnel.profileEditLockReason
+                                    ?? AppLocalization.string("Wait for the current network operation to finish before changing profiles."))
                         )
+                        .transition(.opacity)
+                        .accessibilityIdentifier("radio-select-\(managed.id.uuidString)")
                     }
-                    .disabled(!canModify)
-                    .accessibilityIdentifier("rebuild-merged-\(managed.id.uuidString)")
-                }
 
-                if isSubscription {
-                    Button {
-                        Task { await tunnel.refreshSubscription(id: managed.id) }
-                    } label: {
-                        Label(AppLocalization.string("Check for Updates"), systemImage: "arrow.clockwise")
-                    }
-                    .disabled(!tunnel.canRefreshSubscription(id: managed.id))
-
-                    autoUpdateSubmenu
+                    profileActionsMenu
                 }
-
-                if !isActive {
-                    Divider()
-                    Button(role: .destructive, action: remove) {
-                        Label(AppLocalization.string("Remove Profile"), systemImage: "trash")
-                    }
-                    .disabled(!canModify)
-                }
-            } label: {
-                AetherRowIconLabel(symbol: "ellipsis")
-                    .contentShape(Circle())
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: AetherVisual.iconButtonSize, height: AetherVisual.iconButtonSize)
-            .help(AppLocalization.string("Profile actions"))
-            .accessibilityLabel(AppLocalization.string("Profile actions"))
-            .accessibilityIdentifier("profile-actions-\(managed.id.uuidString)")
         }
         .padding(.horizontal, AetherVisual.s4)
         .padding(.vertical, AetherVisual.sRow)
@@ -1785,6 +1706,117 @@ private struct ManagedProfileRow: View {
                 .disabled(!canModify)
             }
         }
+    }
+
+    private var refreshSubscriptionButton: some View {
+        Button {
+            Task { await tunnel.refreshSubscription(id: managed.id) }
+        } label: {
+            AetherProgressButtonLabel(
+                AppLocalization.string("Check for Updates"),
+                systemImage: "arrow.clockwise",
+                isWorking: tunnel.refreshingSubscriptionProfileIDs.contains(managed.id)
+            )
+            .lineLimit(1)
+        }
+        .aetherButton()
+        .controlSize(.small)
+        .fixedSize()
+        .disabled(!tunnel.canRefreshSubscription(id: managed.id))
+        .accessibilityIdentifier("refresh-subscription-\(managed.id.uuidString)")
+    }
+
+    private var profileActionsMenu: some View {
+        Menu {
+            if let editNative {
+                Button(action: editNative) {
+                    Label(AppLocalization.string("Edit Nodes…"), systemImage: "point.3.connected.trianglepath.dotted")
+                }
+                .disabled(!canModify)
+            }
+
+            if let editSubscriptionURL {
+                Button(action: editSubscriptionURL) {
+                    Label(AppLocalization.string("Edit Subscription URL…"), systemImage: "link")
+                }
+                .disabled(!canModify)
+                .accessibilityIdentifier("edit-subscription-url-\(managed.id.uuidString)")
+            }
+
+            if let subscriptionURL = managed.profile.subscription?.url {
+                Button {
+                    copySubscriptionURL(subscriptionURL)
+                } label: {
+                    Label(AppLocalization.string("Copy Subscription URL"), systemImage: "doc.on.doc")
+                }
+                .accessibilityIdentifier("copy-subscription-url-\(managed.id.uuidString)")
+
+                Button {
+                    showQRCode(managed.profile.name, subscriptionURL.absoluteString, subscriptionURL.host)
+                } label: {
+                    Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
+                }
+                .accessibilityIdentifier("show-subscription-qr-\(managed.id.uuidString)")
+            } else if let singleNodeShare = singleNodeQRPayload {
+                Button {
+                    showQRCode(managed.profile.name, singleNodeShare.uri, singleNodeShare.subtitle)
+                } label: {
+                    Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
+                }
+                .accessibilityIdentifier("show-node-qr-\(managed.id.uuidString)")
+            }
+
+            Button(action: viewYAMLPreview) {
+                Label(AppLocalization.string("View Runtime YAML & Override Diff…"), systemImage: "doc.text.magnifyingglass")
+            }
+            .accessibilityIdentifier("view-yaml-preview-\(managed.id.uuidString)")
+
+            Button(action: rename) {
+                Label(AppLocalization.string("Rename…"), systemImage: "pencil")
+            }
+            .disabled(!canModify)
+
+            if managed.mergedSpec != nil {
+                Button {
+                    Task { await tunnel.rebuildMergedProfile(id: managed.id) }
+                } label: {
+                    Label(
+                        AppLocalization.string("Rebuild Merged Profile"),
+                        systemImage: "arrow.triangle.merge"
+                    )
+                }
+                .disabled(!canModify)
+                .accessibilityIdentifier("rebuild-merged-\(managed.id.uuidString)")
+            }
+
+            if isSubscription {
+                Button {
+                    Task { await tunnel.refreshSubscription(id: managed.id) }
+                } label: {
+                    Label(AppLocalization.string("Check for Updates"), systemImage: "arrow.clockwise")
+                }
+                .disabled(!tunnel.canRefreshSubscription(id: managed.id))
+
+                autoUpdateSubmenu
+            }
+
+            if !isActive {
+                Divider()
+                Button(role: .destructive, action: remove) {
+                    Label(AppLocalization.string("Remove Profile"), systemImage: "trash")
+                }
+                .disabled(!canModify)
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuIndicator(.hidden)
+        .aetherButton()
+        .controlSize(.small)
+        .fixedSize()
+        .help(AppLocalization.string("Profile actions"))
+        .accessibilityLabel(AppLocalization.string("Profile actions"))
+        .accessibilityIdentifier("profile-actions-\(managed.id.uuidString)")
     }
 
     @ViewBuilder

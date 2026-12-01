@@ -43,14 +43,19 @@ struct ProfileCloudSyncSheet: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: AetherVisual.s5) {
-                AetherSheetHeader(
-                    symbol: "icloud.fill",
-                    title: AppLocalization.string("iCloud Profile Sync"),
-                    subtitle: AppLocalization.string("End-to-end encrypted synchronization across your Mac and iPhone devices."),
-                    tint: AetherVisual.iCloudTint
-                )
+        VStack(spacing: 0) {
+            AetherSheetHeader(
+                symbol: "icloud.fill",
+                title: AppLocalization.string("iCloud Profile Sync"),
+                subtitle: AppLocalization.string("End-to-end encrypted synchronization across your Mac and iPhone devices."),
+                tint: AetherVisual.iCloudTint
+            )
+            .padding(AetherVisual.dialogPadding)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: AetherVisual.s5) {
 
                 VStack(alignment: .leading, spacing: AetherVisual.s3) {
                     Group {
@@ -211,6 +216,16 @@ struct ProfileCloudSyncSheet: View {
                 .padding(AetherVisual.s4)
                 .aetherPanel()
             }
+                }
+                .padding(AetherVisual.dialogPadding)
+            }
+            .frame(
+                minHeight: AetherVisual.sheetFormMinHeight,
+                idealHeight: AetherVisual.sheetFormIdealHeight,
+                maxHeight: AetherVisual.sheetFormMaxHeight
+            )
+
+            Divider()
 
             HStack {
                 Spacer()
@@ -223,14 +238,8 @@ struct ProfileCloudSyncSheet: View {
                 .disabled(cloudSync.isSyncing)
             }
             .controlSize(.large)
-            }
             .padding(AetherVisual.dialogPadding)
         }
-        .frame(
-            minHeight: AetherVisual.sheetFormMinHeight,
-            idealHeight: AetherVisual.sheetFormMaxHeight,
-            maxHeight: AetherVisual.largeSheetMaxHeight
-        )
         .aetherSheetFrame()
         .interactiveDismissDisabled(cloudSync.isSyncing)
         .onExitCommand {
