@@ -42,6 +42,7 @@ struct MacUISmoothnessAndPolishTests {
         try testV313UIAuditRegressionGuards(rootURL: rootURL)
         try testWave1To4RegressionGuards(rootURL: rootURL)
         try testProfileAndNodeUXRegressionGuards(rootURL: rootURL)
+        try testV342UIAuditRegressionGuards(rootURL: rootURL)
 
         print("All MacUISmoothnessAndPolishTests passed.")
     }
@@ -2381,6 +2382,390 @@ struct MacUISmoothnessAndPolishTests {
         precondition(
             v.isEmpty,
             "Profile & Node UX regression guard failures (\(v.count)):\n - " + v.joined(separator: "\n - ")
+        )
+    }
+
+    // MARK: - v3.4.2 Pre-Fix (RED) UI Audit Regression Guards
+
+    private final class AuditLayoutProbeBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _measuredSize: CGSize = .zero
+        private var _containerBounds: CGRect = .zero
+        private var _placedFrames: [Int: CGRect] = [:]
+
+        func setMeasuredSize(_ size: CGSize) {
+            lock.lock()
+            defer { lock.unlock() }
+            _measuredSize = size
+        }
+
+        func measuredSize() -> CGSize {
+            lock.lock()
+            defer { lock.unlock() }
+            return _measuredSize
+        }
+
+        func setContainerBounds(_ rect: CGRect) {
+            lock.lock()
+            defer { lock.unlock() }
+            _containerBounds = rect
+        }
+
+        func containerBounds() -> CGRect {
+            lock.lock()
+            defer { lock.unlock() }
+            return _containerBounds
+        }
+
+        func recordFrame(index: Int, rect: CGRect) {
+            lock.lock()
+            defer { lock.unlock() }
+            _placedFrames[index] = rect
+        }
+
+        func placedFrames() -> [Int: CGRect] {
+            lock.lock()
+            defer { lock.unlock() }
+            return _placedFrames
+        }
+    }
+
+    private struct AuditProposedWidthProbeLayout: Layout {
+        let proposedWidth: CGFloat
+        let box: AuditLayoutProbeBox
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard let child = subviews.first else { return .zero }
+            let measured = child.sizeThatFits(ProposedViewSize(width: proposedWidth, height: nil))
+            box.setMeasuredSize(measured)
+            return measured
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            guard let child = subviews.first else { return }
+            let measured = child.sizeThatFits(ProposedViewSize(width: proposedWidth, height: nil))
+            box.setMeasuredSize(measured)
+            box.setContainerBounds(CGRect(origin: bounds.origin, size: measured))
+            child.place(
+                at: bounds.origin,
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: proposedWidth, height: measured.height)
+            )
+        }
+    }
+
+    private struct AuditRecordedSlotLayout: Layout {
+        let index: Int
+        let box: AuditLayoutProbeBox
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            subviews.first?.sizeThatFits(proposal) ?? .zero
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            box.recordFrame(index: index, rect: bounds)
+            subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+        }
+    }
+
+    private static func lineNumber(of index: String.Index, in text: String) -> Int {
+        text[..<index].reduce(into: 1) { count, ch in
+            if ch == "\n" { count += 1 }
+        }
+    }
+
+    private static func braceBlock(in text: String, from startMarker: String, extraTailChars: Int = 80) -> String? {
+        guard let startRange = text.range(of: startMarker) else { return nil }
+        guard let openBrace = text[startRange.lowerBound...].firstIndex(of: "{") else { return nil }
+        var depth = 0
+        var idx = openBrace
+        while idx < text.endIndex {
+            let ch = text[idx]
+            if ch == "{" {
+                depth += 1
+            } else if ch == "}" {
+                depth -= 1
+                if depth == 0 {
+                    let afterBrace = text.index(after: idx)
+                    let end = text.index(afterBrace, offsetBy: extraTailChars, limitedBy: text.endIndex) ?? text.endIndex
+                    return String(text[startRange.lowerBound..<end])
+                }
+            }
+            idx = text.index(after: idx)
+        }
+        return nil
+    }
+
+    @MainActor
+    private static func testV342UIAuditRegressionGuards(rootURL: URL) throws {
+        var v: [String] = []
+        let appDir = rootURL.appendingPathComponent("Sources/AetherRouteApp")
+        let appSwiftURLs = try FileManager.default.contentsOfDirectory(
+            at: appDir,
+            includingPropertiesForKeys: nil
+        )
+        .filter { $0.pathExtension == "swift" }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        // 1. [UI-AUDIT-FOCUS]: Every .focusable(...) call site (except explicit .focusable(false))
+        //    must include .focusEffectDisabled() in its modifier chain.
+        for fileURL in appSwiftURLs {
+            let text = try String(contentsOf: fileURL, encoding: .utf8)
+            let filename = fileURL.lastPathComponent
+            var searchStart = text.startIndex
+            while let match = text.range(of: ".focusable(", range: searchStart..<text.endIndex) {
+                let afterOpen = match.upperBound
+                let closeParen = text[afterOpen...].firstIndex(of: ")") ?? text.endIndex
+                let arg = text[afterOpen..<closeParen].trimmingCharacters(in: .whitespacesAndNewlines)
+                if arg != "false" {
+                    let windowStart = text.index(match.lowerBound, offsetBy: -150, limitedBy: text.startIndex) ?? text.startIndex
+                    let windowEnd = text.index(match.upperBound, offsetBy: 450, limitedBy: text.endIndex) ?? text.endIndex
+                    let chainWindow = String(text[windowStart..<windowEnd])
+                    if !chainWindow.contains(".focusEffectDisabled(") {
+                        let line = lineNumber(of: match.lowerBound, in: text)
+                        v.append("[UI-AUDIT-FOCUS] \(filename):\(line) uses .focusable(\(arg)) without .focusEffectDisabled() in its modifier chain")
+                    }
+                }
+                searchStart = match.upperBound
+            }
+        }
+
+        // 2. [UI-AUDIT-BORDERLESS-MENU]: Zero .menuStyle(.borderlessButton) occurrences in Sources/AetherRouteApp/*.swift.
+        for fileURL in appSwiftURLs {
+            let text = try String(contentsOf: fileURL, encoding: .utf8)
+            let filename = fileURL.lastPathComponent
+            let lines = text.components(separatedBy: .newlines)
+            for (idx, lineText) in lines.enumerated() where containsRegex(lineText, "\\.menuStyle\\(\\s*\\.borderlessButton\\s*\\)") {
+                v.append("[UI-AUDIT-BORDERLESS-MENU] \(filename):\(idx + 1) must not use .menuStyle(.borderlessButton)")
+            }
+        }
+
+        let manualEditor = try readRepoFile(rootURL, "Sources/AetherRouteApp/ManualNodeEditorView.swift")
+        let overrideSheets = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProxyGroupOverrideSheets.swift")
+        let proxiesView = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProxiesPageView.swift")
+        let connsView = try readRepoFile(rootURL, "Sources/AetherRouteApp/ConnectionsPageView.swift")
+        let appRules = try readRepoFile(rootURL, "Sources/AetherRouteApp/ApplicationRulesSection.swift")
+        let scenarioPresets = try readRepoFile(rootURL, "Sources/AetherRouteApp/ScenarioRulePresetsSection.swift")
+        let rulesView = try readRepoFile(rootURL, "Sources/AetherRouteApp/RulesPageView.swift")
+        let dnsView = try readRepoFile(rootURL, "Sources/AetherRouteApp/DNSPageView.swift")
+        let contentView = try readRepoFile(rootURL, "Sources/AetherRouteApp/ContentView.swift")
+        let visualSys = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteVisualSystem.swift")
+        let aetherApp = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteApp.swift")
+        let nativeEditor = try readRepoFile(rootURL, "Sources/AetherRouteApp/NativeProfileEditorView.swift")
+
+        // 3. [UI-AUDIT-DOUBLE-CHEVRON]: Custom-label Menu controls must apply .menuIndicator(.hidden).
+        if let presetSlice = slice(in: manualEditor, from: "private func fieldWithPresetMenu(", maxChars: 1_200) {
+            if !presetSlice.contains(".menuIndicator(.hidden)") {
+                v.append("[UI-AUDIT-DOUBLE-CHEVRON] ManualNodeEditorView.fieldWithPresetMenu must apply .menuIndicator(.hidden) on its custom chevron Menu")
+            }
+        } else {
+            v.append("[UI-AUDIT-DOUBLE-CHEVRON] Could not locate fieldWithPresetMenu in ManualNodeEditorView.swift")
+        }
+
+        if let customSheetSlice = slice(in: overrideSheets, from: "struct CustomProxyGroupSheet: View", maxChars: 16_000),
+           let healthPresetSlice = slice(in: customSheetSlice, from: "OverrideFormRow(AppLocalization.string(\"Health-check URL\"))", maxChars: 1_200) {
+            if !healthPresetSlice.contains(".menuIndicator(.hidden)") {
+                v.append("[UI-AUDIT-DOUBLE-CHEVRON] ProxyGroupOverrideSheets.CustomProxyGroupSheet health-check preset Menu must apply .menuIndicator(.hidden)")
+            }
+        } else {
+            v.append("[UI-AUDIT-DOUBLE-CHEVRON] Could not locate CustomProxyGroupSheet health-check preset Menu in ProxyGroupOverrideSheets.swift")
+        }
+
+        // 4. [UI-AUDIT-INLINE-PICKER]: Selection menus must use .pickerStyle(.inline) instead of manual checkmark Labels.
+        let inlinePickerTargets: [(site: String, source: String, marker: String, maxChars: Int)] = [
+            ("ProxiesPageView.allGroupsOverflowMenu", proxiesView, "private func allGroupsOverflowMenu(", 1_600),
+            ("ConnectionsPageView.destinationRuleMenu", connsView, "private func destinationRuleMenu(", 1_800),
+            ("ConnectionsPageView.appContextMenu", connsView, "private func appContextMenu(", 2_300),
+            ("ConnectionsPageView.quickRulesSection", connsView, "private func quickRulesSection(", 5_200),
+            ("ApplicationRulesSection.ApplicationRuleRow", appRules, "private struct ApplicationRuleRow: View", 5_200),
+            ("ScenarioRulePresetsSection.ScenarioRulePresetRow", scenarioPresets, "private struct ScenarioRulePresetRow: View", 5_800),
+            ("RulesPageView.RuleRow", rulesView, "private struct RuleRow: View", 4_800),
+            ("DNSPageView.DNSCreateRuleSubmenu", dnsView, "private struct DNSCreateRuleSubmenu: View", 1_700),
+        ]
+        for target in inlinePickerTargets {
+            if let block = slice(in: target.source, from: target.marker, maxChars: target.maxChars) {
+                if !block.contains(".pickerStyle(.inline)") || block.contains("\"checkmark\"") {
+                    v.append("[UI-AUDIT-INLINE-PICKER] \(target.site) must use .pickerStyle(.inline) instead of manual checkmark images inside Menu")
+                }
+            } else {
+                v.append("[UI-AUDIT-INLINE-PICKER] Could not locate \(target.site)")
+            }
+        }
+
+        // 5. [UI-AUDIT-OPTIONAL-SLOT]: Call sites must apply .clipped() and sizeThatFits must return width == 0 when tight.
+        if let connSlotBlock = braceBlock(in: connsView, from: "AetherSessionOptionalSlotLayout {", extraTailChars: 80) {
+            if !connSlotBlock.contains(".clipped()") {
+                v.append("[UI-AUDIT-OPTIONAL-SLOT] ConnectionsPageView.swift AetherSessionOptionalSlotLayout call site must apply .clipped()")
+            }
+        } else {
+            v.append("[UI-AUDIT-OPTIONAL-SLOT] Could not locate AetherSessionOptionalSlotLayout in ConnectionsPageView.swift")
+        }
+        if let contentSlotBlock = braceBlock(in: contentView, from: "AetherSessionOptionalSlotLayout {", extraTailChars: 80) {
+            if !contentSlotBlock.contains(".clipped()") {
+                v.append("[UI-AUDIT-OPTIONAL-SLOT] ContentView.swift AetherSessionOptionalSlotLayout call site must apply .clipped()")
+            }
+        } else {
+            v.append("[UI-AUDIT-OPTIONAL-SLOT] Could not locate AetherSessionOptionalSlotLayout in ContentView.swift")
+        }
+
+        let narrowSlotBox = AuditLayoutProbeBox()
+        let narrowSlotHost = NSHostingView(
+            rootView: AuditProposedWidthProbeLayout(proposedWidth: 120, box: narrowSlotBox) {
+                AetherSessionOptionalSlotLayout {
+                    Color.clear.frame(width: 200, height: 24)
+                }
+            }
+        )
+        narrowSlotHost.frame = NSRect(x: 0, y: 0, width: 120, height: 60)
+        narrowSlotHost.layoutSubtreeIfNeeded()
+        if narrowSlotBox.measuredSize().width != 0 {
+            v.append("[UI-AUDIT-OPTIONAL-SLOT] AetherSessionOptionalSlotLayout.sizeThatFits must return width == 0 when proposed width (120) < ideal (200), got \(narrowSlotBox.measuredSize().width)")
+        }
+
+        let wideSlotBox = AuditLayoutProbeBox()
+        let wideSlotHost = NSHostingView(
+            rootView: AuditProposedWidthProbeLayout(proposedWidth: 240, box: wideSlotBox) {
+                AetherSessionOptionalSlotLayout {
+                    Color.clear.frame(width: 200, height: 24)
+                }
+            }
+        )
+        wideSlotHost.frame = NSRect(x: 0, y: 0, width: 240, height: 60)
+        wideSlotHost.layoutSubtreeIfNeeded()
+        if abs(wideSlotBox.measuredSize().width - 200) > 0.5 {
+            v.append("[UI-AUDIT-OPTIONAL-SLOT] AetherSessionOptionalSlotLayout.sizeThatFits must return ideal width (200) when proposed width (240) fits, got \(wideSlotBox.measuredSize().width)")
+        }
+
+        // 6. [UI-AUDIT-TOGGLE-LABELS]: AetherRowToggleStyle honors @Environment(\.labelsVisibility) (!= .hidden)
+        //    while keeping @Environment(\.isEnabled) in first 700 chars; Allow LAN toggle sets .toggleStyle(.switch).
+        if let rowTogglePrefix = slice(in: visualSys, from: "struct AetherRowToggleStyle", maxChars: 700) {
+            if !rowTogglePrefix.contains("\\.isEnabled") {
+                v.append("[UI-AUDIT-TOGGLE-LABELS] AetherRowToggleStyle must keep @Environment(\\.isEnabled) within first 700 chars (SYS-13)")
+            }
+        } else {
+            v.append("[UI-AUDIT-TOGGLE-LABELS] Could not locate struct AetherRowToggleStyle in AetherRouteVisualSystem.swift")
+        }
+        if let rowToggleFull = slice(in: visualSys, from: "struct AetherRowToggleStyle", maxChars: 1_800) {
+            if !rowToggleFull.contains("\\.labelsVisibility") || !rowToggleFull.contains("!= .hidden") {
+                v.append("[UI-AUDIT-TOGGLE-LABELS] AetherRowToggleStyle must read @Environment(\\.labelsVisibility) and guard label rendering with != .hidden")
+            }
+        }
+        if let localProxySlice = slice(in: aetherApp, from: "private var localProxySection: some View", maxChars: 4_000),
+           let allowLANSlice = slice(in: localProxySlice, from: "Text(AppLocalization.string(\"Allow LAN connections\"))", maxChars: 1_200) {
+            if !allowLANSlice.contains(".toggleStyle(.switch)") {
+                v.append("[UI-AUDIT-TOGGLE-LABELS] AetherRouteApp.localProxySection Allow LAN toggle must explicitly set .toggleStyle(.switch)")
+            }
+        } else {
+            v.append("[UI-AUDIT-TOGGLE-LABELS] Could not locate Allow LAN toggle in AetherRouteApp.localProxySection")
+        }
+
+        // 7. [UI-AUDIT-MEMORY-STRIP]: AetherMemoryStripLayout falls back to 3 rows when core.width + AetherVisual.s4 + app.width > width.
+        if let memoryLayoutSlice = slice(in: visualSys, from: "struct AetherMemoryStripLayout", maxChars: 3_600) {
+            let twoRowGuardRegex = try NSRegularExpression(
+                pattern: "core\\.width\\s*\\+\\s*AetherVisual\\.s4\\s*\\+\\s*app\\.width\\s*(?:$|<=|>=|<|>)",
+                options: [.anchorsMatchLines]
+            )
+            let range = NSRange(memoryLayoutSlice.startIndex..<memoryLayoutSlice.endIndex, in: memoryLayoutSlice)
+            if twoRowGuardRegex.firstMatch(in: memoryLayoutSlice, range: range) == nil {
+                v.append("[UI-AUDIT-MEMORY-STRIP] AetherMemoryStripLayout must guard 2-row vs 3-row fallback using core.width + AetherVisual.s4 + app.width")
+            }
+        } else {
+            v.append("[UI-AUDIT-MEMORY-STRIP] Could not locate struct AetherMemoryStripLayout in AetherRouteVisualSystem.swift")
+        }
+
+        let memoryStripBox = AuditLayoutProbeBox()
+        let narrowStripWidth: CGFloat = 220
+        let memoryStripHost = NSHostingView(
+            rootView: AuditProposedWidthProbeLayout(proposedWidth: narrowStripWidth, box: memoryStripBox) {
+                AetherMemoryStripLayout {
+                    AuditRecordedSlotLayout(index: 0, box: memoryStripBox) { Color.clear.frame(width: 70, height: 18) }
+                    AuditRecordedSlotLayout(index: 1, box: memoryStripBox) { Color.clear.frame(width: 140, height: 24) }
+                    AuditRecordedSlotLayout(index: 2, box: memoryStripBox) { Color.clear.frame(width: 140, height: 24) }
+                    AuditRecordedSlotLayout(index: 3, box: memoryStripBox) { Color.clear.frame(width: 80, height: 18) }
+                }
+            }
+        )
+        memoryStripHost.frame = NSRect(x: 0, y: 0, width: narrowStripWidth, height: 200)
+        memoryStripHost.layoutSubtreeIfNeeded()
+        let stripMeasured = memoryStripBox.measuredSize()
+        let minThreeRowHeight = 18 + AetherVisual.s2 + 24 + AetherVisual.s2 + 24
+        if stripMeasured.height + 0.5 < minThreeRowHeight {
+            v.append("[UI-AUDIT-MEMORY-STRIP] AetherMemoryStripLayout at narrow width \(narrowStripWidth) must size to 3 rows (>= \(minThreeRowHeight)pt), got \(stripMeasured.height)pt")
+        }
+        let stripBounds = memoryStripBox.containerBounds()
+        let placedStripFrames = memoryStripBox.placedFrames()
+        if placedStripFrames.count < 4 {
+            v.append("[UI-AUDIT-MEMORY-STRIP] Expected 4 placed subviews in AetherMemoryStripLayout, got \(placedStripFrames.count)")
+        } else {
+            for index in 0..<4 {
+                guard let rect = placedStripFrames[index] else { continue }
+                if rect.minX < stripBounds.minX - 0.5
+                    || rect.maxX > stripBounds.maxX + 0.5
+                    || rect.minY < stripBounds.minY - 0.5
+                    || rect.maxY > stripBounds.maxY + 0.5 {
+                    v.append("[UI-AUDIT-MEMORY-STRIP] Subview \(index) frame \(rect) exceeds narrow bounds \(stripBounds)")
+                }
+            }
+            for i in 0..<4 {
+                for j in (i + 1)..<4 {
+                    if let rectA = placedStripFrames[i], let rectB = placedStripFrames[j],
+                       rectA.insetBy(dx: 0.5, dy: 0.5).intersects(rectB.insetBy(dx: 0.5, dy: 0.5)) {
+                        v.append("[UI-AUDIT-MEMORY-STRIP] Subviews \(i) (\(rectA)) and \(j) (\(rectB)) overlap at narrow width \(narrowStripWidth)")
+                    }
+                }
+            }
+        }
+
+        // 8. [UI-AUDIT-TABLE-CHROME]: Tables/Lists in cards/sheets must apply .scrollContentBackground(.hidden).
+        if let inventorySlice = slice(in: proxiesView, from: "private struct ProxyNodeInventory: View", maxChars: 3_000) {
+            if !inventorySlice.contains(".scrollContentBackground(.hidden)") {
+                v.append("[UI-AUDIT-TABLE-CHROME] ProxiesPageView.ProxyNodeInventory Table must apply .scrollContentBackground(.hidden)")
+            }
+        } else {
+            v.append("[UI-AUDIT-TABLE-CHROME] Could not locate ProxyNodeInventory in ProxiesPageView.swift")
+        }
+        if let nodeListSlice = slice(in: nativeEditor, from: "private var populatedNodeList: some View", maxChars: 3_000) {
+            if !nodeListSlice.contains(".scrollContentBackground(.hidden)") {
+                v.append("[UI-AUDIT-TABLE-CHROME] NativeProfileEditorView.populatedNodeList List must apply .scrollContentBackground(.hidden)")
+            }
+        } else {
+            v.append("[UI-AUDIT-TABLE-CHROME] Could not locate populatedNodeList in NativeProfileEditorView.swift")
+        }
+        if let cliPickerSlice = slice(in: appRules, from: "private struct RunningCLIProcessPickerSheet: View", maxChars: 7_000) {
+            if !cliPickerSlice.contains(".scrollContentBackground(.hidden)") {
+                v.append("[UI-AUDIT-TABLE-CHROME] ApplicationRulesSection.RunningCLIProcessPickerSheet List must apply .scrollContentBackground(.hidden)")
+            }
+        } else {
+            v.append("[UI-AUDIT-TABLE-CHROME] Could not locate RunningCLIProcessPickerSheet in ApplicationRulesSection.swift")
+        }
+
+        // 9. [UI-AUDIT-SETTINGS-WIDTH]: SettingsView sidebar column minimum width must be >= 220.
+        if let settingsSlice = slice(in: aetherApp, from: "private struct SettingsView: View", maxChars: 4_500) {
+            let pattern = "\\.navigationSplitViewColumnWidth\\(\\s*min:\\s*([0-9]+(?:\\.[0-9]+)?)"
+            let regex = try NSRegularExpression(pattern: pattern)
+            let range = NSRange(settingsSlice.startIndex..<settingsSlice.endIndex, in: settingsSlice)
+            if let match = regex.firstMatch(in: settingsSlice, range: range),
+               let minRange = Range(match.range(at: 1), in: settingsSlice),
+               let minWidth = Double(settingsSlice[minRange]) {
+                if minWidth < 220 {
+                    v.append("[UI-AUDIT-SETTINGS-WIDTH] SettingsView sidebar navigationSplitViewColumnWidth min (\(minWidth)) must be >= 220")
+                }
+            } else {
+                v.append("[UI-AUDIT-SETTINGS-WIDTH] Could not parse navigationSplitViewColumnWidth(min:) in SettingsView")
+            }
+        } else {
+            v.append("[UI-AUDIT-SETTINGS-WIDTH] Could not locate SettingsView in AetherRouteApp.swift")
+        }
+
+        if !v.isEmpty {
+            print("MacUISmoothnessAndPolishTests v3.4.2 RED summary: \(v.count) audit guard failure(s)")
+            for item in v {
+                print("RED: \(item)")
+            }
+        }
+        precondition(
+            v.isEmpty,
+            "v3.4.2 UI audit regression guard failures (\(v.count)):\n - " + v.joined(separator: "\n - ")
         )
     }
 }
