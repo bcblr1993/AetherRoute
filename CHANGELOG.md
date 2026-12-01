@@ -6,6 +6,42 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.4.2] - 2026-12-01
+
+### Fixed & Improved
+- **全应用 43 视图系统性 UI 巡检与 50 项（3 P0 + 22 P1 + 25 P2）修复（TDD：`MacUISmoothnessAndPolishTests` 29 项 `[UI-AUDIT-*]` 守卫，在旧版 `v3.4.1` `47ffcb7` 上先验全败后全部转绿）**：
+  - **菜单栏、Shell、概览与视觉系统** (`b4be5fa`): 为 `MenuNodeSelectorPane` 添加 `.focusEffectDisabled()` 并将焦点移至 `.task` 成员列表排序完成之后，消除蓝色系统焦点框；修复 `AetherSessionOptionalSlotLayout` 窄宽折叠返零并施加 `.clipped()` 防止紧缩文字溢出遮挡；为 `AetherMemoryStripLayout` 增加窄宽 3 行回退；`AetherRowToggleStyle` 适配 `@Environment(\.labelsVisibility)` 并对 Allow LAN 显式设置 `.toggleStyle(.switch)` 消除开关标签重复；加宽 `SettingsView` 侧边栏至 `220/232/260` 避免 `"Privacy & Diagnostics"` 截断；菜单栏隐私 CTA 改用 `.buttonStyle(.aetherGlassCapsule)`、复制吐司改用 `.aetherGlass(in: Capsule())`；`ShortcutAssignmentRow` 点击热区、分段控件 `selectionDot` 宽度及概览反馈行对齐修复。
+  - **代理页、配置页与弹窗编辑** (`05f07f8`): 修复 `ManagedProfileRow` (`profile-actions-*`) 移除 `.menuStyle(.borderlessButton)` 改为 `.aetherButton().controlSize(.small).fixedSize()`；`ManualNodeEditorView` 与 `CustomProxyGroupSheet` 预设菜单隐藏重复下拉箭头（`.menuIndicator(.hidden)`）；`allGroupsOverflowMenu` 改用 `.pickerStyle(.inline)`；`ProxyInventorySheet` 表格补 `.scrollContentBackground(.hidden)` 并移除外层嵌套滚动；保留 `"Check for Updates"` 可点击性的同时锁定单行固定尺寸消除 `780×560` 拥挤换行；固定云同步/分享导入弹窗页眉底栏；`proxyGroupStrip` 增加 macOS 26+ 平滑横向边缘渐变、`ProxyNodeRow` 整卡点击热区与 TUIC 分段宽度放宽。
+  - **连接页、MITM 与流量统计** (`814e5c6`): 连接页 `SessionBar` 可选内存槽位加上 `.clipped()` 并为 `Outlet` 补充 `.truncationMode(.middle)`，彻底解决 `780×560` 大字号下内存文本重叠 `Outlet`；`ConnectionDurationColumnCell` 移除焦点环并将 `.regularMaterial` 替换为非材质悬浮圆底（保留 `Duration` 列 `56/60/100` 预算）；连接页 4 处快捷规则菜单统一迁至 `.pickerStyle(.inline)`；重构 `MITMSettingsView` CA 操作按钮与 `MITMHTTPWorkbenchSheet` 重放可滚动布局；`TrafficStatisticsSheet` 补充 `.contentMargins(.vertical, ...)`。
+  - **规则、应用规则、场景预设与 DNS** (`3d19247`): 清理 `ApplicationRulesAddMenu`、`DNSDestinationQuickActionsBar`、`RecentDNSQueriesCard.queryRow`、`CustomRuleEditorSheet` 上的 `.menuStyle(.borderlessButton)`，并将 4 处规则菜单迁至 `.pickerStyle(.inline)`；`RunningCLIProcessPickerSheet` 列表补充 `.scrollContentBackground(.hidden).focusEffectDisabled()`；`RuleProviderPreviewSheet` / `RuleProviderEditorSheet` 裁剪圆角与补齐分隔线；`RecentDNSQueriesCard` 改 `.truncationMode(.tail)` 与 `.fixedSize()` 保护。
+  - **设置、更新、日志、开源许可与引导** (`b4136d9`): 修复 `IndependentDistributionView` 操作菜单，并在 `isEmbedded == true`（设置「关于」）时渲染原生扁平 `Form` 行、将隐私说明放入 `Section` footer 消除双层卡片嵌套；整理 `DiagnosticLogViewer` 底栏防止溢出并裁剪滚动圆角；对齐 `ExternalControllerSettingsSection` 复制/添加按钮尺寸；修复 `AppUpdateWindow` 文本换行与滚动裁剪、`ThirdPartyLicensesView` 加载态伸展与单行许可胶囊、`OnboardingSecondaryButton` 高度与 `SupportDiagnosticsView` 多处单行稳态。
+- **官网与 Homebrew Cask 同步**：同步更新 `Services/WebDistribution/public/index.html`、`Distribution/Homebrew/aetherroute.rb`、`appcast.xml` 与 `Services/WebDistribution/public/appcast.xml`，并通过 `./scripts/test_distribution_web.sh`。
+
+### Verification & Qualification (Release Build `3.4.2` / `2026120101`)
+- **TDD & 静态/UI 守卫**: `MacUISmoothnessAndPolishTests`（新增 29 项 `[UI-AUDIT-*]` 守卫在 `v3.4.1` `47ffcb7` 上实测全败、修复后全部通过）、`verify_ui_design_tokens.sh` PASS、`verify_localizations.sh` PASS（2452 direct literals / 2686 keys en + zh-Hans）、`test_ui_design_token_guards.sh` PASS、`test_motion_guards.sh` PASS。
+- **无头 VM 44 视图截图复核 (`macos27`, `AetherRouteUITests/testCaptureUIReviewMatrix`)**: `44/44 PASS`（`530.74s`），现场视觉查验 `connections-en-dark-expanded`、`connections-zh-light-expanded`、`profiles-en-dark`、`rules-en-light`、`settings-network-en-light`、`settings-diagnostics-en-dark`、`settings-about-en-light` 与 `minimum-en-expanded` 全部清晰无误。
+- **Fast Lane (`./scripts/test_fast_lane.sh`)**: `14/14 PASS`（`72s`，`outputs/fast-lane-20261201T061819Z`）。
+- **Full Test Suite (`./scripts/test.sh`)**: PASS（exit 0，含 `MacUISmoothnessAndPolishTests`、`MacFuncLifecycleAndV3FixTests` 53/53、`ProfileNodeUXFlowTests` 6/6、`test_distribution_web.sh` 及全部 Rust/Swift 核心门禁）。
+- **12-Protocol Interop + Chrome ALPS Real-Site + Protocol Lab Diff**:
+  - Default (`outputs/interop-default-3.4.2-2026120101`): 宿主机 SSR `70s PASS` + `macos27` 其余 10 项套件全 PASS（矩阵 `68 case passes, 34 certificate rejections`）。
+  - Chrome Fingerprint (`AETHER_INTEROP_CLIENT_FINGERPRINT=chrome`, `outputs/interop-chrome-3.4.2-2026120101`): 宿主机 SSR `71s PASS` + `macos27` 其余 10 项套件全 PASS（矩阵 `68 case passes, 34 certificate rejections`）。
+  - Chrome ALPS Real-Site (`real_site_tests`): `2 passed; 0 failed`（`2.81s`）。
+  - 43-Node Protocol Lab Diff on `vm:macos27` (`outputs/protocol-lab-diff-3.4.2-2026120101`): `both_ok=40, mihomo_fail=1, both_fail=2, ours_missing=0, ours_fail=0, mihomo_missing=0`。
+- **Parallel Release Acceptance (`outputs/acceptance-3.4.2-2026120101`, `56m 40s`)**:
+  - `vm-matrix`（`macos27` 6 维矩阵）：`210` 项校验 `160 PASS, 0 FAIL, 50 SKIP`（含透明代理 5 项专项门禁）。
+  - `remote-arm64`（`macos27`, `fast`）：PASS。
+  - **Notarized DMG Runtime Receipts (`vm:macos27`)**（App Notary `af3346b0-871a-44ae-ac32-947cc5f0bb28`, DMG Notary `307870e9-6c99-4dc9-96bc-f3bc156a4eea`）:
+    - TUN：idle keep-alive PASS、2 MiB upload PASS、3 轮 6 次网卡切换恢复 `2s / 2s / 2s / 2s / 2s / 3s`（限期 15s）PASS。
+    - Transparent Proxy：idle keep-alive PASS、2 MiB upload PASS、3 轮 6 次网卡切换恢复 `2s / 3s / 5s / 3s / 3s / 3s`（限期 15s）PASS。
+  - **UI Performance & Memory Budget Gate (`vm:macos27`, 300s/profile)**:
+    - `showcase`（420 switches）：p50 `104.9 ms` / p95 `158.0 ms` / max `181.3 ms`（vs `3.4.1`: `108.5 / 162.6 / 178.7 ms`；`main.proxies` p95 `66.5 ms`）；内存占用中位数 `86 MB` / 峰值 `101 MB` / 增长 `+2 MB`。
+    - `large`（420 switches）：p50 `108.7 ms` / p95 `157.7 ms` / max `190.7 ms`（vs `3.4.1`: `109.0 / 161.8 / 181.5 ms`；`main.proxies` p95 `67.0 ms`）；内存占用中位数 `80 MB` / 峰值 `94 MB` / 增长 `+2 MB`。
+
+### Distribution
+- **DMG**: `AetherRoute-3.4.2-build-2026120101-arm64.dmg` (`36599572` bytes)
+- **SHA-256**: `f0550459e0dfb5a636e2060c54155359a8de88685c0774246813d2da1fc874df`
+- **Sparkle Ed25519**: `1Tb7FU7guExCzxtGkabX/1YnnH06v8F3Bx4fm6xZY5rr/KUdzlRNii95x0W+zODt4YlLj40v7nNoMzP8BqBFCA==`
+
 ## [3.4.1] - 2026-11-30
 
 ### Fixed & Improved
