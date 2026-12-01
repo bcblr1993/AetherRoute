@@ -122,6 +122,8 @@ struct MITMHTTPWorkbenchSheet: View {
                     }
                     .aetherButton()
                     .controlSize(.small)
+                    .lineLimit(1)
+                    .fixedSize()
                     .disabled(!tunnel.isConnected || !tunnel.mitmConfiguration.isEnabled)
                     .accessibilityIdentifier("mitm-workbench-pause")
 
@@ -132,6 +134,8 @@ struct MITMHTTPWorkbenchSheet: View {
                     }
                     .aetherButton()
                     .controlSize(.small)
+                    .lineLimit(1)
+                    .fixedSize()
                     .disabled(isRefreshing || !tunnel.isConnected || !tunnel.mitmConfiguration.isEnabled)
                     .accessibilityIdentifier("mitm-workbench-refresh")
 
@@ -142,6 +146,8 @@ struct MITMHTTPWorkbenchSheet: View {
                     }
                     .aetherButton()
                     .controlSize(.small)
+                    .lineLimit(1)
+                    .fixedSize()
                     .disabled(filteredCaptures.isEmpty)
                     .accessibilityIdentifier("mitm-workbench-export-har")
 
@@ -150,6 +156,8 @@ struct MITMHTTPWorkbenchSheet: View {
                     }
                     .aetherButton(prominent: true)
                     .controlSize(.small)
+                    .lineLimit(1)
+                    .fixedSize()
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("mitm-workbench-done")
                 }
@@ -182,6 +190,7 @@ struct MITMHTTPWorkbenchSheet: View {
                     Label(statusMessage, systemImage: "checkmark.circle.fill")
                         .font(.caption)
                         .foregroundStyle(AetherReadableTint(color: .green))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -261,6 +270,8 @@ struct MITMHTTPWorkbenchSheet: View {
             Text(label)
                 .font(.caption2.weight(.semibold))
         }
+        .lineLimit(1)
+        .fixedSize()
         .foregroundStyle(tint == .secondary ? AnyShapeStyle(AetherVisual.secondaryText) : AnyShapeStyle(AetherReadableTint(color: tint)))
         .padding(.horizontal, AetherVisual.pillHorizontalPadding)
         .padding(.vertical, AetherVisual.pillVerticalPadding)
@@ -346,6 +357,8 @@ struct MITMHTTPWorkbenchSheet: View {
                     }
                     .aetherButton()
                     .controlSize(.small)
+                    .lineLimit(1)
+                    .fixedSize()
                     .accessibilityIdentifier("mitm-workbench-copy-curl")
                 }
 
@@ -452,111 +465,117 @@ struct MITMHTTPWorkbenchSheet: View {
     }
 
     private func replayView(_ entry: MITMHTTPCaptureEntry) -> some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s2) {
-            HStack(spacing: AetherVisual.s2) {
-                TextField(AppLocalization.string("Method"), text: $replayMethod)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(.callout, design: .monospaced))
-                    .frame(width: 90)
+        ScrollView {
+            VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                HStack(spacing: AetherVisual.s2) {
+                    TextField(AppLocalization.string("Method"), text: $replayMethod)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(.callout, design: .monospaced))
+                        .frame(width: 90)
 
-                TextField(AppLocalization.string("Request URL"), text: $replayURL)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(.callout, design: .monospaced))
+                    TextField(AppLocalization.string("Request URL"), text: $replayURL)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(.callout, design: .monospaced))
 
-                Button(AppLocalization.string("Load Selected")) {
-                    populateReplayFields(from: entry)
-                }
-                .aetherButton()
-                .controlSize(.small)
-            }
-
-            HStack(spacing: AetherVisual.s2) {
-                if let port = activeLocalHTTPProxyPort {
-                    Text(AppLocalization.format("Route: Local HTTP Proxy (127.0.0.1:%@)", String(port)))
-                        .font(.caption)
-                        .foregroundStyle(AetherVisual.secondaryText)
-                } else {
-                    Text(AppLocalization.string("Route: System URLSession (Local HTTP Proxy inactive)"))
-                        .font(.caption)
-                        .foregroundStyle(AetherVisual.secondaryText)
-                }
-                Spacer(minLength: AetherVisual.s2)
-                if isReplaying {
-                    Button(AppLocalization.string("Cancel")) {
-                        replayTask?.cancel()
-                        isReplaying = false
+                    Button(AppLocalization.string("Load Selected")) {
+                        populateReplayFields(from: entry)
                     }
                     .aetherButton()
                     .controlSize(.small)
+                    .lineLimit(1)
+                    .fixedSize()
                 }
-                Button {
-                    startReplay()
-                } label: {
-                    AetherProgressButtonLabel(
-                        AppLocalization.string("Replay Request"),
-                        systemImage: "paperplane.fill",
-                        isWorking: isReplaying
+
+                HStack(spacing: AetherVisual.s2) {
+                    if let port = activeLocalHTTPProxyPort {
+                        Text(AppLocalization.format("Route: Local HTTP Proxy (127.0.0.1:%@)", String(port)))
+                            .font(.caption)
+                            .foregroundStyle(AetherVisual.secondaryText)
+                    } else {
+                        Text(AppLocalization.string("Route: System URLSession (Local HTTP Proxy inactive)"))
+                            .font(.caption)
+                            .foregroundStyle(AetherVisual.secondaryText)
+                    }
+                    Spacer(minLength: AetherVisual.s2)
+                    if isReplaying {
+                        Button(AppLocalization.string("Cancel")) {
+                            replayTask?.cancel()
+                            isReplaying = false
+                        }
+                        .aetherButton()
+                        .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize()
+                    }
+                    Button {
+                        startReplay()
+                    } label: {
+                        AetherProgressButtonLabel(
+                            AppLocalization.string("Replay Request"),
+                            systemImage: "paperplane.fill",
+                            isWorking: isReplaying
+                        )
+                    }
+                    .aetherButton(prominent: true)
+                    .controlSize(.small)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .disabled(isReplaying || replayURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("mitm-workbench-replay-send")
+                }
+
+                if entry.hasTruncatedRequestBody {
+                    AetherInlineMessage(
+                        text: AppLocalization.string("Original captured request body was truncated at 4,096 bytes. Edit the body below before replaying if needed."),
+                        kind: .warning,
+                        isCompact: true
                     )
                 }
-                .aetherButton(prominent: true)
-                .controlSize(.small)
-                .disabled(isReplaying || replayURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityIdentifier("mitm-workbench-replay-send")
-            }
 
-            if entry.hasTruncatedRequestBody {
-                AetherInlineMessage(
-                    text: AppLocalization.string("Original captured request body was truncated at 4,096 bytes. Edit the body below before replaying if needed."),
-                    kind: .warning,
-                    isCompact: true
-                )
-            }
+                VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                    Text(AppLocalization.string("Headers (Key: Value)"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AetherVisual.secondaryText)
+                    TextEditor(text: $replayHeadersText)
+                        .font(.system(.caption, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .padding(AetherVisual.s2)
+                        .frame(height: 88)
+                        .background(
+                            Color(nsColor: .textBackgroundColor),
+                            in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                                .stroke(AetherVisual.cardStroke, lineWidth: 1)
+                        )
+                }
 
-            VStack(alignment: .leading, spacing: AetherVisual.s1) {
-                Text(AppLocalization.string("Headers (Key: Value)"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AetherVisual.secondaryText)
-                TextEditor(text: $replayHeadersText)
-                    .font(.system(.caption, design: .monospaced))
-                    .scrollContentBackground(.hidden)
-                    .padding(AetherVisual.s2)
-                    .frame(height: 88)
-                    .background(
-                        Color(nsColor: .textBackgroundColor),
-                        in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
-                            .stroke(AetherVisual.cardStroke, lineWidth: 1)
-                    )
-            }
+                VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                    Text(AppLocalization.string("Request Body"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AetherVisual.secondaryText)
+                    TextEditor(text: $replayBodyText)
+                        .font(.system(.caption, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .padding(AetherVisual.s2)
+                        .frame(height: 88)
+                        .background(
+                            Color(nsColor: .textBackgroundColor),
+                            in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                                .stroke(AetherVisual.cardStroke, lineWidth: 1)
+                        )
+                }
 
-            VStack(alignment: .leading, spacing: AetherVisual.s1) {
-                Text(AppLocalization.string("Request Body"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AetherVisual.secondaryText)
-                TextEditor(text: $replayBodyText)
-                    .font(.system(.caption, design: .monospaced))
-                    .scrollContentBackground(.hidden)
-                    .padding(AetherVisual.s2)
-                    .frame(height: 88)
-                    .background(
-                        Color(nsColor: .textBackgroundColor),
-                        in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
-                            .stroke(AetherVisual.cardStroke, lineWidth: 1)
-                    )
-            }
+                if let replayError {
+                    AetherInlineMessage(text: replayError, kind: .failure, isCompact: true)
+                }
 
-            if let replayError {
-                AetherInlineMessage(text: replayError, kind: .failure, isCompact: true)
-            }
-
-            if let replayResponse {
-                Divider()
-                ScrollView {
+                if let replayResponse {
+                    Divider()
                     VStack(alignment: .leading, spacing: AetherVisual.s2) {
                         HStack(spacing: AetherVisual.s2) {
                             statusBadge(for: UInt16(clamping: replayResponse.statusCode))
@@ -603,6 +622,7 @@ struct MITMHTTPWorkbenchSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

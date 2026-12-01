@@ -40,45 +40,59 @@ struct MITMSettingsSection: View {
                             .foregroundStyle(AetherVisual.secondaryText)
                     }
 
-                    HStack(spacing: AetherVisual.s2) {
-                        if tunnel.mitmCAFingerprint != nil {
-                            AetherCopyButton(
-                                title: Text(AppLocalization.string("Copy Fingerprint")),
-                                systemImage: "doc.on.doc",
-                                copiedTitle: Text(AppLocalization.string("Copied")),
-                                action: { tunnel.copyMITMCAFingerprint() }
-                            )
-                            .aetherButton()
-                            .controlSize(.small)
-                        } else {
-                            Button(AppLocalization.string("Generate CA")) {
-                                Task { await tunnel.ensureMITMCA() }
+                    VStack(alignment: .trailing, spacing: AetherVisual.s2) {
+                        HStack(spacing: AetherVisual.s2) {
+                            if tunnel.mitmCAFingerprint != nil {
+                                AetherCopyButton(
+                                    title: Text(AppLocalization.string("Copy Fingerprint")),
+                                    systemImage: "doc.on.doc",
+                                    copiedTitle: Text(AppLocalization.string("Copied")),
+                                    action: { tunnel.copyMITMCAFingerprint() }
+                                )
+                                .aetherButton()
+                                .controlSize(.small)
+                                .lineLimit(1)
+                                .fixedSize()
+                            } else {
+                                Button(AppLocalization.string("Generate CA")) {
+                                    Task { await tunnel.ensureMITMCA() }
+                                }
+                                .aetherButton()
+                                .controlSize(.small)
+                                .lineLimit(1)
+                                .fixedSize()
+                            }
+
+                            Button(AppLocalization.string("Export PEM...")) {
+                                Task { await tunnel.exportMITMCACertificatePEM() }
                             }
                             .aetherButton()
                             .controlSize(.small)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .accessibilityIdentifier("mitm-export-ca-button")
                         }
 
-                        Button(AppLocalization.string("Export PEM...")) {
-                            Task { await tunnel.exportMITMCACertificatePEM() }
-                        }
-                        .aetherButton()
-                        .controlSize(.small)
-                        .accessibilityIdentifier("mitm-export-ca-button")
+                        HStack(spacing: AetherVisual.s2) {
+                            if tunnel.mitmCAFingerprint != nil && !isRootCATrusted {
+                                Button(AppLocalization.string("Open Keychain Access")) {
+                                    tunnel.openKeychainAccess()
+                                }
+                                .aetherButton()
+                                .controlSize(.small)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .accessibilityIdentifier("mitm-open-keychain-button")
+                            }
 
-                        if tunnel.mitmCAFingerprint != nil && !isRootCATrusted {
-                            Button(AppLocalization.string("Open Keychain Access")) {
-                                tunnel.openKeychainAccess()
+                            Button(AppLocalization.string("Regenerate CA")) {
+                                isRegenerateConfirmPresented = true
                             }
                             .aetherButton()
                             .controlSize(.small)
-                            .accessibilityIdentifier("mitm-open-keychain-button")
+                            .lineLimit(1)
+                            .fixedSize()
                         }
-
-                        Button(AppLocalization.string("Regenerate CA")) {
-                            isRegenerateConfirmPresented = true
-                        }
-                        .aetherButton()
-                        .controlSize(.small)
                     }
 
                     if tunnel.mitmCAFingerprint != nil && !isRootCATrusted {
@@ -234,6 +248,8 @@ struct MITMSettingsSection: View {
         if isRootCATrusted {
             Label(AppLocalization.string("Trusted in Keychain"), systemImage: "checkmark.seal.fill")
                 .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize()
                 .foregroundStyle(AetherReadableTint(color: .green))
                 .padding(.horizontal, AetherVisual.pillHorizontalPadding)
                 .padding(.vertical, AetherVisual.pillVerticalPadding)
@@ -242,6 +258,8 @@ struct MITMSettingsSection: View {
         } else {
             Label(AppLocalization.string("Not Yet Trusted"), systemImage: "exclamationmark.shield.fill")
                 .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize()
                 .foregroundStyle(AetherReadableTint(color: .orange))
                 .padding(.horizontal, AetherVisual.pillHorizontalPadding)
                 .padding(.vertical, AetherVisual.pillVerticalPadding)
@@ -470,6 +488,8 @@ private struct MITMRulesSheet: View {
 
                     Text(rule.mode.displayTitle)
                         .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                        .fixedSize()
                         .padding(.horizontal, AetherVisual.sCompact)
                         .padding(.vertical, AetherVisual.sMicro)
                         .background(AetherVisual.tintFill(.accentColor), in: Capsule())
@@ -512,6 +532,7 @@ private struct MITMRulesSheet: View {
                     }
                     .buttonStyle(.borderless)
                 }
+                .padding(.horizontal, AetherVisual.s2)
                 .padding(.vertical, AetherVisual.sMicro)
                 .background(
                     isEditing ? AetherVisual.selectionFill : Color.clear,
@@ -596,6 +617,8 @@ private struct MITMRulesSheet: View {
 
                     Text(rule.scope.displayTitle)
                         .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                        .fixedSize()
                         .padding(.horizontal, AetherVisual.sCompact)
                         .padding(.vertical, AetherVisual.sMicro)
                         .background(AetherVisual.tintFill(.accentColor), in: Capsule())
@@ -638,6 +661,7 @@ private struct MITMRulesSheet: View {
                     }
                     .buttonStyle(.borderless)
                 }
+                .padding(.horizontal, AetherVisual.s2)
                 .padding(.vertical, AetherVisual.sMicro)
                 .background(
                     isEditing ? AetherVisual.selectionFill : Color.clear,
@@ -752,6 +776,8 @@ private struct MITMRulesSheet: View {
 
                                 Text(rule.hook.displayTitle)
                                     .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                    .fixedSize()
                                     .padding(.horizontal, AetherVisual.sCompact)
                                     .padding(.vertical, AetherVisual.sMicro)
                                     .background(AetherVisual.tintFill(.accentColor), in: Capsule())
@@ -827,6 +853,7 @@ private struct MITMRulesSheet: View {
                             Text(hook.displayTitle).tag(hook)
                         }
                     }
+                    .labelsHidden()
                     .frame(width: 170)
 
                     TextField(AppLocalization.string("Timeout ms"), text: $scriptTimeoutText)

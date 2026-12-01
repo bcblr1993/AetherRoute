@@ -1682,27 +1682,21 @@ private struct ConnectionsListSection: View {
             ForEach(candidates, id: \.self) { candidate in
                 let existing = tunnel.destinationRule(kind: candidate.kind, value: candidate.value)
                 Menu(AppLocalization.format("Rule for %@", candidate.value)) {
-                    ForEach(applicationRuleTargets, id: \.rawString) { target in
-                        Button {
-                            Task {
-                                let saved = await tunnel.setDestinationRule(
-                                    kind: candidate.kind,
-                                    value: candidate.value,
-                                    noResolve: candidate.noResolve,
-                                    target: target
-                                )
-                                if saved, tunnel.isConnected, !drafts.showsRecentlyClosed {
-                                    onCloseRequest(.init(row: connection))
-                                }
-                            }
-                        } label: {
-                            if existing?.target == target {
-                                Label(applicationTargetTitle(target), systemImage: "checkmark")
-                            } else {
-                                Text(applicationTargetTitle(target))
-                            }
+                    Picker(
+                        AppLocalization.format("Rule for %@", candidate.value),
+                        selection: destinationRuleSelection(
+                            candidate: candidate,
+                            existingTarget: existing?.target,
+                            connection: connection
+                        )
+                    ) {
+                        ForEach(applicationRuleTargets, id: \.rawString) { target in
+                            Text(verbatim: applicationTargetTitle(target))
+                                .tag(Optional(target))
                         }
                     }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
                     if let existing {
                         Divider()
                         Button(AppLocalization.string("Remove rule"), role: .destructive) {
@@ -1720,6 +1714,30 @@ private struct ConnectionsListSection: View {
         }
     }
 
+    private func destinationRuleSelection(
+        candidate: ConnectionDestinationRuleCandidate,
+        existingTarget: CustomRuleTarget?,
+        connection: ConnectionTelemetry
+    ) -> Binding<CustomRuleTarget?> {
+        Binding(
+            get: { existingTarget },
+            set: { target in
+                guard let target else { return }
+                Task {
+                    let saved = await tunnel.setDestinationRule(
+                        kind: candidate.kind,
+                        value: candidate.value,
+                        noResolve: candidate.noResolve,
+                        target: target
+                    )
+                    if saved, tunnel.isConnected, !drafts.showsRecentlyClosed {
+                        onCloseRequest(.init(row: connection))
+                    }
+                }
+            }
+        )
+    }
+
     @ViewBuilder
     private func appContextMenu(_ app: SourceAppPresentation, allowsLiveClose: Bool) -> some View {
         if let subject = SourceAppDirectory.shared.ruleSubject(for: app) {
@@ -1728,27 +1746,33 @@ private struct ConnectionsListSection: View {
                 bundlePath: subject.bundlePath
             )
             Menu(AppLocalization.format("Rule for %@", app.displayName)) {
-                ForEach(applicationRuleTargets, id: \.rawString) { target in
-                    Button {
-                        Task {
-                            let saved = await tunnel.setApplicationRule(
-                                bundleIdentifier: subject.bundleIdentifier,
-                                bundlePath: subject.bundlePath,
-                                displayName: app.displayName,
-                                target: target
-                            )
-                            if saved, allowsLiveClose {
-                                closeConnections(of: app)
+                Picker(
+                    AppLocalization.format("Rule for %@", app.displayName),
+                    selection: Binding<CustomRuleTarget?>(
+                        get: { existing?.target },
+                        set: { target in
+                            guard let target else { return }
+                            Task {
+                                let saved = await tunnel.setApplicationRule(
+                                    bundleIdentifier: subject.bundleIdentifier,
+                                    bundlePath: subject.bundlePath,
+                                    displayName: app.displayName,
+                                    target: target
+                                )
+                                if saved, allowsLiveClose {
+                                    closeConnections(of: app)
+                                }
                             }
                         }
-                    } label: {
-                        if existing?.target == target {
-                            Label(applicationTargetTitle(target), systemImage: "checkmark")
-                        } else {
-                            Text(applicationTargetTitle(target))
-                        }
+                    )
+                ) {
+                    ForEach(applicationRuleTargets, id: \.rawString) { target in
+                        Text(verbatim: applicationTargetTitle(target))
+                            .tag(Optional(target))
                     }
                 }
+                .pickerStyle(.inline)
+                .labelsHidden()
                 if let existing {
                     Divider()
                     Button(AppLocalization.string("Remove rule"), role: .destructive) {
@@ -1921,6 +1945,7 @@ private struct SessionBar: View {
                     .accessibilityIdentifier("connections-memory-title")
                 }
             }
+            .clipped()
 
             Spacer(minLength: AetherVisual.s3)
 
@@ -1930,10 +1955,12 @@ private struct SessionBar: View {
                     Text(AppLocalization.string("Outlet"))
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(AetherVisual.secondaryText)
+                        .lineLimit(1)
                     Text(outlet)
                         .font(.callout.weight(.medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .truncationMode(.middle)
                         .help(outlet)
                 }
             }
@@ -1944,6 +1971,8 @@ private struct SessionBar: View {
                 }
                 .aetherButton(prominent: true)
                 .controlSize(.small)
+                .lineLimit(1)
+                .fixedSize()
                 .disabled(!tunnel.canPerformPrimaryAction)
                 .accessibilityIdentifier("connections-primary-action")
             }
@@ -1972,6 +2001,8 @@ private struct SessionBar: View {
             Text(value)
                 .font(.body.monospacedDigit())
                 .foregroundStyle(.primary)
+                .lineLimit(1)
+                .fixedSize()
                 .aetherLiveValue()
         }
         .accessibilityElement(children: .combine)
@@ -2033,6 +2064,8 @@ private struct SessionDurationText: View {
         TimelineView(.periodic(from: since, by: 1)) { context in
             Text(formattedDuration(at: context.date))
                 .font(.body.monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
                 .aetherLiveValue()
         }
     }
@@ -2292,13 +2325,18 @@ private struct ConnectionDurationColumnCell: View {
                         .foregroundStyle(AetherVisual.secondaryText)
                 }
                 .buttonStyle(.plain)
-                .background(.regularMaterial, in: Circle())
+                .background(AetherVisual.hoverFill, in: Circle())
+                .overlay {
+                    Circle()
+                        .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+                }
                 .help(AppLocalization.string("Close Connection"))
                 .accessibilityLabel(AppLocalization.string("Close Connection"))
                 .accessibilityIdentifier("close-connection-row-button")
                 .opacity(revealClose ? 1 : 0)
                 .disabled(!revealClose)
                 .focusable(revealClose)
+                .focusEffectDisabled()
                 .allowsHitTesting(revealClose)
                 .accessibilityHidden(!revealClose)
             }
@@ -2323,7 +2361,8 @@ private struct ConnectionDurationCell: View {
         Text(text)
             .font(.body.monospacedDigit().weight(.medium))
             .foregroundStyle(.primary)
-            .fixedSize(horizontal: false, vertical: true)
+            .lineLimit(1)
+            .fixedSize()
             .multilineTextAlignment(.trailing)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .frame(height: AetherVisual.tableRowHeight)
@@ -2434,6 +2473,7 @@ private struct ConnectionInspector: View {
                         Label(ruleMessage, systemImage: "checkmark.circle.fill")
                             .font(.caption)
                             .foregroundStyle(AetherReadableTint(color: .green))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(.horizontal, AetherVisual.dialogPadding)
@@ -2534,6 +2574,8 @@ private struct ConnectionInspector: View {
                     NSPasteboard.general.clearContents()
                     return NSPasteboard.general.setString(connection.destinationAddress, forType: .string)
                 }
+                .lineLimit(1)
+                .fixedSize()
                 Button {
                     tunnel.pendingRuleTestDestination = connection.destinationAddress
                     dismiss()
@@ -2545,6 +2587,8 @@ private struct ConnectionInspector: View {
                     Label(AppLocalization.string("Locate in Rules"), systemImage: "scope")
                 }
                 .aetherButton()
+                .lineLimit(1)
+                .fixedSize()
                 .accessibilityIdentifier("connection-inspector-locate-in-rules")
 
                 if !isClosed {
@@ -2564,6 +2608,8 @@ private struct ConnectionInspector: View {
                         Label(AppLocalization.string("Close Connection"), systemImage: "xmark.circle")
                     }
                     .aetherButton()
+                    .lineLimit(1)
+                    .fixedSize()
                     .disabled(isClosingConnection)
                     .accessibilityIdentifier("connection-inspector-close-connection")
                 }
@@ -2571,6 +2617,8 @@ private struct ConnectionInspector: View {
                 Spacer()
                 Button(AppLocalization.string("Done")) { dismiss() }
                     .aetherButton(prominent: true)
+                    .lineLimit(1)
+                    .fixedSize()
                     .keyboardShortcut(.defaultAction)
             }
             .padding([.horizontal, .bottom], AetherVisual.dialogPadding)
@@ -2648,27 +2696,33 @@ private struct ConnectionInspector: View {
                     let existing = tunnel.destinationRule(kind: candidate.kind, value: candidate.value)
                     LabeledContent {
                         Menu {
-                            ForEach(quickRuleTargets, id: \.rawString) { target in
-                                Button {
-                                    Task {
-                                        let saved = await tunnel.setDestinationRule(
-                                            kind: candidate.kind,
-                                            value: candidate.value,
-                                            noResolve: candidate.noResolve,
-                                            target: target
-                                        )
-                                        if saved, tunnel.isConnected {
-                                            await tunnel.closeConnections(.init(row: connection))
+                            Picker(
+                                AppLocalization.format("Rule for %@", candidate.value),
+                                selection: Binding<CustomRuleTarget?>(
+                                    get: { existing?.target },
+                                    set: { target in
+                                        guard let target else { return }
+                                        Task {
+                                            let saved = await tunnel.setDestinationRule(
+                                                kind: candidate.kind,
+                                                value: candidate.value,
+                                                noResolve: candidate.noResolve,
+                                                target: target
+                                            )
+                                            if saved, tunnel.isConnected {
+                                                await tunnel.closeConnections(.init(row: connection))
+                                            }
                                         }
                                     }
-                                } label: {
-                                    if existing?.target == target {
-                                        Label(quickTargetTitle(target), systemImage: "checkmark")
-                                    } else {
-                                        Text(quickTargetTitle(target))
-                                    }
+                                )
+                            ) {
+                                ForEach(quickRuleTargets, id: \.rawString) { target in
+                                    Text(verbatim: quickTargetTitle(target))
+                                        .tag(Optional(target))
                                 }
                             }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
                             if let existing {
                                 Divider()
                                 Button(AppLocalization.string("Remove rule"), role: .destructive) {
@@ -2682,8 +2736,9 @@ private struct ConnectionInspector: View {
                             }
                         } label: {
                             Text(existing.map { quickTargetTitle($0.target) } ?? AppLocalization.string("Set rule…"))
+                                .lineLimit(1)
                         }
-                        .fixedSize()
+                        .lineLimit(1)
                     } label: {
                         Text(verbatim: "\(candidate.kind.rawValue) · \(candidate.value)")
                             .font(.callout.monospaced())
@@ -2696,27 +2751,33 @@ private struct ConnectionInspector: View {
                     )
                     LabeledContent {
                         Menu {
-                            ForEach(quickRuleTargets, id: \.rawString) { target in
-                                Button {
-                                    Task {
-                                        let saved = await tunnel.setApplicationRule(
-                                            bundleIdentifier: subject.bundleIdentifier,
-                                            bundlePath: subject.bundlePath,
-                                            displayName: app.displayName,
-                                            target: target
-                                        )
-                                        if saved, tunnel.isConnected {
-                                            await closeInspectorAppConnections(for: connection)
+                            Picker(
+                                AppLocalization.format("Rule for %@", app.displayName),
+                                selection: Binding<CustomRuleTarget?>(
+                                    get: { existing?.target },
+                                    set: { target in
+                                        guard let target else { return }
+                                        Task {
+                                            let saved = await tunnel.setApplicationRule(
+                                                bundleIdentifier: subject.bundleIdentifier,
+                                                bundlePath: subject.bundlePath,
+                                                displayName: app.displayName,
+                                                target: target
+                                            )
+                                            if saved, tunnel.isConnected {
+                                                await closeInspectorAppConnections(for: connection)
+                                            }
                                         }
                                     }
-                                } label: {
-                                    if existing?.target == target {
-                                        Label(quickTargetTitle(target), systemImage: "checkmark")
-                                    } else {
-                                        Text(quickTargetTitle(target))
-                                    }
+                                )
+                            ) {
+                                ForEach(quickRuleTargets, id: \.rawString) { target in
+                                    Text(verbatim: quickTargetTitle(target))
+                                        .tag(Optional(target))
                                 }
                             }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
                             if let existing {
                                 Divider()
                                 Button(AppLocalization.string("Remove rule"), role: .destructive) {
@@ -2730,8 +2791,9 @@ private struct ConnectionInspector: View {
                             }
                         } label: {
                             Text(existing.map { quickTargetTitle($0.target) } ?? AppLocalization.string("Set rule…"))
+                                .lineLimit(1)
                         }
-                        .fixedSize()
+                        .lineLimit(1)
                     } label: {
                         Text(AppLocalization.format("App · %@", app.displayName))
                     }

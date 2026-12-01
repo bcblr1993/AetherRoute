@@ -70,6 +70,8 @@ struct TrafficStatisticsSheet: View {
                         tunnel.setTrafficStatisticsEnabled(true)
                     }
                     .aetherButton()
+                    .lineLimit(1)
+                    .fixedSize()
                     .accessibilityIdentifier("traffic-statistics-enable")
                 }
                 .padding(AetherVisual.cardPadding)
@@ -125,6 +127,7 @@ struct TrafficStatisticsSheet: View {
                         .padding(.horizontal, AetherVisual.sectionHeaderInset)
                 }
             }
+            .contentMargins(.vertical, AetherVisual.s2, for: .scrollContent)
 
             HStack {
                 Button(AppLocalization.string("Clear Statistics…"), role: .destructive) {
