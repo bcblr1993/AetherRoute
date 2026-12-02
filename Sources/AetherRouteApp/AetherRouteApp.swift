@@ -2841,9 +2841,9 @@ private struct MenuPausedTrafficGraph: View {
     }
 }
 
-/// Compact Control Center sparkline with smooth monotonic curves and
-/// design-token RX/TX vertical area gradients (`trafficDownloadAreaGradient`,
-/// `trafficUploadAreaGradient`).
+/// Compact menu bar traffic sparkline rendered with pure SwiftUI `Path`/`Shape`
+/// fills and design-token RX/TX vertical area gradients (`trafficDownloadAreaGradient`,
+/// `trafficUploadAreaGradient`) so it never allocates a Metal `Canvas` backing texture.
 private struct MenuTrafficAreaSparkline: View {
     let downloadSamples: [Double]
     let uploadSamples: [Double]
@@ -2851,55 +2851,98 @@ private struct MenuTrafficAreaSparkline: View {
 
     private static let sparklineHeight: CGFloat = 40
 
-    var body: some View {
-        Canvas { context, size in
-            let width = size.width
-            let height = size.height
-            guard width > 0, height > 0 else { return }
-
-            let dashedStyle = StrokeStyle(lineWidth: 0.5, dash: [3, 3])
-            for y in [CGFloat(2), height * 0.5] {
-                var guide = Path()
-                guide.move(to: CGPoint(x: 0, y: y))
-                guide.addLine(to: CGPoint(x: width, y: y))
-                context.stroke(guide, with: .color(AetherVisual.trafficGridLine), style: dashedStyle)
+    private struct GridShape: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            guard rect.width > 0, rect.height > 0 else { return path }
+            for y in [CGFloat(2), rect.height * 0.5] {
+                path.move(to: CGPoint(x: 0, y: y))
+                path.addLine(to: CGPoint(x: rect.width, y: y))
             }
-            var baseline = Path()
-            baseline.move(to: CGPoint(x: 0, y: height - 0.5))
-            baseline.addLine(to: CGPoint(x: width, y: height - 0.5))
-            context.stroke(baseline, with: .color(AetherVisual.cardStroke), lineWidth: 0.5)
+            return path
+        }
+    }
 
-            let maxVal = max(downloadSamples.max() ?? 0, uploadSamples.max() ?? 0, 1024)
+    private struct BaselineShape: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            guard rect.width > 0, rect.height > 0 else { return path }
+            path.move(to: CGPoint(x: 0, y: rect.height - 0.5))
+            path.addLine(to: CGPoint(x: rect.width, y: rect.height - 0.5))
+            return path
+        }
+    }
+
+    private struct SparklineSeriesShape: Shape {
+        let samples: [Double]
+        let samplePositions: [Double]
+        let maxVal: Double
+        let closedArea: Bool
+
+        func path(in rect: CGRect) -> Path {
+            guard samples.count > 1, rect.width > 0, rect.height > 0 else {
+                return Path()
+            }
+            let points = MenuTrafficAreaSparkline.waveformPoints(
+                samples: samples,
+                samplePositions: samplePositions,
+                width: rect.width,
+                height: rect.height,
+                maxVal: maxVal
+            )
+            return closedArea
+                ? MenuTrafficAreaSparkline.closedAreaPath(points: points, height: rect.height)
+                : MenuTrafficAreaSparkline.linePath(points: points)
+        }
+    }
+
+    var body: some View {
+        let maxVal = max(downloadSamples.max() ?? 0, uploadSamples.max() ?? 0, 1024)
+        ZStack {
+            GridShape()
+                .stroke(AetherVisual.trafficGridLine, style: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
+            BaselineShape()
+                .stroke(AetherVisual.cardStroke, lineWidth: 0.5)
 
             if downloadSamples.count > 1 {
-                let points = waveformPoints(
+                SparklineSeriesShape(
                     samples: downloadSamples,
-                    width: width,
-                    height: height,
-                    maxVal: maxVal
+                    samplePositions: samplePositions,
+                    maxVal: maxVal,
+                    closedArea: true
                 )
-                drawSeries(
-                    points: points,
-                    strokeColor: .cyan,
-                    areaGradient: AetherVisual.trafficDownloadAreaGradient,
-                    size: size,
-                    in: &context
+                .fill(AetherVisual.trafficDownloadAreaGradient)
+
+                SparklineSeriesShape(
+                    samples: downloadSamples,
+                    samplePositions: samplePositions,
+                    maxVal: maxVal,
+                    closedArea: false
+                )
+                .stroke(
+                    Color.cyan,
+                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
                 )
             }
 
             if uploadSamples.count > 1 {
-                let points = waveformPoints(
+                SparklineSeriesShape(
                     samples: uploadSamples,
-                    width: width,
-                    height: height,
-                    maxVal: maxVal
+                    samplePositions: samplePositions,
+                    maxVal: maxVal,
+                    closedArea: true
                 )
-                drawSeries(
-                    points: points,
-                    strokeColor: .purple,
-                    areaGradient: AetherVisual.trafficUploadAreaGradient,
-                    size: size,
-                    in: &context
+                .fill(AetherVisual.trafficUploadAreaGradient)
+
+                SparklineSeriesShape(
+                    samples: uploadSamples,
+                    samplePositions: samplePositions,
+                    maxVal: maxVal,
+                    closedArea: false
+                )
+                .stroke(
+                    Color.purple,
+                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
                 )
             }
         }
@@ -2907,31 +2950,9 @@ private struct MenuTrafficAreaSparkline: View {
         .accessibilityHidden(true)
     }
 
-    private func drawSeries(
-        points: [CGPoint],
-        strokeColor: Color,
-        areaGradient: LinearGradient,
-        size: CGSize,
-        in context: inout GraphicsContext
-    ) {
-        guard points.count > 1 else { return }
-        let areaPath = closedAreaPath(points: points, height: size.height)
-        var clipped = context
-        clipped.clip(to: areaPath)
-        clipped.fill(
-            Path(CGRect(origin: .zero, size: size)),
-            with: .style(areaGradient)
-        )
-        let strokePath = linePath(points: points)
-        context.stroke(
-            strokePath,
-            with: .color(strokeColor),
-            style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-        )
-    }
-
-    private func waveformPoints(
+    private static func waveformPoints(
         samples: [Double],
+        samplePositions: [Double],
         width: CGFloat,
         height: CGFloat,
         maxVal: Double
@@ -2981,7 +3002,7 @@ private struct MenuTrafficAreaSparkline: View {
         return result
     }
 
-    private func appendMonotonicCurves(to path: inout Path, points: [CGPoint]) {
+    private static func appendMonotonicCurves(to path: inout Path, points: [CGPoint]) {
         guard points.count > 1 else { return }
         for index in 0..<(points.count - 1) {
             let p1 = points[index]
@@ -3028,7 +3049,7 @@ private struct MenuTrafficAreaSparkline: View {
         }
     }
 
-    private func closedAreaPath(points: [CGPoint], height: CGFloat) -> Path {
+    private static func closedAreaPath(points: [CGPoint], height: CGFloat) -> Path {
         var path = Path()
         guard points.count > 1 else { return path }
         path.move(to: CGPoint(x: points[0].x, y: height))
@@ -3039,7 +3060,7 @@ private struct MenuTrafficAreaSparkline: View {
         return path
     }
 
-    private func linePath(points: [CGPoint]) -> Path {
+    private static func linePath(points: [CGPoint]) -> Path {
         var path = Path()
         guard points.count > 1 else { return path }
         path.move(to: points[0])

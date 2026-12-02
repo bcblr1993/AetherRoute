@@ -24,7 +24,8 @@ private struct OverviewEgressRowContent: View {
     @State private var revealsFullIP = false
     @State private var didCopyIP = false
     @State private var copyFeedbackTask: Task<Void, Never>?
-    @State private var drawerWidth: CGFloat = 0
+    @State private var isCompactWidth = true
+    @State private var isCompactHeader = true
 
     private var report: EgressProbeReport? {
         tunnel.latestEgressReportForCurrentNode()
@@ -32,14 +33,6 @@ private struct OverviewEgressRowContent: View {
 
     private var isDirectMode: Bool {
         tunnel.effectiveRoutingMode == .direct
-    }
-
-    private var isCompactWidth: Bool {
-        drawerWidth > 0 && drawerWidth < 560
-    }
-
-    private var isCompactHeader: Bool {
-        drawerWidth > 0 && drawerWidth < 460
     }
 
     private var currentErrorMessage: String? {
@@ -71,8 +64,14 @@ private struct OverviewEgressRowContent: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-            if abs(drawerWidth - width) > 1 {
-                drawerWidth = width
+            guard width > 0 else { return }
+            let nextCompactWidth = width < 560
+            let nextCompactHeader = width < 460
+            if isCompactWidth != nextCompactWidth {
+                isCompactWidth = nextCompactWidth
+            }
+            if isCompactHeader != nextCompactHeader {
+                isCompactHeader = nextCompactHeader
             }
         }
         .accessibilityElement(children: .contain)

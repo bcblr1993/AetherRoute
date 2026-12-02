@@ -1374,6 +1374,23 @@ private struct OverviewBentoTwoColumnLayout: Layout {
     var leadingFraction: CGFloat = 0.42
     var spacing: CGFloat = AetherVisual.sectionSpacing
 
+    struct Cache {
+        var measuredWidth: CGFloat?
+        var twoColumns: Bool = false
+        var leadingWidth: CGFloat = 0
+        var trailingWidth: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var stackedHeights: [CGFloat] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache()
+    }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache.measuredWidth = nil
+    }
+
     private func usesTwoColumns(for contentWidth: CGFloat, subviewCount: Int) -> Bool {
         subviewCount >= 2 && (contentWidth + AetherVisual.pageHorizontalPadding * 2) >= minWidth
     }
@@ -1385,7 +1402,33 @@ private struct OverviewBentoTwoColumnLayout: Layout {
         return (leading, trailing)
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    private func ensureMeasured(width: CGFloat, subviews: Subviews, cache: inout Cache) {
+        if let cached = cache.measuredWidth, abs(cached - width) < 0.25 {
+            return
+        }
+        let twoCols = usesTwoColumns(for: width, subviewCount: subviews.count)
+        cache.measuredWidth = width
+        cache.twoColumns = twoCols
+        if twoCols {
+            let cols = columnWidths(for: width)
+            let leftSize = subviews[0].sizeThatFits(ProposedViewSize(width: cols.leading, height: nil))
+            let rightSize = subviews[1].sizeThatFits(ProposedViewSize(width: cols.trailing, height: nil))
+            cache.leadingWidth = cols.leading
+            cache.trailingWidth = cols.trailing
+            cache.rowHeight = max(leftSize.height, rightSize.height)
+            cache.stackedHeights = []
+        } else {
+            var heights: [CGFloat] = []
+            heights.reserveCapacity(subviews.count)
+            for subview in subviews {
+                heights.append(subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
+            }
+            cache.stackedHeights = heights
+            cache.rowHeight = 0
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         guard !subviews.isEmpty else { return .zero }
         guard let width = proposal.width, width >= 1, width.isFinite else {
             let height = subviews.reduce(CGFloat.zero) { acc, view in
@@ -1393,51 +1436,42 @@ private struct OverviewBentoTwoColumnLayout: Layout {
             }
             return CGSize(width: 0, height: height)
         }
-        if usesTwoColumns(for: width, subviewCount: subviews.count) {
-            let cols = columnWidths(for: width)
-            let leftSize = subviews[0].sizeThatFits(ProposedViewSize(width: cols.leading, height: nil))
-            let rightSize = subviews[1].sizeThatFits(ProposedViewSize(width: cols.trailing, height: nil))
-            return CGSize(width: width, height: max(leftSize.height, rightSize.height))
+        ensureMeasured(width: width, subviews: subviews, cache: &cache)
+        if cache.twoColumns {
+            return CGSize(width: width, height: cache.rowHeight)
         }
-        var totalHeight: CGFloat = 0
-        for (index, subview) in subviews.enumerated() {
-            let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
-            totalHeight += size.height
-            if index > 0 {
-                totalHeight += spacing
-            }
-        }
+        let totalHeight = cache.stackedHeights.reduce(0, +)
+            + CGFloat(max(0, cache.stackedHeights.count - 1)) * spacing
         return CGSize(width: width, height: totalHeight)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         guard !subviews.isEmpty else { return }
-        if usesTwoColumns(for: bounds.width, subviewCount: subviews.count) {
-            let cols = columnWidths(for: bounds.width)
-            let leftSize = subviews[0].sizeThatFits(ProposedViewSize(width: cols.leading, height: nil))
-            let rightSize = subviews[1].sizeThatFits(ProposedViewSize(width: cols.trailing, height: nil))
-            let rowHeight = max(leftSize.height, rightSize.height)
+        ensureMeasured(width: bounds.width, subviews: subviews, cache: &cache)
+        if cache.twoColumns {
             subviews[0].place(
                 at: CGPoint(x: bounds.minX, y: bounds.minY),
                 anchor: .topLeading,
-                proposal: ProposedViewSize(width: cols.leading, height: rowHeight)
+                proposal: ProposedViewSize(width: cache.leadingWidth, height: cache.rowHeight)
             )
             subviews[1].place(
-                at: CGPoint(x: bounds.minX + cols.leading + spacing, y: bounds.minY),
+                at: CGPoint(x: bounds.minX + cache.leadingWidth + spacing, y: bounds.minY),
                 anchor: .topLeading,
-                proposal: ProposedViewSize(width: cols.trailing, height: rowHeight)
+                proposal: ProposedViewSize(width: cache.trailingWidth, height: cache.rowHeight)
             )
             return
         }
         var y = bounds.minY
         for (index, subview) in subviews.enumerated() {
-            let size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            let height = index < cache.stackedHeights.count
+                ? cache.stackedHeights[index]
+                : subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
             subview.place(
                 at: CGPoint(x: bounds.minX, y: y),
                 anchor: .topLeading,
-                proposal: ProposedViewSize(width: bounds.width, height: size.height)
+                proposal: ProposedViewSize(width: bounds.width, height: height)
             )
-            y += size.height
+            y += height
             if index + 1 < subviews.count {
                 y += spacing
             }
@@ -4110,6 +4144,9 @@ private struct LiveTrafficPeakBadge: View {
 
 /// Interactive 30-second RX/TX smooth area-gradient chart with dashed reference
 /// gridlines, vertical hover crosshair, and a clamped floating readout pill.
+/// Rendered with pure SwiftUI `Path`/`Shape` fills so mounting Overview never
+/// allocates a Retina `Canvas` Metal backing surface or triggers mount-time
+/// geometry state churn.
 private struct OverviewTrafficAreaChart: View {
     let samples: [TrafficHistory.Sample]
     let windowEnd: Date
@@ -4117,10 +4154,8 @@ private struct OverviewTrafficAreaChart: View {
     var height: CGFloat = AetherVisual.trafficChartHeight
 
     @State private var hoverX: CGFloat?
-    @State private var chartWidth: CGFloat = 0
-    @State private var pillWidth: CGFloat = 0
 
-    private struct VisiblePoint {
+    fileprivate struct VisiblePoint {
         let xFraction: CGFloat
         let age: TimeInterval
         let download: Double
@@ -4136,123 +4171,175 @@ private struct OverviewTrafficAreaChart: View {
         let ageSeconds: Int
     }
 
+    private struct GridLinesShape: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            guard rect.width > 0, rect.height > 0 else { return path }
+            for y in [CGFloat(2), rect.height * 0.34, rect.height * 0.67] {
+                path.move(to: CGPoint(x: 0, y: y))
+                path.addLine(to: CGPoint(x: rect.width, y: y))
+            }
+            return path
+        }
+    }
+
+    private struct BaselineShape: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            guard rect.width > 0, rect.height > 0 else { return path }
+            path.move(to: CGPoint(x: 0, y: rect.height - 0.5))
+            path.addLine(to: CGPoint(x: rect.width, y: rect.height - 0.5))
+            return path
+        }
+    }
+
+    private struct SeriesPathShape: Shape {
+        let points: [VisiblePoint]
+        let isDownload: Bool
+        let scaleMax: Double
+        let closedArea: Bool
+
+        func path(in rect: CGRect) -> Path {
+            guard points.count > 1, rect.width > 0, rect.height > 0 else {
+                return Path()
+            }
+            let canvasPoints = OverviewTrafficAreaChart.buildPoints(
+                from: points,
+                isDownload: isDownload,
+                maxVal: scaleMax,
+                width: rect.width,
+                height: rect.height
+            )
+            guard canvasPoints.count > 1 else { return Path() }
+            var path = Path()
+            if closedArea {
+                path.move(to: CGPoint(x: canvasPoints[0].x, y: rect.height))
+                path.addLine(to: canvasPoints[0])
+                OverviewTrafficAreaChart.appendMonotoneCurves(to: &path, points: canvasPoints)
+                path.addLine(to: CGPoint(x: canvasPoints[canvasPoints.count - 1].x, y: rect.height))
+                path.closeSubpath()
+            } else {
+                path.move(to: canvasPoints[0])
+                OverviewTrafficAreaChart.appendMonotoneCurves(to: &path, points: canvasPoints)
+            }
+            return path
+        }
+    }
+
+    private struct VerticalCrosshairShape: Shape {
+        let x: CGFloat
+
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            path.move(to: CGPoint(x: x, y: 0))
+            path.addLine(to: CGPoint(x: x, y: rect.height))
+            return path
+        }
+    }
+
     var body: some View {
         let prepared = prepareVisibleSeries()
         ZStack(alignment: .topLeading) {
-            Canvas { context, size in
-                let width = size.width
-                let actualHeight = size.height
-                guard width > 0, actualHeight > 0 else { return }
+            GridLinesShape()
+                .stroke(AetherVisual.trafficGridLine, style: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
+            BaselineShape()
+                .stroke(AetherVisual.cardStroke, lineWidth: 0.5)
 
-                let dashedStyle = StrokeStyle(lineWidth: 0.5, dash: [3, 3])
-                for y in [CGFloat(2), actualHeight * 0.34, actualHeight * 0.67] {
-                    var line = Path()
-                    line.move(to: CGPoint(x: 0, y: y))
-                    line.addLine(to: CGPoint(x: width, y: y))
-                    context.stroke(line, with: .color(AetherVisual.trafficGridLine), style: dashedStyle)
-                }
-                var baseline = Path()
-                baseline.move(to: CGPoint(x: 0, y: actualHeight - 0.5))
-                baseline.addLine(to: CGPoint(x: width, y: actualHeight - 0.5))
-                context.stroke(baseline, with: .color(AetherVisual.cardStroke), lineWidth: 0.5)
-
-                guard prepared.points.count > 1 else { return }
-
-                let downloadPoints = buildCanvasPoints(
-                    from: prepared.points,
-                    value: \.download,
-                    maxVal: prepared.scaleMax,
-                    width: width,
-                    height: actualHeight
+            if prepared.points.count > 1 {
+                SeriesPathShape(
+                    points: prepared.points,
+                    isDownload: true,
+                    scaleMax: prepared.scaleMax,
+                    closedArea: true
                 )
-                let uploadPoints = buildCanvasPoints(
-                    from: prepared.points,
-                    value: \.upload,
-                    maxVal: prepared.scaleMax,
-                    width: width,
-                    height: actualHeight
+                .fill(AetherVisual.trafficDownloadAreaGradient)
+
+                SeriesPathShape(
+                    points: prepared.points,
+                    isDownload: true,
+                    scaleMax: prepared.scaleMax,
+                    closedArea: false
+                )
+                .stroke(
+                    Color.cyan,
+                    style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
                 )
 
-                drawAreaSeries(
-                    points: downloadPoints,
-                    areaStyle: AetherVisual.trafficDownloadAreaGradient,
-                    strokeColor: .cyan,
-                    lineWidth: 1.75,
-                    in: &context,
-                    height: actualHeight
+                SeriesPathShape(
+                    points: prepared.points,
+                    isDownload: false,
+                    scaleMax: prepared.scaleMax,
+                    closedArea: true
                 )
-                drawAreaSeries(
-                    points: uploadPoints,
-                    areaStyle: AetherVisual.trafficUploadAreaGradient,
-                    strokeColor: .purple,
-                    lineWidth: 1.5,
-                    in: &context,
-                    height: actualHeight
+                .fill(AetherVisual.trafficUploadAreaGradient)
+
+                SeriesPathShape(
+                    points: prepared.points,
+                    isDownload: false,
+                    scaleMax: prepared.scaleMax,
+                    closedArea: false
                 )
-
-                if let rawX = hoverX,
-                   let readout = computeHoverReadout(
-                       at: rawX,
-                       in: prepared.points,
-                       scaleMax: prepared.scaleMax,
-                       width: width,
-                       height: actualHeight
-                   ) {
-                    var crosshair = Path()
-                    crosshair.move(to: CGPoint(x: readout.x, y: 0))
-                    crosshair.addLine(to: CGPoint(x: readout.x, y: actualHeight))
-                    context.stroke(
-                        crosshair,
-                        with: .color(AetherVisual.trafficCrosshair),
-                        style: StrokeStyle(lineWidth: 1, dash: [3, 2])
-                    )
-
-                    drawHoverMarker(at: CGPoint(x: readout.x, y: readout.downloadY), color: .cyan, in: &context)
-                    drawHoverMarker(at: CGPoint(x: readout.x, y: readout.uploadY), color: .purple, in: &context)
-                }
-            }
-            .frame(height: height)
-            .contentShape(Rectangle())
-            .onContinuousHover(coordinateSpace: .local) { phase in
-                switch phase {
-                case .active(let location):
-                    hoverX = location.x
-                case .ended:
-                    hoverX = nil
-                }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                if abs(chartWidth - width) > 0.5 {
-                    chartWidth = width
-                }
+                .stroke(
+                    Color.purple,
+                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+                )
             }
 
-            if let rawX = hoverX,
-               chartWidth > 0,
-               prepared.points.count > 1,
-               let readout = computeHoverReadout(
-                   at: rawX,
-                   in: prepared.points,
-                   scaleMax: prepared.scaleMax,
-                   width: chartWidth,
-                   height: height
-               ) {
-                hoverReadoutPill(readout)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                        if abs(pillWidth - width) > 0.5 {
-                            pillWidth = width
+            if let rawX = hoverX, prepared.points.count > 1 {
+                GeometryReader { proxy in
+                    let chartWidth = proxy.size.width
+                    if chartWidth > 0,
+                       let readout = computeHoverReadout(
+                           at: rawX,
+                           in: prepared.points,
+                           scaleMax: prepared.scaleMax,
+                           width: chartWidth,
+                           height: proxy.size.height
+                       ) {
+                        ZStack(alignment: .topLeading) {
+                            VerticalCrosshairShape(x: readout.x)
+                                .stroke(
+                                    AetherVisual.trafficCrosshair,
+                                    style: StrokeStyle(lineWidth: 1, dash: [3, 2])
+                                )
+                            hoverMarkerDot(color: .cyan)
+                                .position(x: readout.x, y: readout.downloadY)
+                            hoverMarkerDot(color: .purple)
+                                .position(x: readout.x, y: readout.uploadY)
+                            hoverReadoutPill(readout)
+                                .offset(x: clampedPillX(for: readout.x, chartWidth: chartWidth), y: AetherVisual.s1)
                         }
                     }
-                    .offset(x: clampedPillX(for: readout.x), y: AetherVisual.s1)
-                    .allowsHitTesting(false)
+                }
+                .allowsHitTesting(false)
             }
         }
         .frame(height: height)
+        .contentShape(Rectangle())
+        .onContinuousHover(coordinateSpace: .local) { phase in
+            switch phase {
+            case .active(let location):
+                hoverX = location.x
+            case .ended:
+                hoverX = nil
+            }
+        }
         .accessibilityHidden(true)
     }
 
-    private func clampedPillX(for crosshairX: CGFloat) -> CGFloat {
-        let estimatedWidth = max(pillWidth, 120)
+    private func hoverMarkerDot(color: Color) -> some View {
+        ZStack {
+            Circle()
+                .fill(Color(nsColor: .windowBackgroundColor))
+                .frame(width: AetherVisual.sCompact + AetherVisual.s1, height: AetherVisual.sCompact + AetherVisual.s1)
+            Circle()
+                .fill(color)
+                .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+        }
+    }
+
+    private func clampedPillX(for crosshairX: CGFloat, chartWidth: CGFloat) -> CGFloat {
+        let estimatedWidth: CGFloat = 156
         let preferredX = crosshairX + AetherVisual.s2
         if preferredX + estimatedWidth <= chartWidth - AetherVisual.s1 {
             return preferredX
@@ -4382,9 +4469,9 @@ private struct OverviewTrafficAreaChart: View {
         )
     }
 
-    private func buildCanvasPoints(
+    private static func buildPoints(
         from points: [VisiblePoint],
-        value keyPath: KeyPath<VisiblePoint, Double>,
+        isDownload: Bool,
         maxVal: Double,
         width: CGFloat,
         height: CGFloat
@@ -4394,7 +4481,8 @@ private struct OverviewTrafficAreaChart: View {
         raw.reserveCapacity(points.count + 2)
         for point in points {
             let x = max(0, min(width, point.xFraction * width))
-            let y = height - CGFloat(min(point[keyPath: keyPath] / maxVal, 1.0)) * usableHeight - 3
+            let val = isDownload ? point.download : point.upload
+            let y = height - CGFloat(min(val / maxVal, 1.0)) * usableHeight - 3
             raw.append(CGPoint(x: x, y: y))
         }
         var result: [CGPoint] = []
@@ -4421,53 +4509,7 @@ private struct OverviewTrafficAreaChart: View {
         return result
     }
 
-    private func drawAreaSeries<S: ShapeStyle>(
-        points: [CGPoint],
-        areaStyle: S,
-        strokeColor: Color,
-        lineWidth: CGFloat,
-        in context: inout GraphicsContext,
-        height: CGFloat
-    ) {
-        guard points.count > 1 else { return }
-        var areaPath = Path()
-        areaPath.move(to: CGPoint(x: points[0].x, y: height))
-        areaPath.addLine(to: points[0])
-        appendMonotoneCurves(to: &areaPath, points: points)
-        areaPath.addLine(to: CGPoint(x: points[points.count - 1].x, y: height))
-        areaPath.closeSubpath()
-        context.fill(areaPath, with: .style(areaStyle))
-
-        var strokePath = Path()
-        strokePath.move(to: points[0])
-        appendMonotoneCurves(to: &strokePath, points: points)
-        context.stroke(
-            strokePath,
-            with: .color(strokeColor),
-            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
-        )
-    }
-
-    private func drawHoverMarker(at center: CGPoint, color: Color, in context: inout GraphicsContext) {
-        let outerRadius: CGFloat = 4.5
-        let innerRadius: CGFloat = 3.0
-        let outerRect = CGRect(
-            x: center.x - outerRadius,
-            y: center.y - outerRadius,
-            width: outerRadius * 2,
-            height: outerRadius * 2
-        )
-        let innerRect = CGRect(
-            x: center.x - innerRadius,
-            y: center.y - innerRadius,
-            width: innerRadius * 2,
-            height: innerRadius * 2
-        )
-        context.fill(Path(ellipseIn: outerRect), with: .color(Color(nsColor: .windowBackgroundColor)))
-        context.fill(Path(ellipseIn: innerRect), with: .color(color))
-    }
-
-    private func appendMonotoneCurves(to path: inout Path, points: [CGPoint]) {
+    private static func appendMonotoneCurves(to path: inout Path, points: [CGPoint]) {
         guard points.count > 1 else { return }
         for i in 0..<(points.count - 1) {
             let p1 = points[i]
