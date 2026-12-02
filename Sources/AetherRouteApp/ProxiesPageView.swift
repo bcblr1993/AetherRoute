@@ -964,6 +964,8 @@ private struct ProxyGroupTabButton: View {
         .padding(.vertical, AetherVisual.s2)
         .contentShape(RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous))
         .onTapGesture(perform: onSelect)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
         .background(
             chipFill,
             in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)

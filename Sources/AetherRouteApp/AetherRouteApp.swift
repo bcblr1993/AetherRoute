@@ -5113,6 +5113,8 @@ private struct MenuBarIconPickerView: View {
                     )
                 }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(AppLocalization.string("Menu Bar"))
         }
         .padding(.vertical, AetherVisual.s1)
     }

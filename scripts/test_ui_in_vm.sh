@@ -95,6 +95,15 @@ AETHERROUTE_UI_TEST_EXPORT_PRODUCTS="$EXPORT" "$ROOT/scripts/test_ui.sh"
 echo "==> Copying products to the VM"
 vm "rm -rf '$REMOTE_DIR' && mkdir -p '$REMOTE_DIR/Home/tmp'"
 rsync -a --delete -e "ssh $SSH_OPTIONS" "$EXPORT/" "$REMOTE:$REMOTE_DIR/Products/"
+CASES_ENV=
+if [ -n "${AETHERROUTE_UI_REVIEW_CASES_FILE:-}" ]; then
+  test -f "$AETHERROUTE_UI_REVIEW_CASES_FILE" || {
+    echo "AETHERROUTE_UI_REVIEW_CASES_FILE does not exist: $AETHERROUTE_UI_REVIEW_CASES_FILE" >&2
+    exit 64
+  }
+  rsync -a -e "ssh $SSH_OPTIONS" "$AETHERROUTE_UI_REVIEW_CASES_FILE" "$REMOTE:$REMOTE_DIR/ui-review-cases.txt"
+  CASES_ENV="TEST_RUNNER_AETHERROUTE_UI_REVIEW_CASES_FILE='$REMOTE_DIR/ui-review-cases.txt'"
+fi
 
 XCTESTRUN=$(cd "$EXPORT" && ls ./*.xctestrun | head -1 | sed 's|^\./||')
 echo "==> Running in the VM ($XCTESTRUN)"
@@ -107,6 +116,7 @@ if [ -n "$ONLY_TEST" ]; then
 fi
 status=0
 vm "cd '$REMOTE_DIR' && \
+  $CASES_ENV \
   TEST_RUNNER_AETHERROUTE_UI_TEST_ISOLATED_HOME='$REMOTE_DIR/Home' \
   TEST_RUNNER_AETHERROUTE_RUN_UI_RESPONSIVENESS='$RUN_RESPONSIVENESS' \
   TEST_RUNNER_AETHERROUTE_UI_RESPONSIVENESS_SECONDS='$RESPONSIVENESS_SECONDS' \

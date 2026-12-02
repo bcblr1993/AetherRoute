@@ -724,7 +724,7 @@ struct ContentView: View {
         .accessibilityLabel(
             updater.availability.availableVersion != nil
                 ? AppLocalization.string("New version available. Click to update.")
-                : currentAppVersion
+                : AppLocalization.format("Version %@", currentAppVersion)
         )
         .accessibilityIdentifier("sidebar-version-button")
 #else

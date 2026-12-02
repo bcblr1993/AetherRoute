@@ -12,7 +12,8 @@ final class AetherRouteUITests: XCTestCase {
         }
         let rows = try String(contentsOfFile: path, encoding: .utf8)
             .split(whereSeparator: \.isNewline)
-        XCTAssertEqual(rows.count, 44)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        XCTAssertGreaterThan(rows.count, 0)
         let tabLabels = [
             "network": "Network Settings", "automation": "Shortcuts & Notifications",
             "general": "General", "privacy": "Privacy", "bypass": "Bypass",
@@ -26,27 +27,39 @@ final class AetherRouteUITests: XCTestCase {
         ]
         for row in rows {
             let fields = row.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-            XCTAssertEqual(fields.count, 10)
-            guard fields.count == 10 else { return }
+            XCTAssertTrue((10...13).contains(fields.count), "Unexpected case field count (\(fields.count)) in: \(row)")
+            guard (10...13).contains(fields.count) else { return }
+            let surface = fields.count > 10 && !fields[10].isEmpty ? fields[10] : "main"
+            let reviewProfile = fields.count > 11 && !fields[11].isEmpty && fields[11] != "-" ? fields[11] : nil
+            let menuBarIcon = fields.count > 12 && !fields[12].isEmpty && fields[12] != "-" ? fields[12] : nil
+            let isPanel = surface == "panel"
             let app = launchReviewApp(
                 appearance: fields[2], state: fields[5], privacyPending: fields[7] == "pending",
                 engine: fields[6], language: fields[1], windowSize: fields[4],
-                expandedText: fields[8] == "expanded", section: fields[3]
+                expandedText: fields[8] == "expanded", section: fields[3],
+                reviewProfile: reviewProfile, panel: isPanel, menuBarIcon: menuBarIcon
             )
             defer { app.terminate() }
             let window: XCUIElement
-            if fields[9] == "-" {
+            if isPanel {
+                window = app.windows["main"].exists ? app.windows["main"] : app.windows.firstMatch
+                XCTAssertTrue(window.waitForExistence(timeout: 5),
+                    "Screenshot panel case did not appear: \(fields[0]).")
+                Thread.sleep(forTimeInterval: 0.4)
+            } else if fields[9] == "-" {
                 window = mainProductWindow(in: app)
                 let destination = fields[7] == "pending"
                     ? app.buttons["privacy-consent-button"]
                     : app.descendants(matching: .any)[fields[3] + "-page"]
                 XCTAssertTrue(destination.waitForExistence(timeout: 5),
                     "Screenshot case did not reach its requested page: \(fields[0]).")
+                Thread.sleep(forTimeInterval: 0.3)
             } else {
                 let labels = fields[1] == "zh-Hans" ? chineseLabels : tabLabels
                 let label = try XCTUnwrap(labels[fields[9]])
                 openSettings(in: app, tabLabel: label)
                 window = app.windows["com_apple_SwiftUI_Settings_window"]
+                Thread.sleep(forTimeInterval: 0.3)
             }
             XCTAssertTrue(window.waitForExistence(timeout: 5))
             let attachment = XCTAttachment(screenshot: window.screenshot())
@@ -4445,10 +4458,15 @@ final class AetherRouteUITests: XCTestCase {
         section: String? = nil,
         reviewProfile: String? = nil,
         networkSetup: String? = nil,
-        failover: Bool = false
+        failover: Bool = false,
+        panel: Bool = false,
+        menuBarIcon: String? = nil
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["AETHERROUTE_UI_REVIEW"] = state
+        if panel {
+            app.launchEnvironment["AETHERROUTE_UI_REVIEW_PANEL"] = "1"
+        }
         if failover {
             app.launchEnvironment["AETHERROUTE_UI_REVIEW_FAILOVER"] = "1"
         }
@@ -4521,6 +4539,12 @@ final class AetherRouteUITests: XCTestCase {
             "-NSQuitAlwaysKeepsWindows", "NO",
             "-trafficStatisticsEnabled", "NO",
         ]
+        if let menuBarIcon {
+            app.launchArguments += [
+                "-AetherRouteMenuBarIcon", menuBarIcon,
+                "-AetherRouteSyncInAppIcons", "YES",
+            ]
+        }
         if app.state != .notRunning {
             app.terminate()
             XCTAssertTrue(
@@ -4536,8 +4560,8 @@ final class AetherRouteUITests: XCTestCase {
         } else {
             denyBroadDocumentsPromptIfPresent(in: app)
         }
-        let productRoot = mainProductRoot(in: app)
-        if !productRoot.waitForExistence(timeout: 2) {
+        let productRoot = panel ? app.windows.firstMatch : mainProductRoot(in: app)
+        if !panel, !productRoot.waitForExistence(timeout: 2) {
             app.typeKey("n", modifierFlags: .command)
         }
         XCTAssertTrue(
