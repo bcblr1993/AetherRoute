@@ -197,14 +197,137 @@ enum AppMenuBarIconOption: String, CaseIterable, Identifiable {
     func symbol(isConnected: Bool) -> String {
         isConnected ? connectedSymbol : unconnectedSymbol
     }
+
+    /// Returns the SF Symbol name tuned for in-app filled circular/squircle containers
+    /// (sidebar brand badge, overview hero medallion, menu bar popover medallion).
+    /// Strips `.circle` / `.circle.fill` outer wrappers so glyphs never render as a
+    /// double-circle white coin inside colored status medallions.
+    func inAppSymbol(isConnected: Bool) -> String {
+        switch self {
+        case .snowflake:
+            "snowflake"
+        case .infinity:
+            "infinity"
+        case .command:
+            "command"
+        case .waveform:
+            "waveform"
+        case .headphones:
+            "headphones"
+        case .ellipsis:
+            "ellipsis"
+        case .circle:
+            isConnected ? "circle.inset.filled" : "circle"
+        case .halfMoon:
+            isConnected ? "circle.righthalf.filled" : "circle.lefthalf.filled"
+        default:
+            symbol(isConnected: isConnected)
+        }
+    }
+
+    /// Per-glyph optical scale multiplier (applied on top of container base factor)
+    /// so all 41 SF Symbols maintain balanced visual weight with zero edge clipping
+    /// across 28pt sidebar tiles, 40pt popover medallions, and 48–64pt hero medallions.
+    var opticalScale: CGFloat {
+        switch self {
+        // Ultra-wide glyphs (AR ~1.96–2.11)
+        case .mountain: 0.68
+        case .tortoise: 0.72
+        case .infinity: 0.84
+        // Wide mascots & hardware (AR ~1.17–1.56)
+        case .hare: 0.74
+        case .cat: 0.78
+        case .gamecontroller: 0.80
+        case .crown: 0.84
+        case .cloud: 0.86
+        // Tall / narrow glyphs (AR ~0.54–0.70)
+        case .key: 0.82
+        case .bolt: 0.88
+        case .musicNote: 0.90
+        // Heavy solid-mass shapes
+        case .square: 0.88
+        case .terminal: 0.88
+        case .memorychip: 0.88
+        case .diamond: 0.90
+        case .hexagon: 0.90
+        // Thin-ink / fine-detail glyphs
+        case .magicWand: 0.92
+        case .sparkles: 0.94
+        case .sun: 0.94
+        case .honeycomb: 0.94
+        // Compact / balanced glyphs
+        case .paperplane: 0.94
+        case .star: 0.94
+        case .heart: 0.94
+        case .flame: 0.94
+        case .leaf: 0.94
+        case .drop: 0.94
+        case .snowflake: 0.92
+        case .moon: 0.94
+        case .circle: 0.94
+        case .triangle: 0.92
+        case .seal: 0.92
+        case .halfMoon: 0.94
+        case .command: 0.92
+        case .cpu: 0.92
+        case .gauge: 0.94
+        case .fanblades: 0.92
+        case .gearshape: 0.94
+        case .waveform: 0.94
+        case .headphones: 0.92
+        case .pawprint: 0.92
+        case .ellipsis: 0.96
+        }
+    }
+
+    /// Normalized optical center-of-mass nudge (fraction of container diameter;
+    /// positive width moves right, positive height moves down in SwiftUI).
+    var opticalOffset: CGSize {
+        switch self {
+        case .paperplane: CGSize(width: -0.02, height: 0.02)
+        case .mountain: CGSize(width: 0, height: -0.02)
+        case .tortoise: CGSize(width: 0.01, height: 0)
+        case .hare: CGSize(width: 0, height: -0.01)
+        case .crown: CGSize(width: 0, height: -0.015)
+        case .cloud: CGSize(width: 0, height: -0.01)
+        case .key: CGSize(width: 0, height: 0.015)
+        case .musicNote: CGSize(width: -0.01, height: -0.02)
+        case .triangle: CGSize(width: 0, height: -0.025)
+        case .heart: CGSize(width: 0, height: 0.015)
+        case .moon: CGSize(width: 0.015, height: -0.015)
+        case .star: CGSize(width: 0, height: -0.015)
+        default: .zero
+        }
+    }
+
+    /// Returns the optical SF Symbol font weight for in-app containers.
+    /// - Bare unwrapped symbols (which share one glyph across states) differentiate
+    ///   connected vs disconnected via `.bold` vs `.medium`.
+    /// - Fine-detail thin-ink symbols lock to `.bold` at compact sizes (`<= 28pt`)
+    ///   so intricate strokes stay crisp in the sidebar brand tile.
+    func inAppSymbolWeight(isConnected: Bool, containerSize: CGFloat) -> Font.Weight {
+        switch self {
+        case .snowflake, .infinity, .command, .waveform, .headphones, .ellipsis:
+            return isConnected ? .bold : .medium
+        case .magicWand, .sparkles, .sun, .honeycomb:
+            if containerSize <= 28 {
+                return .bold
+            }
+            return isConnected ? .semibold : .medium
+        default:
+            return isConnected ? .semibold : .medium
+        }
+    }
 }
 
 @MainActor
 final class AppMenuBarIconController: ObservableObject {
     static let shared = AppMenuBarIconController()
     static let storageKey = "AetherRouteMenuBarIcon"
+    static let syncInAppIconsStorageKey = "AetherRouteSyncInAppIcons"
 
     @Published private(set) var currentIcon: AppMenuBarIconOption
+    @Published private(set) var syncInAppIcons: Bool
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -215,6 +338,11 @@ final class AppMenuBarIconController: ObservableObject {
         } else {
             self.currentIcon = .paperplane
         }
+        if let storedSync = defaults.object(forKey: Self.syncInAppIconsStorageKey) as? Bool {
+            self.syncInAppIcons = storedSync
+        } else {
+            self.syncInAppIcons = true
+        }
     }
 
     func select(_ icon: AppMenuBarIconOption) {
@@ -223,8 +351,18 @@ final class AppMenuBarIconController: ObservableObject {
         defaults.set(icon.rawValue, forKey: Self.storageKey)
     }
 
+    func setSyncInAppIcons(_ enabled: Bool) {
+        guard syncInAppIcons != enabled else { return }
+        syncInAppIcons = enabled
+        defaults.set(enabled, forKey: Self.syncInAppIconsStorageKey)
+    }
+
     func currentSymbol(isConnected: Bool) -> String {
         currentIcon.symbol(isConnected: isConnected)
+    }
+
+    func inAppSymbol(isConnected: Bool) -> String {
+        currentIcon.inAppSymbol(isConnected: isConnected)
     }
 
     func menuBarImage(isConnected: Bool, hasUpdate: Bool = false) -> NSImage {
