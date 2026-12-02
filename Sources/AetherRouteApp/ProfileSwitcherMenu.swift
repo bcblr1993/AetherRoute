@@ -95,7 +95,7 @@ struct ProfileSwitcherMenu: View {
                 toggleDrawer()
             } label: {
                 HStack(spacing: AetherVisual.s2) {
-                    AetherIconTile(
+                    AetherSubtleRowIcon(
                         symbol: "doc.text.fill",
                         color: AppSection.profiles.tileColor,
                         size: AetherVisual.rowTileSize

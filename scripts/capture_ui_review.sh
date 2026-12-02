@@ -316,10 +316,10 @@ narrow-connections-en-dark|en|dark|connections|800x640|connected|tun|accepted|st
 narrow-profiles-zh-light|zh-Hans|light|profiles|800x640|disconnected|tun|accepted|standard|-
 narrow-rules-zh-dark|zh-Hans|dark|rules|800x640|connected|tun|accepted|standard|-
 narrow-dns-en-light|en|light|dns|800x640|disconnected|tun|accepted|standard|-
-panel-zh-dark-connected|zh-Hans|dark|overview|380x300|connected|tun|accepted|standard|-|panel
-panel-en-light-connected|en|light|overview|380x300|connected|transparent|accepted|standard|-|panel
-panel-en-dark-disconnected|en|dark|overview|380x300|disconnected|tun|accepted|standard|-|panel
-panel-zh-light-failed|zh-Hans|light|overview|380x300|failed|tun|accepted|standard|-|panel
+panel-zh-dark-connected|zh-Hans|dark|overview|344x300|connected|tun|accepted|standard|-|panel
+panel-en-light-connected|en|light|overview|344x300|connected|transparent|accepted|standard|-|panel
+panel-en-dark-disconnected|en|dark|overview|344x300|disconnected|tun|accepted|standard|-|panel
+panel-zh-light-failed|zh-Hans|light|overview|344x300|failed|tun|accepted|standard|-|panel
 proxies-groups-zh-dark|zh-Hans|dark|proxies|1100x720|connected|tun|accepted|standard|-|main|groups
 proxies-groups-en-light-narrow|en|light|proxies|860x640|connected|tun|accepted|standard|-|main|groups
 CASES

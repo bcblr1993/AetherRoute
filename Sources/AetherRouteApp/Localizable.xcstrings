@@ -1276,6 +1276,22 @@
       },
       "extractionState": "manual"
     },
+    "%lld s ago": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld s ago"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 秒前"
+          }
+        }
+      }
+    },
     "%lld selected": {
       "extractionState": "manual",
       "localizations": {
@@ -3648,6 +3664,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "同时添加 PROCESS-NAME 兜底规则"
+          }
+        }
+      }
+    },
+    "Also apply your custom menu bar icon to the sidebar header, overview status badge, and menu bar popover.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also apply your custom menu bar icon to the sidebar header, overview status badge, and menu bar popover."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时将自定菜单栏图标应用于侧边栏标题、概览状态徽章与菜单栏弹窗。"
           }
         }
       }
@@ -24088,6 +24120,22 @@
         }
       }
     },
+    "Routing (menu bar panel row)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Routing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由模式"
+          }
+        }
+      }
+    },
     "Routing Mode": {
       "localizations": {
         "zh-Hans": {
@@ -28073,6 +28121,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "切换中…"
+          }
+        }
+      }
+    },
+    "Sync In-App Icons with Menu Bar Icon": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync In-App Icons with Menu Bar Icon"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用内图标跟随菜单栏图标"
           }
         }
       }

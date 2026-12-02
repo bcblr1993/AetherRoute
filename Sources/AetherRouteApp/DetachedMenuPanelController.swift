@@ -33,7 +33,7 @@ final class DetachedMenuPanelController: NSObject, ObservableObject, NSWindowDel
                 contentRect: NSRect(
                     x: 0,
                     y: 0,
-                    width: AetherVisual.popoverWidth,
+                    width: AetherVisual.menuBarPopoverWidth,
                     height: AetherVisual.menuNodePaneDefaultHeight
                 ),
                 styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
@@ -56,7 +56,7 @@ final class DetachedMenuPanelController: NSObject, ObservableObject, NSWindowDel
 
         targetPanel.contentViewController = hostingController
         let fitting = hostingController.view.fittingSize
-        let width = AetherVisual.popoverWidth
+        let width = AetherVisual.menuBarPopoverWidth
         let height = max(AetherVisual.menuNodePaneMinHeight, fitting.height)
         if !targetPanel.frameAutosaveName.isEmpty,
            targetPanel.setFrameUsingName(targetPanel.frameAutosaveName) {

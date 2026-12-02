@@ -81,18 +81,20 @@ final class OverviewInlineSwitchTests: XCTestCase {
         XCTAssertLessThan(engineRowIndex, modeDividerIndex)
         XCTAssertLessThan(modeDividerIndex, routingRowIndex)
 
-        // 3. routeSection below TrafficCard holds only Route check and Egress & AI availability.
+        // 3. routeSection below TrafficCard holds only Route check and Egress & AI availability in a 2-column Bento layout.
         let routeSection = try XCTUnwrap(
-            sliceBetween(startMarker: "private var routeSection: some View", endMarker: "private struct ActiveOutlet", in: contentView)
+            sliceBetween(startMarker: "private var routeSection: some View", endMarker: "private struct OverviewBentoTwoColumnLayout", in: contentView)
         )
         XCTAssertTrue(
             routeSection.contains("AetherSectionHeader(title: AppLocalization.string(\"Overview route section\"))")
         )
+        XCTAssertTrue(
+            routeSection.contains("OverviewBentoTwoColumnLayout("),
+            "routeSection must arrange Route check and Egress & AI availability via OverviewBentoTwoColumnLayout"
+        )
         let routeCheckIndex = try XCTUnwrap(routeSection.range(of: "OverviewRouteCheckRow()")?.lowerBound)
-        let routeDividerIndex = try XCTUnwrap(routeSection.range(of: "OverviewRowDivider()")?.lowerBound)
         let egressIndex = try XCTUnwrap(routeSection.range(of: "OverviewEgressRow()")?.lowerBound)
-        XCTAssertLessThan(routeCheckIndex, routeDividerIndex)
-        XCTAssertLessThan(routeDividerIndex, egressIndex)
+        XCTAssertLessThan(routeCheckIndex, egressIndex)
         XCTAssertFalse(routeSection.contains("OverviewModeRows("))
         XCTAssertFalse(routeSection.contains("OverviewExitRow()"))
 
