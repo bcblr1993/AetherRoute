@@ -38,6 +38,10 @@ private struct OverviewEgressRowContent: View {
         drawerWidth > 0 && drawerWidth < 560
     }
 
+    private var isCompactHeader: Bool {
+        drawerWidth > 0 && drawerWidth < 460
+    }
+
     private var currentErrorMessage: String? {
         guard let message = egressStore.probeErrorMessage,
               egressStore.probeErrorNodeName == tunnel.currentEgressProbeNodeName else {
@@ -58,18 +62,17 @@ private struct OverviewEgressRowContent: View {
     var body: some View {
         let _ = locale
         VStack(spacing: 0) {
-            OverviewRow(
-                symbol: "network.badge.shield.half.filled",
-                tint: .teal,
-                title: AppLocalization.string("Egress & AI availability")
-            ) {
-                trailingContent
-            }
+            headerRow
 
             if isExpanded, tunnel.isConnected {
                 OverviewRowDivider()
                 expandedDrawer(for: report)
                     .transition(.opacity)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            if abs(drawerWidth - width) > 1 {
+                drawerWidth = width
             }
         }
         .accessibilityElement(children: .contain)
@@ -108,6 +111,45 @@ private struct OverviewEgressRowContent: View {
                 return
             }
             await tunnel.runEgressAvailabilityProbe()
+        }
+    }
+
+    @ViewBuilder
+    private var headerRow: some View {
+        Group {
+            if isCompactHeader {
+                VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                    headerLabel
+                    HStack(spacing: AetherVisual.s2) {
+                        trailingContent
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.vertical, AetherVisual.s3)
+            } else {
+                HStack(spacing: AetherVisual.s3) {
+                    headerLabel
+                    Spacer(minLength: AetherVisual.s2)
+                    trailingContent
+                }
+            }
+        }
+        .frame(minHeight: AetherVisual.rowHeight)
+        .padding(.horizontal, AetherVisual.s4)
+    }
+
+    private var headerLabel: some View {
+        HStack(spacing: AetherVisual.s3) {
+            AetherSubtleRowIcon(
+                symbol: "network.badge.shield.half.filled",
+                color: .teal,
+                size: AetherVisual.rowTileSize
+            )
+            Text(AppLocalization.string("Egress & AI availability"))
+                .font(.body.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
     }
 
@@ -362,11 +404,6 @@ private struct OverviewEgressRowContent: View {
         }
         .padding(.horizontal, AetherVisual.s4)
         .padding(.vertical, AetherVisual.s3)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-            if abs(drawerWidth - width) > 1 {
-                drawerWidth = width
-            }
-        }
         .accessibilityIdentifier("overview-egress-drawer")
     }
 

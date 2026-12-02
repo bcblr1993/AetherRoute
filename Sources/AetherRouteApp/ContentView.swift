@@ -39,7 +39,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "gauge.with.dots.needle.67percent"
         case .proxies: "globe"
-        case .profiles: "doc.text.fill"
+        case .profiles: "doc.text"
         case .connections: "arrow.left.arrow.right"
         case .rules: "list.bullet"
         case .dns: "server.rack"
@@ -578,7 +578,7 @@ struct ContentView: View {
                 selectSection(.overview)
             } label: {
                 HStack(spacing: AetherVisual.sRow) {
-                    AetherRouteBrandTile(size: AetherVisual.brandMarkSize, isActive: tunnel.isConnected)
+                    SidebarBrandBadge(size: AetherVisual.sidebarBrandBadgeSize)
 
                     VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                         Text(verbatim: "AetherRoute")
@@ -625,39 +625,50 @@ struct ContentView: View {
                 .padding(.horizontal, AetherVisual.s3)
                 .padding(.bottom, AetherVisual.s1)
 
-            // 2. 核心导航列表
-            List(selection: sectionSelection) {
-                Section {
+            // 2. 核心导航列表（单色层级 SF Symbols + 柔和圆角选中态）
+            ScrollView {
+                VStack(spacing: AetherVisual.sMicro) {
                     ForEach(AppSection.allCases) { section in
+                        let isSelected = selectedSection == section
                         Button {
                             selectSection(section)
                         } label: {
-                            HStack(spacing: AetherVisual.sCompact) {
-                                AetherIconTile(symbol: section.symbol, color: section.tileColor)
+                            HStack(spacing: AetherVisual.s2) {
+                                AetherSidebarSymbol(symbol: section.symbol, isSelected: isSelected)
 
                                 Text(section.title)
-                                    .font(.body.weight(.medium))
+                                    .font(.body.weight(isSelected ? .semibold : .medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
 
-                                Spacer()
+                                Spacer(minLength: AetherVisual.s1)
 
                                 navigationBadge(for: section)
                             }
-                            .padding(.vertical, AetherVisual.sMicro)
-                            .padding(.horizontal, AetherVisual.s1)
-                            .aetherHoverHighlight(isHovered: hoveredSection == section && selectedSection != section)
-                            .contentShape(Rectangle())
+                            .padding(.vertical, AetherVisual.sCompact)
+                            .padding(.horizontal, AetherVisual.s2)
+                            .background(
+                                isSelected ? AetherVisual.selectionFill : Color.clear,
+                                in: RoundedRectangle(cornerRadius: AetherVisual.sidebarSelectionRadius, style: .continuous)
+                            )
+                            .aetherHoverHighlight(
+                                isHovered: hoveredSection == section && !isSelected,
+                                cornerRadius: AetherVisual.sidebarSelectionRadius
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: AetherVisual.sidebarSelectionRadius, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .onHover { isHovered in
                             hoveredSection = isHovered ? section : (hoveredSection == section ? nil : hoveredSection)
                         }
-                        .tag(section)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                         .accessibilityIdentifier("primary-navigation-\(section.rawValue)")
                     }
                 }
+                .padding(.horizontal, AetherVisual.s2)
+                .padding(.vertical, AetherVisual.s1)
             }
-            .listStyle(.sidebar)
-            .scrollContentBackground(.hidden)
+            .scrollIndicators(.hidden)
 
             // 3. 底部设置入口
             VStack(spacing: 0) {
@@ -733,18 +744,18 @@ struct ContentView: View {
         Button {
             openSettings()
         } label: {
-            HStack(spacing: AetherVisual.sRow) {
-                AetherIconTile(symbol: "gearshape.fill", color: .gray)
+            HStack(spacing: AetherVisual.s2) {
+                AetherSidebarSymbol(symbol: "gearshape", isSelected: false)
                 Text(AppLocalization.string("Settings"))
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
             .foregroundStyle(.primary)
-            .padding(.vertical, AetherVisual.s2)
-            .padding(.horizontal, AetherVisual.sCompact)
-            .aetherHoverHighlight(isHovered: isSettingsHovered)
-            .contentShape(Rectangle())
+            .padding(.vertical, AetherVisual.sCompact)
+            .padding(.horizontal, AetherVisual.s2)
+            .aetherHoverHighlight(isHovered: isSettingsHovered, cornerRadius: AetherVisual.sidebarSelectionRadius)
+            .contentShape(RoundedRectangle(cornerRadius: AetherVisual.sidebarSelectionRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { isSettingsHovered = $0 }
@@ -772,13 +783,6 @@ struct ContentView: View {
     private var currentAppVersion: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.1"
         return "v\(version)"
-    }
-
-    private var sectionSelection: Binding<AppSection?> {
-        Binding(
-            get: { selectedSection },
-            set: { selectSection($0) }
-        )
     }
 
     private func selectSection(_ section: AppSection?) {
@@ -959,6 +963,78 @@ enum ReviewPerformanceTour {
 }
 #endif
 
+/// Leaf-level brand identity badge in the sidebar header. Observes
+/// `AppMenuBarIconController` directly so changing the custom menu icon never
+/// redraws `ContentView` or heavy list pages. Brand color stays identity-only;
+/// connection state is carried by the adjacent `AetherStatusBeacon`.
+struct SidebarBrandBadge: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var menuBarIconController: AppMenuBarIconController
+    var size: CGFloat = AetherVisual.sidebarBrandBadgeSize
+    @State private var iconChangeNonce = 0
+
+    init(
+        size: CGFloat = AetherVisual.sidebarBrandBadgeSize,
+        menuBarIconController: AppMenuBarIconController = .shared
+    ) {
+        self.size = size
+        self._menuBarIconController = ObservedObject(wrappedValue: menuBarIconController)
+    }
+
+    var body: some View {
+        let effectiveReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        let option = menuBarIconController.currentIcon
+        let usesCustomGlyph = menuBarIconController.syncInAppIcons && option != .paperplane
+
+        Group {
+            if usesCustomGlyph {
+                let squircleCornerRadius = size * 0.27
+                let squircle = RoundedRectangle(cornerRadius: squircleCornerRadius, style: .continuous)
+                let pointSize = size * 0.50 * option.opticalScale
+                let symbolWeight = option.inAppSymbolWeight(isConnected: true, containerSize: size)
+
+                ZStack {
+                    squircle
+                        .fill(AetherVisual.brandGradient)
+                        .overlay {
+                            squircle
+                                .strokeBorder(AetherVisual.medallionInnerRing, lineWidth: 0.75)
+                        }
+                    Image(systemName: option.inAppSymbol(isConnected: true))
+                        .font(.system(size: pointSize, weight: symbolWeight))
+                        .symbolRenderingMode(.monochrome)
+                        .foregroundStyle(.white)
+                        .offset(
+                            x: size * option.opticalOffset.width,
+                            y: size * option.opticalOffset.height
+                        )
+                        .aetherSymbolReplaceTransition(reduceMotion: effectiveReduceMotion)
+                        .symbolEffect(
+                            .bounce.up.byLayer,
+                            value: effectiveReduceMotion ? 0 : iconChangeNonce
+                        )
+                }
+                .frame(width: size, height: size)
+                .accessibilityLabel(Text(verbatim: "AetherRoute"))
+            } else {
+                AetherRouteBrandTile(size: size)
+            }
+        }
+        .animation(
+            AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion),
+            value: usesCustomGlyph
+        )
+        .onChange(of: menuBarIconController.currentIcon) { _, _ in
+            guard !AetherVisual.isReduceMotionEffective(reduceMotion) else { return }
+            iconChangeNonce &+= 1
+        }
+        .onChange(of: menuBarIconController.syncInAppIcons) { _, enabled in
+            guard enabled, !AetherVisual.isReduceMotionEffective(reduceMotion) else { return }
+            iconChangeNonce &+= 1
+        }
+    }
+}
+
 /// The connection switch, drawn like the VPN switch in System Settings. It is
 /// still a button named after its action ("Connect", "Disconnect", "Retry",
 /// "Cancel"), so VoiceOver reads the verb and automation finds it as before.
@@ -1069,7 +1145,7 @@ private struct OverviewView: View {
     var body: some View {
         let _ = locale
         ScrollView {
-            VStack(spacing: AetherVisual.sectionSpacing + AetherVisual.s1) {
+            VStack(spacing: AetherVisual.sectionSpacing) {
                 AetherPageHeader(.overview)
                 // With nothing to connect yet, getting a profile is the one
                 // thing to do, so it leads; controls that cannot act yet stay
@@ -1083,20 +1159,24 @@ private struct OverviewView: View {
                     openNetworkSetup: { activeSheet = .networkSetup }
                 )
                 if !needsOnboarding {
-                    controlsSection
-                }
-                if showsTraffic {
-                    TrafficCard(
-                        isConnected: tunnel.isConnected,
-                        isRealtime: overviewWindowDemand == .realtime,
-                        isBackground: overviewWindowDemand == .background,
-                        subscriptionUsage: tunnel.effectiveActiveSubscriptionUsage,
-                        telemetry: tunnel.telemetryViewModel,
-                        openStatistics: { activeSheet = .trafficStatistics }
-                    )
-                    .transition(.opacity)
-                }
-                if !needsOnboarding {
+                    OverviewBentoTwoColumnLayout(
+                        minWidth: AetherVisual.overviewBentoMinWidth,
+                        leadingFraction: 0.42,
+                        spacing: AetherVisual.sectionSpacing
+                    ) {
+                        controlsSection
+                        if showsTraffic {
+                            TrafficCard(
+                                isConnected: tunnel.isConnected,
+                                isRealtime: overviewWindowDemand == .realtime,
+                                isBackground: overviewWindowDemand == .background,
+                                subscriptionUsage: tunnel.effectiveActiveSubscriptionUsage,
+                                telemetry: tunnel.telemetryViewModel,
+                                openStatistics: { activeSheet = .trafficStatistics }
+                            )
+                            .transition(.opacity)
+                        }
+                    }
                     routeSection
                     OverviewQuickDiagnosticsCard(telemetry: tunnel.telemetryViewModel)
                 }
@@ -1223,6 +1303,7 @@ private struct OverviewView: View {
             OverviewRowDivider()
             OverviewExitRow()
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .aetherPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("overview-controls-panel")
@@ -1267,14 +1348,100 @@ private struct OverviewView: View {
     private var routeSection: some View {
         VStack(alignment: .leading, spacing: AetherVisual.s2) {
             AetherSectionHeader(title: AppLocalization.string("Overview route section"))
-            VStack(spacing: 0) {
+            OverviewBentoTwoColumnLayout(
+                minWidth: AetherVisual.overviewBentoMinWidth,
+                leadingFraction: 0.5,
+                spacing: AetherVisual.sectionSpacing
+            ) {
                 OverviewRouteCheckRow()
-                OverviewRowDivider()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .aetherPanel()
                 OverviewEgressRow()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .aetherPanel()
             }
-            .aetherPanel()
         }
         .transition(.opacity)
+    }
+}
+
+/// Responsive two-column Bento layout: places two panels side-by-side with
+/// equal row height once available detail width meets `minWidth`
+/// (`AetherVisual.overviewBentoMinWidth`), and stacks vertically on narrow
+/// windows or single-child states without `GeometryReader` height collapse.
+private struct OverviewBentoTwoColumnLayout: Layout {
+    var minWidth: CGFloat = AetherVisual.overviewBentoMinWidth
+    var leadingFraction: CGFloat = 0.42
+    var spacing: CGFloat = AetherVisual.sectionSpacing
+
+    private func usesTwoColumns(for contentWidth: CGFloat, subviewCount: Int) -> Bool {
+        subviewCount >= 2 && (contentWidth + AetherVisual.pageHorizontalPadding * 2) >= minWidth
+    }
+
+    private func columnWidths(for contentWidth: CGFloat) -> (leading: CGFloat, trailing: CGFloat) {
+        let usable = max(0, contentWidth - spacing)
+        let leading = floor(usable * leadingFraction)
+        let trailing = max(0, usable - leading)
+        return (leading, trailing)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        guard let width = proposal.width, width >= 1, width.isFinite else {
+            let height = subviews.reduce(CGFloat.zero) { acc, view in
+                max(acc, view.sizeThatFits(.unspecified).height)
+            }
+            return CGSize(width: 0, height: height)
+        }
+        if usesTwoColumns(for: width, subviewCount: subviews.count) {
+            let cols = columnWidths(for: width)
+            let leftSize = subviews[0].sizeThatFits(ProposedViewSize(width: cols.leading, height: nil))
+            let rightSize = subviews[1].sizeThatFits(ProposedViewSize(width: cols.trailing, height: nil))
+            return CGSize(width: width, height: max(leftSize.height, rightSize.height))
+        }
+        var totalHeight: CGFloat = 0
+        for (index, subview) in subviews.enumerated() {
+            let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            totalHeight += size.height
+            if index > 0 {
+                totalHeight += spacing
+            }
+        }
+        return CGSize(width: width, height: totalHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        if usesTwoColumns(for: bounds.width, subviewCount: subviews.count) {
+            let cols = columnWidths(for: bounds.width)
+            let leftSize = subviews[0].sizeThatFits(ProposedViewSize(width: cols.leading, height: nil))
+            let rightSize = subviews[1].sizeThatFits(ProposedViewSize(width: cols.trailing, height: nil))
+            let rowHeight = max(leftSize.height, rightSize.height)
+            subviews[0].place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: cols.leading, height: rowHeight)
+            )
+            subviews[1].place(
+                at: CGPoint(x: bounds.minX + cols.leading + spacing, y: bounds.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: cols.trailing, height: rowHeight)
+            )
+            return
+        }
+        var y = bounds.minY
+        for (index, subview) in subviews.enumerated() {
+            let size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            subview.place(
+                at: CGPoint(x: bounds.minX, y: y),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: bounds.width, height: size.height)
+            )
+            y += size.height
+            if index + 1 < subviews.count {
+                y += spacing
+            }
+        }
     }
 }
 
@@ -1400,13 +1567,15 @@ private struct ConnectionHero: View {
 
     var body: some View {
         let _ = locale
-        VStack(alignment: .leading, spacing: AetherVisual.s4) {
-            HStack(spacing: AetherVisual.s5) {
-                ConnectionMedallion(phase: phase)
-                VStack(alignment: .leading, spacing: AetherVisual.s1) {
+        VStack(alignment: .leading, spacing: AetherVisual.s3) {
+            HStack(spacing: AetherVisual.s4) {
+                ConnectionMedallion(phase: phase, size: AetherVisual.overviewHeroMedallionSize)
+                VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                     Text(tunnel.compactStatusTitle)
-                        .font(.largeTitle.weight(.bold))
+                        .font(.title2.weight(.bold))
                         .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         .contentTransition(.opacity)
                         .accessibilityIdentifier("overview-status-title")
                         .accessibilityValue(Text(tunnel.statusDetail))
@@ -1414,11 +1583,13 @@ private struct ConnectionHero: View {
                         .font(.callout)
                         // On the tinted card the usual grey measured about 4:1.
                         .foregroundStyle(AetherVisual.strongSecondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         .contentTransition(.opacity)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 ConnectionSwitch()
+                    .fixedSize()
             }
             if let nextStep {
                 Label {
@@ -1430,7 +1601,7 @@ private struct ConnectionHero: View {
                 .font(.subheadline)
                 .foregroundStyle(AetherVisual.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, ConnectionMedallion.heroSize + AetherVisual.s5)
+                .padding(.leading, AetherVisual.overviewHeroMedallionSize + AetherVisual.s4)
                 .transition(.opacity)
             }
             if tunnel.systemExtensionApprovalRequired {
@@ -1447,7 +1618,8 @@ private struct ConnectionHero: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(AetherVisual.s6)
+        .padding(.horizontal, AetherVisual.s5)
+        .padding(.vertical, AetherVisual.s4)
         .frame(maxWidth: .infinity)
         // The state colour as a top-leading ambient wash over the card, which
         // the readable grey on it was measured against (strongSecondaryText).
@@ -1457,7 +1629,7 @@ private struct ConnectionHero: View {
         )
         .aetherPanel()
         .overlay(alignment: .top) {
-            if tunnel.state == .connecting {
+            if phase.isTransitional {
                 ConnectionLuminousBar()
                     .clipShape(
                         UnevenRoundedRectangle(
@@ -1483,9 +1655,9 @@ private struct ConnectionHero: View {
     private var heroAmbientWash: LinearGradient {
         switch phase {
         case .connected: AetherVisual.heroConnectedWash
-        case .working: AetherVisual.heroRecoveringWash
+        case .connecting, .recovering: AetherVisual.heroRecoveringWash
         case .failed: AetherVisual.heroFailedWash
-        case .idle: AetherVisual.heroDisconnectedWash
+        case .disconnected: AetherVisual.heroDisconnectedWash
         }
     }
 
@@ -1609,82 +1781,135 @@ private struct ConnectionHero: View {
     }
 }
 
-/// A shield in a filled circle of the state colour. While work is under way
-/// an arc orbits it, so it never looks settled mid-change. Shared by the
-/// overview hero and the menu bar panel.
+/// State medallion shared by the Overview hero, Menu Bar popover, and detached
+/// panel. Observes `AppMenuBarIconController` at the leaf so syncing the user's
+/// custom menu bar SF Symbol never triggers page-level redraws.
 struct ConnectionMedallion: View {
     enum Phase: Equatable {
-        case connected, working, failed, idle
+        case connected, connecting, recovering, failed, disconnected
 
         @MainActor
         init(tunnel: TunnelManager) {
             if tunnel.isSwitchingNetworkEngine {
-                self = .working
+                self = .connecting
                 return
             }
             switch tunnel.state {
             case .connected: self = .connected
-            case .connecting, .recovering, .disconnecting: self = .working
+            case .connecting, .disconnecting: self = .connecting
+            case .recovering: self = .recovering
             case .failed: self = .failed
-            default: self = .idle
+            default: self = .disconnected
             }
+        }
+
+        var isTransitional: Bool {
+            self == .connecting || self == .recovering
         }
 
         var color: Color {
             switch self {
             case .connected: .green
-            case .working: .orange
+            case .connecting, .recovering: .orange
             case .failed: .red
-            case .idle: Color(nsColor: .systemGray)
+            case .disconnected: Color(nsColor: .systemGray)
             }
         }
 
         var symbol: String {
             switch self {
             case .connected: "checkmark.shield.fill"
-            case .working: "shield.fill"
+            case .connecting, .recovering: "shield.fill"
             case .failed: "exclamationmark.shield.fill"
-            case .idle: "shield.slash.fill"
+            case .disconnected: "shield.slash.fill"
             }
         }
     }
 
-    static let heroSize: CGFloat = 64
+    static let heroSize: CGFloat = AetherVisual.overviewHeroMedallionSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var menuBarIconController: AppMenuBarIconController
     let phase: Phase
     var size: CGFloat = ConnectionMedallion.heroSize
+    @State private var celebrationNonce = 0
+    @State private var failureNonce = 0
 
-    /// How far the halo and the connecting arc reach past the medallion,
+    init(
+        phase: Phase,
+        size: CGFloat = ConnectionMedallion.heroSize,
+        menuBarIconController: AppMenuBarIconController = .shared
+    ) {
+        self.phase = phase
+        self.size = size
+        self._menuBarIconController = ObservedObject(wrappedValue: menuBarIconController)
+    }
+
+    /// How far the halo ring and the connecting arc reach past the medallion,
     /// relative to its size so the compact medallion keeps the proportion.
-    private var haloOutset: CGFloat { size * 0.11 }
+    private var haloOutset: CGFloat { size * 0.10 }
+
+    private var cornerBadgeDiameter: CGFloat { max(14, round(size * 0.36)) }
 
     var body: some View {
+        let effectiveReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        let syncEnabled = menuBarIconController.syncInAppIcons
+        let option = menuBarIconController.currentIcon
+        let isConnected = phase == .connected
+        let symbolName = syncEnabled ? option.inAppSymbol(isConnected: isConnected) : phase.symbol
+        let pointSize = syncEnabled ? size * 0.44 * option.opticalScale : size * 0.44
+        let symbolWeight: Font.Weight = syncEnabled
+            ? option.inAppSymbolWeight(isConnected: isConnected, containerSize: size)
+            : .semibold
+        let symbolOffset: CGSize = syncEnabled
+            ? CGSize(width: size * option.opticalOffset.width, height: size * option.opticalOffset.height)
+            : .zero
+
         ZStack {
-            Circle()
-                .fill(AetherVisual.tintFill(phase.color))
-                .padding(-haloOutset)
+            if phase != .disconnected {
+                Circle()
+                    .fill(AetherVisual.medallionHaloGradient(for: phase.color, radius: size * 0.72))
+                    .frame(width: size * 1.44, height: size * 1.44)
+                    .allowsHitTesting(false)
+            }
             Circle()
                 .strokeBorder(AetherVisual.tintBorder(phase.color), lineWidth: 1)
                 .padding(-haloOutset)
+                .opacity(phase == .disconnected ? 0 : 0.75)
             Circle()
                 .fill(phase.color.gradient)
                 .overlay {
                     Circle()
                         .strokeBorder(AetherVisual.medallionInnerRing, lineWidth: 1)
                 }
-            Image(systemName: phase.symbol)
-                .font(.system(size: size * 0.44, weight: .semibold))
-                .foregroundStyle(.white)
-                .contentTransition(
-                    (reduceMotion || AetherVisual.isReduceMotionForced)
-                        ? .identity
-                        : .symbolEffect(.replace)
+            Image(systemName: symbolName)
+                .font(.system(size: pointSize, weight: symbolWeight))
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(
+                    phase == .disconnected
+                        ? AnyShapeStyle(AetherVisual.selectedSecondaryText)
+                        : AnyShapeStyle(Color.white)
                 )
-            if phase == .working {
-                TimelineView(.animation(paused: reduceMotion || AetherVisual.isReduceMotionForced)) { context in
+                .opacity(phase == .failed ? 0.90 : 1.0)
+                .offset(x: symbolOffset.width, y: symbolOffset.height)
+                .aetherSymbolReplaceTransition(reduceMotion: effectiveReduceMotion)
+                .symbolEffect(
+                    .bounce.up.byLayer,
+                    value: effectiveReduceMotion ? 0 : celebrationNonce
+                )
+                .symbolEffect(
+                    .wiggle,
+                    value: effectiveReduceMotion ? 0 : failureNonce
+                )
+                .symbolEffect(
+                    .pulse.wholeSymbol,
+                    options: .repeating,
+                    isActive: !effectiveReduceMotion && (phase == .connecting || phase == .recovering)
+                )
+            if phase.isTransitional {
+                TimelineView(.animation(paused: effectiveReduceMotion)) { context in
                     Circle()
                         .trim(from: 0, to: 0.28)
-                        .stroke(phase.color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .stroke(phase.color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                         .padding(-haloOutset)
                         .rotationEffect(.degrees(angle(at: context.date)))
                 }
@@ -1692,13 +1917,68 @@ struct ConnectionMedallion: View {
             }
         }
         .frame(width: size, height: size)
+        .overlay(alignment: .bottomTrailing) {
+            if phase == .failed {
+                MedallionCornerBadge(
+                    symbol: "exclamationmark.circle.fill",
+                    fillColor: phase.color,
+                    diameter: cornerBadgeDiameter
+                )
+                .offset(x: AetherVisual.sMicro, y: AetherVisual.sMicro)
+                .transition(.opacity)
+            } else if phase == .recovering {
+                MedallionCornerBadge(
+                    symbol: "arrow.triangle.2.circlepath.circle.fill",
+                    fillColor: phase.color,
+                    diameter: cornerBadgeDiameter
+                )
+                .offset(x: AetherVisual.sMicro, y: AetherVisual.sMicro)
+                .transition(.opacity)
+            }
+        }
         .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: phase)
+        .onChange(of: phase) { oldPhase, newPhase in
+            guard !AetherVisual.isReduceMotionEffective(reduceMotion) else { return }
+            if newPhase == .connected && oldPhase != .connected {
+                celebrationNonce &+= 1
+            } else if newPhase == .failed && oldPhase != .failed {
+                failureNonce &+= 1
+            }
+        }
+        .onChange(of: menuBarIconController.currentIcon) { _, _ in
+            guard !AetherVisual.isReduceMotionEffective(reduceMotion),
+                  menuBarIconController.syncInAppIcons else { return }
+            celebrationNonce &+= 1
+        }
         .accessibilityHidden(true)
     }
 
     private func angle(at date: Date) -> Double {
-        guard !(reduceMotion || AetherVisual.isReduceMotionForced) else { return -90 }
+        guard !AetherVisual.isReduceMotionEffective(reduceMotion) else { return -90 }
         return date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2 * 360
+    }
+}
+
+private struct MedallionCornerBadge: View {
+    let symbol: String
+    let fillColor: Color
+    let diameter: CGFloat
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color(nsColor: .windowBackgroundColor))
+                .frame(
+                    width: diameter + AetherVisual.sMicro * 2,
+                    height: diameter + AetherVisual.sMicro * 2
+                )
+            Image(systemName: symbol)
+                .font(.system(size: diameter, weight: .bold))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, fillColor)
+                .frame(width: diameter, height: diameter)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -1759,7 +2039,7 @@ struct OverviewRow<Trailing: View>: View {
     }
 }
 
-/// The tile, title and help button that lead an Overview row.
+/// The restrained icon, title and help button that lead an Overview row.
 private struct OverviewRowLabel: View {
     let symbol: String
     let tint: Color
@@ -1768,7 +2048,7 @@ private struct OverviewRowLabel: View {
 
     var body: some View {
         HStack(spacing: AetherVisual.s3) {
-            AetherIconTile(symbol: symbol, color: tint, size: AetherVisual.rowTileSize)
+            AetherSubtleRowIcon(symbol: symbol, color: tint, size: AetherVisual.rowTileSize)
             HStack(spacing: AetherVisual.s1) {
                 // Wraps rather than widening the row: long translations
                 // pushed the page past a narrow window.
@@ -1879,9 +2159,9 @@ private struct OverviewAdaptiveRowLayout: Layout {
                 proposal: ProposedViewSize(width: bounds.width, height: nil)
             )
             subviews[2].place(
-                at: CGPoint(x: bounds.maxX, y: bounds.minY + Self.stackedSpacing * 2 + wrapped.height),
-                anchor: .topTrailing,
-                proposal: .unspecified
+                at: CGPoint(x: bounds.minX, y: bounds.minY + Self.stackedSpacing * 2 + wrapped.height),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: bounds.width, height: control.height)
             )
             subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY), proposal: hidden)
         }
@@ -2769,10 +3049,9 @@ private struct OverviewModeRows: View, @MainActor Equatable {
                 get: { routingMode },
                 set: { mode in selectRoutingMode(mode) }
             ),
-            isEnabled: canChangeRoutingMode
+            isEnabled: canChangeRoutingMode,
+            fillsWidth: true
         )
-        .fixedSize()
-        .frame(minWidth: 240, alignment: .trailing)
     }
 
 #if AETHERROUTE_INDEPENDENT
@@ -2783,10 +3062,9 @@ private struct OverviewModeRows: View, @MainActor Equatable {
                 set: { mode in selectNetworkEngine(mode) }
             ),
             isEnabled: canChangeNetworkEngine,
-            usesShortTitles: false
+            usesShortTitles: true,
+            fillsWidth: true
         )
-        .fixedSize()
-        .frame(minWidth: 240, alignment: .trailing)
     }
 #endif
 }
@@ -2805,8 +3083,35 @@ private struct OverviewRouteCheckRow: View {
         let quality = ConnectionQualityPolicy.displayedQuality(
             tunnel.connectionQuality, isConnected: tunnel.isConnected
         )
-        OverviewRow(symbol: "checkmark.seal.fill", tint: .green, title: AppLocalization.string("Route check")) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: AetherVisual.s3) {
+                AetherSubtleRowIcon(
+                    symbol: "checkmark.seal.fill",
+                    color: .green,
+                    size: AetherVisual.rowTileSize
+                )
+                Text(AppLocalization.string("Route check"))
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: AetherVisual.s2)
+                if tunnel.isConnected {
+                    Button(AppLocalization.string("Check")) {
+                        AppWindowManager.shared.requestSettingsTab("diagnostics")
+                        openSettings()
+                    }
+                    .aetherButton()
+                    .controlSize(.small)
+                    .help(AppLocalization.string("Run end-to-end network connectivity diagnostics."))
+                    .accessibilityIdentifier("overview-diagnose-button")
+                }
+            }
+            .frame(minHeight: AetherVisual.rowHeight)
+            .padding(.horizontal, AetherVisual.s4)
+
+            OverviewRowDivider()
+
+            VStack(alignment: .leading, spacing: AetherVisual.s2) {
                 if tunnel.isConnected {
                     Label {
                         Text(title(quality))
@@ -2818,23 +3123,44 @@ private struct OverviewRouteCheckRow: View {
                                 isActive: !(reduceMotion || AetherVisual.isReduceMotionForced) && quality == .verifying
                             )
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(AetherVisual.secondaryText)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.primary)
                     .help(detail(quality))
-                    Button(AppLocalization.string("Check")) {
-                        AppWindowManager.shared.requestSettingsTab("diagnostics")
-                        openSettings()
+
+                    Text(detail(quality))
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    HStack(spacing: AetherVisual.s2) {
+                        Text(tunnel.effectiveConnectedEngineMode.localizedTitle)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .padding(.horizontal, AetherVisual.sCompact)
+                            .padding(.vertical, AetherVisual.sMicro)
+                            .background(
+                                AetherVisual.neutralFill,
+                                in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                            )
+                        Text(tunnel.effectiveRoutingMode.localizedTitle)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .padding(.horizontal, AetherVisual.sCompact)
+                            .padding(.vertical, AetherVisual.sMicro)
+                            .background(
+                                AetherVisual.neutralFill,
+                                in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                            )
                     }
-                    .aetherButton()
-                    .controlSize(.small)
-                    .help(AppLocalization.string("Run end-to-end network connectivity diagnostics."))
-                    .accessibilityIdentifier("overview-diagnose-button")
                 } else {
                     Text(AppLocalization.string("Available once connected"))
                         .font(.subheadline)
                         .foregroundStyle(AetherVisual.secondaryText)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, AetherVisual.s4)
+            .padding(.vertical, AetherVisual.s3)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("overview-route-quality")
@@ -2888,8 +3214,10 @@ struct NetworkEngineSegmentedControl: NSViewRepresentable {
     let isEnabled: Bool
     /// The menu bar panel: see `NSSegmentedControl.markSelectedSegment`.
     var marksSelection = false
-    /// Short engine names, for the narrow menu bar panel.
+    /// Short engine names, for the narrow menu bar panel and Bento control column.
     var usesShortTitles = false
+    /// Expands segments evenly to fill the offered width when stacked.
+    var fillsWidth = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator(selection: $selection)
@@ -2938,8 +3266,11 @@ struct NetworkEngineSegmentedControl: NSViewRepresentable {
             controlSize: targetSize,
             dynamicTypeSize: context.environment.dynamicTypeSize
         )
-        let naturalWidth = segmentWidth * CGFloat(titles.count)
-        return CGSize(width: max(240, naturalWidth), height: height)
+        let naturalWidth = max(fillsWidth ? 200 : 240, segmentWidth * CGFloat(titles.count))
+        if fillsWidth, let proposedWidth = proposal.width, proposedWidth >= 1, proposedWidth.isFinite {
+            return CGSize(width: proposedWidth, height: height)
+        }
+        return CGSize(width: naturalWidth, height: height)
     }
 
     private static func resolvedControlSize(_ controlSize: ControlSize) -> NSControl.ControlSize {
@@ -2972,6 +3303,10 @@ struct NetworkEngineSegmentedControl: NSViewRepresentable {
         }
         if marksSelection {
             control.markSelectedSegment()
+        } else if fillsWidth {
+            for index in 0..<modes.count where control.width(forSegment: index) != 0 {
+                control.setWidth(0, forSegment: index)
+            }
         } else {
             let titles = modes.map(title)
             let targetSize = Self.resolvedControlSize(context?.environment.controlSize ?? .regular)
@@ -2986,7 +3321,9 @@ struct NetworkEngineSegmentedControl: NSViewRepresentable {
                 control.setWidth(equalWidth, forSegment: index)
             }
         }
-        let targetDistribution: NSSegmentedControl.Distribution = marksSelection ? .fillProportionally : .fit
+        let targetDistribution: NSSegmentedControl.Distribution = marksSelection
+            ? .fillProportionally
+            : (fillsWidth ? .fillEqually : .fit)
         if control.segmentDistribution != targetDistribution {
             control.segmentDistribution = targetDistribution
         }
@@ -3026,6 +3363,8 @@ struct RoutingModeSegmentedControl: NSViewRepresentable {
     let isEnabled: Bool
     /// The menu bar panel: see `NSSegmentedControl.markSelectedSegment`.
     var marksSelection = false
+    /// Expands segments evenly to fill the offered width when stacked.
+    var fillsWidth = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator(selection: $selection)
@@ -3070,8 +3409,11 @@ struct RoutingModeSegmentedControl: NSViewRepresentable {
             controlSize: targetSize,
             dynamicTypeSize: context.environment.dynamicTypeSize
         )
-        let naturalWidth = segmentWidth * CGFloat(titles.count)
-        return CGSize(width: max(240, naturalWidth), height: height)
+        let naturalWidth = max(fillsWidth ? 200 : 240, segmentWidth * CGFloat(titles.count))
+        if fillsWidth, let proposedWidth = proposal.width, proposedWidth >= 1, proposedWidth.isFinite {
+            return CGSize(width: proposedWidth, height: height)
+        }
+        return CGSize(width: naturalWidth, height: height)
     }
 
     private static func resolvedControlSize(_ controlSize: ControlSize) -> NSControl.ControlSize {
@@ -3100,6 +3442,10 @@ struct RoutingModeSegmentedControl: NSViewRepresentable {
         }
         if marksSelection {
             control.markSelectedSegment()
+        } else if fillsWidth {
+            for index in 0..<modes.count where control.width(forSegment: index) != 0 {
+                control.setWidth(0, forSegment: index)
+            }
         } else {
             let titles = modes.map(\.localizedTitle)
             let targetSize = Self.resolvedControlSize(context?.environment.controlSize ?? .regular)
@@ -3114,7 +3460,9 @@ struct RoutingModeSegmentedControl: NSViewRepresentable {
                 control.setWidth(equalWidth, forSegment: index)
             }
         }
-        let targetDistribution: NSSegmentedControl.Distribution = marksSelection ? .fillProportionally : .fit
+        let targetDistribution: NSSegmentedControl.Distribution = marksSelection
+            ? .fillProportionally
+            : (fillsWidth ? .fillEqually : .fit)
         if control.segmentDistribution != targetDistribution {
             control.segmentDistribution = targetDistribution
         }
@@ -3218,16 +3566,16 @@ private struct LiveTelemetryMetricValue: View {
     var body: some View {
         let parts = split(value)
         HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s1) {
-            Text(parts.number)
-                .font(.largeTitle.weight(.semibold))
+            Text(verbatim: parts.number)
+                .font(.title2.weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.8)
                 .foregroundStyle(isConnected ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
                 .aetherLiveValue()
             if let unit = parts.unit {
-                Text(unit)
-                    .font(.callout.weight(.medium))
+                Text(verbatim: unit)
+                    .font(.caption.weight(.medium))
                     .foregroundStyle(AetherVisual.secondaryText)
             }
         }
@@ -3427,6 +3775,7 @@ private struct TrafficCard: View {
         let _ = locale
         VStack(alignment: .leading, spacing: AetherVisual.s3) {
             trafficSection
+            Spacer(minLength: 0)
             if let subscriptionUsage {
                 Divider()
                 SubscriptionUsageLine(usage: subscriptionUsage)
@@ -3435,6 +3784,7 @@ private struct TrafficCard: View {
             memoryStatusStrip
         }
         .padding(AetherVisual.cardPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .aetherPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("overview-traffic")
@@ -3480,7 +3830,7 @@ private struct TrafficCard: View {
                     )
                 }
             } else {
-                HStack(alignment: .bottom, spacing: AetherVisual.s6) {
+                HStack(alignment: .bottom, spacing: AetherVisual.s4) {
                     LiveTelemetryMetric(
                         label: AppLocalization.string("Download"),
                         dot: .cyan,
@@ -3488,6 +3838,7 @@ private struct TrafficCard: View {
                         isConnected: isConnected,
                         telemetry: telemetry
                     )
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     LiveTelemetryMetric(
                         label: AppLocalization.string("Upload"),
                         dot: .purple,
@@ -3495,6 +3846,7 @@ private struct TrafficCard: View {
                         isConnected: isConnected,
                         telemetry: telemetry
                     )
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     LiveTelemetryMetric(
                         label: AppLocalization.string("Active connections"),
                         dot: nil,
@@ -3502,7 +3854,7 @@ private struct TrafficCard: View {
                         isConnected: isConnected,
                         telemetry: telemetry
                     )
-                    Spacer(minLength: 0)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
             if isConnected {
@@ -3512,7 +3864,7 @@ private struct TrafficCard: View {
                 Text(AppLocalization.string("Once connected, live download and upload curves appear here."))
                     .font(.subheadline)
                     .foregroundStyle(AetherVisual.secondaryText)
-                    .frame(maxWidth: .infinity, minHeight: AetherVisual.placeholderMinHeight)
+                    .frame(maxWidth: .infinity, minHeight: AetherVisual.trafficChartHeight)
                     .overlay {
                         RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
                             .strokeBorder(Color(nsColor: .separatorColor), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
@@ -3574,23 +3926,15 @@ private struct LiveTrafficHistoryGraphFrozen: View {
         VStack(alignment: .leading, spacing: AetherVisual.s1) {
             HStack {
                 Spacer(minLength: 0)
-                Text(stats.peakRateText.map {
-                    AppLocalization.format("Peak %@", $0)
-                } ?? " ")
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(AetherVisual.secondaryText)
-                .aetherLiveValue()
+                LiveTrafficPeakBadge(peakRateText: stats.peakRateText)
             }
             ZStack {
-                AetherTrafficMiniGraph(
-                    sampleCount: history.samples.count,
+                OverviewTrafficAreaChart(
+                    samples: history.samples,
                     windowEnd: anchor,
                     windowDuration: TrafficHistory.window,
-                    height: 80
-                ) { index in
-                    let sample = history.samples[index]
-                    return (sample.date, sample.download, sample.upload)
-                }
+                    height: AetherVisual.trafficChartHeight
+                )
                 if stats.visibleCount < 2 {
                     Text(AppLocalization.string("Collecting traffic samples…"))
                         .font(.caption)
@@ -3635,12 +3979,7 @@ private struct LiveTrafficHistoryGraphActive: View {
             // own line so it never covers the curve.
             HStack {
                 Spacer(minLength: 0)
-                Text(outerStats.peakRateText.map {
-                    AppLocalization.format("Peak %@", $0)
-                } ?? " ")
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(AetherVisual.secondaryText)
-                .aetherLiveValue()
+                LiveTrafficPeakBadge(peakRateText: outerStats.peakRateText)
             }
             TimelineView(
                 .animation(
@@ -3651,15 +3990,12 @@ private struct LiveTrafficHistoryGraphActive: View {
                 let now = windowEnd(at: context.date, lastSample: lastSample)
                 let visibleCount = Self.visibleSampleCount(in: samples, at: now)
                 ZStack {
-                    AetherTrafficMiniGraph(
-                        sampleCount: samples.count,
+                    OverviewTrafficAreaChart(
+                        samples: samples,
                         windowEnd: now,
                         windowDuration: TrafficHistory.window,
-                        height: 80
-                    ) { index in
-                        let sample = samples[index]
-                        return (sample.date, sample.download, sample.upload)
-                    }
+                        height: AetherVisual.trafficChartHeight
+                    )
                     if visibleCount < 2 {
                         Text(AppLocalization.string("Collecting traffic samples…"))
                             .font(.caption)
@@ -3753,6 +4089,430 @@ private struct LiveTrafficHistoryGraphActive: View {
     }
 }
 
+private struct LiveTrafficPeakBadge: View {
+    let peakRateText: String?
+
+    var body: some View {
+        let label = peakRateText.map { AppLocalization.format("Peak %@", $0) } ?? " "
+        Text(verbatim: label)
+            .font(.caption2.weight(.medium).monospacedDigit())
+            .foregroundStyle(AetherVisual.secondaryText)
+            .padding(.horizontal, AetherVisual.sCompact)
+            .padding(.vertical, AetherVisual.sMicro)
+            .background(
+                peakRateText != nil ? AetherVisual.neutralFill : Color.clear,
+                in: Capsule()
+            )
+            .opacity(peakRateText != nil ? 1 : 0)
+            .aetherLiveValue()
+    }
+}
+
+/// Interactive 30-second RX/TX smooth area-gradient chart with dashed reference
+/// gridlines, vertical hover crosshair, and a clamped floating readout pill.
+private struct OverviewTrafficAreaChart: View {
+    let samples: [TrafficHistory.Sample]
+    let windowEnd: Date
+    let windowDuration: TimeInterval
+    var height: CGFloat = AetherVisual.trafficChartHeight
+
+    @State private var hoverX: CGFloat?
+    @State private var chartWidth: CGFloat = 0
+    @State private var pillWidth: CGFloat = 0
+
+    private struct VisiblePoint {
+        let xFraction: CGFloat
+        let age: TimeInterval
+        let download: Double
+        let upload: Double
+    }
+
+    private struct HoverReadout {
+        let x: CGFloat
+        let downloadY: CGFloat
+        let uploadY: CGFloat
+        let downloadRate: Double
+        let uploadRate: Double
+        let ageSeconds: Int
+    }
+
+    var body: some View {
+        let prepared = prepareVisibleSeries()
+        ZStack(alignment: .topLeading) {
+            Canvas { context, size in
+                let width = size.width
+                let actualHeight = size.height
+                guard width > 0, actualHeight > 0 else { return }
+
+                let dashedStyle = StrokeStyle(lineWidth: 0.5, dash: [3, 3])
+                for y in [CGFloat(2), actualHeight * 0.34, actualHeight * 0.67] {
+                    var line = Path()
+                    line.move(to: CGPoint(x: 0, y: y))
+                    line.addLine(to: CGPoint(x: width, y: y))
+                    context.stroke(line, with: .color(AetherVisual.trafficGridLine), style: dashedStyle)
+                }
+                var baseline = Path()
+                baseline.move(to: CGPoint(x: 0, y: actualHeight - 0.5))
+                baseline.addLine(to: CGPoint(x: width, y: actualHeight - 0.5))
+                context.stroke(baseline, with: .color(AetherVisual.cardStroke), lineWidth: 0.5)
+
+                guard prepared.points.count > 1 else { return }
+
+                let downloadPoints = buildCanvasPoints(
+                    from: prepared.points,
+                    value: \.download,
+                    maxVal: prepared.scaleMax,
+                    width: width,
+                    height: actualHeight
+                )
+                let uploadPoints = buildCanvasPoints(
+                    from: prepared.points,
+                    value: \.upload,
+                    maxVal: prepared.scaleMax,
+                    width: width,
+                    height: actualHeight
+                )
+
+                drawAreaSeries(
+                    points: downloadPoints,
+                    areaStyle: AetherVisual.trafficDownloadAreaGradient,
+                    strokeColor: .cyan,
+                    lineWidth: 1.75,
+                    in: &context,
+                    height: actualHeight
+                )
+                drawAreaSeries(
+                    points: uploadPoints,
+                    areaStyle: AetherVisual.trafficUploadAreaGradient,
+                    strokeColor: .purple,
+                    lineWidth: 1.5,
+                    in: &context,
+                    height: actualHeight
+                )
+
+                if let rawX = hoverX,
+                   let readout = computeHoverReadout(
+                       at: rawX,
+                       in: prepared.points,
+                       scaleMax: prepared.scaleMax,
+                       width: width,
+                       height: actualHeight
+                   ) {
+                    var crosshair = Path()
+                    crosshair.move(to: CGPoint(x: readout.x, y: 0))
+                    crosshair.addLine(to: CGPoint(x: readout.x, y: actualHeight))
+                    context.stroke(
+                        crosshair,
+                        with: .color(AetherVisual.trafficCrosshair),
+                        style: StrokeStyle(lineWidth: 1, dash: [3, 2])
+                    )
+
+                    drawHoverMarker(at: CGPoint(x: readout.x, y: readout.downloadY), color: .cyan, in: &context)
+                    drawHoverMarker(at: CGPoint(x: readout.x, y: readout.uploadY), color: .purple, in: &context)
+                }
+            }
+            .frame(height: height)
+            .contentShape(Rectangle())
+            .onContinuousHover(coordinateSpace: .local) { phase in
+                switch phase {
+                case .active(let location):
+                    hoverX = location.x
+                case .ended:
+                    hoverX = nil
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                if abs(chartWidth - width) > 0.5 {
+                    chartWidth = width
+                }
+            }
+
+            if let rawX = hoverX,
+               chartWidth > 0,
+               prepared.points.count > 1,
+               let readout = computeHoverReadout(
+                   at: rawX,
+                   in: prepared.points,
+                   scaleMax: prepared.scaleMax,
+                   width: chartWidth,
+                   height: height
+               ) {
+                hoverReadoutPill(readout)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                        if abs(pillWidth - width) > 0.5 {
+                            pillWidth = width
+                        }
+                    }
+                    .offset(x: clampedPillX(for: readout.x), y: AetherVisual.s1)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
+
+    private func clampedPillX(for crosshairX: CGFloat) -> CGFloat {
+        let estimatedWidth = max(pillWidth, 120)
+        let preferredX = crosshairX + AetherVisual.s2
+        if preferredX + estimatedWidth <= chartWidth - AetherVisual.s1 {
+            return preferredX
+        }
+        let flippedX = crosshairX - estimatedWidth - AetherVisual.s2
+        return max(AetherVisual.s1, flippedX)
+    }
+
+    private func hoverReadoutPill(_ readout: HoverReadout) -> some View {
+        let timeLabel = readout.ageSeconds <= 0
+            ? AppLocalization.string("Now")
+            : AppLocalization.format("%lld s ago", Int64(readout.ageSeconds))
+        return VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+            Text(verbatim: timeLabel)
+                .font(.caption2.weight(.medium).monospacedDigit())
+                .foregroundStyle(AetherVisual.secondaryText)
+                .lineLimit(1)
+            HStack(spacing: AetherVisual.s2) {
+                HStack(spacing: AetherVisual.s1) {
+                    Circle()
+                        .fill(Color.cyan)
+                        .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                    Text(verbatim: formattedRate(UInt64(max(0, readout.downloadRate))))
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .aetherLiveValue()
+                }
+                HStack(spacing: AetherVisual.s1) {
+                    Circle()
+                        .fill(Color.purple)
+                        .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                    Text(verbatim: formattedRate(UInt64(max(0, readout.uploadRate))))
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .aetherLiveValue()
+                }
+            }
+        }
+        .padding(.horizontal, AetherVisual.s2)
+        .padding(.vertical, AetherVisual.s1)
+        .background(
+            AetherVisual.cardFill,
+            in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+        }
+    }
+
+    private func prepareVisibleSeries() -> (points: [VisiblePoint], scaleMax: Double) {
+        guard samples.count > 1, windowDuration > 0 else {
+            return ([], 1024)
+        }
+        var points: [VisiblePoint] = []
+        points.reserveCapacity(samples.count)
+        var peak: Double = 1024
+        var needsSort = false
+        var lastFraction: CGFloat = -1
+
+        for sample in samples {
+            let age = windowEnd.timeIntervalSince(sample.date)
+            guard age >= 0, age <= windowDuration else { continue }
+            let fraction = CGFloat(max(0, min(1, 1 - age / windowDuration)))
+            if fraction < lastFraction { needsSort = true }
+            lastFraction = fraction
+            if sample.download > peak { peak = sample.download }
+            if sample.upload > peak { peak = sample.upload }
+            points.append(VisiblePoint(xFraction: fraction, age: age, download: sample.download, upload: sample.upload))
+        }
+        if needsSort {
+            points.sort { $0.xFraction < $1.xFraction }
+        }
+        return (points, peak * 1.1)
+    }
+
+    private func computeHoverReadout(
+        at rawX: CGFloat,
+        in points: [VisiblePoint],
+        scaleMax: Double,
+        width: CGFloat,
+        height: CGFloat
+    ) -> HoverReadout? {
+        guard points.count > 1, width > 0 else { return nil }
+        let clampedX = max(0, min(width, rawX))
+        let targetFraction = clampedX / width
+        let targetAge = (1.0 - Double(targetFraction)) * windowDuration
+
+        let downloadRate: Double
+        let uploadRate: Double
+        if targetFraction <= points[0].xFraction {
+            downloadRate = points[0].download
+            uploadRate = points[0].upload
+        } else if let last = points.last, targetFraction >= last.xFraction {
+            downloadRate = last.download
+            uploadRate = last.upload
+        } else {
+            var lower = points[0]
+            var upper = points[points.count - 1]
+            for index in 0..<(points.count - 1) {
+                let a = points[index]
+                let b = points[index + 1]
+                if targetFraction >= a.xFraction && targetFraction <= b.xFraction {
+                    lower = a
+                    upper = b
+                    break
+                }
+            }
+            let span = upper.xFraction - lower.xFraction
+            let t = span > 0.0001 ? Double((targetFraction - lower.xFraction) / span) : 0
+            downloadRate = lower.download + (upper.download - lower.download) * t
+            uploadRate = lower.upload + (upper.upload - lower.upload) * t
+        }
+
+        let usableHeight = max(1, height - 6)
+        let downloadY = height - CGFloat(min(downloadRate / scaleMax, 1.0)) * usableHeight - 3
+        let uploadY = height - CGFloat(min(uploadRate / scaleMax, 1.0)) * usableHeight - 3
+        return HoverReadout(
+            x: clampedX,
+            downloadY: downloadY,
+            uploadY: uploadY,
+            downloadRate: downloadRate,
+            uploadRate: uploadRate,
+            ageSeconds: max(0, Int(round(targetAge)))
+        )
+    }
+
+    private func buildCanvasPoints(
+        from points: [VisiblePoint],
+        value keyPath: KeyPath<VisiblePoint, Double>,
+        maxVal: Double,
+        width: CGFloat,
+        height: CGFloat
+    ) -> [CGPoint] {
+        let usableHeight = max(1, height - 6)
+        var raw: [CGPoint] = []
+        raw.reserveCapacity(points.count + 2)
+        for point in points {
+            let x = max(0, min(width, point.xFraction * width))
+            let y = height - CGFloat(min(point[keyPath: keyPath] / maxVal, 1.0)) * usableHeight - 3
+            raw.append(CGPoint(x: x, y: y))
+        }
+        var result: [CGPoint] = []
+        result.reserveCapacity(raw.count + 2)
+        for p in raw {
+            if result.isEmpty {
+                if p.x > 0 {
+                    result.append(CGPoint(x: 0, y: p.y))
+                }
+                result.append(p)
+            } else if let last = result.last, p.x - last.x < 1.0 {
+                if result.count == 1 && p.x > 0 {
+                    result[0] = CGPoint(x: p.x, y: min(last.y, p.y))
+                } else {
+                    result[result.count - 1] = CGPoint(x: p.x, y: min(last.y, p.y))
+                }
+            } else {
+                result.append(p)
+            }
+        }
+        if let last = result.last, last.x < width {
+            result.append(CGPoint(x: width, y: last.y))
+        }
+        return result
+    }
+
+    private func drawAreaSeries<S: ShapeStyle>(
+        points: [CGPoint],
+        areaStyle: S,
+        strokeColor: Color,
+        lineWidth: CGFloat,
+        in context: inout GraphicsContext,
+        height: CGFloat
+    ) {
+        guard points.count > 1 else { return }
+        var areaPath = Path()
+        areaPath.move(to: CGPoint(x: points[0].x, y: height))
+        areaPath.addLine(to: points[0])
+        appendMonotoneCurves(to: &areaPath, points: points)
+        areaPath.addLine(to: CGPoint(x: points[points.count - 1].x, y: height))
+        areaPath.closeSubpath()
+        context.fill(areaPath, with: .style(areaStyle))
+
+        var strokePath = Path()
+        strokePath.move(to: points[0])
+        appendMonotoneCurves(to: &strokePath, points: points)
+        context.stroke(
+            strokePath,
+            with: .color(strokeColor),
+            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+        )
+    }
+
+    private func drawHoverMarker(at center: CGPoint, color: Color, in context: inout GraphicsContext) {
+        let outerRadius: CGFloat = 4.5
+        let innerRadius: CGFloat = 3.0
+        let outerRect = CGRect(
+            x: center.x - outerRadius,
+            y: center.y - outerRadius,
+            width: outerRadius * 2,
+            height: outerRadius * 2
+        )
+        let innerRect = CGRect(
+            x: center.x - innerRadius,
+            y: center.y - innerRadius,
+            width: innerRadius * 2,
+            height: innerRadius * 2
+        )
+        context.fill(Path(ellipseIn: outerRect), with: .color(Color(nsColor: .windowBackgroundColor)))
+        context.fill(Path(ellipseIn: innerRect), with: .color(color))
+    }
+
+    private func appendMonotoneCurves(to path: inout Path, points: [CGPoint]) {
+        guard points.count > 1 else { return }
+        for i in 0..<(points.count - 1) {
+            let p1 = points[i]
+            let p2 = points[i + 1]
+            let dx = p2.x - p1.x
+            guard dx > 0.001 else {
+                path.addLine(to: p2)
+                continue
+            }
+            let s = (p2.y - p1.y) / dx
+            let sPrev: CGFloat = if i > 0 {
+                (p1.y - points[i - 1].y) / max(0.001, p1.x - points[i - 1].x)
+            } else {
+                s
+            }
+            let sNext: CGFloat = if i + 2 < points.count {
+                (points[i + 2].y - p2.y) / max(0.001, points[i + 2].x - p2.x)
+            } else {
+                0
+            }
+            let m1: CGFloat
+            if sPrev * s <= 0 {
+                m1 = 0
+            } else {
+                let avg = (sPrev + s) * 0.5
+                let sign: CGFloat = avg >= 0 ? 1 : -1
+                m1 = sign * min(abs(avg), 2 * min(abs(sPrev), abs(s)))
+            }
+            let m2: CGFloat
+            if s * sNext <= 0 {
+                m2 = 0
+            } else {
+                let avg = (s + sNext) * 0.5
+                let sign: CGFloat = avg >= 0 ? 1 : -1
+                m2 = sign * min(abs(avg), 2 * min(abs(s), abs(sNext)))
+            }
+            path.addCurve(
+                to: p2,
+                control1: CGPoint(x: p1.x + dx / 3.0, y: p1.y + m1 * (dx / 3.0)),
+                control2: CGPoint(x: p2.x - dx / 3.0, y: p2.y - m2 * (dx / 3.0))
+            )
+        }
+    }
+}
+
 extension NSSegmentedControl {
     /// An accent dot on the selected segment, for the menu bar panel only.
     /// The panel never activates the app, and AppKit then draws the selected
@@ -3811,7 +4571,7 @@ struct UpdateAvailableBannerView: View {
     }
 
     private var leadingIcon: some View {
-        AetherIconTile(
+        AetherSubtleRowIcon(
             symbol: "sparkles",
             color: .accentColor,
             size: AetherVisual.rowTileSize
