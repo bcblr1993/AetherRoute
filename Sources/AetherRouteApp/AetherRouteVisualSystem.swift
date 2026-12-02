@@ -31,9 +31,17 @@ enum AetherVisual {
     static let controlRadius: CGFloat = 6
     /// Small filled wells inside a row.
     static let insetRadius: CGFloat = 8
+    /// Rounded selection pill in the sidebar navigation list.
+    static let sidebarSelectionRadius: CGFloat = 8
+    /// Compact pills inside the single-row Overview Hero strip.
+    static let heroPillRadius: CGFloat = 8
     /// A surface nested in a card: a selectable group row, a placeholder,
     /// a status callout.
     static let cardRadius: CGFloat = 10
+    /// Flat node card corner radius on the Proxies canvas.
+    static let proxyNodeCardRadius: CGFloat = 10
+    /// Selected border width for an active proxy node card.
+    static let proxyNodeSelectedBorderWidth: CGFloat = 1.5
     /// Every top-level card.
     static let panelRadius: CGFloat = 18
     /// Glass groups on compact surfaces: the menu bar panel and the
@@ -69,27 +77,90 @@ enum AetherVisual {
         endPoint: .bottomTrailing
     )
 
-    /// Subtle state-driven top-leading ambient washes for `ConnectionHero`.
+    /// Localized soft ambient radial halo drawn behind `ConnectionMedallion`
+    /// to anchor status color without drop-shadow blur.
+    static func medallionHaloGradient(for color: Color) -> RadialGradient {
+        medallionHaloGradient(for: color, radius: 34)
+    }
+
+    static func medallionHaloGradient(for color: Color, radius: CGFloat) -> RadialGradient {
+        RadialGradient(
+            stops: [
+                .init(color: color.opacity(0.24), location: 0.0),
+                .init(color: color.opacity(0.08), location: 0.58),
+                .init(color: Color.clear, location: 1.0),
+            ],
+            center: .center,
+            startRadius: 2,
+            endRadius: radius
+        )
+    }
+
+    /// Restrained state-driven top-leading ambient sheen for `ConnectionHero`
+    /// (Proposal 1: Surge 6 × OrbStack). Keeps the card neutral beyond the
+    /// leading medallion instead of washing the entire rectangle.
     static let heroConnectedWash = LinearGradient(
-        colors: [Color.green.opacity(0.14), Color.green.opacity(0.03), Color.clear],
+        stops: [
+            .init(color: Color.green.opacity(0.07), location: 0.0),
+            .init(color: Color.green.opacity(0.015), location: 0.36),
+            .init(color: Color.clear, location: 0.72),
+        ],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
     static let heroRecoveringWash = LinearGradient(
-        colors: [Color.orange.opacity(0.14), Color.orange.opacity(0.03), Color.clear],
+        stops: [
+            .init(color: Color.orange.opacity(0.075), location: 0.0),
+            .init(color: Color.orange.opacity(0.015), location: 0.36),
+            .init(color: Color.clear, location: 0.72),
+        ],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
     static let heroFailedWash = LinearGradient(
-        colors: [Color.red.opacity(0.14), Color.red.opacity(0.03), Color.clear],
+        stops: [
+            .init(color: Color.red.opacity(0.08), location: 0.0),
+            .init(color: Color.red.opacity(0.018), location: 0.38),
+            .init(color: Color.clear, location: 0.74),
+        ],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
     static let heroDisconnectedWash = LinearGradient(
-        colors: [Color.secondary.opacity(0.05), Color.clear],
+        stops: [
+            .init(color: Color.secondary.opacity(0.03), location: 0.0),
+            .init(color: Color.clear, location: 0.55),
+        ],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
+
+    /// Vertical cyan/teal area fill for the live RX (download) traffic curve.
+    static let trafficDownloadAreaGradient = LinearGradient(
+        stops: [
+            .init(color: Color.cyan.opacity(0.28), location: 0.0),
+            .init(color: Color.teal.opacity(0.10), location: 0.58),
+            .init(color: Color.cyan.opacity(0.0), location: 1.0),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+
+    /// Vertical indigo/purple area fill for the live TX (upload) traffic curve.
+    static let trafficUploadAreaGradient = LinearGradient(
+        stops: [
+            .init(color: Color.purple.opacity(0.22), location: 0.0),
+            .init(color: Color.indigo.opacity(0.08), location: 0.58),
+            .init(color: Color.purple.opacity(0.0), location: 1.0),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+
+    /// Subtle horizontal dashed reference line color in live traffic charts.
+    static let trafficGridLine = Color(nsColor: .separatorColor).opacity(0.55)
+    /// Crisp vertical hover crosshair line color in live traffic charts.
+    static let trafficCrosshair = Color.primary.opacity(0.28)
 
     // Fills, weakest to strongest. Every drawn background picks one of
     // these instead of its own opacity.
@@ -103,6 +174,8 @@ enum AetherVisual {
     static let selectionFill = Color.accentColor.opacity(0.16)
     /// A badge, pill or round icon button tinted by what it marks.
     static func tintFill(_ color: Color) -> Color { color.opacity(0.12) }
+    /// A restrained low-saturation well behind subtle row icons.
+    static func subtleTintFill(_ color: Color) -> Color { color.opacity(0.10) }
     /// A faint wash of colour behind a whole message, row or drop target.
     static func tintWash(_ color: Color) -> Color { color.opacity(0.08) }
     /// The edge of a card or callout that a state colours.
@@ -194,6 +267,18 @@ enum AetherVisual {
     static let windowMinWidth: CGFloat = 780
     static let windowMinHeight: CGFloat = 560
     static let popoverWidth: CGFloat = 380
+    /// Compact Control Center-style menu bar popover width (Proposal 1).
+    static let menuBarPopoverWidth: CGFloat = 344
+    /// Minimum available width to switch Overview into the 2-column 42/58 Bento layout.
+    static let overviewBentoMinWidth: CGFloat = 740
+    /// Height of the Overview live RX/TX area waveform chart.
+    static let trafficChartHeight: CGFloat = 136
+    /// Medallion diameter in the single-row Overview Hero strip.
+    static let overviewHeroMedallionSize: CGFloat = 48
+    /// Medallion diameter in the compact Menu Bar popover header.
+    static let menuBarPopoverMedallionSize: CGFloat = 40
+    /// Linked brand badge diameter in the sidebar header.
+    static let sidebarBrandBadgeSize: CGFloat = 28
     static let helpPopoverMaxHeight: CGFloat = 360
     static let menuNodePaneDefaultHeight: CGFloat = 396
     static let menuNodePaneMinHeight: CGFloat = 340
@@ -455,6 +540,109 @@ struct AetherIconTile: View {
             .frame(width: size, height: size)
             .background(color.gradient, in: RoundedRectangle(cornerRadius: size * 0.27, style: .continuous))
             .accessibilityHidden(true)
+    }
+}
+
+/// Monochrome/hierarchical SF Symbol for sidebar navigation (Proposal 1:
+/// Surge 6 × OrbStack), replacing saturated multi-color sidebar tiles.
+/// Uses a fixed uniform optical frame so every sidebar label aligns evenly.
+struct AetherSidebarSymbol: View {
+    let symbol: String
+    var isSelected: Bool = false
+    var size: CGFloat = AetherVisual.iconTileSize
+
+    var body: some View {
+        Image(systemName: symbol)
+            .symbolRenderingMode(.hierarchical)
+            .font(.body)
+            .fontWeight(isSelected ? .medium : .regular)
+            .foregroundStyle(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+            .frame(width: size, height: size, alignment: .center)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Restrained low-saturation icon well for Overview control rows, Health/AI
+/// cards and Menu Bar Popover rows. Replaces solid colour tiles with a subtle
+/// 10% tinted rounded square and a contrast-safe readable glyph.
+struct AetherSubtleRowIcon: View {
+    let symbol: String
+    let color: Color
+    var size: CGFloat = AetherVisual.iconTileSize
+
+    var body: some View {
+        Image(systemName: symbol)
+            .symbolRenderingMode(.hierarchical)
+            .font(.system(size: size * 0.52, weight: .semibold))
+            .foregroundStyle(foregroundStyle)
+            .frame(width: size, height: size)
+            .background(
+                backgroundFill,
+                in: RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+            )
+            .accessibilityHidden(true)
+    }
+
+    private var foregroundStyle: AnyShapeStyle {
+        color == .secondary
+            ? AnyShapeStyle(AetherVisual.secondaryText)
+            : AnyShapeStyle(AetherReadableTint(color: color))
+    }
+
+    private var backgroundFill: Color {
+        color == .secondary
+            ? AetherVisual.subtleFill
+            : AetherVisual.subtleTintFill(color)
+    }
+}
+
+/// Tiny semantic status dot paired with a tabular latency readout (`● 64 ms`).
+/// Uses `AetherReadableTint` for contrast-safe semantic colors and
+/// `.aetherLiveValue()` with `.monospacedDigit()` so live updates swap cleanly
+/// without CoreGraphics glyph-cache growth.
+struct AetherLatencyDot: View {
+    let text: String
+    let color: Color
+    var isHollow: Bool = false
+    var font: Font = .caption
+
+    var body: some View {
+        HStack(spacing: AetherVisual.s1) {
+            if isHollow {
+                Circle()
+                    .strokeBorder(dotStyle, lineWidth: 1.25)
+                    .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                    .accessibilityHidden(true)
+            } else {
+                Circle()
+                    .fill(dotStyle)
+                    .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                    .accessibilityHidden(true)
+            }
+
+            Text(verbatim: text)
+                .font(font.weight(isNeutral ? .regular : .medium).monospacedDigit())
+                .foregroundStyle(textStyle)
+                .lineLimit(1)
+                .aetherLiveValue()
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var isNeutral: Bool {
+        color == .secondary
+    }
+
+    private var dotStyle: AnyShapeStyle {
+        isNeutral
+            ? AnyShapeStyle(AetherVisual.tertiaryText)
+            : AnyShapeStyle(color)
+    }
+
+    private var textStyle: AnyShapeStyle {
+        isNeutral
+            ? AnyShapeStyle(AetherVisual.secondaryText)
+            : AnyShapeStyle(AetherReadableTint(color: color))
     }
 }
 
@@ -1975,16 +2163,40 @@ struct AetherReadableTint: ShapeStyle {
 }
 
 struct AetherPanelStrokeStyle: ShapeStyle {
-    func resolve(in environment: EnvironmentValues) -> Color {
-        resolve(colorScheme: environment.colorScheme, contrast: environment.colorSchemeContrast)
+    func resolve(in environment: EnvironmentValues) -> LinearGradient {
+        resolveGradient(colorScheme: environment.colorScheme, contrast: environment.colorSchemeContrast)
     }
 
     func resolve(colorScheme: ColorScheme, contrast: ColorSchemeContrast) -> Color {
         let increased = contrast == .increased
         if colorScheme == .dark {
-            return Color.white.opacity(increased ? 0.24 : 0.11)
+            return Color.white.opacity(increased ? 0.24 : 0.09)
         }
         return Color.primary.opacity(increased ? 0.22 : 0.08)
+    }
+
+    func resolveGradient(colorScheme: ColorScheme, contrast: ColorSchemeContrast) -> LinearGradient {
+        let increased = contrast == .increased
+        if colorScheme == .dark {
+            return LinearGradient(
+                stops: [
+                    .init(color: Color.white.opacity(increased ? 0.30 : 0.14), location: 0.0),
+                    .init(color: Color.white.opacity(increased ? 0.22 : 0.08), location: 0.35),
+                    .init(color: Color.white.opacity(increased ? 0.18 : 0.055), location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        return LinearGradient(
+            stops: [
+                .init(color: Color.primary.opacity(increased ? 0.18 : 0.06), location: 0.0),
+                .init(color: Color.primary.opacity(increased ? 0.22 : 0.08), location: 0.5),
+                .init(color: Color.primary.opacity(increased ? 0.26 : 0.105), location: 1.0),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
     }
 }
 

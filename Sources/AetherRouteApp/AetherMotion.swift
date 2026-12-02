@@ -18,6 +18,13 @@ extension AetherVisual {
     /// The one repeating attention cue: the menu bar's "new version" badge.
     static let attentionPulse = Animation.easeInOut(duration: 1.2).repeatForever(autoreverses: true)
 
+    /// Returns whether reduced motion is effective, combining SwiftUI's
+    /// reactive `accessibilityReduceMotion` environment with AppKit's setting
+    /// and the UI-review override.
+    static func isReduceMotionEffective(_ accessibilityReduceMotion: Bool) -> Bool {
+        accessibilityReduceMotion || isReduceMotionForced
+    }
+
     /// A row or inline message arriving in, or leaving, a list.
     @MainActor static var insertion: AnyTransition {
         .asymmetric(
@@ -37,7 +44,7 @@ struct AetherPressableButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed && isEnabled
         configuration.label
-            .scaleEffect(pressed && !reduceMotion && !AetherVisual.isReduceMotionForced ? 0.985 : 1)
+            .scaleEffect(pressed && !AetherVisual.isReduceMotionEffective(reduceMotion) ? 0.985 : 1)
             .opacity(pressed ? 0.82 : 1)
             .animation(AetherVisual.animation(AetherVisual.pressFeedback, reduceMotion: reduceMotion), value: pressed)
     }
@@ -97,6 +104,18 @@ extension View {
     func aetherLiveValue() -> some View {
         contentTransition(.identity)
     }
+
+    /// Transitions an SF Symbol using macOS 15 magic replace (falling back to
+    /// `.downUp` between distinct glyphs), collapsing cleanly to `.identity`
+    /// whenever Reduce Motion is active.
+    func aetherSymbolReplaceTransition(reduceMotion: Bool) -> some View {
+        let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        return contentTransition(
+            shouldReduceMotion
+                ? .identity
+                : .symbolEffect(.replace.magic(fallback: .downUp))
+        )
+    }
 }
 
 /// The chevron of a custom disclosure. It turns rather than swapping symbols,
@@ -129,7 +148,7 @@ struct AetherCopyButton: View {
     @State private var resetTask: Task<Void, Never>?
 
     var body: some View {
-        let shouldReduceMotion = reduceMotion || AetherVisual.isReduceMotionForced
+        let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
         Button {
             guard action() else { return }
             didCopy = true
