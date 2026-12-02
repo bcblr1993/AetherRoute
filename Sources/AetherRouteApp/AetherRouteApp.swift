@@ -555,7 +555,7 @@ struct AetherRouteApp: App {
             .environment(\.locale, language.locale)
         }
         .defaultSize(
-            width: isMenuPanelReview ? AetherVisual.popoverWidth : AetherVisual.windowWidth,
+            width: isMenuPanelReview ? AetherVisual.menuBarPopoverWidth : AetherVisual.windowWidth,
             height: isMenuPanelReview ? 440 : AetherVisual.windowHeight
         )
         .windowResizability(isMenuPanelReview ? .contentSize : .contentMinSize)
@@ -804,7 +804,7 @@ private struct MenuBarContent: View {
                 privacyRequiredContent
             }
         }
-        .frame(width: AetherVisual.popoverWidth)
+        .frame(width: AetherVisual.menuBarPopoverWidth)
         .background {
             MenuBarVisibilitySynchronizer { isVisible in
                 isMenuVisible = isVisible
@@ -876,7 +876,7 @@ private struct MenuBarContent: View {
                         }
                     }
                 )
-                .padding(AetherVisual.s4)
+                .padding(AetherVisual.s3)
                 .frame(height: min(maxPanelHeight, max(AetherVisual.menuNodePaneMinHeight, mainPaneHeight)))
                 .transition(nodePaneTransition)
             } else {
@@ -1048,8 +1048,8 @@ private struct MenuBarContent: View {
 
             footer
         }
-        .padding(AetherVisual.s4)
-        .animation(AetherVisual.animation(AetherVisual.panelSpring), value: tunnel.isConnected)
+        .padding(AetherVisual.s3)
+        .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: tunnel.isConnected)
     }
 
     /// The active subscription running out or ended, worded for the panel.
@@ -1124,18 +1124,24 @@ private struct MenuBarContent: View {
 
     private var header: some View {
         HStack(spacing: AetherVisual.s3) {
-            ConnectionMedallion(phase: ConnectionMedallion.Phase(tunnel: tunnel), size: 40)
-                .padding(AetherVisual.s1)
+            ConnectionMedallion(
+                phase: ConnectionMedallion.Phase(tunnel: tunnel),
+                size: AetherVisual.menuBarPopoverMedallionSize
+            )
+            .padding(AetherVisual.s1)
             VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                 Text(tunnel.compactStatusTitle)
                     .font(.title3.weight(.bold))
                     .foregroundStyle(isFailed ? AnyShapeStyle(AetherReadableTint(color: .red)) : AnyShapeStyle(Color.primary))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                     .contentTransition(.opacity)
                     .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: tunnel.compactStatusTitle)
                 headerSubtitle
                     .font(.caption)
                     .foregroundStyle(AetherVisual.secondaryText)
                     .lineLimit(1)
+                    .truncationMode(.tail)
             }
             Spacer(minLength: AetherVisual.s2)
             Button {
@@ -1240,7 +1246,12 @@ private struct MenuBarContent: View {
                 exitRow(group)
                 rowDivider
             }
-            panelRow(symbol: "arrow.triangle.branch", tint: .orange, title: AppLocalization.string("Routing mode"), help: .routingMode) {
+            panelRow(
+                symbol: "arrow.triangle.branch",
+                tint: .orange,
+                // "Routing mode" left too little room for the 3-segment control at 344pt in English.
+                title: AppLocalization.string("Routing (menu bar panel row)")
+            ) {
                 RoutingModeSegmentedControl(
                     selection: Binding(
                         get: { tunnel.effectiveRoutingMode },
@@ -1257,8 +1268,7 @@ private struct MenuBarContent: View {
                 symbol: tunnel.networkEngineMode == .tun ? "bolt.shield.fill" : "shield.fill",
                 tint: .blue,
                 // "Network engine" left no room for the control in English.
-                title: AppLocalization.string("Engine (menu bar panel row)"),
-                help: .networkEngine
+                title: AppLocalization.string("Engine (menu bar panel row)")
             ) {
                 NetworkEngineSegmentedControl(
                     selection: networkEngineBinding,
@@ -1266,23 +1276,21 @@ private struct MenuBarContent: View {
                     marksSelection: true,
                     usesShortTitles: true
                 )
-                // "Transparent" and the selection dot need 184 pt in English; the
-                // trailing edges still line up with the routing control above.
-                .frame(minWidth: 184, alignment: .trailing)
+                // Keeps trailing edge aligned with the routing control while fitting "Transparent" + selection dot.
+                .frame(minWidth: 168, alignment: .trailing)
             }
             rowDivider
             panelRow(
                 symbol: "network",
                 tint: .teal,
-                title: AppLocalization.string("Allow LAN"),
-                help: .allowLAN
+                title: AppLocalization.string("Allow LAN")
             ) {
                 Toggle(
                     AppLocalization.string("Allow LAN"),
                     isOn: Binding(
                         get: { tunnel.localProxySettings.allowLAN },
                         set: { enabled in
-                            withAnimation(AetherVisual.animation(AetherVisual.disclosure)) {
+                            withAnimation(AetherVisual.animation(AetherVisual.disclosure, reduceMotion: reduceMotion)) {
                                 tunnel.setLocalProxyAllowLAN(enabled)
                             }
                         }
@@ -1316,7 +1324,7 @@ private struct MenuBarContent: View {
 #endif
         }
         .menuPopoverCard(cornerRadius: Self.groupRadius)
-        .animation(AetherVisual.animation(AetherVisual.disclosure), value: tunnel.localProxySettings.allowLAN)
+        .animation(AetherVisual.animation(AetherVisual.disclosure, reduceMotion: reduceMotion), value: tunnel.localProxySettings.allowLAN)
         .onChange(of: tunnel.effectiveRoutingMode) { _, mode in
             if mode == .direct {
                 showingNodes = false
@@ -1332,20 +1340,15 @@ private struct MenuBarContent: View {
         symbol: String,
         tint: Color,
         title: String,
-        help: HelpTopic,
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
         HStack(spacing: AetherVisual.s2) {
-            AetherIconTile(symbol: symbol, color: tint, size: Self.rowTileSize)
-            HStack(spacing: AetherVisual.s1) {
-                Text(title)
-                    .font(.callout)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                AetherHelpButton(topic: help)
-                    .controlSize(.small)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            AetherSubtleRowIcon(symbol: symbol, color: tint, size: Self.rowTileSize)
+            Text(title)
+                .font(.callout)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
             trailing()
         }
         .frame(minHeight: AetherVisual.compactRowHeight)
@@ -1354,7 +1357,7 @@ private struct MenuBarContent: View {
 
     private var directExitRow: some View {
         HStack(spacing: AetherVisual.s2) {
-            AetherIconTile(symbol: "bolt.fill", color: .green, size: Self.rowTileSize)
+            AetherSubtleRowIcon(symbol: "bolt.fill", color: .green, size: Self.rowTileSize)
             Text(verbatim: AppLocalization.string("Direct outbound (no proxy)"))
             .font(.body.weight(.medium))
             .lineLimit(1)
@@ -1386,7 +1389,7 @@ private struct MenuBarContent: View {
             }
         } label: {
             HStack(spacing: AetherVisual.s2) {
-                AetherIconTile(symbol: "globe", color: .indigo, size: Self.rowTileSize)
+                AetherSubtleRowIcon(symbol: "globe", color: .indigo, size: Self.rowTileSize)
                 MenuSelectedNodeTitle(
                     member: member,
                     leaf: leaf,
@@ -1469,7 +1472,7 @@ private struct MenuBarContent: View {
                 MenuGroupSpeedTestButton(
                     groupName: group.name,
                     latencyStore: tunnel.latencyStore,
-                    fillsWidth: true,
+                    fillsWidth: false,
                     isDisabled: group.members.isEmpty,
                     accessibilityIdentifier: "menu-proxy-speedtest-button",
                     action: {
@@ -1479,6 +1482,7 @@ private struct MenuBarContent: View {
                         tunnel.cancelProxyLatency(group: group.name)
                     }
                 )
+                .fixedSize()
             }
             Menu {
                 Text(verbatim: "AetherRoute \(SparkleUpdaterController.currentVersion)")
@@ -2794,11 +2798,10 @@ private struct MenuLiveTrafficGraph: View {
             ) { context in
                 let now = windowEnd(at: context.date, lastSample: lastSample)
                 let samples = model.history.visible(at: now)
-                AetherTrafficMiniGraph(
+                MenuTrafficAreaSparkline(
                     downloadSamples: samples.map(\.download),
                     uploadSamples: samples.map(\.upload),
-                    samplePositions: samples.map { TrafficHistory.position(of: $0, at: now) },
-                    height: 36
+                    samplePositions: samples.map { TrafficHistory.position(of: $0, at: now) }
                 )
             }
         }
@@ -2823,11 +2826,10 @@ private struct MenuPausedTrafficGraph: View {
             .foregroundStyle(AetherVisual.secondaryText)
             .aetherLiveValue()
 
-            AetherTrafficMiniGraph(
+            MenuTrafficAreaSparkline(
                 downloadSamples: samples.map(\.download),
                 uploadSamples: samples.map(\.upload),
-                samplePositions: samples.map { TrafficHistory.position(of: $0, at: anchor) },
-                height: 36
+                samplePositions: samples.map { TrafficHistory.position(of: $0, at: anchor) }
             )
         }
     }
@@ -2836,6 +2838,213 @@ private struct MenuPausedTrafficGraph: View {
         let peak = samples.map { max($0.download, $0.upload) }.max() ?? 0
         guard samples.count > 1, peak >= 1 else { return nil }
         return formattedRate(UInt64(peak))
+    }
+}
+
+/// Compact Control Center sparkline with smooth monotonic curves and
+/// design-token RX/TX vertical area gradients (`trafficDownloadAreaGradient`,
+/// `trafficUploadAreaGradient`).
+private struct MenuTrafficAreaSparkline: View {
+    let downloadSamples: [Double]
+    let uploadSamples: [Double]
+    let samplePositions: [Double]
+
+    private static let sparklineHeight: CGFloat = 40
+
+    var body: some View {
+        Canvas { context, size in
+            let width = size.width
+            let height = size.height
+            guard width > 0, height > 0 else { return }
+
+            let dashedStyle = StrokeStyle(lineWidth: 0.5, dash: [3, 3])
+            for y in [CGFloat(2), height * 0.5] {
+                var guide = Path()
+                guide.move(to: CGPoint(x: 0, y: y))
+                guide.addLine(to: CGPoint(x: width, y: y))
+                context.stroke(guide, with: .color(AetherVisual.trafficGridLine), style: dashedStyle)
+            }
+            var baseline = Path()
+            baseline.move(to: CGPoint(x: 0, y: height - 0.5))
+            baseline.addLine(to: CGPoint(x: width, y: height - 0.5))
+            context.stroke(baseline, with: .color(AetherVisual.cardStroke), lineWidth: 0.5)
+
+            let maxVal = max(downloadSamples.max() ?? 0, uploadSamples.max() ?? 0, 1024)
+
+            if downloadSamples.count > 1 {
+                let points = waveformPoints(
+                    samples: downloadSamples,
+                    width: width,
+                    height: height,
+                    maxVal: maxVal
+                )
+                drawSeries(
+                    points: points,
+                    strokeColor: .cyan,
+                    areaGradient: AetherVisual.trafficDownloadAreaGradient,
+                    size: size,
+                    in: &context
+                )
+            }
+
+            if uploadSamples.count > 1 {
+                let points = waveformPoints(
+                    samples: uploadSamples,
+                    width: width,
+                    height: height,
+                    maxVal: maxVal
+                )
+                drawSeries(
+                    points: points,
+                    strokeColor: .purple,
+                    areaGradient: AetherVisual.trafficUploadAreaGradient,
+                    size: size,
+                    in: &context
+                )
+            }
+        }
+        .frame(height: Self.sparklineHeight)
+        .accessibilityHidden(true)
+    }
+
+    private func drawSeries(
+        points: [CGPoint],
+        strokeColor: Color,
+        areaGradient: LinearGradient,
+        size: CGSize,
+        in context: inout GraphicsContext
+    ) {
+        guard points.count > 1 else { return }
+        let areaPath = closedAreaPath(points: points, height: size.height)
+        var clipped = context
+        clipped.clip(to: areaPath)
+        clipped.fill(
+            Path(CGRect(origin: .zero, size: size)),
+            with: .style(areaGradient)
+        )
+        let strokePath = linePath(points: points)
+        context.stroke(
+            strokePath,
+            with: .color(strokeColor),
+            style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+        )
+    }
+
+    private func waveformPoints(
+        samples: [Double],
+        width: CGFloat,
+        height: CGFloat,
+        maxVal: Double
+    ) -> [CGPoint] {
+        guard !samples.isEmpty else { return [] }
+        let count = samples.count
+        var rawPoints: [CGPoint] = []
+        rawPoints.reserveCapacity(count)
+        let hasPositions = samplePositions.count == count
+        let step = count > 1 ? width / CGFloat(count - 1) : width
+        var needsSort = false
+        var lastX: CGFloat = -1
+
+        for (index, value) in samples.enumerated() {
+            let y = height - CGFloat(min(value / maxVal, 1.0)) * (height - 6) - 3
+            let rawX = hasPositions ? CGFloat(samplePositions[index]) * width : CGFloat(index) * step
+            let x = max(0, min(width, rawX))
+            if x < lastX { needsSort = true }
+            lastX = x
+            rawPoints.append(CGPoint(x: x, y: y))
+        }
+
+        if needsSort {
+            rawPoints.sort { $0.x < $1.x }
+        }
+        var result: [CGPoint] = []
+        result.reserveCapacity(rawPoints.count + 2)
+        for point in rawPoints {
+            if result.isEmpty {
+                if point.x > 0 {
+                    result.append(CGPoint(x: 0, y: point.y))
+                }
+                result.append(point)
+            } else if let last = result.last, point.x - last.x < 1.0 {
+                if result.count == 1 && point.x > 0 {
+                    result[0] = CGPoint(x: point.x, y: min(last.y, point.y))
+                } else {
+                    result[result.count - 1] = CGPoint(x: point.x, y: min(last.y, point.y))
+                }
+            } else {
+                result.append(point)
+            }
+        }
+        if let last = result.last, last.x < width {
+            result.append(CGPoint(x: width, y: last.y))
+        }
+        return result
+    }
+
+    private func appendMonotonicCurves(to path: inout Path, points: [CGPoint]) {
+        guard points.count > 1 else { return }
+        for index in 0..<(points.count - 1) {
+            let p1 = points[index]
+            let p2 = points[index + 1]
+            let dx = p2.x - p1.x
+            guard dx > 0.001 else {
+                path.addLine(to: p2)
+                continue
+            }
+            let slope = (p2.y - p1.y) / dx
+            let prevSlope: CGFloat
+            if index > 0 {
+                let p0 = points[index - 1]
+                prevSlope = (p1.y - p0.y) / max(0.001, p1.x - p0.x)
+            } else {
+                prevSlope = slope
+            }
+            let nextSlope: CGFloat
+            if index + 2 < points.count {
+                let p3 = points[index + 2]
+                nextSlope = (p3.y - p2.y) / max(0.001, p3.x - p2.x)
+            } else {
+                nextSlope = 0
+            }
+            let m1: CGFloat
+            if prevSlope * slope <= 0 {
+                m1 = 0
+            } else {
+                let avg = (prevSlope + slope) * 0.5
+                let sign: CGFloat = avg >= 0 ? 1 : -1
+                m1 = sign * min(abs(avg), 2 * min(abs(prevSlope), abs(slope)))
+            }
+            let m2: CGFloat
+            if slope * nextSlope <= 0 {
+                m2 = 0
+            } else {
+                let avg = (slope + nextSlope) * 0.5
+                let sign: CGFloat = avg >= 0 ? 1 : -1
+                m2 = sign * min(abs(avg), 2 * min(abs(slope), abs(nextSlope)))
+            }
+            let cp1 = CGPoint(x: p1.x + dx / 3.0, y: p1.y + m1 * (dx / 3.0))
+            let cp2 = CGPoint(x: p2.x - dx / 3.0, y: p2.y - m2 * (dx / 3.0))
+            path.addCurve(to: p2, control1: cp1, control2: cp2)
+        }
+    }
+
+    private func closedAreaPath(points: [CGPoint], height: CGFloat) -> Path {
+        var path = Path()
+        guard points.count > 1 else { return path }
+        path.move(to: CGPoint(x: points[0].x, y: height))
+        path.addLine(to: points[0])
+        appendMonotonicCurves(to: &path, points: points)
+        path.addLine(to: CGPoint(x: points[points.count - 1].x, y: height))
+        path.closeSubpath()
+        return path
+    }
+
+    private func linePath(points: [CGPoint]) -> Path {
+        var path = Path()
+        guard points.count > 1 else { return path }
+        path.move(to: points[0])
+        appendMonotonicCurves(to: &path, points: points)
+        return path
     }
 }
 
@@ -3046,7 +3255,6 @@ private struct SettingsView: View {
     @EnvironmentObject private var language: AppLanguageController
     @EnvironmentObject private var appearance: AppAppearanceController
     @EnvironmentObject private var dockVisibility: AppDockVisibilityController
-    @EnvironmentObject private var menuBarIconController: AppMenuBarIconController
     @EnvironmentObject private var menuBarTrafficController: MenuBarTrafficController
     @EnvironmentObject private var startup: AppStartupController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -3529,9 +3737,31 @@ private struct SettingsView: View {
             .accessibilityIdentifier("show-menubar-traffic-toggle")
 
             MenuBarIconPickerView(
-                controller: menuBarIconController,
+                controller: AppMenuBarIconController.shared,
                 isConnected: tunnel.isConnected
             )
+
+            MenuBarIconSyncToggleRow(menuBarIconController: AppMenuBarIconController.shared) { controller in
+                Toggle(
+                    isOn: Binding(
+                        get: { controller.syncInAppIcons },
+                        set: { controller.setSyncInAppIcons($0) }
+                    )
+                ) {
+                    VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+                        Text(AppLocalization.string("Sync In-App Icons with Menu Bar Icon"))
+                        Text(
+                            AppLocalization.string(
+                                "Also apply your custom menu bar icon to the sidebar header, overview status badge, and menu bar popover."
+                            )
+                        )
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityIdentifier("sync-in-app-icons-toggle")
+            }
         } header: {
             Text(AppLocalization.string("Menu Bar"))
         } footer: {
@@ -4804,6 +5034,23 @@ private struct SettingsLANAddressRow: View {
                 .foregroundStyle(AetherVisual.secondaryText)
             }
         }
+    }
+}
+
+private struct MenuBarIconSyncToggleRow<Content: View>: View {
+    @ObservedObject private var menuBarIconController: AppMenuBarIconController
+    @ViewBuilder let content: (AppMenuBarIconController) -> Content
+
+    init(
+        menuBarIconController: AppMenuBarIconController = .shared,
+        @ViewBuilder content: @escaping (AppMenuBarIconController) -> Content
+    ) {
+        self.menuBarIconController = menuBarIconController
+        self.content = content
+    }
+
+    var body: some View {
+        content(menuBarIconController)
     }
 }
 
