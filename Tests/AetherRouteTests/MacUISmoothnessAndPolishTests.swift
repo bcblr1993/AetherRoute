@@ -44,6 +44,7 @@ struct MacUISmoothnessAndPolishTests {
         try testProfileAndNodeUXRegressionGuards(rootURL: rootURL)
         try testV342UIAuditRegressionGuards(rootURL: rootURL)
         try testV343RouteHealthRegressionGuards(rootURL: rootURL)
+        try testV350FlagshipRedesignAndIconSyncGuards(rootURL: rootURL)
 
         print("All MacUISmoothnessAndPolishTests passed.")
     }
@@ -2841,6 +2842,417 @@ struct MacUISmoothnessAndPolishTests {
         precondition(
             v.isEmpty,
             "v3.4.3 route health regression guard failures (\(v.count)):\n - " + v.joined(separator: "\n - ")
+        )
+    }
+
+    // MARK: - v3.5.0 Pre-Fix (RED) Flagship UI Redesign & Icon Sync Regression Guards
+
+    private static func swiftBraceBlock(
+        in text: String,
+        from startMarker: String,
+        extraTailChars: Int = 80
+    ) -> String? {
+        guard let startRange = text.range(of: startMarker) else { return nil }
+        guard let openBrace = text[startRange.lowerBound...].firstIndex(of: "{") else { return nil }
+
+        var depth = 0
+        var idx = openBrace
+        var inLineComment = false
+        var blockCommentDepth = 0
+
+        while idx < text.endIndex {
+            let ch = text[idx]
+            let nextIdx = text.index(after: idx)
+            let nextCh: Character? = nextIdx < text.endIndex ? text[nextIdx] : nil
+
+            if inLineComment {
+                if ch == "\n" {
+                    inLineComment = false
+                }
+                idx = nextIdx
+                continue
+            }
+
+            if blockCommentDepth > 0 {
+                if ch == "/" && nextCh == "*" {
+                    blockCommentDepth += 1
+                    idx = text.index(after: nextIdx)
+                    continue
+                }
+                if ch == "*" && nextCh == "/" {
+                    blockCommentDepth -= 1
+                    idx = text.index(after: nextIdx)
+                    continue
+                }
+                idx = nextIdx
+                continue
+            }
+
+            if ch == "/" && nextCh == "/" {
+                inLineComment = true
+                idx = text.index(after: nextIdx)
+                continue
+            }
+            if ch == "/" && nextCh == "*" {
+                blockCommentDepth = 1
+                idx = text.index(after: nextIdx)
+                continue
+            }
+
+            if ch == "{" {
+                depth += 1
+            } else if ch == "}" {
+                depth -= 1
+                if depth == 0 {
+                    let end = text.index(nextIdx, offsetBy: extraTailChars, limitedBy: text.endIndex) ?? text.endIndex
+                    return String(text[startRange.lowerBound..<end])
+                }
+            }
+            idx = nextIdx
+        }
+        return nil
+    }
+
+    private static func isSymbolEffectGuardedByReduceMotion(
+        matchRange: Range<String.Index>,
+        in scope: String
+    ) -> Bool {
+        let windowStart = scope.index(matchRange.lowerBound, offsetBy: -140, limitedBy: scope.startIndex) ?? scope.startIndex
+        let windowEnd = scope.index(matchRange.upperBound, offsetBy: 260, limitedBy: scope.endIndex) ?? scope.endIndex
+        let callWindow = String(scope[windowStart..<windowEnd])
+        if containsRegex(callWindow, #"(?i)reduceMotion"#) {
+            return true
+        }
+
+        // Also allow gating through a computed Bool property or state trigger updated under a Reduce Motion guard.
+        let argWindowEnd = scope.index(matchRange.upperBound, offsetBy: 180, limitedBy: scope.endIndex) ?? scope.endIndex
+        let argWindow = String(scope[matchRange.upperBound..<argWindowEnd])
+        if let regex = try? NSRegularExpression(pattern: #"(?:isActive|value)\s*:\s*!?([A-Za-z_][A-Za-z0-9_]*)"#) {
+            let nsArg = argWindow as NSString
+            let matches = regex.matches(in: argWindow, range: NSRange(location: 0, length: nsArg.length))
+            for match in matches where match.numberOfRanges > 1 {
+                let ident = nsArg.substring(with: match.range(at: 1))
+                let declPattern = #"var\s+"# + NSRegularExpression.escapedPattern(for: ident) + #"\b"#
+                if let declRange = scope.range(of: declPattern, options: .regularExpression) {
+                    let declEnd = scope.index(declRange.upperBound, offsetBy: 260, limitedBy: scope.endIndex) ?? scope.endIndex
+                    if containsRegex(String(scope[declRange.lowerBound..<declEnd]), #"(?i)reduceMotion"#) {
+                        return true
+                    }
+                }
+                let mutationPattern = #"\b"# + NSRegularExpression.escapedPattern(for: ident) + #"\s*(?:\+=|=)"#
+                if let mutRange = scope.range(of: mutationPattern, options: .regularExpression) {
+                    let mutStart = scope.index(mutRange.lowerBound, offsetBy: -180, limitedBy: scope.startIndex) ?? scope.startIndex
+                    let mutEnd = scope.index(mutRange.upperBound, offsetBy: 120, limitedBy: scope.endIndex) ?? scope.endIndex
+                    if containsRegex(String(scope[mutStart..<mutEnd]), #"(?i)reduceMotion"#) {
+                        return true
+                    }
+                }
+            }
+        }
+        return false
+    }
+
+    private static func testV350FlagshipRedesignAndIconSyncGuards(rootURL: URL) throws {
+        var v: [String] = []
+
+        let iconController = try readRepoFile(rootURL, "Sources/AetherRouteApp/AppMenuBarIconController.swift")
+        let visualSys = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteVisualSystem.swift")
+        let motion = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherMotion.swift")
+        let contentView = try readRepoFile(rootURL, "Sources/AetherRouteApp/ContentView.swift")
+        let proxiesView = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProxiesPageView.swift")
+        let aetherApp = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteApp.swift")
+
+        // 1. [V350-ICON-CONTROLLER]: In-app icon sync persistence & 41-glyph optical calibration APIs.
+        var missingIconAPIs: [String] = []
+        if !containsRegex(iconController, #"\bsyncInAppIconsStorageKey\b"#)
+            || !iconController.contains("\"AetherRouteSyncInAppIcons\"") {
+            missingIconAPIs.append("syncInAppIconsStorageKey (\"AetherRouteSyncInAppIcons\")")
+        }
+        if !containsRegex(iconController, #"\bvar\s+syncInAppIcons\b"#) {
+            missingIconAPIs.append("syncInAppIcons")
+        }
+        if !containsRegex(iconController, #"\bfunc\s+setSyncInAppIcons\s*\("#) {
+            missingIconAPIs.append("setSyncInAppIcons")
+        }
+        if !containsRegex(iconController, #"\bfunc\s+inAppSymbol\s*\(\s*isConnected\s*:\s*Bool\s*\)"#) {
+            missingIconAPIs.append("inAppSymbol(isConnected:)")
+        }
+        if !containsRegex(iconController, #"\bvar\s+opticalScale\b"#) {
+            missingIconAPIs.append("opticalScale")
+        }
+        if !containsRegex(iconController, #"\bvar\s+opticalOffset\b"#) {
+            missingIconAPIs.append("opticalOffset")
+        }
+        if !missingIconAPIs.isEmpty {
+            v.append("[V350-ICON-CONTROLLER] AppMenuBarIconController.swift missing required icon sync / optical calibration APIs: \(missingIconAPIs.joined(separator: ", "))")
+        }
+
+        // 2. [V350-DESIGN-TOKENS]: Restrained icon primitives, traffic area gradients, Bento/popover tokens, and symbol replace helper.
+        var missingVisualTokens: [String] = []
+        if !containsRegex(visualSys, #"\bstruct\s+AetherSidebarSymbol\b"#) {
+            missingVisualTokens.append("AetherSidebarSymbol")
+        }
+        if !containsRegex(visualSys, #"\bstruct\s+AetherSubtleRowIcon\b"#) {
+            missingVisualTokens.append("AetherSubtleRowIcon")
+        }
+        if !containsRegex(visualSys, #"\b(?:func|let|var)\s+medallionHaloGradient\b"#) {
+            missingVisualTokens.append("medallionHaloGradient")
+        }
+        if !containsRegex(visualSys, #"\b(?:let|var|func)\s+trafficDownloadAreaGradient\b"#) {
+            missingVisualTokens.append("trafficDownloadAreaGradient")
+        }
+        if !containsRegex(visualSys, #"\b(?:let|var|func)\s+trafficUploadAreaGradient\b"#) {
+            missingVisualTokens.append("trafficUploadAreaGradient")
+        }
+        if !containsRegex(visualSys, #"\bmenuBarPopoverWidth(?:\s*:\s*CGFloat)?\s*=\s*344(?:\.0)?\b"#) {
+            missingVisualTokens.append("menuBarPopoverWidth (344)")
+        }
+        if !containsRegex(visualSys, #"\b(?:let|var)\s+overviewBentoMinWidth\b"#) {
+            missingVisualTokens.append("overviewBentoMinWidth")
+        }
+        if !missingVisualTokens.isEmpty {
+            v.append("[V350-DESIGN-TOKENS] AetherRouteVisualSystem.swift missing v3.5.0 tokens/primitives: \(missingVisualTokens.joined(separator: ", "))")
+        }
+        if !containsRegex(motion, #"\bfunc\s+aetherSymbolReplaceTransition\s*\("#) {
+            v.append("[V350-DESIGN-TOKENS] AetherMotion.swift must define aetherSymbolReplaceTransition")
+        }
+
+        // 3. [V350-SIDEBAR-CLEAN]: Monochrome AetherSidebarSymbol nav rows & SidebarBrandBadge observing AppMenuBarIconController.shared.
+        if let sidebarBlock = swiftBraceBlock(in: contentView, from: "private var sidebar: some View") {
+            if !sidebarBlock.contains("AetherSidebarSymbol(") {
+                v.append("[V350-SIDEBAR-CLEAN] ContentView.sidebar navigation must use AetherSidebarSymbol")
+            }
+            if sidebarBlock.contains("AetherIconTile(") {
+                v.append("[V350-SIDEBAR-CLEAN] ContentView.sidebar must remove rainbow AetherIconTile from sidebar navigation rows")
+            }
+            if !sidebarBlock.contains("SidebarBrandBadge(") {
+                v.append("[V350-SIDEBAR-CLEAN] ContentView.sidebar brand header must use SidebarBrandBadge")
+            }
+
+            let badgeBlock = swiftBraceBlock(in: contentView, from: "struct SidebarBrandBadge")
+                ?? swiftBraceBlock(in: visualSys, from: "struct SidebarBrandBadge")
+            if let badgeBlock {
+                let observesSharedIcon = badgeBlock.contains("@ObservedObject")
+                    && badgeBlock.contains("AppMenuBarIconController")
+                    && (badgeBlock.contains("AppMenuBarIconController.shared")
+                        || badgeBlock.contains("= .shared")
+                        || sidebarBlock.contains("AppMenuBarIconController.shared"))
+                if !observesSharedIcon {
+                    v.append("[V350-SIDEBAR-CLEAN] SidebarBrandBadge must observe AppMenuBarIconController.shared via @ObservedObject")
+                }
+            } else {
+                v.append("[V350-SIDEBAR-CLEAN] Could not locate struct SidebarBrandBadge observing AppMenuBarIconController.shared")
+            }
+        } else {
+            v.append("[V350-SIDEBAR-CLEAN] Could not locate private var sidebar: some View in ContentView.swift")
+        }
+
+        // 4. [V350-MEDALLION-SYNC]: ConnectionMedallion syncs custom icon with optical calibration, monochrome rendering, corner badges & Reduce Motion guards.
+        if let medallionBlock = swiftBraceBlock(in: contentView, from: "struct ConnectionMedallion") {
+            let observesIconController = medallionBlock.contains("@ObservedObject")
+                && medallionBlock.contains("AppMenuBarIconController")
+                && (medallionBlock.contains("AppMenuBarIconController.shared") || medallionBlock.contains("= .shared"))
+            if !observesIconController {
+                v.append("[V350-MEDALLION-SYNC] ConnectionMedallion must observe AppMenuBarIconController.shared via @ObservedObject")
+            }
+
+            var missingMedallionAPIs: [String] = []
+            if !medallionBlock.contains("inAppSymbol(") { missingMedallionAPIs.append("inAppSymbol") }
+            if !medallionBlock.contains("opticalScale") { missingMedallionAPIs.append("opticalScale") }
+            if !medallionBlock.contains("opticalOffset") { missingMedallionAPIs.append("opticalOffset") }
+            if !containsRegex(medallionBlock, #"\.symbolRenderingMode\(\s*\.monochrome\s*\)"#) {
+                missingMedallionAPIs.append(".symbolRenderingMode(.monochrome)")
+            }
+            if !missingMedallionAPIs.isEmpty {
+                v.append("[V350-MEDALLION-SYNC] ConnectionMedallion missing custom icon sync rendering requirements: \(missingMedallionAPIs.joined(separator: ", "))")
+            }
+
+            let badgeHelperBlock = swiftBraceBlock(in: contentView, from: "struct MedallionCornerBadge")
+                ?? swiftBraceBlock(in: contentView, from: "struct ConnectionMedallionCornerBadge")
+                ?? swiftBraceBlock(in: contentView, from: "struct MedallionStatusBadge")
+                ?? ""
+            let medallionWithBadges = medallionBlock + "\n" + badgeHelperBlock
+            let collapsesRecovering = medallionBlock.contains("case .connecting, .recovering, .disconnecting: self = .working")
+            let handlesRecovering = !collapsesRecovering
+                && containsRegex(medallionWithBadges, #"(?:case\s+\.recovering\b|phase\s*==\s*\.recovering|\bisRecovering\b)"#)
+            let hasCornerOverlay = medallionWithBadges.contains(".bottomTrailing")
+            let hasFailedCornerIcon = medallionWithBadges.contains("exclamationmark.circle.fill")
+                || medallionWithBadges.contains("exclamationmark.triangle.fill")
+                || medallionWithBadges.contains("\"exclamationmark\"")
+            let hasRecoveringCornerIcon = medallionWithBadges.contains("arrow.triangle.2.circlepath")
+                || medallionWithBadges.contains("arrow.clockwise")
+            if !handlesRecovering || !hasCornerOverlay || !hasFailedCornerIcon || !hasRecoveringCornerIcon {
+                v.append("[V350-MEDALLION-SYNC] ConnectionMedallion must distinguish .recovering and render .bottomTrailing corner status badges for .failed and .recovering")
+            }
+
+            let hasReduceMotionGate = medallionBlock.contains("accessibilityReduceMotion")
+                && (medallionBlock.contains("isReduceMotionEffective") || medallionBlock.contains("isReduceMotionForced"))
+            if !hasReduceMotionGate {
+                v.append("[V350-MEDALLION-SYNC] ConnectionMedallion must gate animations with accessibilityReduceMotion and isReduceMotionEffective/isReduceMotionForced")
+            }
+            var searchStart = medallionBlock.startIndex
+            while let match = medallionBlock.range(of: ".symbolEffect(", range: searchStart..<medallionBlock.endIndex) {
+                if !isSymbolEffectGuardedByReduceMotion(matchRange: match, in: medallionBlock) {
+                    let relLine = lineNumber(of: match.lowerBound, in: medallionBlock)
+                    v.append("[V350-MEDALLION-SYNC] ConnectionMedallion .symbolEffect at relative line \(relLine) is not gated by Reduce Motion")
+                }
+                searchStart = match.upperBound
+            }
+        } else {
+            v.append("[V350-MEDALLION-SYNC] Could not locate struct ConnectionMedallion in ContentView.swift")
+        }
+
+        // 5. [V350-OVERVIEW-BENTO]: 2-column Bento layout (controls + area-gradient hover-crosshair traffic chart), side-by-side Health/AI, single-row ConnectionHero.
+        if let overviewBlock = swiftBraceBlock(in: contentView, from: "private struct OverviewView") {
+            let overviewBodyBlock = swiftBraceBlock(in: overviewBlock, from: "var body: some View") ?? overviewBlock
+            if !contentView.contains("overviewBentoMinWidth") {
+                v.append("[V350-OVERVIEW-BENTO] ContentView.swift Overview must use AetherVisual.overviewBentoMinWidth for responsive 2-column Bento layout")
+            }
+            let hasBentoTwoColumn = overviewBlock.contains("overviewBentoMinWidth")
+                && (overviewBodyBlock.contains("HStack(")
+                    || overviewBodyBlock.contains("HStack {")
+                    || overviewBodyBlock.contains("Grid(")
+                    || containsRegex(overviewBlock, #"\b[A-Za-z0-9_]*[Bb]ento[A-Za-z0-9_]*\b"#))
+            if !hasBentoTwoColumn {
+                v.append("[V350-OVERVIEW-BENTO] OverviewView must arrange controls and TrafficCard in a 2-column Bento layout gated by overviewBentoMinWidth")
+            }
+
+            let routeSectionBlock = swiftBraceBlock(in: overviewBlock, from: "private var routeSection") ?? overviewBodyBlock
+            let hasSideBySideHealthAI = routeSectionBlock.contains("HStack(")
+                || routeSectionBlock.contains("HStack {")
+                || routeSectionBlock.contains("Grid(")
+                || routeSectionBlock.contains("LazyVGrid(")
+                || containsRegex(routeSectionBlock, #"\b[A-Za-z0-9_]*[Bb]ento[A-Za-z0-9_]*\b"#)
+            if !hasSideBySideHealthAI {
+                v.append("[V350-OVERVIEW-BENTO] OverviewView must render Route check (Health) and Egress/AI cards side-by-side in wide Bento layout")
+            }
+        } else {
+            v.append("[V350-OVERVIEW-BENTO] Could not locate OverviewView in ContentView.swift")
+        }
+
+        let trafficMiniGraphBlock = swiftBraceBlock(in: visualSys, from: "public struct AetherTrafficMiniGraph") ?? ""
+        let trafficChartScope = contentView + "\n" + trafficMiniGraphBlock
+        if !trafficChartScope.contains("trafficDownloadAreaGradient")
+            || !trafficChartScope.contains("trafficUploadAreaGradient") {
+            v.append("[V350-OVERVIEW-BENTO] Overview live traffic chart must apply trafficDownloadAreaGradient and trafficUploadAreaGradient area fills")
+        }
+        let hasHoverCrosshair = (trafficChartScope.contains(".onContinuousHover(") || trafficChartScope.contains(".onContinuousHover {"))
+            && (trafficChartScope.contains("trafficCrosshair") || containsRegex(trafficChartScope, #"(?i)crosshair"#))
+        if !hasHoverCrosshair {
+            v.append("[V350-OVERVIEW-BENTO] Overview live traffic chart must support hover crosshair inspection (.onContinuousHover + trafficCrosshair)")
+        }
+
+        if let heroBlock = swiftBraceBlock(in: contentView, from: "private struct ConnectionHero") {
+            if heroBlock.contains("AetherFlowLayout")
+                || heroBlock.contains("AetherWrapPairLayout")
+                || heroBlock.contains("OverviewExitRow") {
+                v.append("[V350-OVERVIEW-BENTO] ConnectionHero must stay strictly single-row without wrapping exit pills")
+            }
+            let medallionBlockForHero = swiftBraceBlock(in: contentView, from: "struct ConnectionMedallion") ?? ""
+            if !heroBlock.contains("overviewHeroMedallionSize") && !medallionBlockForHero.contains("overviewHeroMedallionSize") {
+                v.append("[V350-OVERVIEW-BENTO] ConnectionHero must size its medallion using AetherVisual.overviewHeroMedallionSize (48pt single-row strip)")
+            }
+            if !heroBlock.contains(".lineLimit(1)") {
+                v.append("[V350-OVERVIEW-BENTO] ConnectionHero must keep its status/subtitle strip single-row with .lineLimit(1)")
+            }
+        } else {
+            v.append("[V350-OVERVIEW-BENTO] Could not locate ConnectionHero in ContentView.swift")
+        }
+
+        // 6. [V350-PROXIES-V4]: ProxiesPageView drops outer .aetherPanel() around active node grid, removes duplicated lower group header metadata, and avoids grid card pill soup.
+        if let activeGroupBlock = swiftBraceBlock(in: proxiesView, from: "private struct ActiveProxyGroupView") {
+            if let activeGroupBody = swiftBraceBlock(in: activeGroupBlock, from: "var body: some View") {
+                if activeGroupBody.contains(".aetherPanel()") {
+                    v.append("[V350-PROXIES-V4] ActiveProxyGroupView.body must remove the outer .aetherPanel() wrapper so proxy node cards flow directly on canvas")
+                }
+            } else {
+                v.append("[V350-PROXIES-V4] Could not locate ActiveProxyGroupView.body in ProxiesPageView.swift")
+            }
+
+            let hasDuplicatedLowerGroupHeader = activeGroupBlock.contains("groupMetadataRow")
+                || containsRegex(activeGroupBlock, #"proxyGroupDisplayName\(group\.name\)[\s\S]{0,140}\.font\(\.title3"#)
+            if hasDuplicatedLowerGroupHeader {
+                v.append("[V350-PROXIES-V4] ActiveProxyGroupView must eliminate duplicated lower group header title/metadata already shown in proxyGroupStrip")
+            }
+        } else {
+            v.append("[V350-PROXIES-V4] Could not locate ActiveProxyGroupView in ProxiesPageView.swift")
+        }
+
+        if let proxyRowBlock = swiftBraceBlock(in: proxiesView, from: "private struct ProxyNodeRow") {
+            let gridCardBlock = swiftBraceBlock(in: proxyRowBlock, from: "private var gridCardBody") ?? ""
+            let legacyGridBadgesBlock = swiftBraceBlock(in: proxyRowBlock, from: "private var gridMetadataBadges") ?? ""
+            if gridCardBlock.contains("AetherFlowLayout") || legacyGridBadgesBlock.contains("AetherFlowLayout") {
+                v.append("[V350-PROXIES-V4] ProxyNodeRow grid cards must replace AetherFlowLayout badge pill soup with clean plain-text metadata")
+            }
+            let preservesCleanMetadataAndLatency = proxyRowBlock.contains("AetherRegionCode(")
+                && proxyRowBlock.contains("row.protocolName")
+                && (proxyRowBlock.contains("ProxyNodeLatencyAccessory(")
+                    || proxyRowBlock.contains("AetherLatencyDot(")
+                    || proxyRowBlock.contains("ProxyLatencyText("))
+            if !preservesCleanMetadataAndLatency {
+                v.append("[V350-PROXIES-V4] ProxyNodeRow must preserve clean region/protocol metadata and semantic latency readout")
+            }
+        } else {
+            v.append("[V350-PROXIES-V4] Could not locate ProxyNodeRow in ProxiesPageView.swift")
+        }
+
+        // 7. [V350-MENUBAR-SETTINGS]: 344pt popover width, AetherSubtleRowIcon (no rainbow AetherIconTile) in MenuBarContent, and syncInAppIcons toggle in SettingsView.
+        if let menuBarBlock = swiftBraceBlock(in: aetherApp, from: "private struct MenuBarContent") {
+            if !menuBarBlock.contains("AetherVisual.menuBarPopoverWidth") || menuBarBlock.contains("AetherVisual.popoverWidth") {
+                v.append("[V350-MENUBAR-SETTINGS] MenuBarContent must use AetherVisual.menuBarPopoverWidth (344pt) instead of legacy AetherVisual.popoverWidth")
+            }
+            if !menuBarBlock.contains("AetherSubtleRowIcon(") {
+                v.append("[V350-MENUBAR-SETTINGS] MenuBarContent must use AetherSubtleRowIcon for popover rows")
+            }
+            if menuBarBlock.contains("AetherIconTile(") {
+                v.append("[V350-MENUBAR-SETTINGS] MenuBarContent must remove rainbow AetherIconTile tiles from popover rows")
+            }
+        } else {
+            v.append("[V350-MENUBAR-SETTINGS] Could not locate MenuBarContent in AetherRouteApp.swift")
+        }
+
+        if let settingsBlock = swiftBraceBlock(in: aetherApp, from: "private struct SettingsView"),
+           let menuBarSettingsBlock = swiftBraceBlock(in: settingsBlock, from: "private var menuBarSettings: some View") {
+            let hasSyncToggle = menuBarSettingsBlock.contains("Toggle(")
+                && menuBarSettingsBlock.contains("syncInAppIcons")
+                && (menuBarSettingsBlock.contains("setSyncInAppIcons(") || settingsBlock.contains("setSyncInAppIcons("))
+            let bindsSharedIconController = menuBarSettingsBlock.contains("AppMenuBarIconController.shared")
+                || settingsBlock.contains("AppMenuBarIconController.shared")
+                || ((menuBarSettingsBlock.contains("menuBarIconController") || settingsBlock.contains("menuBarIconController"))
+                    && aetherApp.contains("AppMenuBarIconController.shared"))
+            if !hasSyncToggle || !bindsSharedIconController {
+                v.append("[V350-MENUBAR-SETTINGS] SettingsView.menuBarSettings must expose a Toggle for syncInAppIcons bound to AppMenuBarIconController.shared")
+            }
+        } else {
+            v.append("[V350-MENUBAR-SETTINGS] Could not locate SettingsView.menuBarSettings in AetherRouteApp.swift")
+        }
+
+        // 8. [V350-NO-NUMERIC-TEXT]: Zero .contentTransition(.numericText anywhere in Sources/AetherRouteApp.
+        let appDir = rootURL.appendingPathComponent("Sources/AetherRouteApp")
+        if let enumerator = FileManager.default.enumerator(at: appDir, includingPropertiesForKeys: nil) {
+            let swiftURLs = enumerator.compactMap { $0 as? URL }
+                .filter { $0.pathExtension == "swift" }
+                .sorted { $0.path < $1.path }
+            for fileURL in swiftURLs {
+                let text = try String(contentsOf: fileURL, encoding: .utf8)
+                let lines = text.components(separatedBy: .newlines)
+                for (idx, lineText) in lines.enumerated()
+                where containsRegex(lineText, #"\.contentTransition\(\s*\.numericText\b"#) {
+                    v.append("[V350-NO-NUMERIC-TEXT] \(fileURL.lastPathComponent):\(idx + 1) must never use .contentTransition(.numericText)")
+                }
+            }
+        }
+
+        if !v.isEmpty {
+            print("MacUISmoothnessAndPolishTests v3.5.0 RED summary: \(v.count) redesign guard failure(s)")
+            for item in v {
+                print("RED: \(item)")
+            }
+        }
+        precondition(
+            v.isEmpty,
+            "v3.5.0 flagship UI redesign & icon sync regression guard failures (\(v.count)):\n - "
+                + v.joined(separator: "\n - ")
         )
     }
 }
