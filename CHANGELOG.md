@@ -6,6 +6,46 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-02
+
+### Added
+- **macOS 原生旗舰视觉重塑（Surge 6 × OrbStack 设计语言）与全链路 41 款自定义菜单栏图标联动**（`e9b7012`、`5a0b01a`、`3028028`、`5dca127`、`3af714e`、`ae65dbd`、`3e8c61d`、`5ad16e8`、`ac2e0e0`；TDD：`MacUISmoothnessAndPolishTests` 24 项 `[V350-*]` 守卫在 `v3.4.3` `25b4c6d` 上实测 RED 全败后全部转绿，同步扩展 `Tests/MenuBarIcon` 41×2 光学校准与覆盖率校验）：
+  - **全链路自定义图标联动与 41×2 光学校准**：在 [AppMenuBarIconController.swift](Sources/AetherRouteApp/AppMenuBarIconController.swift) 新增 `syncInAppIcons`（默认 `true`，持久化至 `AetherRouteSyncInAppIcons`）、`inAppSymbol(isConnected:)`、`opticalScale`、`opticalOffset` 与 `inAppSymbolWeight`；在「设置 → 通用 → 菜单栏」新增叶子级观测开关 `MenuBarIconSyncToggleRow`；将自定义图标同步应用至侧边栏 `SidebarBrandBadge`（`28pt`）、概览 `ConnectionMedallion`（`48pt`）与菜单栏弹窗状态徽章（`40pt`），并为 `.recovering` 与 `.failed` 增设右下角微徽章角标与严格受「减弱动态效果」门控的符号微动效。
+  - **概览页响应式双栏 Bento 仪表盘与渐变面积流量图**：[ContentView.swift](Sources/AetherRouteApp/ContentView.swift) 将 `ConnectionHero` 收敛为严格单行横向控制条（`48pt` 徽章 + `.lineLimit(1)` 摘要 + 固定尺寸开关）；宽屏（`>= 740pt`）经 `OverviewBentoTwoColumnLayout` 自动展开为 42/58 双栏 Bento 网格，右栏「实时流量」以纯 SwiftUI `Path`/`Shape` 渲染青/紫渐变面积平滑曲线、虚线网格、悬停十字准星与浮动读数胶囊，下方「线路检查」与「出口与 AI 可用性」等高并排展示。
+  - **视觉 Token 与克制图标原语**：[AetherRouteVisualSystem.swift](Sources/AetherRouteApp/AetherRouteVisualSystem.swift) 与 [AetherMotion.swift](Sources/AetherRouteApp/AetherMotion.swift) 新增 `AetherSidebarSymbol`、`AetherSubtleRowIcon`、`AetherLatencyDot`、`medallionHaloGradient`、`trafficDownloadAreaGradient`、`trafficUploadAreaGradient`、`menuBarPopoverWidth`（`344pt`）、`overviewBentoMinWidth`（`740pt`）及 `aetherSymbolReplaceTransition`。
+
+### Changed & Improved
+- **克制单色侧边栏与开放画布代理页**：移除侧边栏导航与菜单栏弹窗中的高饱和彩虹 `AetherIconTile`，统一改用单色层级 `AetherSidebarSymbol` 与克制浅底 `AetherSubtleRowIcon`；[ProxiesPageView.swift](Sources/AetherRouteApp/ProxiesPageView.swift) 移除 `ActiveProxyGroupView` 外层包裹网格的 `.aetherPanel()` 空面板盒，将 4 层重复分组页眉折叠为「策略组胶囊条 + 紧凑工具栏」两层结构，并将节点网格卡片胶囊堆砌重构为地区码、单行名称、极简中点元数据与语义延迟圆点的双行排版。
+- **344pt 控制中心风格紧凑菜单栏弹窗与浮动面板**：[AetherRouteApp.swift](Sources/AetherRouteApp/AetherRouteApp.swift)、[DetachedMenuPanelController.swift](Sources/AetherRouteApp/DetachedMenuPanelController.swift) 与 [ProfileSwitcherMenu.swift](Sources/AetherRouteApp/ProfileSwitcherMenu.swift) 将菜单栏弹窗与置顶浮动面板宽度由 `380pt` 精炼至 `344pt`，移除冗余行内 `?` 按钮，将迷你流量火花线升级为纯 `Path` 渐变面积图，并补充 4 组中英文字符串（`Localizable.xcstrings` 2690 keys）。
+- **概览布局缓存与无 Canvas 纹理渲染性能优化**（`ac2e0e0`）：为 `OverviewBentoTwoColumnLayout` 引入 `Layout.Cache` 消除 `placeSubviews` 重复子树测量；将 `OverviewTrafficAreaChart` 与 `MenuTrafficAreaSparkline` 由 `SwiftUI.Canvas` 迁至纯 `Path`/`Shape` 消除每次切回概览页的 Retina Metal 离屏纹理分配与挂载态宽度刷新；将 [OverviewEgressRow.swift](Sources/AetherRouteApp/OverviewEgressRow.swift) 初始紧凑态与 Bento 半宽对齐消除首帧重建。切页全量 p95 延迟较 `v3.4.3` 下降 `18.3–19.7 ms`，代理页切页 p95 提速 `35%–40%`。
+- **官网与 Homebrew Cask 同步**：同步更新 `Services/WebDistribution/public/index.html`、`Distribution/Homebrew/aetherroute.rb`、`appcast.xml` 与 `Services/WebDistribution/public/appcast.xml`。
+
+### Fixed
+- **无障碍语义描述完善**（`5ad16e8`）：为侧边栏版本按钮补齐可读本地化标签（`Version %@`），并为 `MenuBarIconPickerView` 41 图标网格与选中态 `ProxyGroupTabButton` 补充无障碍容器描述，通过无头 `macos27` 虚拟机无障碍审计验证。
+
+### Verification & Qualification (Release Build `3.5.0` / `2026120202`)
+- **TDD & 单元测试**: `AetherRouteTests.xctest` `791/791 PASS`（含更新后的 `OverviewInlineSwitchTests`）、`MacUISmoothnessAndPolishTests` ALL PASS（24 项 `[V350-*]` 守卫在 `v3.4.3` `25b4c6d` 上先验 RED 后全部转绿）、`MacFuncLifecycleAndV3FixTests` `54/54 PASS`、`ProfileNodeUXFlowTests` `6/6 PASS`、`Tests/MenuBarIcon` PASS（41×2 光学校准覆盖率 `radial=[0.395..0.578]`, `bbox=[0.356..0.538]`, 0 裁切）、`Tests/MenuBarTraffic` PASS（6000 帧）、`Tests/AllowLAN` `20/20 PASS`、`verify_localizations.sh` PASS（2451 direct literals / 2690 keys en + zh-Hans）、`verify_ui_design_tokens.sh` PASS、`test_motion_guards.sh` PASS、`test_telemetry_observation_scope.sh` PASS。
+- **Fast Lane, Full Suite & Visual Review**: `./scripts/test_fast_lane.sh` `14/14 PASS`（`79s`，`outputs/fast-lane-20261202T123043Z`）；`./scripts/test.sh` 全量 PASS（exit 0）；`./scripts/test_distribution_web.sh` PASS；无头 `macos27` 15 场景 Retina 截图矩阵（概览宽屏 Bento 深/浅、`flame`/`cat` 全链路图标联动、`.recovering`/`.failed` 角标、窄屏概览、代理多分组与双节点标准深/浅、344pt 菜单栏弹窗深/浅/`flame`、通用设置深/浅）全部视觉查验通过。
+- **12-Protocol Interop + Chrome ALPS Real-Site + Protocol Lab Diff**:
+  - Default (`outputs/interop-default-3.5.0-2026120201`): 全部 11/11 套件 PASS（矩阵 `68 case passes, 34 certificate rejections`）。
+  - Chrome Fingerprint (`AETHER_INTEROP_CLIENT_FINGERPRINT=chrome`, `outputs/interop-chrome-3.5.0-2026120201`): 全部 11/11 套件 PASS（矩阵 `68 case passes, 34 certificate rejections`，`vless-enc` 2/2 周期于干净 `macos27` 全通）。
+  - Chrome ALPS Real-Site (`real_site_tests`): `2 passed; 0 failed`（`2.49s`）。
+  - 43-Node Protocol Lab Diff on `vm:macos27` (`outputs/protocol-lab-diff-3.5.0-2026120201`): `both_ok=41, mihomo_fail=0, both_fail=2, ours_missing=0, ours_fail=0, mihomo_missing=0`（`Findings: None`）。
+- **Parallel Release Acceptance (`outputs/acceptance-3.5.0-2026120202-20261202-212534`, `57m 33s`)**:
+  - `vm-matrix`（`macos27` 6 维矩阵）：`210` 项校验 `160 PASS, 0 FAIL, 50 SKIP`（透明代理 5 项专项门禁各 `3/3 PASS`）。
+  - `remote-arm64`（`macos27`, `fast`）：PASS（`outputs/test-evidence/remote-arm64-20261202T134233Z-fast`）。
+  - **Notarized DMG Runtime Receipts (`vm:macos27`)**（App Notary `d2d43f53-2391-4ca7-8acb-859d903547fd`, Candidate DMG Notary `312c362e-369d-4dee-851c-f65981bbdda4`）:
+    - TUN：50s 空闲复用 PASS、2 MiB 上传 PASS（`3.29s`）、3 轮 6 次网卡切换恢复 `1s / 1s / 0s / 13s / 0s / 0s`（限期 15s）PASS。
+    - Transparent Proxy：50s 空闲复用 PASS、2 MiB 上传 PASS（`7.26s`）、3 轮 6 次网卡切换恢复 `1s / 2s / 4s / 2s / 0s / 2s`（限期 15s）PASS。
+  - **UI Performance & Memory Budget Gate (`vm:macos27`, 300s/profile)**:
+    - `showcase`（420 switches）：p50 `110.8 ms` / p95 `155.7 ms` / max `189.5 ms`（vs `3.4.3`: `117.3 / 175.4 / 188.1 ms`，p95 提速 `-19.7 ms`；`main.overview` `139.9 / 150.1 / 156.2 ms`，`main.proxies` `38.3 / 45.0 / 50.0 ms` 提速 `-40%`）；内存占用中位数 `89 MB` / 峰值 `110 MB` / 增长 `+2 MB`。
+    - `large`（414 switches）：p50 `111.1 ms` / p95 `157.8 ms` / max `181.0 ms`（vs `3.4.3`: `118.0 / 176.1 / 196.3 ms`，p95 提速 `-18.3 ms`、max 提速 `-15.3 ms`；`main.overview` `136.9 / 149.6 / 156.6 ms`，`main.proxies` `38.6 / 47.9 / 74.4 ms` 提速 `-35%`）；内存占用中位数 `87 MB` / 峰值 `108 MB` / 增长 `+0 MB`。
+
+### Distribution
+- **DMG**: `AetherRoute-3.5.0-build-2026120202-arm64.dmg` (`36389818` bytes)
+- **SHA-256**: `b414e4603728a8b51a51a6197b97eafdef69218b3aa7067dfd9cd33d045b78ce`
+- **Sparkle Ed25519**: `SIkY5BIvycAGjew7v1qujQ57laYTw7aH/KKyfOExw5dKSE8V8RJhbj/en4lcUNSUOgppzp5Oo592xU93JumvBA==`
+
 ## [3.4.3] - 2026-12-01
 
 ### Fixed
