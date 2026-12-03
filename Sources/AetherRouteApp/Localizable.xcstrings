@@ -4705,6 +4705,23 @@
         }
       }
     },
+    "Blocks matched traffic": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocks matched traffic"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拦截匹配流量"
+          }
+        }
+      }
+    },
     "Bootstrap": {
       "localizations": {
         "zh-Hans": {
@@ -11795,6 +11812,23 @@
         }
       }
     },
+    "External Rule & Proxy Providers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External Rule & Proxy Providers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部规则与代理集合"
+          }
+        }
+      }
+    },
     "External node": {
       "localizations": {
         "zh-Hans": {
@@ -16021,6 +16055,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "本地监听"
+          }
+        }
+      }
+    },
+    "Local network direct": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local network direct"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地网络直连"
           }
         }
       }

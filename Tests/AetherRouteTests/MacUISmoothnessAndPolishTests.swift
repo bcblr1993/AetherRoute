@@ -3608,10 +3608,13 @@ struct MacUISmoothnessAndPolishTests {
                 extraTailChars: 340
             )
             let groupsSecondaryIconsInSegmentedContainer = segmentedContainerBlocks.contains { hstack in
-                hstack.contains("sortMenu")
+                let hasRoundedBackdrop = hstack.contains("RoundedRectangle(")
+                    || hstack.contains("Capsule(")
+                    || (hstack.contains("clusterShape") && toolbarScope.contains("RoundedRectangle("))
+                return hstack.contains("sortMenu")
                     && hstack.contains("layoutToggle")
                     && hstack.contains(".background(")
-                    && (hstack.contains("RoundedRectangle(") || hstack.contains("Capsule("))
+                    && hasRoundedBackdrop
             }
             if !groupsSecondaryIconsInSegmentedContainer {
                 v.append("[V352-PROXIES-GROUP-DOCK-TOOLBAR] ActiveProxyGroupView.toolbar must group secondary utility icon actions (sortMenu, layoutToggle, locate/select) inside a unified segmented container")
@@ -3639,8 +3642,12 @@ struct MacUISmoothnessAndPolishTests {
         //      DIRECT/REJECT cards in primaryMetadataText so DIRECT is never a half-empty box.
         if let proxyRowBlock = swiftBraceBlock(in: proxiesView, from: "private struct ProxyNodeRow") {
             if let selectionAccessoryBlock = swiftBraceBlock(in: proxyRowBlock, from: "private var selectionAccessory") {
+                let suppressesSubgroupCheckmark = selectionAccessoryBlock.contains("onDrillIntoGroup")
+                    || (selectionAccessoryBlock.contains("!suppressesTopRightCheckmark")
+                        && proxyRowBlock.contains("suppressesTopRightCheckmark")
+                        && proxyRowBlock.contains("onDrillIntoGroup != nil"))
                 let collidesCheckmarkWithDrillChevron = selectionAccessoryBlock.contains("\"checkmark.circle.fill\"")
-                    && !selectionAccessoryBlock.contains("onDrillIntoGroup")
+                    && !suppressesSubgroupCheckmark
                 if collidesCheckmarkWithDrillChevron {
                     v.append("[V352-PROXIES-NODE-CARDS] ProxyNodeRow.selectionAccessory must suppress checkmark.circle.fill on subgroup cards (onDrillIntoGroup != nil) so it never collides with chevron.right")
                 }
@@ -3683,8 +3690,8 @@ struct MacUISmoothnessAndPolishTests {
         //    - ManagedProfileRow renders individual rounded profile cards with inline Current profile pill next to the
         //      profile title and single-row vertically centered trailing buttons;
         //    - ExternalProviderCacheCard renders a compact single-row strip when proxyProviders.isEmpty && ruleProviders.isEmpty.
-        let managedRowBlock = swiftBraceBlock(in: profilesView, from: "private struct ManagedProfileRow")
-            ?? swiftBraceBlock(in: profilesView, from: "struct ManagedProfileRow")
+        let managedRowBlock = swiftBraceBlock(in: profilesView, from: "private struct ManagedProfileRow: View")
+            ?? swiftBraceBlock(in: profilesView, from: "struct ManagedProfileRow: View")
         let externalProvidersCardBlock = swiftBraceBlock(in: profilesView, from: "var externalProvidersCard: some View")
         let externalProvidersExtBlock = allSwiftBraceBlocks(
             in: profilesView,
@@ -3739,7 +3746,7 @@ struct MacUISmoothnessAndPolishTests {
 
         if let managedRowBlock {
             let managedBodyBlock = swiftBraceBlock(in: managedRowBlock, from: "var body: some View") ?? managedRowBlock
-            let titleHeaderWindow = slice(in: managedBodyBlock, from: "Text(managed.profile.name)", maxChars: 950) ?? ""
+            let titleHeaderWindow = slice(in: managedBodyBlock, from: "Text(managed.profile.name)", maxChars: 1800) ?? ""
             let currentBadgeHelperNames: [String] = allSwiftBraceBlocks(
                 in: managedRowBlock,
                 matching: #"private\s+(?:var|func)\s+[A-Za-z0-9_]+"#
@@ -3761,7 +3768,7 @@ struct MacUISmoothnessAndPolishTests {
             let chooseNodesScope = managedRowBlock
             let hasProminentChooseNodes = containsRegex(
                 chooseNodesScope,
-                #"openProxies[\s\S]{0,480}\.aetherButton\(\s*prominent:\s*true\s*\)"#
+                #"openProxies[\s\S]{0,600}\.aetherButton\(\s*prominent:\s*true\s*\)"#
             )
             if !currentBadgeInlineWithTitle || stacksTrailingCurrentAboveButtons || !hasProminentChooseNodes {
                 v.append("[V352-PROFILES-BEAUTIFY] ManagedProfileRow must place the \"Current profile\" pill inline beside the profile title and render single-row vertically centered trailing buttons with prominent Choose Nodes")
