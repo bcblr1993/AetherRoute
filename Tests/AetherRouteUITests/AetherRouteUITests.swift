@@ -3008,6 +3008,7 @@ final class AetherRouteUITests: XCTestCase {
                    "dns-runtime-resolution-mode",
                    "dns-runtime-ipv6",
                    "dns-runtime-respect-rules",
+                   "custom-group-kind-picker",
                    "custom-group-parent",
                    "region-groups-parent",
                ].contains(element.identifier),
@@ -3556,11 +3557,18 @@ final class AetherRouteUITests: XCTestCase {
                         NSPredicate(format: "identifier BEGINSWITH %@", "profile-actions-")
                     )
                     XCTAssertEqual(menus.count, 3)
+                    let profilesPage = app.descendants(matching: .any)["profiles-page"]
                     for menu in menus.allElementsBoundByIndex {
+                        for _ in 0..<4 where !menu.isHittable {
+                            profilesPage.scroll(byDeltaX: 0, deltaY: -220)
+                        }
                         XCTAssertTrue(menu.isHittable)
                         menu.click()
                         XCTAssertTrue(app.menuItems["Rename…"].waitForExistence(timeout: 2))
                         app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+                    }
+                    for _ in 0..<4 {
+                        profilesPage.scroll(byDeltaX: 0, deltaY: 260)
                     }
                 }
                 if button == "Rules" {
@@ -5017,6 +5025,135 @@ final class AetherRouteUITests: XCTestCase {
             XCTAssertTrue(settingsWindow.waitForExistence(timeout: 5))
             Thread.sleep(forTimeInterval: 0.35)
             saveScreenshot(settingsWindow.screenshot(), name: "v351-settings-privacy-en-light")
+        }
+    }
+
+    func testV352ProxiesDockToolbarPopoverAndProfilesBeautification() throws {
+        func saveScreenshot(_ screenshot: XCUIScreenshot, name: String) {
+            let attachment = XCTAttachment(screenshot: screenshot)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        // Pass 1: zh-Hans Dark — Proxies (Balanced dock + toolbar, GLOBAL subgroup drilldown + DIRECT/REJECT subtitles,
+        // and toolbar proxies-profile-switcher floating popover) + Profiles beautified cards.
+        do {
+            let app = launchReviewApp(
+                appearance: "dark",
+                state: "connected",
+                subscriptionProfile: true,
+                language: "zh-Hans",
+                windowSize: "1160x880",
+                section: "proxies",
+                reviewProfile: "showcase"
+            )
+            defer { app.terminate() }
+
+            let mainWindow = mainProductWindow(in: app)
+            XCTAssertTrue(mainWindow.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["proxies-new-group"].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.buttons["proxies-new-group"].isHittable)
+            assertProxyControlsFit(in: app)
+            Thread.sleep(forTimeInterval: 0.35)
+
+            // 1. Proxies Balanced group (dock + segmented toolbar + prominent Test latency + node grid)
+            saveScreenshot(mainWindow.screenshot(), name: "v352-proxies-zh-dark-balanced")
+
+            // 2. Open toolbar proxies-profile-switcher popover (with subscription quota + Update All footer)
+            let switcher = app.buttons["proxies-profile-switcher"]
+            XCTAssertTrue(switcher.waitForExistence(timeout: 3))
+            XCTAssertTrue(switcher.isHittable)
+            switcher.click()
+            let popover = app.popovers.firstMatch
+            XCTAssertTrue(popover.waitForExistence(timeout: 3), "Toolbar profile switcher must open a native floating popover")
+            XCTAssertTrue(app.buttons["proxies-profile-switcher-manage-profiles"].waitForExistence(timeout: 2))
+            XCTAssertTrue(app.buttons["proxies-profile-switcher-refresh-subscriptions"].waitForExistence(timeout: 2))
+            Thread.sleep(forTimeInterval: 0.3)
+            saveScreenshot(app.screenshot(), name: "v352-proxies-zh-dark-profile-popover")
+
+            // Dismiss popover cleanly before navigating
+            mainWindow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).click()
+            Thread.sleep(forTimeInterval: 0.25)
+
+            // 3. Profiles page (inline search, individual elevated cards, inline Current pill, compact empty providers bar)
+            navigationButton(in: app, title: "配置").click()
+            XCTAssertTrue(app.textFields["profiles-search-field"].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.staticTexts["外部规则与代理集合"].waitForExistence(timeout: 2))
+            XCTAssertTrue(app.buttons["refresh-external-providers"].waitForExistence(timeout: 2))
+            Thread.sleep(forTimeInterval: 0.35)
+            saveScreenshot(mainWindow.screenshot(), name: "v352-profiles-zh-dark")
+
+            // 4. Switch to Global mode via Overview to inspect GLOBAL group (subgroup drilldown + DIRECT/REJECT subtitles)
+            navigationButton(in: app, title: "概览").click()
+            let routingPicker = app.radioGroups["routing-mode-picker"]
+            XCTAssertTrue(routingPicker.waitForExistence(timeout: 3))
+            routingPicker.radioButtons["全局"].click()
+            navigationButton(in: app, title: "代理").click()
+            XCTAssertTrue(app.buttons["proxy-group-GLOBAL"].waitForExistence(timeout: 3))
+            XCTAssertTrue(
+                app.buttons["DIRECT"].waitForExistence(timeout: 2),
+                "Built-in DIRECT card must appear in GLOBAL group"
+            )
+            XCTAssertTrue(
+                app.buttons["REJECT"].waitForExistence(timeout: 2),
+                "Built-in REJECT card must appear in GLOBAL group"
+            )
+            XCTAssertTrue(app.buttons["proxy-drill-group-Auto"].waitForExistence(timeout: 2))
+            Thread.sleep(forTimeInterval: 0.35)
+            saveScreenshot(mainWindow.screenshot(), name: "v352-proxies-zh-dark-global")
+        }
+
+        // Pass 2: English Light — Proxies (Balanced + popover + GLOBAL) & Profiles
+        do {
+            let app = launchReviewApp(
+                appearance: "light",
+                state: "connected",
+                subscriptionProfile: true,
+                language: "en",
+                windowSize: "1160x880",
+                section: "proxies",
+                reviewProfile: "showcase"
+            )
+            defer { app.terminate() }
+
+            let mainWindow = mainProductWindow(in: app)
+            XCTAssertTrue(mainWindow.waitForExistence(timeout: 5))
+            assertProxyControlsFit(in: app)
+            Thread.sleep(forTimeInterval: 0.35)
+            saveScreenshot(mainWindow.screenshot(), name: "v352-proxies-en-light-balanced")
+
+            let switcher = app.buttons["proxies-profile-switcher"]
+            XCTAssertTrue(switcher.waitForExistence(timeout: 3))
+            switcher.click()
+            XCTAssertTrue(app.popovers.firstMatch.waitForExistence(timeout: 3))
+            XCTAssertTrue(app.buttons["proxies-profile-switcher-manage-profiles"].waitForExistence(timeout: 2))
+            XCTAssertTrue(app.buttons["proxies-profile-switcher-refresh-subscriptions"].waitForExistence(timeout: 2))
+            Thread.sleep(forTimeInterval: 0.3)
+            saveScreenshot(app.screenshot(), name: "v352-proxies-en-light-profile-popover")
+
+            mainWindow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).click()
+            Thread.sleep(forTimeInterval: 0.25)
+
+            navigationButton(in: app, title: "Profiles").click()
+            XCTAssertTrue(app.textFields["profiles-search-field"].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.staticTexts["My profiles"].waitForExistence(timeout: 2))
+            XCTAssertTrue(app.staticTexts["External Rule & Proxy Providers"].waitForExistence(timeout: 2))
+            XCTAssertTrue(app.buttons["Check for Updates"].isHittable)
+            Thread.sleep(forTimeInterval: 0.35)
+            saveScreenshot(mainWindow.screenshot(), name: "v352-profiles-en-light")
+
+            navigationButton(in: app, title: "Overview").click()
+            let routingPicker = app.radioGroups["routing-mode-picker"]
+            XCTAssertTrue(routingPicker.waitForExistence(timeout: 3))
+            routingPicker.radioButtons["Global"].click()
+            navigationButton(in: app, title: "Proxies").click()
+            XCTAssertTrue(app.buttons["proxy-group-GLOBAL"].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.buttons["DIRECT"].waitForExistence(timeout: 2))
+            XCTAssertTrue(app.buttons["REJECT"].waitForExistence(timeout: 2))
+            XCTAssertTrue(app.buttons["proxy-drill-group-Auto"].waitForExistence(timeout: 2))
+            Thread.sleep(forTimeInterval: 0.35)
+            saveScreenshot(mainWindow.screenshot(), name: "v352-proxies-en-light-global")
         }
     }
 

@@ -563,6 +563,8 @@ struct ProxiesView: View {
                         }
                     }
                     .padding(AetherVisual.sMicro)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(AppLocalization.string("Proxy groups"))
                 }
                 .aetherHorizontalSoftScrollEdgeEffect()
                 .fixedSize(horizontal: false, vertical: true)
@@ -940,7 +942,6 @@ private struct ProxyGroupTabButton: View {
         .padding(.horizontal, AetherVisual.sRow)
         .padding(.vertical, AetherVisual.s2)
         .contentShape(shape)
-        .onTapGesture(perform: onSelect)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
         .background(chipFill, in: shape)

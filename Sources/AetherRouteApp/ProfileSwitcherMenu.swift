@@ -262,6 +262,7 @@ struct ProfileSwitcherMenu: View {
             .padding(.horizontal, isCompact ? AetherVisual.s1 : AetherVisual.s2)
         }
         .padding(.vertical, isCompact ? AetherVisual.s2 : AetherVisual.s1)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("\(accessibilityIdentifier)-drawer")
     }
 
