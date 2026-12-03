@@ -28,7 +28,7 @@ struct PrivacyDisclosureView: View {
     private var summaryRow: some View {
         Section {
             HStack(spacing: AetherVisual.s3) {
-                AetherIconTile(symbol: "checkmark.shield.fill", color: .blue, size: AetherVisual.rowTileSize)
+                AetherSubtleRowIcon(symbol: "checkmark.shield", color: .blue, size: AetherVisual.rowTileSize)
                 VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                     Text(AppLocalization.string("Privacy commitments"))
                         .foregroundStyle(.primary)

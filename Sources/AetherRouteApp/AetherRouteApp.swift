@@ -3250,20 +3250,10 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .general: "gearshape.fill"
+        case .general: "gearshape"
         case .network: "network"
-        case .privacy: "hand.raised.fill"
-        case .about: "info"
-        }
-    }
-
-    /// One tile colour per pane, as in System Settings.
-    var tileColor: Color {
-        switch self {
-        case .general: .gray
-        case .network: .blue
-        case .privacy: .indigo
-        case .about: .teal
+        case .privacy: "hand.raised"
+        case .about: "info.circle"
         }
     }
 }
@@ -3308,23 +3298,23 @@ private struct SettingsView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $selectedTab) {
-                // Same row style as the main window's sidebar: a colour tile,
-                // body text, and the system's own selection highlight.
+                // Same row style as the main window's sidebar: a monochrome
+                // symbol, body text, and the system's own selection highlight.
                 ForEach(SettingsTab.allCases) { tab in
                     Button {
                         selectedTab = tab
                     } label: {
-                    HStack(spacing: AetherVisual.sRow) {
-                        AetherIconTile(symbol: tab.symbol, color: tab.tileColor)
-                        Text(tab.titleString)
-                            .font(.body.weight(.medium))
-                            .accessibilityIdentifier("settings-tab-\(tab.rawValue)")
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, AetherVisual.sMicro)
-                    .padding(.horizontal, AetherVisual.s1)
-                    .aetherHoverHighlight(isHovered: hoveredTab == tab && selectedTab != tab)
-                    .contentShape(Rectangle())
+                        HStack(spacing: AetherVisual.sRow) {
+                            AetherSidebarSymbol(symbol: tab.symbol, isSelected: selectedTab == tab)
+                            Text(tab.titleString)
+                                .font(.body.weight(selectedTab == tab ? .semibold : .medium))
+                                .accessibilityIdentifier("settings-tab-\(tab.rawValue)")
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, AetherVisual.sMicro)
+                        .padding(.horizontal, AetherVisual.s1)
+                        .aetherHoverHighlight(isHovered: hoveredTab == tab && selectedTab != tab)
+                        .contentShape(Rectangle())
                     }
                     // A plain button keeps keyboard focus off the list, so the
                     // selection stays the quiet gray the main window uses.
