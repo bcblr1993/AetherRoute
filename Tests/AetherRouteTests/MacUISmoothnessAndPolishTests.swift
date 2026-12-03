@@ -45,6 +45,7 @@ struct MacUISmoothnessAndPolishTests {
         try testV342UIAuditRegressionGuards(rootURL: rootURL)
         try testV343RouteHealthRegressionGuards(rootURL: rootURL)
         try testV350FlagshipRedesignAndIconSyncGuards(rootURL: rootURL)
+        try testV351OverviewPopoverAndLayoutRefactorGuards(rootURL: rootURL)
 
         print("All MacUISmoothnessAndPolishTests passed.")
     }
@@ -560,7 +561,7 @@ struct MacUISmoothnessAndPolishTests {
         }
 
         // SHELL-06 (P2): OverviewExitRow.drawerNodeRow disabled state includes isTransitioning/isSwitchingNetworkEngine
-        if let nodeRowSlice = slice(in: contentView, from: "private func drawerNodeRow", maxChars: 1_400),
+        if let nodeRowSlice = slice(in: contentView, from: "private func drawerNodeRow", maxChars: 2_200),
            !nodeRowSlice.contains("isTransitioning") {
             v.append("[SHELL-06] OverviewExitRow.drawerNodeRow isSelectionDisabled must block selection while tunnel.isTransitioning/isSwitchingNetworkEngine")
         }
@@ -688,14 +689,21 @@ struct MacUISmoothnessAndPolishTests {
             v.append("[SHELL-25] OverviewEgressRow asnInsetCard missing .textSelection(.enabled) on ASN value")
         }
 
-        // V3.2.0: OverviewEgressRow equal-width full-row alignment, default-expanded, and auto-probe on connect
-        if !egressRow.contains("@State private var isExpanded = true")
-            || egressRow.contains("isExpanded = false") {
+        // V3.2.0 / V3.5.1: OverviewEgressRow equal-width full-row alignment, default-expanded, and auto-probe on connect
+        let hasDefaultExpandedEgress = containsRegex(
+            egressRow,
+            #"(?:@AppStorage\(\s*"AetherRouteOverviewEgressExpanded"\s*\)|@State)\s+private\s+var\s+isExpanded\s*=\s*true"#
+        )
+        let collapsesEgressOnDisconnect = containsRegex(
+            egressRow,
+            #"onChange\(\s*of:\s*tunnel\.isConnected\s*\)[\s\S]{0,220}\bisExpanded\s*=\s*false"#
+        )
+        if !hasDefaultExpandedEgress || collapsesEgressOnDisconnect {
             v.append("[OVERVIEW-EGRESS-01] OverviewEgressRow must default isExpanded to true and remain expanded across disconnects")
         }
         if egressRow.contains(".adaptive(minimum:")
-            || !egressRow.contains("GridItem(.flexible(), spacing: AetherVisual.s2), count: 3")
-            || !egressRow.contains("GridItem(.flexible(), spacing: AetherVisual.s2), count: 4") {
+            || !containsRegex(egressRow, #"GridItem\(\s*\.flexible\(\)[^)]*\)\s*,\s*count:\s*3"#)
+            || !containsRegex(egressRow, #"GridItem\(\s*\.flexible\(\)[^)]*\)\s*,\s*count:\s*4"#) {
             v.append("[OVERVIEW-EGRESS-02] OverviewEgressRow must use fixed 3-column and 4-column flexible grids instead of .adaptive so all cards align full-width")
         }
         if egressRow.contains("if isExpanded, tunnel.isConnected, let report")
@@ -2049,23 +2057,29 @@ struct MacUISmoothnessAndPolishTests {
             v.append("[VPN-SUBTITLE-02] ConnectionHero.heroSubtitle must display effectiveConnectedEngineMode")
         }
 
-        // Overview compact headerless controls panel above Live Traffic:
-        // Network engine -> Routing mode -> Exit node; bottom routeSection keeps Route check + Egress.
-        if let overviewBodySlice = slice(in: contentView, from: "private struct OverviewView: View", maxChars: 3_100),
-           let heroRange = overviewBodySlice.range(of: "ConnectionHero("),
-           let controlsRange = overviewBodySlice.range(of: "controlsSection"),
-           let trafficRange = overviewBodySlice.range(of: "TrafficCard("),
-           let routeRange = overviewBodySlice.range(of: "routeSection") {
+        // Overview compact headerless controls panel paired with Live Traffic, followed by full-width Egress:
+        // Network engine -> Routing mode -> Profile -> Exit node; OverviewEgressRow below TrafficCard.
+        let overviewStructSlice = swiftBraceBlock(in: contentView, from: "private struct OverviewView: View")
+            ?? slice(in: contentView, from: "private struct OverviewView: View", maxChars: 9_000)
+        let overviewBodyForOrder = overviewStructSlice.flatMap { swiftBraceBlock(in: $0, from: "var body: some View") }
+            ?? overviewStructSlice
+        if let overviewBodyForOrder,
+           let heroRange = overviewBodyForOrder.range(of: "ConnectionHero("),
+           let controlsRange = overviewBodyForOrder.range(of: "controlsSection"),
+           let trafficRange = overviewBodyForOrder.range(of: "TrafficCard("),
+           let egressOrRouteRange = overviewBodyForOrder.range(of: "OverviewEgressRow(")
+               ?? overviewBodyForOrder.range(of: "routeSection") {
             if !(heroRange.lowerBound < controlsRange.lowerBound
                 && controlsRange.lowerBound < trafficRange.lowerBound
-                && trafficRange.lowerBound < routeRange.lowerBound) {
-                v.append("[OVERVIEW-CONTROLS-01] OverviewView must order ConnectionHero -> controlsSection -> TrafficCard -> routeSection")
+                && trafficRange.lowerBound < egressOrRouteRange.lowerBound) {
+                v.append("[OVERVIEW-CONTROLS-01] OverviewView must order ConnectionHero -> controlsSection -> TrafficCard -> OverviewEgressRow")
             }
         } else {
-            v.append("[OVERVIEW-CONTROLS-01] Could not locate OverviewView section order (controlsSection above TrafficCard)")
+            v.append("[OVERVIEW-CONTROLS-01] Could not locate OverviewView section order (ConnectionHero -> controlsSection -> TrafficCard -> OverviewEgressRow)")
         }
 
-        if let controlsSlice = slice(in: contentView, from: "private var controlsSection: some View", maxChars: 2_870) {
+        if let controlsSlice = swiftBraceBlock(in: contentView, from: "private var controlsSection: some View", extraTailChars: 260)
+            ?? slice(in: contentView, from: "private var controlsSection: some View", maxChars: 5_000) {
             if controlsSlice.contains("AetherSectionHeader(") {
                 v.append("[OVERVIEW-CONTROLS-01] controlsSection must stay a compact headerless panel")
             }
@@ -2076,6 +2090,9 @@ struct MacUISmoothnessAndPolishTests {
                 }
             } else {
                 v.append("[OVERVIEW-CONTROLS-02] controlsSection must include both OverviewModeRows and OverviewExitRow")
+            }
+            if controlsSlice.contains("OverviewEgressRow(") {
+                v.append("[OVERVIEW-CONTROLS-03] OverviewEgressRow must remain below TrafficCard rather than inside controlsSection")
             }
         } else {
             v.append("[OVERVIEW-CONTROLS-02] Could not locate OverviewView.controlsSection")
@@ -2091,13 +2108,12 @@ struct MacUISmoothnessAndPolishTests {
             v.append("[OVERVIEW-CONTROLS-02] Could not verify Network engine -> Routing mode order in OverviewModeRows")
         }
 
-        if let routeSlice = slice(in: contentView, from: "private var routeSection: some View", maxChars: 900) {
-            if !routeSlice.contains("OverviewRouteCheckRow()") || !routeSlice.contains("OverviewEgressRow()")
-                || routeSlice.contains("OverviewModeRows(") || routeSlice.contains("OverviewExitRow()") {
-                v.append("[OVERVIEW-CONTROLS-03] routeSection must hold only OverviewRouteCheckRow and OverviewEgressRow")
+        if let overviewStructSlice {
+            if !overviewStructSlice.contains("OverviewEgressRow()") {
+                v.append("[OVERVIEW-CONTROLS-03] OverviewView must mount OverviewEgressRow()")
             }
         } else {
-            v.append("[OVERVIEW-CONTROLS-03] Could not locate OverviewView.routeSection")
+            v.append("[OVERVIEW-CONTROLS-03] Could not locate OverviewView for OverviewEgressRow check")
         }
 
         // System Settings > VPN interactive availability & external bootstrap adoption
@@ -2293,7 +2309,8 @@ struct MacUISmoothnessAndPolishTests {
             || !proxiesView.contains("accessibilityIdentifier: \"proxies-profile-switcher\"") {
             v.append("[UX-PROFILE-01] ProxiesPageView must wire ProfileSwitcherMenu with identifier proxies-profile-switcher")
         }
-        if let controlsSlice = slice(in: contentView, from: "private var controlsSection: some View", maxChars: 2_900) {
+        if let controlsSlice = swiftBraceBlock(in: contentView, from: "private var controlsSection: some View", extraTailChars: 260)
+            ?? slice(in: contentView, from: "private var controlsSection: some View", maxChars: 5_000) {
             if !controlsSlice.contains("ProfileSwitcherMenu(")
                 || !controlsSlice.contains("accessibilityIdentifier: \"overview-profile-switcher\"") {
                 v.append("[UX-PROFILE-01] OverviewView.controlsSection must wire ProfileSwitcherMenu with identifier overview-profile-switcher")
@@ -3102,7 +3119,7 @@ struct MacUISmoothnessAndPolishTests {
             v.append("[V350-MEDALLION-SYNC] Could not locate struct ConnectionMedallion in ContentView.swift")
         }
 
-        // 5. [V350-OVERVIEW-BENTO]: 2-column Bento layout (controls + area-gradient hover-crosshair traffic chart), side-by-side Health/AI, single-row ConnectionHero.
+        // 5. [V350-OVERVIEW-BENTO]: 2-column Bento layout (controls + area-gradient hover-crosshair traffic chart) & single-row ConnectionHero.
         if let overviewBlock = swiftBraceBlock(in: contentView, from: "private struct OverviewView") {
             let overviewBodyBlock = swiftBraceBlock(in: overviewBlock, from: "var body: some View") ?? overviewBlock
             if !contentView.contains("overviewBentoMinWidth") {
@@ -3115,16 +3132,6 @@ struct MacUISmoothnessAndPolishTests {
                     || containsRegex(overviewBlock, #"\b[A-Za-z0-9_]*[Bb]ento[A-Za-z0-9_]*\b"#))
             if !hasBentoTwoColumn {
                 v.append("[V350-OVERVIEW-BENTO] OverviewView must arrange controls and TrafficCard in a 2-column Bento layout gated by overviewBentoMinWidth")
-            }
-
-            let routeSectionBlock = swiftBraceBlock(in: overviewBlock, from: "private var routeSection") ?? overviewBodyBlock
-            let hasSideBySideHealthAI = routeSectionBlock.contains("HStack(")
-                || routeSectionBlock.contains("HStack {")
-                || routeSectionBlock.contains("Grid(")
-                || routeSectionBlock.contains("LazyVGrid(")
-                || containsRegex(routeSectionBlock, #"\b[A-Za-z0-9_]*[Bb]ento[A-Za-z0-9_]*\b"#)
-            if !hasSideBySideHealthAI {
-                v.append("[V350-OVERVIEW-BENTO] OverviewView must render Route check (Health) and Egress/AI cards side-by-side in wide Bento layout")
             }
         } else {
             v.append("[V350-OVERVIEW-BENTO] Could not locate OverviewView in ContentView.swift")
@@ -3252,6 +3259,263 @@ struct MacUISmoothnessAndPolishTests {
         precondition(
             v.isEmpty,
             "v3.5.0 flagship UI redesign & icon sync regression guard failures (\(v.count)):\n - "
+                + v.joined(separator: "\n - ")
+        )
+    }
+
+    // MARK: - v3.5.1 Pre-Fix (RED) Overview Popover, Full-Width Egress & Settings Visual Guards
+
+    private static func allSwiftBraceBlocks(
+        in text: String,
+        matching regexPattern: String,
+        extraTailChars: Int = 80
+    ) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: regexPattern) else { return [] }
+        let nsText = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
+        var results: [String] = []
+        for match in matches {
+            guard let range = Range(match.range, in: text) else { continue }
+            let suffix = String(text[range.lowerBound...])
+            let marker = String(text[range])
+            if let block = swiftBraceBlock(in: suffix, from: marker, extraTailChars: extraTailChars) {
+                results.append(block)
+            }
+        }
+        return results
+    }
+
+    private static func testV351OverviewPopoverAndLayoutRefactorGuards(rootURL: URL) throws {
+        var v: [String] = []
+
+        let contentView = try readRepoFile(rootURL, "Sources/AetherRouteApp/ContentView.swift")
+        let profileSwitcher = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProfileSwitcherMenu.swift")
+        let tunnelLifecycle = try readRepoFile(rootURL, "Sources/AetherRouteApp/TunnelManager+ConnectionLifecycle.swift")
+        let tunnelManager = try readRepoFile(rootURL, "Sources/AetherRouteApp/TunnelManager.swift")
+        let egressRow = try readRepoFile(rootURL, "Sources/AetherRouteApp/OverviewEgressRow.swift")
+        let quickDiagnostics = try readRepoFile(rootURL, "Sources/AetherRouteApp/OverviewQuickDiagnosticsCard.swift")
+        let aetherApp = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteApp.swift")
+        let privacyView = try readRepoFile(rootURL, "Sources/AetherRouteApp/PrivacyDisclosureView.swift")
+
+        // 1. [V351-HERO-INPLACE-CHECK]: TunnelManager defines recheckActiveRouteInPlace, ConnectionHero renders
+        //    an in-place route check control (HeroRouteCheckCapsule / "overview-diagnose-button") invoking
+        //    recheckActiveRouteInPlace, and OverviewView no longer mounts OverviewRouteCheckRow() or calls
+        //    openSettings() from "overview-diagnose-button".
+        let tunnelScope = tunnelLifecycle + "\n" + tunnelManager
+        if !containsRegex(tunnelScope, #"\bfunc\s+recheckActiveRouteInPlace\s*\("#) {
+            v.append("[V351-HERO-INPLACE-CHECK] TunnelManager must define recheckActiveRouteInPlace() for in-place route verification")
+        }
+
+        if let heroBlock = swiftBraceBlock(in: contentView, from: "private struct ConnectionHero") {
+            let heroCapsuleBlocks = allSwiftBraceBlocks(
+                in: contentView,
+                matching: #"struct\s+[A-Za-z0-9_]*HeroRouteCheck[A-Za-z0-9_]*"#
+            )
+            let heroScope = ([heroBlock] + heroCapsuleBlocks).joined(separator: "\n")
+            let mountsHeroRouteCheck = heroBlock.contains("HeroRouteCheckCapsule")
+                || heroBlock.contains("\"overview-diagnose-button\"")
+            let wiresInPlaceRecheck = heroScope.contains("\"overview-diagnose-button\"")
+                && heroScope.contains("recheckActiveRouteInPlace")
+                && !heroScope.contains("openSettings(")
+            if !mountsHeroRouteCheck || !wiresInPlaceRecheck {
+                v.append("[V351-HERO-INPLACE-CHECK] ConnectionHero must render HeroRouteCheckCapsule / \"overview-diagnose-button\" invoking recheckActiveRouteInPlace() without calling openSettings()")
+            }
+        } else {
+            v.append("[V351-HERO-INPLACE-CHECK] Could not locate ConnectionHero in ContentView.swift")
+        }
+
+        let overviewBlock = swiftBraceBlock(in: contentView, from: "private struct OverviewView")
+        if let overviewBlock {
+            if overviewBlock.contains("OverviewRouteCheckRow") || contentView.contains("struct OverviewRouteCheckRow") {
+                v.append("[V351-HERO-INPLACE-CHECK] OverviewView must remove OverviewRouteCheckRow() instead of rendering a standalone half-width Route check card")
+            }
+        } else {
+            v.append("[V351-HERO-INPLACE-CHECK] Could not locate OverviewView in ContentView.swift")
+        }
+        if containsRegex(contentView, #"openSettings\s*\(\s*\)[\s\S]{0,280}"overview-diagnose-button""#)
+            || containsRegex(contentView, #""overview-diagnose-button"[\s\S]{0,280}openSettings\s*\(\s*\)"#) {
+            v.append("[V351-HERO-INPLACE-CHECK] \"overview-diagnose-button\" must never jump to Settings via openSettings()")
+        }
+
+        // 2. [V351-POPOVER-NO-STRETCH]: ProfileSwitcherMenu (overviewRowBody) and OverviewExitRow present floating
+        //    .popover( overlays instead of inline accordion expansion inside controlsSection, controlsSection does NOT
+        //    apply .frame(maxWidth: .infinity, maxHeight: .infinity, and OverviewBentoTwoColumnLayout.placeSubviews
+        //    places each column with its own measured natural height rather than forcing cache.rowHeight onto the shorter column.
+        if let overviewRowBodyBlock = swiftBraceBlock(
+            in: profileSwitcher,
+            from: "private var overviewRowBody: some View",
+            extraTailChars: 240
+        ) {
+            let usesPopover = overviewRowBodyBlock.contains(".popover(")
+            let hasInlineAccordion = containsRegex(
+                overviewRowBodyBlock,
+                #"if\s+isExpanded\s*\{[\s\S]{0,200}inlineProfileDrawer"#
+            )
+            if !usesPopover || hasInlineAccordion {
+                v.append("[V351-POPOVER-NO-STRETCH] ProfileSwitcherMenu.overviewRowBody must present a floating .popover( instead of inline accordion expansion")
+            }
+        } else {
+            v.append("[V351-POPOVER-NO-STRETCH] Could not locate ProfileSwitcherMenu.overviewRowBody in ProfileSwitcherMenu.swift")
+        }
+
+        if let exitRowBlock = swiftBraceBlock(in: contentView, from: "private struct OverviewExitRow") {
+            let exitBodyBlock = swiftBraceBlock(in: exitRowBlock, from: "var body: some View", extraTailChars: 240) ?? exitRowBlock
+            let usesPopover = exitRowBlock.contains(".popover(")
+            let hasInlineAccordion = containsRegex(
+                exitBodyBlock,
+                #"if\s+isExpanded[^{]*\{[\s\S]{0,160}drawerContent"#
+            )
+            if !usesPopover || hasInlineAccordion {
+                v.append("[V351-POPOVER-NO-STRETCH] OverviewExitRow must present a floating .popover( overlay instead of inline drawerContent accordion expansion")
+            }
+        } else {
+            v.append("[V351-POPOVER-NO-STRETCH] Could not locate OverviewExitRow in ContentView.swift")
+        }
+
+        let controlsBlock = swiftBraceBlock(
+            in: contentView,
+            from: "private var controlsSection: some View",
+            extraTailChars: 300
+        )
+        if let controlsBlock {
+            if containsRegex(controlsBlock, #"\.frame\([^)]*maxWidth:\s*\.infinity[^)]*maxHeight:\s*\.infinity"#)
+                || controlsBlock.contains("maxHeight: .infinity") {
+                v.append("[V351-POPOVER-NO-STRETCH] OverviewView.controlsSection must NOT apply maxHeight: .infinity")
+            }
+        } else {
+            v.append("[V351-POPOVER-NO-STRETCH] Could not locate OverviewView.controlsSection in ContentView.swift")
+        }
+
+        if let bentoBlock = swiftBraceBlock(in: contentView, from: "private struct OverviewBentoTwoColumnLayout"),
+           let placeBlock = swiftBraceBlock(in: bentoBlock, from: "func placeSubviews(") {
+            if placeBlock.contains("height: cache.rowHeight") {
+                v.append("[V351-POPOVER-NO-STRETCH] OverviewBentoTwoColumnLayout.placeSubviews must place each column with its own natural height instead of forcing cache.rowHeight")
+            }
+        } else {
+            v.append("[V351-POPOVER-NO-STRETCH] Could not locate OverviewBentoTwoColumnLayout.placeSubviews in ContentView.swift")
+        }
+
+        // 3. [V351-BALANCED-CONSOLE]: controlsSection includes a compact local proxy footer (localProxySettings.httpPort)
+        //    with copy action, OverviewModeRow removes inline AetherHelpButton, and TrafficCard places LiveTrafficPeakBadge
+        //    in its top header row with a streamlined single-line memory strip.
+        if let controlsBlock {
+            let localProxyHelperBlocks = allSwiftBraceBlocks(
+                in: contentView,
+                matching: #"(?:struct|func)\s+[A-Za-z0-9_]*[Ll]ocalProxy[A-Za-z0-9_]*"#
+            )
+            let localProxyScope = ([controlsBlock] + localProxyHelperBlocks).joined(separator: "\n")
+            let mountsFooterInControls = controlsBlock.contains("localProxySettings.httpPort")
+                || containsRegex(controlsBlock, #"[Ll]ocalProxy"#)
+            let hasHttpPortAndCopy = localProxyScope.contains("localProxySettings.httpPort")
+                && localProxyScope.contains("NSPasteboard.general")
+            if !mountsFooterInControls || !hasHttpPortAndCopy {
+                v.append("[V351-BALANCED-CONSOLE] controlsSection must include a compact local proxy footer (localProxySettings.httpPort) with NSPasteboard copy action")
+            }
+        }
+
+        let modeRowBlock = swiftBraceBlock(in: contentView, from: "private struct OverviewModeRow") ?? ""
+        let modeRowsBlock = swiftBraceBlock(in: contentView, from: "private struct OverviewModeRows") ?? ""
+        let rowLabelBlock = swiftBraceBlock(in: contentView, from: "private struct OverviewRowLabel") ?? ""
+        let modeRowRendersInlineHelp = modeRowBlock.contains("AetherHelpButton(")
+            || modeRowsBlock.contains("AetherHelpButton(")
+            || (containsRegex(modeRowsBlock, #"OverviewModeRow\([\s\S]{0,240}\bhelp:\s*\.(?:networkEngine|routingMode)\b"#)
+                && containsRegex(modeRowBlock, #"OverviewRowLabel\([^)]*\bhelp:\s*help\b"#)
+                && rowLabelBlock.contains("AetherHelpButton("))
+        if modeRowBlock.isEmpty || modeRowRendersInlineHelp {
+            v.append("[V351-BALANCED-CONSOLE] OverviewModeRow must remove inline AetherHelpButton")
+        }
+
+        if let trafficCardBlock = swiftBraceBlock(in: contentView, from: "private struct TrafficCard") {
+            let trafficHeaderPrefix: String = {
+                if let metricRange = trafficCardBlock.range(of: "LiveTelemetryMetric(") {
+                    return String(trafficCardBlock[..<metricRange.lowerBound])
+                }
+                return trafficCardBlock
+            }()
+            let peakHelperBlocks = allSwiftBraceBlocks(
+                in: contentView,
+                matching: #"struct\s+[A-Za-z0-9_]*Peak[A-Za-z0-9_]*"#
+            )
+            let headerMentionsPeak = trafficHeaderPrefix.contains("LiveTrafficPeakBadge(")
+                || (containsRegex(trafficHeaderPrefix, #"\b[A-Za-z0-9_]*Peak[A-Za-z0-9_]*\s*\("#)
+                    && peakHelperBlocks.joined(separator: "\n").contains("LiveTrafficPeakBadge"))
+            let graphActiveBlock = swiftBraceBlock(in: contentView, from: "private struct LiveTrafficHistoryGraphActive") ?? ""
+            let graphFrozenBlock = swiftBraceBlock(in: contentView, from: "private struct LiveTrafficHistoryGraphFrozen") ?? ""
+            let standaloneGraphPeakRemains = graphActiveBlock.contains("LiveTrafficPeakBadge(")
+                || graphFrozenBlock.contains("LiveTrafficPeakBadge(")
+            if !headerMentionsPeak || standaloneGraphPeakRemains {
+                v.append("[V351-BALANCED-CONSOLE] TrafficCard must place LiveTrafficPeakBadge in its top header row rather than on a standalone chart row")
+            }
+
+            let memoryHelperBlocks = allSwiftBraceBlocks(
+                in: contentView,
+                matching: #"struct\s+[A-Za-z0-9_]*Memory[A-Za-z0-9_]*"#
+            )
+            let memoryScope = ([trafficCardBlock] + memoryHelperBlocks).joined(separator: "\n")
+            let hasInlineParentheticalPeak = memoryScope.contains("AppLocalization.format(\"(%@)\"")
+            if hasInlineParentheticalPeak {
+                v.append("[V351-BALANCED-CONSOLE] TrafficCard memory strip must use a streamlined single-line readout without inline \"(%@)\" peak parentheticals")
+            }
+        } else {
+            v.append("[V351-BALANCED-CONSOLE] Could not locate TrafficCard in ContentView.swift")
+        }
+
+        // 4. [V351-FULLWIDTH-EGRESS]: OverviewView mounts OverviewEgressRow() at full width (outside OverviewBentoTwoColumnLayout),
+        //    and OverviewEgressRow.swift uses @AppStorage("AetherRouteOverviewEgressExpanded") plus 3-column top metrics (count: 3)
+        //    and 4-column AI/Streaming service grids (count: 4) at wide Overview widths.
+        if let overviewBlock {
+            let bentoUsagesInOverview = allSwiftBraceBlocks(
+                in: overviewBlock,
+                matching: #"OverviewBentoTwoColumnLayout\s*\("#
+            )
+            let egressInsideBento = bentoUsagesInOverview.contains { $0.contains("OverviewEgressRow") }
+            if !overviewBlock.contains("OverviewEgressRow()") || egressInsideBento {
+                v.append("[V351-FULLWIDTH-EGRESS] OverviewView must mount OverviewEgressRow() at full width outside OverviewBentoTwoColumnLayout")
+            }
+        }
+
+        let usesAppStorageEgressExpanded = containsRegex(
+            egressRow,
+            #"@AppStorage\(\s*"AetherRouteOverviewEgressExpanded"\s*\)"#
+        )
+        let hasThreeColMetrics = containsRegex(egressRow, #"GridItem\(\s*\.flexible\(\)[^)]*\)\s*,\s*count:\s*3"#)
+        let hasFourColServices = containsRegex(egressRow, #"GridItem\(\s*\.flexible\(\)[^)]*\)\s*,\s*count:\s*4"#)
+        if !usesAppStorageEgressExpanded || !hasThreeColMetrics || !hasFourColServices {
+            v.append("[V351-FULLWIDTH-EGRESS] OverviewEgressRow.swift must persist @AppStorage(\"AetherRouteOverviewEgressExpanded\") and render 3-column metrics (count: 3) + 4-column service grids (count: 4)")
+        }
+
+        // 5. [V351-DIAGNOSTICS-SETTINGS]: OverviewQuickDiagnosticsCard.swift exposes "overview-open-full-diagnostics"
+        //    opening Settings diagnostics explicitly, while SettingsView (AetherRouteApp.swift) uses AetherSidebarSymbol
+        //    for settings sidebar tabs and PrivacyDisclosureView.swift uses AetherSubtleRowIcon instead of AetherIconTile.
+        let exposesFullDiagnosticsLink = quickDiagnostics.contains("\"overview-open-full-diagnostics\"")
+            && quickDiagnostics.contains("requestSettingsTab(\"diagnostics\")")
+            && quickDiagnostics.contains("openSettings()")
+        if !exposesFullDiagnosticsLink {
+            v.append("[V351-DIAGNOSTICS-SETTINGS] OverviewQuickDiagnosticsCard.swift must expose \"overview-open-full-diagnostics\" calling requestSettingsTab(\"diagnostics\") and openSettings()")
+        }
+
+        if let settingsBlock = swiftBraceBlock(in: aetherApp, from: "private struct SettingsView"),
+           let sidebarLoopBlock = swiftBraceBlock(in: settingsBlock, from: "ForEach(SettingsTab.allCases)") {
+            if !sidebarLoopBlock.contains("AetherSidebarSymbol(") || sidebarLoopBlock.contains("AetherIconTile(") {
+                v.append("[V351-DIAGNOSTICS-SETTINGS] SettingsView sidebar tabs must use AetherSidebarSymbol instead of AetherIconTile")
+            }
+        } else {
+            v.append("[V351-DIAGNOSTICS-SETTINGS] Could not locate SettingsView ForEach(SettingsTab.allCases) in AetherRouteApp.swift")
+        }
+
+        if !privacyView.contains("AetherSubtleRowIcon(") || privacyView.contains("AetherIconTile(") {
+            v.append("[V351-DIAGNOSTICS-SETTINGS] PrivacyDisclosureView.swift must use AetherSubtleRowIcon instead of AetherIconTile")
+        }
+
+        if !v.isEmpty {
+            print("MacUISmoothnessAndPolishTests v3.5.1 RED summary: \(v.count) overview/settings guard failure(s)")
+            for item in v {
+                print("RED: \(item)")
+            }
+        }
+        precondition(
+            v.isEmpty,
+            "v3.5.1 overview popover, full-width egress & settings visual guard failures (\(v.count)):\n - "
                 + v.joined(separator: "\n - ")
         )
     }
