@@ -6,6 +6,50 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.5.1] - 2026-12-03
+
+### Changed & Improved
+- **概览页左右控制台自然等高与高密度信息重组**（`8128edf`、`09dbf86`；TDD：`MacUISmoothnessAndPolishTests` 17 项 `[V351-*]` 守卫在 `v3.5.0` `05eecd3` 上实测 RED 全败后全部转绿）：
+  - 左栏控制台（[ContentView.swift](Sources/AetherRouteApp/ContentView.swift) `controlsSection`）移除 `OverviewModeRows` 行内冗余 `?` `AetherHelpButton`（保留原生 `.help(...)` 悬停提示），并在底部新增紧凑 `OverviewLocalProxyFooterRow`（`127.0.0.1:<httpPort>` + `AetherCopyButton` 一键复制本地代理地址）；
+  - 右栏「实时流量」（`TrafficCard`）新增叶子观测器 `LiveTrafficHeaderPeakObserver` 将 `LiveTrafficPeakBadge` 内联至顶部标题行，调整 `AetherVisual.trafficChartHeight = 110`，并将底部 `memoryStatusStrip` 精炼为单行 `内核 X MB · 应用 Y MB` + 双色占比条 + `合计 Z MB`（峰值细节收入悬停提示），使左右双栏在常规状态下像素级自然等高、零底部黑块留白。
+- **100% 全宽「出口与 AI 可用性」卡片（`1×3` 指标 + `1×4` 服务网格）**（`5c642d9`、`8128edf`）：
+  - 在 [ContentView.swift](Sources/AetherRouteApp/ContentView.swift) 将 [OverviewEgressRow.swift](Sources/AetherRouteApp/OverviewEgressRow.swift) 移出半宽 Bento 容器，直接以 100% 全宽挂载；通过 `@AppStorage("AetherRouteOverviewEgressExpanded")` 持久化展开/折叠偏好；
+  - 顶栏单行汇总展示地区码、IP 纯净度胶囊（`IP Purity %lld/100`）、AI 解锁计数与流媒体解锁计数（`Streaming %lld/%lld`）；宽屏（`>= 560pt` / `>= 600pt`）下顶部三项指标（出口 IP / ASN 与类型 / IP 纯净度）呈 `1×3` 横向完整并排，AI 服务与流媒体解锁均呈 `1×4` 四列整齐排布，彻底消除半宽挤压导致的左半空框与 `2+1` 孤行折行。
+- **快捷诊断直达完整诊断与日志，统一设置窗口单色克制图标体系**（`712a720`、`5c642d9`）：
+  - 在 [OverviewQuickDiagnosticsCard.swift](Sources/AetherRouteApp/OverviewQuickDiagnosticsCard.swift) 展开视图底部新增 `fullDiagnosticsFooter`（「打开完整诊断与日志…」按钮，`overview-open-full-diagnostics`），一键导航至「设置 → 隐私与诊断」；
+  - 在 [AetherRouteApp.swift](Sources/AetherRouteApp/AetherRouteApp.swift) 与 [PrivacyDisclosureView.swift](Sources/AetherRouteApp/PrivacyDisclosureView.swift) 将 `SettingsView` 侧边栏导航图标（`gearshape` / `network` / `hand.raised` / `info.circle`）与「隐私承诺」行图标由高饱和 `AetherIconTile` 统一升级为 `AetherSidebarSymbol` 与 `AetherSubtleRowIcon`；补充 10 组中英本地化键（`Localizable.xcstrings` 2700 keys）。
+- **官网与 Homebrew Cask 同步**：同步更新 `Services/WebDistribution/public/index.html`、`Distribution/Homebrew/aetherroute.rb`、`appcast.xml` 与 `Services/WebDistribution/public/appcast.xml`。
+
+### Fixed
+- **修复展开概览「配置 / 出口节点」内联列表拉高右栏实时流量卡片的问题**（`8128edf`）：
+  - 将 [ProfileSwitcherMenu.swift](Sources/AetherRouteApp/ProfileSwitcherMenu.swift)（`.overviewRow`，`320pt`）与 [ContentView.swift](Sources/AetherRouteApp/ContentView.swift) `OverviewExitRow`（`380pt` 节点切换面板，含分组胶囊、搜索、测速与 `maxHeight: 280` 节点列表）由内联手风琴展开重构为原生悬浮 `.popover(isPresented:arrowEdge: .bottom)`，选中配置或节点后自动收起；
+  - 更新 `OverviewBentoTwoColumnLayout` 独立测量并按每列自身自然高度排布（移除 `controlsSection` 与 `TrafficCard` 上的 `maxHeight: .infinity`），展开任意悬浮弹窗时右栏流量卡片高度变化严格为 `0px`。
+- **修复点击概览「线路检查」意外弹出设置窗口的问题**（`8128edf`）：
+  - 移除概览页独立的半宽 `OverviewRouteCheckRow` 卡片，在 [TunnelManager+ConnectionLifecycle.swift](Sources/AetherRouteApp/TunnelManager+ConnectionLifecycle.swift) 新增 `@MainActor func recheckActiveRouteInPlace() async` 与 `RouteDataPlaneTCPProbe.checkDirectConnectivity(timeoutPerEndpoint:)`，并在顶部 `ConnectionHero` 主开关旁新增原地校验胶囊 `HeroRouteCheckCapsule`（`overview-diagnose-button`），点击直接在当前视图完成出口节点或直连连通性复测并刷新毫秒级延迟，绝不调用 `openSettings()`。
+
+### Verification & Qualification (Release Build `3.5.1` / `2026120301`)
+- **TDD & 单元测试**: `MacUISmoothnessAndPolishTests` ALL PASS（新增 17 项 `[V351-*]` 守卫在 `v3.5.0` `05eecd3` 上实测 RED 全败后全部转绿，24 项 `[V350-*]` 与全部历史守卫同步全绿）、`AetherRouteUnitTests` ALL PASS（含更新后的 `OverviewInlineSwitchTests`）、`MacFuncLifecycleAndV3FixTests` `54/54 PASS`、`ProfileNodeUXFlowTests` `6/6 PASS`、`Tests/MenuBarIcon` PASS（41×2 光学校准覆盖率 `radial=[0.395..0.578]`, `bbox=[0.356..0.538]`, 0 裁切）、`Tests/MenuBarTraffic` PASS（6000 帧）、`Tests/AllowLAN` `20/20 PASS`、`verify_localizations.sh` PASS（2453 direct literals / 2700 keys en + zh-Hans）、`verify_ui_design_tokens.sh` PASS、`test_motion_guards.sh` PASS、`test_telemetry_observation_scope.sh` PASS。
+- **Fast Lane, Full Suite & Interactive VM Visual Audit**: `./scripts/test_fast_lane.sh` `14/14 PASS`（`84s`，`outputs/fast-lane-20261203T031707Z`）；`./scripts/test.sh` 全量 PASS（exit 0）；`./scripts/test_distribution_web.sh` PASS；无头 `macos27` 交互式 XCUITest `testV351OverviewPopoversInPlaceRouteCheckAndFullWidthEgress` PASS（实测断言展开配置/出口节点弹窗时 `TrafficCard` 高度变化 `0px`、点击顶部线路胶囊不弹设置且原地转绿 `线路已校验`、点击底部快捷诊断按钮打开「设置 → 隐私与诊断」），导出全部 8 张交互态 Retina 截图逐帧视觉查验零缺陷。
+- **12-Protocol Interop + Chrome ALPS/ECH Real-Site + Protocol Lab Diff**:
+  - Default (`outputs/interop-default-3.5.1-2026120301`): 全部 11/11 套件 PASS（矩阵 `68 case passes, 34 certificate rejections`）。
+  - Chrome Fingerprint (`AETHER_INTEROP_CLIENT_FINGERPRINT=chrome`, `outputs/interop-chrome-3.5.1-2026120301`): 全部 11/11 套件 PASS（矩阵 `68 case passes, 34 certificate rejections`）。
+  - Chrome ALPS + ECH Real-Site (`real_site_tests`, `vm:macos27`): `2 passed; 0 failed`（`5.97s`，9 站点握手全通 + `crypto.cloudflare.com` `tls=TLSv1.3, sni=encrypted, kex=X25519MLKEM768`）。
+  - 43-Node Protocol Lab Diff on `vm:macos27` (`outputs/protocol-lab-diff-3.5.1-2026120301`): `both_ok=40, mihomo_fail=1, both_fail=2, ours_missing=0, ours_fail=0, mihomo_missing=0`（`Findings: None`）。
+- **Parallel Release Acceptance (`outputs/acceptance-3.5.1-2026120301-20261203-121037`, `55m 16s`)**:
+  - `vm-matrix`（`macos27` 6 维矩阵）：`210` 项校验 `160 PASS, 0 FAIL, 50 SKIP`（透明代理 5 项专项门禁各 `3/3 PASS`）。
+  - `remote-arm64`（`macos27`, `fast`）：PASS。
+  - **Notarized DMG Runtime Receipts (`vm:macos27`)**（App Notary `44fca2e6-2406-46fb-8b08-f0b54de8f78a`, Candidate DMG Notary `c0ae6006-60fb-4901-860f-f4cab11f4ea1`）:
+    - TUN：50s 空闲复用 PASS、2 MiB 上传 PASS、3 轮 6 次网卡切换恢复 `1s / 1s / 1s / 2s / 1s / 2s`（限期 15s）PASS。
+    - Transparent Proxy：50s 空闲复用 PASS、2 MiB 上传 PASS、3 轮 6 次网卡切换恢复 `2s / 1s / 2s / 0s / 1s / 2s`（限期 15s）PASS。
+  - **UI Performance & Memory Budget Gate (`vm:macos27`, 300s/profile)**:
+    - `showcase`（414 switches）：p50 `112.4 ms` / p95 `157.8 ms` / max `166.8 ms`（vs `3.5.0`: max `189.5 ms` → `166.8 ms` 收敛 `-22.7 ms`；`main.overview` p95 `150.1 ms` → `129.9 ms` 提速 `-20.2 ms`，max `156.2 ms` → `132.2 ms`）；内存占用中位数 `89 MB` / 峰值 `107 MB` / 增长 `+2 MB`（vs `3.5.0` 峰值 `110 MB` → `107 MB`）。
+    - `large`（414 switches）：p50 `112.9 ms` / p95 `157.6 ms` / max `164.2 ms`（vs `3.5.0`: max `181.0 ms` → `164.2 ms` 收敛 `-16.8 ms`；`main.overview` p95 `149.6 ms` → `129.4 ms` 提速 `-20.2 ms`，max `156.6 ms` → `132.8 ms`）；内存占用中位数 `88 MB` / 峰值 `105 MB` / 增长 `+3 MB`（vs `3.5.0` 峰值 `108 MB` → `105 MB`）。
+
+### Distribution
+- **DMG**: `AetherRoute-3.5.1-build-2026120301-arm64.dmg` (`36407580` bytes)
+- **SHA-256**: `040b7ed901ba74542c0c66fab59b2ec4e809236ef86584be596a13c3c899fabe`
+- **Sparkle Ed25519**: `8pwmurw0sf0tsFtYZutOxNSJML/fYM6Krn0B9P8fGlYkyL2s0wz8dFYfT4OPQOFgKqQBFJYhuy+co/mXcBiLAw==`
+
 ## [3.5.0] - 2026-12-02
 
 ### Added

@@ -6,12 +6,12 @@
         <description>Most recent updates for AetherRoute</description>
         <language>en</language>
         <item>
-            <title>Version 3.5.0 (Build 2026120202)</title>
-            <pubDate>Wed, 02 Dec 2026 22:42:45 +0800</pubDate>
-            <sparkle:version>2026120202</sparkle:version>
-            <sparkle:shortVersionString>3.5.0</sparkle:shortVersionString>
+            <title>Version 3.5.1 (Build 2026120301)</title>
+            <pubDate>Thu, 03 Dec 2026 13:25:25 +0800</pubDate>
+            <sparkle:version>2026120301</sparkle:version>
+            <sparkle:shortVersionString>3.5.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.5.0/</sparkle:fullReleaseNotesLink>
+            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.5.1/</sparkle:fullReleaseNotesLink>
             <description xml:lang="en"><![CDATA[
 <style>
   :root {
@@ -120,40 +120,34 @@
 </style>
 
 <div class="release-header">
-  <span class="release-title">AetherRoute 3.5.0 更新要点</span>
-  <span class="release-badge">Build 2026120202 · 正式发布</span>
+  <span class="release-title">AetherRoute 3.5.1 更新要点</span>
+  <span class="release-badge">Build 2026120301 · 正式发布</span>
 </div>
-<p class="summary">macOS 原生旗舰视觉重塑：新增全链路 41 款自定义菜单栏图标光学联动与概览响应式双栏 Bento 仪表盘，开放画布代理页与 344pt 控制中心风格弹窗全面去噪提效，全量切页 p95 较 v3.4.3 再降 18–20 ms（代理页提速 35%–40%）。</p>
-<div class="section">
-  <span class="section-tag tag-feature">新增功能</span>
-  <ul>
-    <li><strong>全链路自定义菜单栏图标联动</strong>：新增「应用内图标跟随菜单栏图标」设置开关（默认开启），41 款经光学缩放与偏移校准的 SF Symbols 同步驱动侧边栏品牌徽章、概览状态徽章与菜单栏弹窗，并为恢复中与失败状态配备独立右下角微徽章角标。</li>
-    <li><strong>概览响应式双栏 Bento 仪表盘与渐变面积流量图</strong>：顶部状态栏收敛为单行控制条，宽屏呈现 42/58 双栏 Bento 网格、纯 <code>Path</code> 青紫渐变面积实时流量图（支持悬停十字准星与读数胶囊）以及等高并排的线路检查与出口/AI 可用性卡片。</li>
-  </ul>
-</div>
+<p class="summary">打磨概览页交互精度与设置窗口视觉一致性：配置与出口节点改为原生悬浮弹窗彻底消除流量卡片被拉高留白，线路检查升级为顶部状态栏原地即时校验，出口与 AI 可用性释放为 100% 全宽 1×3 与 1×4 网格，概览切页 p95 再快约 20 ms。</p>
 <div class="section">
   <span class="section-tag tag-improve">体验优化</span>
   <ul>
-    <li><strong>克制单色侧边栏与微色阶行图标</strong>：移除高饱和彩虹方块，升级为单色层级侧边栏符号与克制浅底行图标，所有动效严格遵循「减弱动态效果」。</li>
-    <li><strong>代理页开放画布与高信号节点卡片</strong>：去除外层大块空面板与重复分组页眉，合并紧凑工具栏，并将胶囊堆砌重构为地区码、单行名称、极简中点元数据与语义延迟圆点的双行排版。</li>
-    <li><strong>344pt 控制中心风格弹窗与切页性能大幅提升</strong>：菜单栏弹窗与浮动面板收窄至 <code>344pt</code>；引入 Bento 布局缓存与零 Canvas 纹理渲染后，全量切页 p95 降至 <code>155.7–157.8 ms</code>，代理页提速 35%–40%。</li>
+    <li><strong>概览双栏控制台像素级对齐与信息精炼</strong>：左栏底部新增 <code>127.0.0.1:7890</code> 本地代理快捷复制栏并移除行内冗余问号按钮，右栏峰值徽章内联至顶栏并将内存条精简为单行双色读数，左右卡片自然等高、零留白。</li>
+    <li><strong>100% 全宽「出口与 AI 可用性」卡片</strong>：顶栏单行汇总地区码、IP 纯净度与解锁计数并记忆展开偏好，顶部指标呈 <code>1×3</code> 并排、AI 与流媒体服务呈 <code>1×4</code> 四列整齐排布，彻底消除 <code>2+1</code> 折行。</li>
+    <li><strong>完整诊断直达入口与设置单色图标统一</strong>：快捷诊断展开底部新增「打开完整诊断与日志…」入口，设置侧边栏与「隐私承诺」统一升级为克制单色符号与浅底行图标；概览切页 p95 进一步降至 <code>129.4–129.9 ms</code>。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-fix">问题修复</span>
   <ul>
-    <li><strong>完善无障碍语义标签</strong>：为侧边栏版本按钮补齐可读本地化标签，并为图标选择器网格与选中态策略组标签补充无障碍容器描述。</li>
+    <li><strong>修复展开配置或出口节点导致右栏流量卡片被拉高的问题</strong>：将概览页「配置」与「出口节点」切换升级为原生悬浮 <code>Popover</code> 浮层并按各列自然高度独立排布，展开列表时流量卡片高度变化严格为 <code>0px</code>。</li>
+    <li><strong>修复点击「线路检查」意外跳转设置窗口的问题</strong>：移除半宽线路检查卡片，改为顶部连接状态栏胶囊原地探测活动线路并实时刷新延迟，不再打断当前视图弹出设置窗口。</li>
   </ul>
 </div>
 <div class="footer-bar">
   <span>已通过 Apple 官方公证 · Ed25519 签名验证</span>
-  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.5.0/" target="_blank">查看网页完整更新日志 ↗</a>
+  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.5.1/" target="_blank">查看网页完整更新日志 ↗</a>
 </div>
             ]]></description>
             <enclosure
-                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.5.0/AetherRoute-3.5.0-build-2026120202-arm64.dmg"
-                sparkle:edSignature="SIkY5BIvycAGjew7v1qujQ57laYTw7aH/KKyfOExw5dKSE8V8RJhbj/en4lcUNSUOgppzp5Oo592xU93JumvBA=="
-                length="36389818"
+                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.5.1/AetherRoute-3.5.1-build-2026120301-arm64.dmg"
+                sparkle:edSignature="8pwmurw0sf0tsFtYZutOxNSJML/fYM6Krn0B9P8fGlYkyL2s0wz8dFYfT4OPQOFgKqQBFJYhuy+co/mXcBiLAw=="
+                length="36407580"
                 type="application/octet-stream" />
         </item>
     </channel>
