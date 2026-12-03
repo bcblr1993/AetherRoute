@@ -48,37 +48,33 @@ struct ProfileSwitcherMenu: View {
     }
 
     private var overviewRowBody: some View {
-        VStack(spacing: 0) {
-            Button {
-                toggleDrawer()
-            } label: {
-                OverviewRow(
-                    symbol: "doc.text.fill",
-                    tint: AppSection.profiles.tileColor,
-                    title: AppLocalization.string("Profile")
-                ) {
-                    HStack(spacing: AetherVisual.s2) {
-                        activeValueLabel(font: .body)
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(AetherVisual.tertiaryText)
-                            .accessibilityHidden(true)
-                    }
+        Button {
+            isExpanded.toggle()
+        } label: {
+            OverviewRow(
+                symbol: "doc.text.fill",
+                tint: AppSection.profiles.tileColor,
+                title: AppLocalization.string("Profile")
+            ) {
+                HStack(spacing: AetherVisual.s2) {
+                    activeValueLabel(font: .body, highlightsSelection: isExpanded)
+                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AetherVisual.tertiaryText)
+                        .accessibilityHidden(true)
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.aetherPressable)
-            .help(Text(verbatim: activeHelpText))
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(AppLocalization.string("Profile"))
-            .accessibilityValue(Text(verbatim: activeProfileTitle))
-            .accessibilityIdentifier(accessibilityIdentifier)
-
-            if isExpanded {
-                OverviewRowDivider()
-                inlineProfileDrawer(isCompact: false)
-                    .transition(.opacity)
-            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.aetherPressable)
+        .help(Text(verbatim: activeHelpText))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(AppLocalization.string("Profile"))
+        .accessibilityValue(Text(verbatim: activeProfileTitle))
+        .accessibilityIdentifier(accessibilityIdentifier)
+        .popover(isPresented: $isExpanded, arrowEdge: .bottom) {
+            overviewPopoverContent
+                .environmentObject(tunnel)
         }
         .onChange(of: tunnel.activeProfileID) { _, _ in
             collapseDrawer()
@@ -87,6 +83,23 @@ struct ProfileSwitcherMenu: View {
             isExpanded = false
             hoveredProfileID = nil
         }
+    }
+
+    private var overviewPopoverContent: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s1) {
+            HStack(spacing: AetherVisual.s2) {
+                Text(AppLocalization.string("Switch Profile"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AetherVisual.secondaryText)
+                Spacer(minLength: AetherVisual.s2)
+            }
+            .padding(.horizontal, AetherVisual.s3)
+            .padding(.top, AetherVisual.s2)
+
+            inlineProfileDrawer(isCompact: false)
+        }
+        .padding(.vertical, AetherVisual.s1)
+        .frame(width: AetherVisual.overviewPopoverWidth)
     }
 
     private var menuBarRowBody: some View {
@@ -148,7 +161,7 @@ struct ProfileSwitcherMenu: View {
     @ViewBuilder
     private func inlineProfileDrawer(isCompact: Bool) -> some View {
         let items = displayItems
-        let horizontalInset = isCompact ? AetherVisual.s3 : AetherVisual.s4
+        let horizontalInset = isCompact ? AetherVisual.s3 : AetherVisual.s2
         let listMaxHeight = isCompact ? AetherVisual.emptyStateMinHeight : AetherVisual.sheetFormMinHeight
 
         VStack(alignment: .leading, spacing: AetherVisual.s1) {
@@ -191,8 +204,7 @@ struct ProfileSwitcherMenu: View {
             .padding(.horizontal, isCompact ? AetherVisual.s1 : AetherVisual.s2)
             .accessibilityIdentifier("\(accessibilityIdentifier)-manage-profiles")
         }
-        .padding(.vertical, AetherVisual.s2)
-        .background(isCompact ? Color.clear : AetherVisual.subtleFill)
+        .padding(.vertical, isCompact ? AetherVisual.s2 : AetherVisual.s1)
         .accessibilityIdentifier("\(accessibilityIdentifier)-drawer")
     }
 
@@ -282,7 +294,7 @@ struct ProfileSwitcherMenu: View {
     }
 
     @ViewBuilder
-    private func activeValueLabel(font: Font) -> some View {
+    private func activeValueLabel(font: Font, highlightsSelection: Bool = false) -> some View {
         if tunnel.activatingProfileID != nil {
             HStack(spacing: AetherVisual.s1) {
                 ProgressView()
@@ -295,7 +307,7 @@ struct ProfileSwitcherMenu: View {
         } else {
             Text(verbatim: activeProfileTitle)
                 .font(font)
-                .foregroundStyle(.primary)
+                .foregroundStyle(highlightsSelection ? Color.accentColor : Color.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
@@ -394,14 +406,22 @@ struct ProfileSwitcherMenu: View {
     }
 
     private func toggleDrawer() {
-        withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+        if style == .overviewRow {
             isExpanded.toggle()
+        } else {
+            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+                isExpanded.toggle()
+            }
         }
     }
 
     private func collapseDrawer() {
-        withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+        if style == .overviewRow {
             isExpanded = false
+        } else {
+            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+                isExpanded = false
+            }
         }
     }
 

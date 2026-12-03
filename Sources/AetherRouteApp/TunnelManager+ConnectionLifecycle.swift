@@ -400,6 +400,97 @@ extension TunnelManager {
         setConnectionQuality(.unknown)
     }
 
+    /// Re-verifies the active route in place from the Overview Hero capsule
+    /// without opening Settings or tearing down an active connection.
+    @MainActor
+    func recheckActiveRouteInPlace() async {
+        guard isConnected,
+              !isVerifyingProxyReadiness,
+              connectionQuality != .verifying else { return }
+        let connectionID = providerConnectionID
+        setConnectionQuality(.verifying)
+
+        if isUIReviewMode {
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled, isConnected, providerConnectionID == connectionID else { return }
+            if effectiveRoutingMode != .direct {
+                let targetOutlet: (group: String, member: String)? = switch effectiveRoutingMode {
+                case .direct:
+                    nil
+                case .global:
+                    (proxySelections["GLOBAL"]?.selectedMember
+                        ?? activeProfileSummary.flatMap { Self.resolvedGlobalTargetMember(in: $0) })
+                        .map { ("GLOBAL", $0) }
+                case .rule:
+                    resolvedPrimaryRoutingGroup().flatMap { group in
+                        proxySelections[group.name]?.selectedMember.map { (group.name, $0) }
+                    }
+                }
+                if let targetOutlet {
+                    await testSingleProxyLatency(group: targetOutlet.group, member: targetOutlet.member)
+                }
+            }
+            guard !Task.isCancelled, isConnected, providerConnectionID == connectionID else { return }
+            setConnectionQuality(.verified)
+            return
+        }
+
+        if effectiveRoutingMode == .direct {
+            let directReachable = await RouteDataPlaneTCPProbe.checkDirectConnectivity()
+            guard !Task.isCancelled, isConnected, providerConnectionID == connectionID else { return }
+            setConnectionQuality(directReachable ? .verified : .degraded)
+            return
+        }
+
+        let activeOutlet: (group: String, member: String)? = switch effectiveRoutingMode {
+        case .direct:
+            nil
+        case .global:
+            (proxySelections["GLOBAL"]?.selectedMember
+                ?? activeProfileSummary.flatMap { Self.resolvedGlobalTargetMember(in: $0) })
+                .map { ("GLOBAL", $0) }
+        case .rule:
+            resolvedPrimaryRoutingGroup().flatMap { group in
+                proxySelections[group.name]?.selectedMember.map { (group.name, $0) }
+            }
+        }
+
+        if let activeOutlet {
+            await testSingleProxyLatency(group: activeOutlet.group, member: activeOutlet.member)
+            guard !Task.isCancelled, isConnected, providerConnectionID == connectionID else { return }
+            let resolved = resolvedOutletLatencyStatus(
+                groupName: activeOutlet.group,
+                selectedMember: activeOutlet.member
+            )
+            if case let .responded(ms) = resolved.status, ms > 0 {
+                setConnectionQuality(.verified)
+                return
+            }
+        }
+
+        let readinessGroups = activeProfileSummary.map {
+            ProxyConnectionReadinessPolicy.groupsToVerify(summary: $0)
+        } ?? []
+        if !readinessGroups.isEmpty, let connectionID, connectionReadinessTask == nil {
+            let attemptID = UUID()
+            connectionReadinessAttemptID = attemptID
+            isVerifyingProxyReadiness = true
+            await verifyConnectionReadiness(
+                groups: readinessGroups,
+                connectionID: connectionID,
+                attemptID: attemptID
+            )
+        } else {
+            let carriesTraffic = await routeCarriesTrafficAfterDegradation()
+            guard !Task.isCancelled, isConnected, providerConnectionID == connectionID else { return }
+            let outcome = ConnectionQualityPolicy.outcome(
+                probeSucceeded: false,
+                trafficReachesInternet: carriesTraffic
+            )
+            setConnectionQuality(outcome.quality)
+        }
+    }
+
     func verifyCurrentRouteDataPlane() async throws {
         var statusCode: Int?
         do {
@@ -675,6 +766,19 @@ extension TunnelManager {
                 }
                 return response.statusCode
             }
+        }
+
+        static func checkDirectConnectivity(
+            timeoutPerEndpoint: TimeInterval = 5
+        ) async -> Bool {
+            for probeURL in NetworkRecoveryHealthPolicy.probeURLs(forTargetGroup: "DIRECT") {
+                if Task.isCancelled { return false }
+                if let code = try? await statusCode(url: probeURL, timeout: timeoutPerEndpoint),
+                   (200..<400).contains(code) {
+                    return true
+                }
+            }
+            return false
         }
 
         private static func singleRequest(url: URL, timeout: TimeInterval) async throws -> ProbeResponse {

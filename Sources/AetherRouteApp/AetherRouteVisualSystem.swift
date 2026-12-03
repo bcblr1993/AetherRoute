@@ -267,12 +267,18 @@ enum AetherVisual {
     static let windowMinWidth: CGFloat = 780
     static let windowMinHeight: CGFloat = 560
     static let popoverWidth: CGFloat = 380
+    /// Floating profile picker popover width on Overview (`0` layout shift).
+    static let overviewPopoverWidth: CGFloat = 320
+    /// Floating exit-node picker popover width on Overview (`0` layout shift).
+    static let exitNodePopoverWidth: CGFloat = 380
+    /// Maximum scroll viewport height for the floating exit-node popover list.
+    static let exitNodePopoverListMaxHeight: CGFloat = 240
     /// Compact Control Center-style menu bar popover width (Proposal 1).
     static let menuBarPopoverWidth: CGFloat = 344
     /// Minimum available width to switch Overview into the 2-column 42/58 Bento layout.
     static let overviewBentoMinWidth: CGFloat = 740
     /// Height of the Overview live RX/TX area waveform chart.
-    static let trafficChartHeight: CGFloat = 136
+    static let trafficChartHeight: CGFloat = 110
     /// Medallion diameter in the single-row Overview Hero strip.
     static let overviewHeroMedallionSize: CGFloat = 48
     /// Medallion diameter in the compact Menu Bar popover header.

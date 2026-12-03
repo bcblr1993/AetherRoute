@@ -1177,7 +1177,10 @@ private struct OverviewView: View {
                             .transition(.opacity)
                         }
                     }
-                    routeSection
+                    OverviewEgressRow()
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .aetherPanel()
+                        .transition(.opacity)
                     OverviewQuickDiagnosticsCard(telemetry: tunnel.telemetryViewModel)
                 }
             }
@@ -1302,8 +1305,13 @@ private struct OverviewView: View {
             )
             OverviewRowDivider()
             OverviewExitRow()
+            OverviewRowDivider()
+            OverviewLocalProxyFooterRow(
+                httpPort: tunnel.localProxySettings.httpPort,
+                socksPort: tunnel.localProxySettings.socksPort
+            )
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .aetherPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("overview-controls-panel")
@@ -1343,26 +1351,6 @@ private struct OverviewView: View {
             tunnel.routingModeMessage = nil
         }
     }
-
-    /// Route quality and egress diagnostics below Live Traffic.
-    private var routeSection: some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s2) {
-            AetherSectionHeader(title: AppLocalization.string("Overview route section"))
-            OverviewBentoTwoColumnLayout(
-                minWidth: AetherVisual.overviewBentoMinWidth,
-                leadingFraction: 0.5,
-                spacing: AetherVisual.sectionSpacing
-            ) {
-                OverviewRouteCheckRow()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .aetherPanel()
-                OverviewEgressRow()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .aetherPanel()
-            }
-        }
-        .transition(.opacity)
-    }
 }
 
 /// Responsive two-column Bento layout: places two panels side-by-side with
@@ -1379,6 +1367,8 @@ private struct OverviewBentoTwoColumnLayout: Layout {
         var twoColumns: Bool = false
         var leadingWidth: CGFloat = 0
         var trailingWidth: CGFloat = 0
+        var leftHeight: CGFloat = 0
+        var rightHeight: CGFloat = 0
         var rowHeight: CGFloat = 0
         var stackedHeights: [CGFloat] = []
     }
@@ -1415,6 +1405,8 @@ private struct OverviewBentoTwoColumnLayout: Layout {
             let rightSize = subviews[1].sizeThatFits(ProposedViewSize(width: cols.trailing, height: nil))
             cache.leadingWidth = cols.leading
             cache.trailingWidth = cols.trailing
+            cache.leftHeight = leftSize.height
+            cache.rightHeight = rightSize.height
             cache.rowHeight = max(leftSize.height, rightSize.height)
             cache.stackedHeights = []
         } else {
@@ -1424,6 +1416,8 @@ private struct OverviewBentoTwoColumnLayout: Layout {
                 heights.append(subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
             }
             cache.stackedHeights = heights
+            cache.leftHeight = 0
+            cache.rightHeight = 0
             cache.rowHeight = 0
         }
     }
@@ -1452,12 +1446,12 @@ private struct OverviewBentoTwoColumnLayout: Layout {
             subviews[0].place(
                 at: CGPoint(x: bounds.minX, y: bounds.minY),
                 anchor: .topLeading,
-                proposal: ProposedViewSize(width: cache.leadingWidth, height: cache.rowHeight)
+                proposal: ProposedViewSize(width: cache.leadingWidth, height: cache.leftHeight)
             )
             subviews[1].place(
                 at: CGPoint(x: bounds.minX + cache.leadingWidth + spacing, y: bounds.minY),
                 anchor: .topLeading,
-                proposal: ProposedViewSize(width: cache.trailingWidth, height: cache.rowHeight)
+                proposal: ProposedViewSize(width: cache.trailingWidth, height: cache.rightHeight)
             )
             return
         }
@@ -1622,6 +1616,10 @@ private struct ConnectionHero: View {
                         .contentTransition(.opacity)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                if tunnel.isConnected {
+                    HeroRouteCheckCapsule(latencyStore: tunnel.latencyStore)
+                        .fixedSize()
+                }
                 ConnectionSwitch()
                     .fixedSize()
             }
@@ -1811,6 +1809,175 @@ private struct ConnectionHero: View {
         case .connecting, .disconnecting, .loading: "clock"
         case .privacyConsentRequired: "hand.raised.fill"
         case .disconnected: "arrow.right.circle"
+        }
+    }
+}
+
+/// Compact in-place route verification capsule inside `ConnectionHero`.
+/// Probes the active outlet or direct path in place without navigating to Settings.
+private struct HeroRouteCheckCapsule: View {
+    @EnvironmentObject private var tunnel: TunnelManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
+    @ObservedObject var latencyStore: ProxyLatencyStore
+    @State private var isHovered = false
+
+    var body: some View {
+        let _ = locale
+        let effectiveReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        let quality = ConnectionQualityPolicy.displayedQuality(
+            tunnel.connectionQuality,
+            isConnected: tunnel.isConnected
+        )
+        let isChecking = quality == .verifying || tunnel.isVerifyingProxyReadiness
+        let measuredLatency = activeLatencyText
+
+        Button {
+            guard !isChecking else { return }
+            Task {
+                await tunnel.recheckActiveRouteInPlace()
+            }
+        } label: {
+            HStack(spacing: AetherVisual.sCompact) {
+                if isChecking {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: symbol(quality))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(foregroundTint(quality))
+                        .accessibilityHidden(true)
+                }
+
+                Text(statusTitle(quality, isChecking: isChecking))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(foregroundTint(quality))
+                    .lineLimit(1)
+
+                if !isChecking, let measuredLatency {
+                    Text(verbatim: "· \(measuredLatency)")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(foregroundTint(quality))
+                        .lineLimit(1)
+                        .aetherLiveValue()
+                }
+
+                if !isChecking {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AetherVisual.tertiaryText)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, AetherVisual.s3)
+            .padding(.vertical, AetherVisual.sCompact)
+            .background(
+                capsuleBackground(quality, isChecking: isChecking),
+                in: Capsule()
+            )
+            .overlay {
+                Capsule()
+                    .strokeBorder(capsuleBorder(quality, isChecking: isChecking), lineWidth: 1)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.aetherPressable)
+        .disabled(isChecking)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .help(helpTooltip(quality, isChecking: isChecking))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("overview-diagnose-button")
+        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: effectiveReduceMotion), value: quality)
+        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: effectiveReduceMotion), value: isChecking)
+    }
+
+    private var activeLatencyText: String? {
+        guard let outlet = ActiveOutlet(tunnel: tunnel), !outlet.isDirectMode else {
+            return nil
+        }
+        let _ = latencyStore.proxyLatencies[outlet.groupName]
+        let _ = latencyStore.memberLatencyRequests
+        let resolved = tunnel.resolvedOutletLatencyStatus(
+            groupName: outlet.groupName,
+            selectedMember: outlet.node
+        )
+        guard case let .responded(ms) = resolved.status, ms > 0 else {
+            return nil
+        }
+        return AppLocalization.format("%lld ms", Int64(ms))
+    }
+
+    private func symbol(_ quality: ConnectionQuality?) -> String {
+        switch quality {
+        case .verified: "checkmark.circle.fill"
+        case .verifying: "arrow.triangle.2.circlepath"
+        case .degraded: "exclamationmark.triangle.fill"
+        case nil, .unknown: "checkmark.shield"
+        }
+    }
+
+    private func statusTitle(_ quality: ConnectionQuality?, isChecking: Bool) -> String {
+        if isChecking {
+            return AppLocalization.string("Checking route…")
+        }
+        return switch quality {
+        case .verified: AppLocalization.string("Route verified")
+        case .verifying: AppLocalization.string("Checking route…")
+        case .degraded: AppLocalization.string("Route degraded")
+        case nil, .unknown: AppLocalization.string("Check route")
+        }
+    }
+
+    private func foregroundTint(_ quality: ConnectionQuality?) -> AnyShapeStyle {
+        switch quality {
+        case .verified:
+            AnyShapeStyle(AetherReadableTint(color: .green))
+        case .degraded:
+            AnyShapeStyle(AetherReadableTint(color: .orange))
+        case .verifying, nil, .unknown:
+            AnyShapeStyle(AetherVisual.secondaryText)
+        }
+    }
+
+    private func capsuleBackground(_ quality: ConnectionQuality?, isChecking: Bool) -> Color {
+        if isChecking {
+            return AetherVisual.neutralFill
+        }
+        return switch quality {
+        case .verified:
+            isHovered ? AetherVisual.tintFill(.green) : AetherVisual.tintWash(.green)
+        case .degraded:
+            isHovered ? AetherVisual.tintFill(.orange) : AetherVisual.tintWash(.orange)
+        case .verifying, nil, .unknown:
+            isHovered ? AetherVisual.hoverFill : AetherVisual.neutralFill
+        }
+    }
+
+    private func capsuleBorder(_ quality: ConnectionQuality?, isChecking: Bool) -> Color {
+        if isChecking {
+            return AetherVisual.cardStroke
+        }
+        return switch quality {
+        case .verified: AetherVisual.tintBorder(.green)
+        case .degraded: AetherVisual.tintBorder(.orange)
+        case .verifying, nil, .unknown: AetherVisual.cardStroke
+        }
+    }
+
+    private func helpTooltip(_ quality: ConnectionQuality?, isChecking: Bool) -> String {
+        if isChecking {
+            return AppLocalization.string("The tunnel is connected. AetherRoute is checking the selected route in the background.")
+        }
+        return switch quality {
+        case .verified:
+            AppLocalization.string("The selected route answered the latency and data-plane checks.")
+        case .degraded:
+            AppLocalization.string("Still connected. The route did not complete its checks within the time limit; target availability is not confirmed.")
+        case .verifying, nil, .unknown:
+            AppLocalization.string("Traffic is already routed. Click to verify the active route in place.")
         }
     }
 }
@@ -2100,6 +2267,75 @@ private struct OverviewRowLabel: View {
     }
 }
 
+/// Compact local proxy address footer at the bottom of `controlsSection` with
+/// one-click copy feedback (`doc.on.doc` -> `checkmark`).
+private struct OverviewLocalProxyFooterRow: View {
+    let httpPort: Int
+    let socksPort: Int
+
+    private var endpointLabel: String {
+        "127.0.0.1:\(httpPort)"
+    }
+
+    private var copyURLString: String {
+        "http://127.0.0.1:\(httpPort)"
+    }
+
+    private var tooltipText: String {
+        "HTTP 127.0.0.1:\(httpPort) · SOCKS5 127.0.0.1:\(socksPort)"
+    }
+
+    var body: some View {
+        HStack(spacing: AetherVisual.s2) {
+            AetherSubtleRowIcon(
+                symbol: "terminal",
+                color: .secondary,
+                size: AetherVisual.rowTileSize
+            )
+            Text(AppLocalization.string("Local proxy"))
+                .font(.callout)
+                .foregroundStyle(AetherVisual.secondaryText)
+                .lineLimit(1)
+            Spacer(minLength: AetherVisual.s2)
+            Text(verbatim: endpointLabel)
+                .font(.caption.monospaced().monospacedDigit())
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .accessibilityIdentifier("overview-local-proxy-address")
+            AetherCopyButton(
+                title: Text(AppLocalization.string("Copy")),
+                copiedTitle: Text(AppLocalization.string("Copied"))
+            ) {
+                NSPasteboard.general.clearContents()
+                return NSPasteboard.general.setString(copyURLString, forType: .string)
+            }
+            .aetherButton()
+            .controlSize(.small)
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityIdentifier("overview-copy-local-proxy")
+        }
+        .frame(minHeight: AetherVisual.compactRowHeight)
+        .padding(.horizontal, AetherVisual.s4)
+        .help(Text(verbatim: tooltipText))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("overview-local-proxy-row")
+    }
+}
+
+private extension HelpTopic {
+    var body: String {
+        var blocks: [String] = [title]
+        for section in sections {
+            if let heading = section.heading {
+                blocks.append(heading)
+            }
+            blocks.append(contentsOf: section.lines)
+        }
+        return blocks.joined(separator: "\n")
+    }
+}
+
 /// A mode row: title, hint and control on one line when they fit, without
 /// the hint when only the title and control do, and the control below the
 /// title otherwise (long translations, narrow windows).
@@ -2107,7 +2343,7 @@ private struct OverviewModeRow<Control: View>: View {
     let symbol: String
     let tint: Color
     let title: String
-    let help: HelpTopic
+    var help: HelpTopic? = nil
     let hint: String
     @ViewBuilder var control: Control
 
@@ -2498,84 +2734,75 @@ private struct OverviewExitRow: View {
         let outlet = ActiveOutlet(tunnel: tunnel)
         let drawerGroup = activeDrawerGroup
 
-        VStack(spacing: 0) {
-            Button {
-                if drawerGroup == nil {
-                    if isExpanded {
-                        if reduceMotion {
-                            isExpanded = false
-                        } else {
-                            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring)) {
-                                isExpanded = false
-                            }
-                        }
-                    }
-                    NotificationCenter.default.post(
-                        name: .aetherRouteNavigateToSection,
-                        object: AppSection.proxies.rawValue
-                    )
-                } else {
-                    if reduceMotion {
-                        isExpanded.toggle()
-                    } else {
-                        withAnimation(AetherVisual.animation(AetherVisual.gentleSpring)) {
-                            isExpanded.toggle()
-                        }
-                    }
-                }
-            } label: {
-                OverviewRow(symbol: "globe", tint: .indigo, title: AppLocalization.string("Exit node")) {
-                    HStack(spacing: AetherVisual.s2) {
-                        if let outlet {
-                            if outlet.isDirectMode {
-                                Text(verbatim: outlet.resolvedNode)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .accessibilityIdentifier("overview-active-outlet-node")
-                            } else {
-                                let node = outlet.resolvedNode
-                                AetherRegionCode(name: node, reservesSlot: false)
-                                Text(verbatim: node)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .accessibilityIdentifier("overview-active-outlet-node")
-                                HeaderLatencyLeaf(
-                                    groupName: outlet.groupName,
-                                    member: outlet.node,
-                                    latencyStore: tunnel.latencyStore,
-                                    tunnel: tunnel
-                                )
-                            }
-                        } else {
-                            Text(AppLocalization.string("Choose a node"))
-                                .foregroundStyle(AetherVisual.secondaryText)
-                        }
-                        Image(
-                            systemName: drawerGroup == nil
-                                ? "chevron.right"
-                                : (isExpanded ? "chevron.up" : "chevron.down")
-                        )
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AetherVisual.tertiaryText)
-                    }
-                }
-                .contentShape(Rectangle())
+        Button {
+            if drawerGroup == nil {
+                isExpanded = false
+                NotificationCenter.default.post(
+                    name: .aetherRouteNavigateToSection,
+                    object: AppSection.proxies.rawValue
+                )
+            } else {
+                isExpanded.toggle()
             }
-            .buttonStyle(.aetherPressable)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint(
-                drawerGroup == nil
-                    ? AppLocalization.string("Opens Proxies to change the node")
-                    : AppLocalization.string("Expands node list to switch the exit node")
-            )
-            .accessibilityIdentifier("overview-active-outlet")
-
-            if isExpanded, let group = drawerGroup {
-                OverviewRowDivider()
+        } label: {
+            OverviewRow(symbol: "globe", tint: .indigo, title: AppLocalization.string("Exit node")) {
+                HStack(spacing: AetherVisual.s2) {
+                    if let outlet {
+                        if outlet.isDirectMode {
+                            Text(verbatim: outlet.resolvedNode)
+                                .foregroundStyle(isExpanded ? Color.accentColor : Color.primary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .accessibilityIdentifier("overview-active-outlet-node")
+                        } else {
+                            let node = outlet.resolvedNode
+                            AetherRegionCode(name: node, reservesSlot: false)
+                            Text(verbatim: node)
+                                .foregroundStyle(isExpanded ? Color.accentColor : Color.primary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .accessibilityIdentifier("overview-active-outlet-node")
+                            HeaderLatencyLeaf(
+                                groupName: outlet.groupName,
+                                member: outlet.node,
+                                latencyStore: tunnel.latencyStore,
+                                tunnel: tunnel
+                            )
+                        }
+                    } else {
+                        Text(AppLocalization.string("Choose a node"))
+                            .foregroundStyle(AetherVisual.secondaryText)
+                    }
+                    Image(
+                        systemName: drawerGroup == nil
+                            ? "chevron.right"
+                            : (isExpanded ? "chevron.up" : "chevron.down")
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AetherVisual.tertiaryText)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.aetherPressable)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(
+            drawerGroup == nil
+                ? AppLocalization.string("Opens Proxies to change the node")
+                : AppLocalization.string("Expands node list to switch the exit node")
+        )
+        .accessibilityIdentifier("overview-active-outlet")
+        .popover(
+            isPresented: Binding(
+                get: { isExpanded && drawerGroup != nil },
+                set: { newValue in isExpanded = newValue }
+            ),
+            arrowEdge: .bottom
+        ) {
+            if let group = activeDrawerGroup {
                 drawerContent(for: group)
-                    .transition(.opacity)
+                    .frame(width: AetherVisual.exitNodePopoverWidth)
+                    .environmentObject(tunnel)
             }
         }
         // The selection is read from the extension (or the profile while
@@ -2686,6 +2913,7 @@ private struct OverviewExitRow: View {
                     )
 
                     Button {
+                        isExpanded = false
                         NotificationCenter.default.post(
                             name: .aetherRouteNavigateToSection,
                             object: AppSection.proxies.rawValue
@@ -2761,7 +2989,7 @@ private struct OverviewExitRow: View {
                 let deterministicHeight = min(
                     CGFloat(filteredMembers.count) * drawerRowHeight
                         + CGFloat(max(0, filteredMembers.count - 1)) * AetherVisual.sMicro,
-                    240
+                    AetherVisual.exitNodePopoverListMaxHeight
                 )
                 ScrollView {
                     LazyVStack(spacing: AetherVisual.sMicro) {
@@ -2782,11 +3010,10 @@ private struct OverviewExitRow: View {
                     }
                 }
                 .frame(height: deterministicHeight)
-                .frame(maxHeight: 240)
+                .frame(maxHeight: AetherVisual.exitNodePopoverListMaxHeight)
             }
         }
-        .padding(.horizontal, AetherVisual.s3)
-        .padding(.vertical, AetherVisual.s2)
+        .padding(AetherVisual.s3)
         .task(id: "\(activeProfileID?.uuidString ?? "none"):\(group.name):\(tunnel.isConnected)") {
             if group.name == "GLOBAL" {
                 tunnel.seedGlobalSelectionIfNeeded()
@@ -2873,8 +3100,12 @@ private struct OverviewExitRow: View {
                 groupName: group.name,
                 isFastestMode: tunnel.proxySelectionMode(for: group.name) == .fastest
             )
-            guard needsManualSwitch || member != resolvedSelectedMember(for: group) else { return }
+            guard needsManualSwitch || member != resolvedSelectedMember(for: group) else {
+                isExpanded = false
+                return
+            }
             pendingMember = member
+            isExpanded = false
             Task {
                 defer { pendingMember = nil }
                 if group.name == "GLOBAL" {
@@ -3054,11 +3285,12 @@ private struct OverviewModeRows: View, @MainActor Equatable {
                 symbol: networkEngineMode == .tun ? "bolt.shield.fill" : "shield.fill",
                 tint: .blue,
                 title: AppLocalization.string("Network engine"),
-                help: .networkEngine,
+                help: nil,
                 hint: networkEngineMode.shortHint
             ) {
                 enginePicker
             }
+            .help(Text(verbatim: HelpTopic.networkEngine.body))
             OverviewRowDivider()
 #endif
             // Side by side with its hint, then without it; when even the
@@ -3069,11 +3301,12 @@ private struct OverviewModeRows: View, @MainActor Equatable {
                 symbol: "arrow.triangle.branch",
                 tint: .orange,
                 title: AppLocalization.string("Routing mode"),
-                help: .routingMode,
+                help: nil,
                 hint: routingMode.shortHint
             ) {
                 routingPicker
             }
+            .help(Text(verbatim: HelpTopic.routingMode.body))
         }
     }
 
@@ -3101,145 +3334,6 @@ private struct OverviewModeRows: View, @MainActor Equatable {
         )
     }
 #endif
-}
-
-/// Route quality behind a tunnel that is already carrying traffic. The
-/// tunnel being up and the route being fast are separate questions; this
-/// answers the second without implying the first is in doubt.
-private struct OverviewRouteCheckRow: View {
-    @Environment(\.openSettings) private var openSettings
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.locale) private var locale
-    @EnvironmentObject private var tunnel: TunnelManager
-
-    var body: some View {
-        let _ = locale
-        let quality = ConnectionQualityPolicy.displayedQuality(
-            tunnel.connectionQuality, isConnected: tunnel.isConnected
-        )
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: AetherVisual.s3) {
-                AetherSubtleRowIcon(
-                    symbol: "checkmark.seal.fill",
-                    color: .green,
-                    size: AetherVisual.rowTileSize
-                )
-                Text(AppLocalization.string("Route check"))
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Spacer(minLength: AetherVisual.s2)
-                if tunnel.isConnected {
-                    Button(AppLocalization.string("Check")) {
-                        AppWindowManager.shared.requestSettingsTab("diagnostics")
-                        openSettings()
-                    }
-                    .aetherButton()
-                    .controlSize(.small)
-                    .help(AppLocalization.string("Run end-to-end network connectivity diagnostics."))
-                    .accessibilityIdentifier("overview-diagnose-button")
-                }
-            }
-            .frame(minHeight: AetherVisual.rowHeight)
-            .padding(.horizontal, AetherVisual.s4)
-
-            OverviewRowDivider()
-
-            VStack(alignment: .leading, spacing: AetherVisual.s2) {
-                if tunnel.isConnected {
-                    Label {
-                        Text(title(quality))
-                    } icon: {
-                        Image(systemName: symbol(quality))
-                            .foregroundStyle(tintStyle(quality))
-                            .symbolEffect(
-                                .pulse,
-                                isActive: !(reduceMotion || AetherVisual.isReduceMotionForced) && quality == .verifying
-                            )
-                    }
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .help(detail(quality))
-
-                    Text(detail(quality))
-                        .font(.caption)
-                        .foregroundStyle(AetherVisual.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    HStack(spacing: AetherVisual.s2) {
-                        Text(tunnel.effectiveConnectedEngineMode.localizedTitle)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(AetherVisual.secondaryText)
-                            .padding(.horizontal, AetherVisual.sCompact)
-                            .padding(.vertical, AetherVisual.sMicro)
-                            .background(
-                                AetherVisual.neutralFill,
-                                in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
-                            )
-                        Text(tunnel.effectiveRoutingMode.localizedTitle)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(AetherVisual.secondaryText)
-                            .padding(.horizontal, AetherVisual.sCompact)
-                            .padding(.vertical, AetherVisual.sMicro)
-                            .background(
-                                AetherVisual.neutralFill,
-                                in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
-                            )
-                    }
-                } else {
-                    Text(AppLocalization.string("Available once connected"))
-                        .font(.subheadline)
-                        .foregroundStyle(AetherVisual.secondaryText)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, AetherVisual.s4)
-            .padding(.vertical, AetherVisual.s3)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("overview-route-quality")
-        .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: quality)
-    }
-
-    private func symbol(_ quality: ConnectionQuality?) -> String {
-        switch quality {
-        case nil, .unknown: "questionmark.circle"
-        case .verifying: "gauge.with.dots.needle.bottom.50percent"
-        case .verified: "checkmark.circle.fill"
-        case .degraded: "exclamationmark.triangle.fill"
-        }
-    }
-
-    private func tintStyle(_ quality: ConnectionQuality?) -> AnyShapeStyle {
-        switch quality {
-        case nil, .unknown: AnyShapeStyle(AetherVisual.secondaryText)
-        case .verifying: AnyShapeStyle(Color.accentColor)
-        case .verified: AnyShapeStyle(AetherReadableTint(color: .green))
-        case .degraded: AnyShapeStyle(AetherReadableTint(color: .orange))
-        }
-    }
-
-    private func title(_ quality: ConnectionQuality?) -> String {
-        switch quality {
-        case nil, .unknown: AppLocalization.string("Not checked yet")
-        case .verifying: AppLocalization.string("Checking route quality")
-        case .verified: AppLocalization.string("Route verified")
-        case .degraded: AppLocalization.string("Route check incomplete")
-        }
-    }
-
-    private func detail(_ quality: ConnectionQuality?) -> String {
-        switch quality {
-        case nil, .unknown:
-            AppLocalization.string("Traffic is already routed. Use Check to test the selected exit.")
-        case .verifying:
-            AppLocalization.string("The tunnel is connected. AetherRoute is checking the selected route in the background.")
-        case .verified:
-            AppLocalization.string("The selected route answered the latency and data-plane checks.")
-        case .degraded:
-            AppLocalization.string("Still connected. The route did not complete its checks within the time limit; target availability is not confirmed.")
-        }
-    }
 }
 
 #if AETHERROUTE_INDEPENDENT
@@ -3639,7 +3733,8 @@ private enum LiveMemoryMetricKind {
 }
 
 /// One inline memory metric (Core or App) with its static label and leaf
-/// observed current footprint and 30-second peak for the bottom status strip.
+/// One inline memory metric (Core or App) with its static label and leaf
+/// observed current footprint, keeping 30-second peak details in its tooltip.
 private struct LiveMemoryWell: View {
     let kind: LiveMemoryMetricKind
     let isConnected: Bool
@@ -3647,8 +3742,8 @@ private struct LiveMemoryWell: View {
 
     private var title: String {
         switch kind {
-        case .core: AppLocalization.string("Core memory")
-        case .app: AppLocalization.string("App memory")
+        case .core: AppLocalization.string("Core")
+        case .app: AppLocalization.string("App")
         }
     }
 
@@ -3660,7 +3755,7 @@ private struct LiveMemoryWell: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: AetherVisual.sCompact) {
+        HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s1) {
             Circle()
                 .fill(tint)
                 .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
@@ -3687,19 +3782,13 @@ private struct LiveMemoryWellValue: View {
     @ObservedObject var model: NetworkTelemetryViewModel
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s1) {
-            Text(primaryText)
-                .fontWeight(.semibold)
-                .monospacedDigit()
-                .foregroundStyle(isAvailable ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
-                .lineLimit(1)
-                .aetherLiveValue()
-            Text(AppLocalization.format("(%@)", subtitleText))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(AetherVisual.tertiaryText)
-                .lineLimit(1)
-                .aetherLiveValue()
-        }
+        Text(primaryText)
+            .fontWeight(.semibold)
+            .monospacedDigit()
+            .foregroundStyle(isAvailable ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
+            .lineLimit(1)
+            .aetherLiveValue()
+            .help(Text(verbatim: tooltipText))
     }
 
     private var isAvailable: Bool {
@@ -3720,18 +3809,22 @@ private struct LiveMemoryWellValue: View {
         }
     }
 
-    private var subtitleText: String {
+    private var tooltipText: String {
         let samples = model.history.samples
         switch kind {
         case .core:
+            let label = AppLocalization.string("Core memory")
             guard isConnected, model.snapshot.memoryBytes > 0 else {
-                return AppLocalization.string("Connect to measure")
+                return "\(label) · \(AppLocalization.string("Connect to measure"))"
             }
+            let current = formattedBytes(model.snapshot.memoryBytes)
             let peak = max(model.snapshot.memoryBytes, TrafficHistory.peakCoreMemory(in: samples))
-            return AppLocalization.format("Peak %@", formattedBytes(peak))
+            return "\(label): \(current) (\(AppLocalization.format("Peak %@", formattedBytes(peak))))"
         case .app:
+            let label = AppLocalization.string("App memory")
+            let current = formattedBytes(model.appMemoryBytes)
             let peak = max(model.appMemoryBytes, TrafficHistory.peakAppMemory(in: samples))
-            return AppLocalization.format("Peak %@", formattedBytes(peak))
+            return "\(label): \(current) (\(AppLocalization.format("Peak %@", formattedBytes(peak))))"
         }
     }
 }
@@ -3751,7 +3844,7 @@ private struct LiveMemoryTotalFooter: View {
     }
 
     var body: some View {
-        let barWidth: CGFloat = 72
+        let barWidth: CGFloat = 64
         let coreWidth = barWidth * min(max(coreFraction, 0), 1)
         return HStack(spacing: AetherVisual.s2) {
             HStack(spacing: 0) {
@@ -3770,12 +3863,13 @@ private struct LiveMemoryTotalFooter: View {
             .accessibilityHidden(true)
 
             Text(summaryText)
-                .font(.caption.monospacedDigit())
+                .font(.caption.weight(.medium).monospacedDigit())
                 .foregroundStyle(AetherVisual.secondaryText)
                 .lineLimit(1)
                 .aetherLiveValue()
         }
         .fixedSize(horizontal: true, vertical: false)
+        .help(Text(verbatim: tooltipText))
     }
 
     private var summaryText: String {
@@ -3784,6 +3878,41 @@ private struct LiveMemoryTotalFooter: View {
             return AppLocalization.format("Total %@", formattedBytes(total))
         }
         return AppLocalization.format("App %@", formattedBytes(model.appMemoryBytes))
+    }
+
+    private var tooltipText: String {
+        let samples = model.history.samples
+        let appPeak = max(model.appMemoryBytes, TrafficHistory.peakAppMemory(in: samples))
+        if isConnected, model.snapshot.memoryBytes > 0 {
+            let corePeak = max(model.snapshot.memoryBytes, TrafficHistory.peakCoreMemory(in: samples))
+            return "\(AppLocalization.string("Core memory")): \(formattedBytes(model.snapshot.memoryBytes)) (\(AppLocalization.format("Peak %@", formattedBytes(corePeak)))) · \(AppLocalization.string("App memory")): \(formattedBytes(model.appMemoryBytes)) (\(AppLocalization.format("Peak %@", formattedBytes(appPeak))))"
+        }
+        return "\(AppLocalization.string("App memory")): \(formattedBytes(model.appMemoryBytes)) (\(AppLocalization.format("Peak %@", formattedBytes(appPeak))))"
+    }
+}
+
+private struct LiveTrafficHeaderPeakObserver: View {
+    let isConnected: Bool
+    let isRealtime: Bool
+    @ObservedObject var model: NetworkTelemetryViewModel
+
+    var body: some View {
+        if isConnected {
+            let samples = model.history.samples
+            let anchor = windowAnchor(for: samples)
+            let stats = LiveTrafficHistoryGraphActive.visibleWindowStats(in: samples, at: anchor)
+            LiveTrafficPeakBadge(peakRateText: stats.peakRateText)
+        }
+    }
+
+    private func windowAnchor(for samples: [TrafficHistory.Sample]) -> Date {
+        guard isRealtime else {
+            return samples.last?.date ?? .now
+        }
+        let lagged = Date.now.addingTimeInterval(
+            -TimeInterval(TunnelStartupTimingPolicy.activeTelemetryPollingIntervalSeconds)
+        )
+        return samples.count >= 2 ? max(lagged, samples[1].date) : lagged
     }
 }
 
@@ -3807,9 +3936,8 @@ private struct TrafficCard: View {
 
     var body: some View {
         let _ = locale
-        VStack(alignment: .leading, spacing: AetherVisual.s3) {
+        VStack(alignment: .leading, spacing: AetherVisual.s2) {
             trafficSection
-            Spacer(minLength: 0)
             if let subscriptionUsage {
                 Divider()
                 SubscriptionUsageLine(usage: subscriptionUsage)
@@ -3818,7 +3946,7 @@ private struct TrafficCard: View {
             memoryStatusStrip
         }
         .padding(AetherVisual.cardPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .aetherPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("overview-traffic")
@@ -3826,15 +3954,17 @@ private struct TrafficCard: View {
     }
 
     private var trafficSection: some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s3) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: AetherVisual.s2) {
+            HStack(alignment: .center, spacing: AetherVisual.s2) {
                 Text(AppLocalization.string("Live traffic"))
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: AetherVisual.s2)
-                Text(AppLocalization.string("Last 30 seconds"))
-                    .font(.caption)
-                    .foregroundStyle(AetherVisual.secondaryText)
+                LiveTrafficHeaderPeakObserver(
+                    isConnected: isConnected,
+                    isRealtime: isRealtime,
+                    model: telemetry
+                )
                 // A leaf of its own: this card redraws with every traffic
                 // sample and must not observe TunnelManager itself.
                 TrafficStatisticsButton(action: openStatistics)
@@ -3909,24 +4039,42 @@ private struct TrafficCard: View {
     }
 
     private var memoryStatusStrip: some View {
-        AetherMemoryStripLayout(forceStacked: usesStackedLayout) {
-            Text(AppLocalization.string("Live memory"))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(AetherVisual.secondaryText)
-                .lineLimit(1)
+        Group {
+            if usesStackedLayout {
+                VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                    memoryWellsInline
+                    LiveMemoryTotalFooter(
+                        isConnected: isConnected,
+                        model: telemetry
+                    )
+                }
+            } else {
+                AetherWrapPairLayout(horizontalGap: AetherVisual.s3, verticalGap: AetherVisual.s1) {
+                    memoryWellsInline
+                    LiveMemoryTotalFooter(
+                        isConnected: isConnected,
+                        model: telemetry
+                    )
+                }
+            }
+        }
+    }
+
+    private var memoryWellsInline: some View {
+        HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s2) {
             LiveMemoryWell(
                 kind: .core,
                 isConnected: isConnected,
                 telemetry: telemetry
             )
+            Text(verbatim: "·")
+                .font(.caption)
+                .foregroundStyle(AetherVisual.tertiaryText)
+                .accessibilityHidden(true)
             LiveMemoryWell(
                 kind: .app,
                 isConnected: isConnected,
                 telemetry: telemetry
-            )
-            LiveMemoryTotalFooter(
-                isConnected: isConnected,
-                model: telemetry
             )
         }
     }
@@ -3958,10 +4106,6 @@ private struct LiveTrafficHistoryGraphFrozen: View {
         let anchor = history.samples.last?.date ?? .now
         let stats = LiveTrafficHistoryGraphActive.visibleWindowStats(in: history.samples, at: anchor)
         VStack(alignment: .leading, spacing: AetherVisual.s1) {
-            HStack {
-                Spacer(minLength: 0)
-                LiveTrafficPeakBadge(peakRateText: stats.peakRateText)
-            }
             ZStack {
                 OverviewTrafficAreaChart(
                     samples: history.samples,
@@ -4006,15 +4150,7 @@ private struct LiveTrafficHistoryGraphActive: View {
         // (1.5.1).
         let samples = model.history.samples
         let lastSample = samples.last?.date
-        let outerEnd = windowEnd(at: .now, lastSample: lastSample)
-        let outerStats = Self.visibleWindowStats(in: samples, at: outerEnd)
         VStack(alignment: .leading, spacing: AetherVisual.s1) {
-            // The chart's scale, the busiest moment in view, sits on its
-            // own line so it never covers the curve.
-            HStack {
-                Spacer(minLength: 0)
-                LiveTrafficPeakBadge(peakRateText: outerStats.peakRateText)
-            }
             TimelineView(
                 .animation(
                     minimumInterval: Self.frameInterval,
@@ -4469,7 +4605,7 @@ private struct OverviewTrafficAreaChart: View {
         )
     }
 
-    private static func buildPoints(
+    nonisolated private static func buildPoints(
         from points: [VisiblePoint],
         isDownload: Bool,
         maxVal: Double,
@@ -4509,7 +4645,7 @@ private struct OverviewTrafficAreaChart: View {
         return result
     }
 
-    private static func appendMonotoneCurves(to path: inout Path, points: [CGPoint]) {
+    nonisolated private static func appendMonotoneCurves(to path: inout Path, points: [CGPoint]) {
         guard points.count > 1 else { return }
         for i in 0..<(points.count - 1) {
             let p1 = points[i]
