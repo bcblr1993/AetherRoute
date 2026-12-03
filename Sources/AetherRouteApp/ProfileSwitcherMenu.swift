@@ -29,8 +29,8 @@ struct ProfileSwitcherMenu: View {
     }
 
     private var toolbarPillBody: some View {
-        Menu {
-            toolbarMenuItems
+        Button {
+            isExpanded.toggle()
         } label: {
             HStack(spacing: AetherVisual.sCompact) {
                 activeIndicatorContent(font: .callout.weight(.medium))
@@ -38,13 +38,43 @@ struct ProfileSwitcherMenu: View {
             }
             .frame(maxWidth: AetherVisual.searchFieldWidth, alignment: .leading)
         }
-        .menuIndicator(.hidden)
         .aetherButton()
         .fixedSize()
         .help(Text(verbatim: activeHelpText))
         .accessibilityLabel(AppLocalization.string("Profile"))
         .accessibilityValue(Text(verbatim: activeProfileTitle))
         .accessibilityIdentifier(accessibilityIdentifier)
+        .popover(isPresented: $isExpanded, arrowEdge: .bottom) {
+            toolbarPopoverContent
+                .environmentObject(tunnel)
+        }
+        .onChange(of: tunnel.activeProfileID) { _, _ in
+            collapseDrawer()
+        }
+        .onDisappear {
+            isExpanded = false
+            hoveredProfileID = nil
+        }
+    }
+
+    private var toolbarPopoverContent: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s1) {
+            HStack(spacing: AetherVisual.s2) {
+                Text(AppLocalization.string("Switch Profile"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AetherVisual.secondaryText)
+                if !tunnel.profiles.isEmpty {
+                    AetherCountBadge(count: tunnel.profiles.count)
+                }
+                Spacer(minLength: AetherVisual.s2)
+            }
+            .padding(.horizontal, AetherVisual.s3)
+            .padding(.top, AetherVisual.s2)
+
+            inlineProfileDrawer(isCompact: false)
+        }
+        .padding(.vertical, AetherVisual.s1)
+        .frame(width: AetherVisual.toolbarPopoverWidth)
     }
 
     private var overviewRowBody: some View {
@@ -180,29 +210,56 @@ struct ProfileSwitcherMenu: View {
                     .padding(.horizontal, horizontalInset)
             }
 
-            Button {
-                collapseDrawer()
-                openManageProfiles()
-            } label: {
-                HStack(spacing: AetherVisual.s2) {
-                    Image(systemName: "doc.text.magnifyingglass")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AetherVisual.secondaryText)
-                        .frame(width: AetherVisual.iconTileSize, height: AetherVisual.iconTileSize)
-                        .accessibilityHidden(true)
-                    Text(AppLocalization.string("Manage Profiles…"))
-                        .font(isCompact ? .callout : .body)
-                        .foregroundStyle(AetherVisual.secondaryText)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
+            HStack(spacing: AetherVisual.s2) {
+                Button {
+                    collapseDrawer()
+                    openManageProfiles()
+                } label: {
+                    HStack(spacing: AetherVisual.s2) {
+                        Image(systemName: "doc.text.magnifyingglass")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .frame(width: AetherVisual.iconTileSize, height: AetherVisual.iconTileSize)
+                            .accessibilityHidden(true)
+                        Text(AppLocalization.string("Manage Profiles…"))
+                            .font(isCompact ? .callout : .body)
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, AetherVisual.s2)
+                    .padding(.vertical, AetherVisual.sCompact)
+                    .contentShape(RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
                 }
-                .padding(.horizontal, AetherVisual.s2)
-                .padding(.vertical, AetherVisual.sCompact)
-                .contentShape(RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+                .buttonStyle(.aetherPressable)
+                .accessibilityIdentifier("\(accessibilityIdentifier)-manage-profiles")
+
+                Spacer(minLength: AetherVisual.s2)
+
+                if tunnel.profiles.contains(where: { $0.profile.subscription != nil }) {
+                    Button {
+                        tunnel.clearProfileMessage()
+                        Task { await tunnel.refreshAllSubscriptions() }
+                    } label: {
+                        AetherProgressButtonLabel(
+                            AppLocalization.string("Update All"),
+                            systemImage: "arrow.triangle.2.circlepath",
+                            isWorking: tunnel.isRefreshingSubscription
+                        )
+                        .font(isCompact ? .caption.weight(.medium) : .callout.weight(.medium))
+                        .foregroundStyle(Color.accentColor)
+                        .lineLimit(1)
+                        .padding(.horizontal, AetherVisual.s2)
+                        .padding(.vertical, AetherVisual.sCompact)
+                        .contentShape(RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+                    }
+                    .buttonStyle(.aetherPressable)
+                    .fixedSize()
+                    .disabled(!tunnel.canRefreshAnySubscription || tunnel.isRefreshingSubscription)
+                    .help(AppLocalization.string("Check all subscriptions for updates"))
+                    .accessibilityIdentifier("\(accessibilityIdentifier)-refresh-subscriptions")
+                }
             }
-            .buttonStyle(.aetherPressable)
             .padding(.horizontal, isCompact ? AetherVisual.s1 : AetherVisual.s2)
-            .accessibilityIdentifier("\(accessibilityIdentifier)-manage-profiles")
         }
         .padding(.vertical, isCompact ? AetherVisual.s2 : AetherVisual.s1)
         .accessibilityIdentifier("\(accessibilityIdentifier)-drawer")
@@ -222,6 +279,7 @@ struct ProfileSwitcherMenu: View {
         let isHovered = hoveredProfileID == item.id
         let isActivatingThis = tunnel.activatingProfileID == item.id
         let isDisabled = !item.isSelected && (!tunnel.canActivateProfile || tunnel.activatingProfileID != nil)
+        let subtitle = enrichedSubtitle(for: item)
 
         return Button {
             collapseDrawer()
@@ -229,15 +287,11 @@ struct ProfileSwitcherMenu: View {
             Task { await tunnel.activateProfile(id: item.id) }
         } label: {
             HStack(spacing: AetherVisual.s2) {
-                Image(systemName: sourceSymbol(for: item.sourceKind))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AetherReadableTint(color: tint))
-                    .frame(width: AetherVisual.iconTileSize, height: AetherVisual.iconTileSize)
-                    .background(
-                        AetherVisual.tintFill(tint),
-                        in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
-                    )
-                    .accessibilityHidden(true)
+                AetherSubtleRowIcon(
+                    symbol: sourceSymbol(for: item.sourceKind),
+                    color: tint,
+                    size: AetherVisual.rowTileSize
+                )
 
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: item.title)
@@ -249,7 +303,7 @@ struct ProfileSwitcherMenu: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    if let subtitle = item.subtitle, !subtitle.isEmpty {
+                    if let subtitle, !subtitle.isEmpty {
                         Text(verbatim: subtitle)
                             .font(.caption2)
                             .foregroundStyle(AetherVisual.secondaryText)
@@ -342,52 +396,36 @@ struct ProfileSwitcherMenu: View {
             .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private var toolbarMenuItems: some View {
-        let items = displayItems
-        if !items.isEmpty {
-            Picker(
-                AppLocalization.string("Profile"),
-                selection: profileSelectionBinding
-            ) {
-                ForEach(items) { item in
-                    Text(verbatim: item.menuTitle)
-                        .tag(Optional(item.id))
-                        .accessibilityIdentifier("\(accessibilityIdentifier)-profile-\(item.id.uuidString)")
+    private func enrichedSubtitle(for item: ProfileSwitcherItem) -> String? {
+        var parts: [String] = []
+        if let base = item.subtitle, !base.isEmpty {
+            parts.append(base)
+        }
+        if let managed = tunnel.profiles.first(where: { $0.id == item.id }),
+           let usage = managed.profile.subscription?.usage {
+            let alert = SubscriptionUsageAlert.evaluate(usage, now: .now)
+            switch alert {
+            case .expired:
+                parts.append(AppLocalization.string("Expired"))
+            case .exhausted:
+                parts.append(AppLocalization.string("Traffic used up"))
+            default:
+                if let remaining = usage.remainingBytes {
+                    let formatted = Int64(clamping: remaining).formatted(
+                        .byteCount(style: .binary).locale(AppLocalization.currentLocale)
+                    )
+                    parts.append(AppLocalization.format("%@ left", formatted))
+                } else if let expiresAt = usage.expiresAt {
+                    parts.append(
+                        AppLocalization.format(
+                            "Expires %@",
+                            AppLocalization.date(expiresAt, date: .abbreviated, time: .omitted)
+                        )
+                    )
                 }
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            .disabled(!tunnel.canActivateProfile || tunnel.activatingProfileID != nil)
-
-            Divider()
         }
-
-        Button {
-            openManageProfiles()
-        } label: {
-            Label {
-                Text(AppLocalization.string("Manage Profiles…"))
-            } icon: {
-                Image(systemName: "doc.text.magnifyingglass")
-            }
-        }
-        .accessibilityIdentifier("\(accessibilityIdentifier)-manage-profiles")
-    }
-
-    private var profileSelectionBinding: Binding<UUID?> {
-        Binding(
-            get: { tunnel.activeProfileID },
-            set: { targetID in
-                guard let targetID,
-                      targetID != tunnel.activeProfileID,
-                      tunnel.canActivateProfile,
-                      tunnel.activatingProfileID == nil else {
-                    return
-                }
-                Task { await tunnel.activateProfile(id: targetID) }
-            }
-        )
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var displayItems: [ProfileSwitcherItem] {
@@ -406,22 +444,22 @@ struct ProfileSwitcherMenu: View {
     }
 
     private func toggleDrawer() {
-        if style == .overviewRow {
-            isExpanded.toggle()
-        } else {
+        if style == .menuBarRow {
             withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
                 isExpanded.toggle()
             }
+        } else {
+            isExpanded.toggle()
         }
     }
 
     private func collapseDrawer() {
-        if style == .overviewRow {
-            isExpanded = false
-        } else {
+        if style == .menuBarRow {
             withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
                 isExpanded = false
             }
+        } else {
+            isExpanded = false
         }
     }
 

@@ -42,6 +42,8 @@ enum AetherVisual {
     static let proxyNodeCardRadius: CGFloat = 10
     /// Selected border width for an active proxy node card.
     static let proxyNodeSelectedBorderWidth: CGFloat = 1.5
+    /// Selected border width for an active proxy group tab in the inset dock.
+    static let groupTabSelectedBorderWidth: CGFloat = 1
     /// Every top-level card.
     static let panelRadius: CGFloat = 18
     /// Glass groups on compact surfaces: the menu bar panel and the
@@ -269,6 +271,10 @@ enum AetherVisual {
     static let popoverWidth: CGFloat = 380
     /// Floating profile picker popover width on Overview (`0` layout shift).
     static let overviewPopoverWidth: CGFloat = 320
+    /// Floating profile switcher popover width from the page toolbar pill.
+    static let toolbarPopoverWidth: CGFloat = 340
+    /// Maximum text column width inside a proxy group dock tab.
+    static let groupTabTextMaxWidth: CGFloat = 176
     /// Floating exit-node picker popover width on Overview (`0` layout shift).
     static let exitNodePopoverWidth: CGFloat = 380
     /// Maximum scroll viewport height for the floating exit-node popover list.
@@ -1182,6 +1188,51 @@ struct AetherSessionOptionalSlotLayout: Layout {
         } else {
             child.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: 0, height: 0))
         }
+    }
+}
+
+/// Two-child horizontal dock (`[scrollableContent, trailingAccessory]`): hugs the
+/// scroll content when it fits, and caps it at the remaining width when wider so
+/// the trailing control stays tucked beside the items instead of stranded across
+/// the window.
+struct AetherScrollableDockLayout: Layout {
+    var spacing: CGFloat = AetherVisual.s2
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count >= 2 else {
+            return subviews.first?.sizeThatFits(proposal) ?? .zero
+        }
+        let scrollIdeal = subviews[0].sizeThatFits(.unspecified)
+        let trailingSize = subviews[1].sizeThatFits(.unspecified)
+        let height = max(scrollIdeal.height, trailingSize.height)
+        guard let width = proposal.width else {
+            return CGSize(width: scrollIdeal.width + spacing + trailingSize.width, height: height)
+        }
+        guard width.isFinite, width >= 1 else {
+            return CGSize(width: 0, height: height)
+        }
+        let availableScroll = max(0, width - trailingSize.width - spacing)
+        let scrollWidth = min(scrollIdeal.width, availableScroll)
+        return CGSize(width: scrollWidth + spacing + trailingSize.width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count >= 2 else {
+            subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+            return
+        }
+        let trailingSize = subviews[1].sizeThatFits(.unspecified)
+        let scrollWidth = max(0, bounds.width - trailingSize.width - spacing)
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX, y: bounds.midY),
+            anchor: .leading,
+            proposal: ProposedViewSize(width: scrollWidth, height: bounds.height)
+        )
+        subviews[1].place(
+            at: CGPoint(x: bounds.maxX, y: bounds.midY),
+            anchor: .trailing,
+            proposal: ProposedViewSize(trailingSize)
+        )
     }
 }
 

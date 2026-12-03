@@ -321,7 +321,7 @@ struct ProxiesView: View {
         // click areas of glass panels that had moved or gone (layout
         // switches, a new group card), and those swallowed clicks on the
         // groups, so often only one group could be chosen.
-        .aetherPageContent(.wide, sharesGlassContainer: false)
+        .aetherPageContent(.full, sharesGlassContainer: false)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(AppLocalization.string("Proxy configuration"))
         .accessibilityIdentifier("proxies-page-content")
@@ -552,10 +552,11 @@ struct ProxiesView: View {
         summary: ProfileConfigurationSummary
     ) -> some View {
         let activeGroupName = currentGroup(from: groups, summary: summary)?.name
-        return HStack(alignment: .center, spacing: AetherVisual.s2) {
+        let dockShape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
+        return AetherScrollableDockLayout(spacing: AetherVisual.s2) {
             ScrollViewReader { scroller in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: AetherVisual.s2) {
+                    LazyHStack(spacing: AetherVisual.sCompact) {
                         ForEach(groups) { group in
                             groupButton(group, in: groups, summary: summary)
                                 .id(group.name)
@@ -579,16 +580,21 @@ struct ProxiesView: View {
                 }
             }
 
-            if groups.count > 4 {
+            HStack(alignment: .center, spacing: AetherVisual.s2) {
                 Divider()
                     .frame(height: AetherVisual.inlineSeparatorHeight)
-                allGroupsOverflowMenu(groups: groups, activeGroupName: activeGroupName)
-            } else {
-                Divider()
-                    .frame(height: AetherVisual.inlineSeparatorHeight)
-            }
 
-            newGroupButton(in: summary)
+                if groups.count > 4 {
+                    allGroupsOverflowMenu(groups: groups, activeGroupName: activeGroupName)
+                }
+
+                newGroupButton(in: summary)
+            }
+        }
+        .padding(AetherVisual.sCompact)
+        .background(AetherVisual.subtleFill, in: dockShape)
+        .overlay {
+            dockShape.strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
         }
     }
 
@@ -907,18 +913,20 @@ private struct ProxyGroupTabButton: View {
         .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: isSelected)
     }
 
-    private var groupIcon: some View {
-        AetherSubtleRowIcon(
-            symbol: group.name == "GLOBAL" ? "globe" : proxyGroupSymbol(group.strategy),
-            color: isSelected ? .accentColor : proxyGroupTint(group.strategy),
-            size: AetherVisual.rowTileSize
-        )
+    private var groupStatusDot: some View {
+        Circle()
+            .fill(group.name == "GLOBAL" ? Color.accentColor : proxyGroupTint(group.strategy))
+            .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+            .accessibilityHidden(true)
     }
 
     private var selectedTabBody: some View {
-        HStack(spacing: AetherVisual.s2) {
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+        return HStack(spacing: AetherVisual.s2) {
             Button(action: onSelect) {
-                groupIcon
+                groupStatusDot
+                    .frame(minWidth: AetherVisual.s3, minHeight: AetherVisual.iconTileSize)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(title)
@@ -926,8 +934,42 @@ private struct ProxyGroupTabButton: View {
             .accessibilityAddTraits([.isSelected])
             .accessibilityIdentifier("proxy-group-\(group.name)")
 
-            VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
-                HStack(spacing: AetherVisual.sCompact) {
+            tabLabelStack(isSelected: true)
+            tabLatencyLeaf
+        }
+        .padding(.horizontal, AetherVisual.sRow)
+        .padding(.vertical, AetherVisual.s2)
+        .contentShape(shape)
+        .onTapGesture(perform: onSelect)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+        .background(chipFill, in: shape)
+        .overlay {
+            shape.strokeBorder(
+                AetherVisual.panelStroke,
+                lineWidth: AetherVisual.groupTabSelectedBorderWidth
+            )
+        }
+    }
+
+    private var unselectedTabBody: some View {
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+        return HStack(spacing: AetherVisual.s2) {
+            groupStatusDot
+                .frame(minWidth: AetherVisual.s3, minHeight: AetherVisual.iconTileSize)
+            tabLabelStack(isSelected: false)
+            tabLatencyLeaf
+        }
+        .padding(.horizontal, AetherVisual.sRow)
+        .padding(.vertical, AetherVisual.s2)
+        .contentShape(shape)
+        .background(chipFill, in: shape)
+    }
+
+    private func tabLabelStack(isSelected: Bool) -> some View {
+        VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+            HStack(spacing: AetherVisual.sCompact) {
+                if isSelected {
                     Text(title)
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(.primary)
@@ -935,104 +977,51 @@ private struct ProxyGroupTabButton: View {
                         .truncationMode(.tail)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("proxy-active-group-name")
-                    Text(verbatim: "\(memberCount)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(AetherVisual.tertiaryText)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .aetherNumericValue(memberCount)
+                    AetherCountBadge(count: memberCount)
                         .accessibilityHidden(true)
+                } else {
+                    Text(title)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    AetherCountBadge(count: memberCount)
                 }
+            }
+            if isSelected {
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(AetherVisual.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .accessibilityIdentifier("proxy-current-node")
-            }
-            .frame(maxWidth: 168, alignment: .leading)
-
-            if let activeLeafMember {
-                ProxyGroupTabLatencyLeaf(
-                    groupName: group.name,
-                    member: activeLeafMember,
-                    latencyStore: latencyStore
-                )
-            }
-        }
-        .padding(.horizontal, AetherVisual.sRow)
-        .padding(.vertical, AetherVisual.s2)
-        .contentShape(RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous))
-        .onTapGesture(perform: onSelect)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(title)
-        .background(
-            chipFill,
-            in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-                .strokeBorder(
-                    Color.accentColor,
-                    lineWidth: AetherVisual.proxyNodeSelectedBorderWidth
-                )
-        }
-    }
-
-    private var unselectedTabBody: some View {
-        HStack(spacing: AetherVisual.s2) {
-            groupIcon
-            VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
-                HStack(spacing: AetherVisual.sCompact) {
-                    Text(title)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(verbatim: "\(memberCount)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(AetherVisual.tertiaryText)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .aetherNumericValue(memberCount)
-                }
+            } else {
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(AetherVisual.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            .frame(maxWidth: 168, alignment: .leading)
-
-            if let activeLeafMember {
-                ProxyGroupTabLatencyLeaf(
-                    groupName: group.name,
-                    member: activeLeafMember,
-                    latencyStore: latencyStore
-                )
-            }
         }
-        .padding(.horizontal, AetherVisual.sRow)
-        .padding(.vertical, AetherVisual.s2)
-        .contentShape(RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous))
-        .background(
-            chipFill,
-            in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-                .strokeBorder(
-                    AetherVisual.cardStroke,
-                    lineWidth: 0.5
-                )
+        .frame(maxWidth: AetherVisual.groupTabTextMaxWidth, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var tabLatencyLeaf: some View {
+        if let activeLeafMember {
+            ProxyGroupTabLatencyLeaf(
+                groupName: group.name,
+                member: activeLeafMember,
+                latencyStore: latencyStore
+            )
         }
     }
 
     private var chipFill: Color {
         if isSelected {
-            return AetherVisual.selectionFill
+            return AetherVisual.cardFill
         }
-        return isHovered ? AetherVisual.cardFill : AetherVisual.panelFill
+        return isHovered ? AetherVisual.hoverFill : Color.clear
     }
 
     /// Current member (or leaf chain) for the tab; a group with no node yet says
@@ -1776,14 +1765,29 @@ private struct ActiveProxyGroupView: View {
                         hideTimedOutFilterPill
                     }
                     aiFilterPill
-                    batchSelectToggleButton
-                    sortMenu
-                    layoutToggle
-                    ProxyLocateSelectedButton(
-                        selectedMember: selectedMember,
-                        isVisible: selectedMember.map { listModel.visibleMembers.contains($0) } ?? false,
-                        scroller: scroller
-                    )
+                }
+                if totalCount > 0 || selectionMode.switchesAutomatically {
+                    let clusterShape = RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                    HStack(spacing: AetherVisual.s1) {
+                        if totalCount > 0 {
+                            batchSelectToggleButton
+                            sortMenu
+                            layoutToggle
+                            ProxyLocateSelectedButton(
+                                selectedMember: selectedMember,
+                                isVisible: selectedMember.map { listModel.visibleMembers.contains($0) } ?? false,
+                                scroller: scroller
+                            )
+                        }
+                        if selectionMode.switchesAutomatically {
+                            switchHistoryButton
+                        }
+                    }
+                    .padding(AetherVisual.sMicro)
+                    .background(AetherVisual.subtleFill, in: clusterShape)
+                    .overlay {
+                        clusterShape.strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+                    }
                 }
                 if let customGroup {
                     Text(AppLocalization.string("Custom"))
@@ -1811,9 +1815,6 @@ private struct ActiveProxyGroupView: View {
                     .help(AppLocalization.string("Edit group"))
                     .accessibilityLabel(AppLocalization.string("Edit group"))
                     .accessibilityIdentifier("proxy-edit-custom-group")
-                }
-                if selectionMode.switchesAutomatically {
-                    switchHistoryButton
                 }
                 if isManuallySelectable, !isGlobalGroup {
                     selectionModeMenu
@@ -1924,14 +1925,24 @@ private struct ActiveProxyGroupView: View {
                 }
             }
         } label: {
-            if isBatchSelectionMode {
-                Text(AppLocalization.string("Done"))
-            } else {
-                Label(AppLocalization.string("Select"), systemImage: "checklist")
+            Group {
+                if isBatchSelectionMode {
+                    Text(AppLocalization.string("Done"))
+                } else {
+                    Label(AppLocalization.string("Select"), systemImage: "checklist")
+                }
             }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(isBatchSelectionMode ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(AetherVisual.secondaryText))
+            .padding(.horizontal, AetherVisual.sCompact)
+            .padding(.vertical, AetherVisual.s1)
+            .background(
+                isBatchSelectionMode ? AetherVisual.selectionFill : Color.clear,
+                in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
         }
-        .aetherButton(prominent: isBatchSelectionMode)
-        .controlSize(.small)
+        .buttonStyle(.aetherPressable)
         .accessibilityIdentifier("proxy-batch-select-toggle")
     }
 
@@ -2111,10 +2122,14 @@ private struct ActiveProxyGroupView: View {
             }
         } label: {
             Image(systemName: usesGridLayout ? "list.bullet" : "square.grid.2x2")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(AetherVisual.secondaryText)
+                .padding(.horizontal, AetherVisual.sCompact)
+                .padding(.vertical, AetherVisual.s1)
+                .contentShape(RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
                 .aetherSymbolReplaceTransition(reduceMotion: reduceMotion)
         }
-        .aetherButton()
-        .controlSize(.small)
+        .buttonStyle(.aetherPressable)
         .help(layoutToggleTitle)
         .accessibilityLabel(layoutToggleTitle)
         .accessibilityIdentifier("proxy-layout-toggle")
@@ -2179,9 +2194,17 @@ private struct ActiveProxyGroupView: View {
             showsSwitchHistory.toggle()
         } label: {
             Image(systemName: "clock.arrow.circlepath")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(showsSwitchHistory ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(AetherVisual.secondaryText))
+                .padding(.horizontal, AetherVisual.sCompact)
+                .padding(.vertical, AetherVisual.s1)
+                .background(
+                    showsSwitchHistory ? AetherVisual.selectionFill : Color.clear,
+                    in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
         }
-        .aetherButton()
-        .controlSize(.small)
+        .buttonStyle(.aetherPressable)
         .help(AppLocalization.string("Automatic switches"))
         .accessibilityLabel(AppLocalization.string("Automatic switches"))
         .accessibilityIdentifier("proxy-switch-history-button")
@@ -2202,10 +2225,15 @@ private struct ActiveProxyGroupView: View {
             Toggle(AppLocalization.string("Hide timed-out nodes"), isOn: $hidesTimedOutNodes)
         } label: {
             Image(systemName: "arrow.up.arrow.down")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(sort != .default || hidesTimedOutNodes ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(AetherVisual.secondaryText))
+                .padding(.horizontal, AetherVisual.sCompact)
+                .padding(.vertical, AetherVisual.s1)
+                .contentShape(RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
         }
+        .menuStyle(.button)
         .menuIndicator(.hidden)
-        .aetherButton()
-        .controlSize(.small)
+        .buttonStyle(.aetherPressable)
         .fixedSize()
         .help(AppLocalization.format("Sort: %@", sort.localizedTitle))
         .accessibilityLabel(AppLocalization.string("Sort"))
@@ -2430,6 +2458,7 @@ private struct ProxyLocateSelectedButton: View {
 
     var body: some View {
         let title = AppLocalization.string("Locate current node")
+        let isDisabled = selectedMember == nil || !isVisible
         Button {
             guard let selectedMember, isVisible else { return }
             withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
@@ -2437,10 +2466,14 @@ private struct ProxyLocateSelectedButton: View {
             }
         } label: {
             Image(systemName: "scope")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(isDisabled ? AnyShapeStyle(AetherVisual.tertiaryText) : AnyShapeStyle(AetherVisual.secondaryText))
+                .padding(.horizontal, AetherVisual.sCompact)
+                .padding(.vertical, AetherVisual.s1)
+                .contentShape(RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
         }
-        .aetherButton()
-        .controlSize(.small)
-        .disabled(selectedMember == nil || !isVisible)
+        .buttonStyle(.aetherPressable)
+        .disabled(isDisabled)
         .help(title)
         .accessibilityLabel(title)
         .accessibilityIdentifier("proxy-locate-current-node")
@@ -2603,7 +2636,7 @@ private struct ProxyGroupTestLatencyButton: View {
                     .fixedSize(horizontal: true, vertical: false)
                     .frame(minWidth: 72)
             }
-            .aetherButton()
+            .aetherButton(prominent: !isTesting)
             .controlSize(.small)
             .disabled(isTesting || !hasTestableMembers)
             .help(lastTestedHelp)
@@ -2677,6 +2710,10 @@ private struct ProxyNodeRow: View {
 
     private var isRowHighlighted: Bool {
         isBatchSelectionMode ? isBatchSelected : row.isSelected
+    }
+
+    private var suppressesTopRightCheckmark: Bool {
+        onDrillIntoGroup != nil && !isBatchSelectionMode
     }
 
     private var rowPrimaryAction: () -> Void {
@@ -2862,6 +2899,11 @@ private struct ProxyNodeRow: View {
         HStack(spacing: AetherVisual.s2) {
             if isBatchSelectionMode {
                 batchCheckboxIcon
+            } else if suppressesTopRightCheckmark, isRowHighlighted {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                    .accessibilityHidden(true)
             }
             AetherRegionCode(name: row.member, reservesSlot: false)
             Text(row.member)
@@ -2948,7 +2990,19 @@ private struct ProxyNodeRow: View {
         if let leafHint = subgroupLeafHint {
             parts.append(row.protocolName ?? AppLocalization.string("Proxy group"))
             parts.append(leafHint)
-        } else if row.showsLatency, let protocolName = row.protocolName {
+        } else if !row.showsLatency {
+            let kind = (row.canonicalProtocolKind ?? row.member).uppercased()
+            switch kind {
+            case "DIRECT":
+                parts.append(AppLocalization.string("Local network direct"))
+            case "REJECT", "REJECT-DROP":
+                parts.append(AppLocalization.string("Blocks matched traffic"))
+            default:
+                if let protocolName = row.protocolName {
+                    parts.append(protocolName)
+                }
+            }
+        } else if let protocolName = row.protocolName {
             parts.append(Self.abbreviatedProtocol(protocolName))
             if let transport = row.transportName?.trimmingCharacters(in: .whitespacesAndNewlines),
                !transport.isEmpty,
@@ -3056,6 +3110,11 @@ private struct ProxyNodeRow: View {
         HStack(spacing: AetherVisual.s2) {
             if isBatchSelectionMode {
                 batchCheckboxIcon
+            } else if suppressesTopRightCheckmark, isRowHighlighted {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                    .accessibilityHidden(true)
             }
             AetherRegionCode(name: row.member, reservesSlot: true)
             Text(row.member)
@@ -3094,7 +3153,7 @@ private struct ProxyNodeRow: View {
             if row.isPending {
                 ProgressView()
                     .controlSize(.mini)
-            } else if row.isSelected {
+            } else if row.isSelected && !suppressesTopRightCheckmark {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.callout)
                     .foregroundStyle(Color.accentColor)
@@ -3130,9 +3189,15 @@ private struct ProxyNodeRow: View {
         Button(action: action) {
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(AetherVisual.tertiaryText)
-                .frame(minWidth: AetherVisual.iconButtonSize, minHeight: AetherVisual.iconButtonSize)
-                .contentShape(Rectangle())
+                .foregroundStyle(AetherVisual.secondaryText)
+                .padding(.horizontal, AetherVisual.s2)
+                .padding(.vertical, AetherVisual.s1)
+                .background(AetherVisual.subtleFill, in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+                }
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .help(AppLocalization.string("View nodes in this group"))
