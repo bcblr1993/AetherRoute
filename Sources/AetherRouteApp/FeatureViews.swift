@@ -40,7 +40,7 @@ struct ProviderRow: View {
 
     var body: some View {
         HStack(spacing: AetherVisual.s3) {
-            AetherIconTile(symbol: "shippingbox.fill", color: tint, size: AetherVisual.rowTileSize)
+            AetherSubtleRowIcon(symbol: "shippingbox", color: tint, size: AetherVisual.rowTileSize)
             VStack(alignment: .leading, spacing: AetherVisual.s1) {
                 Text(provider.name).fontWeight(.medium)
                 Text(subtitle)

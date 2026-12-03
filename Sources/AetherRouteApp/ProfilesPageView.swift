@@ -21,7 +21,7 @@ struct EmptyProfileOnboardingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AetherVisual.s4) {
             HStack(spacing: AetherVisual.s4) {
-                AetherIconTile(symbol: "sparkles", color: AppSection.profiles.tileColor, size: AetherVisual.sheetIconSize)
+                AetherSubtleRowIcon(symbol: "sparkles", color: AppSection.profiles.tileColor, size: AetherVisual.sheetIconSize)
 
                 VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                     Text(AppLocalization.string("Welcome to AetherRoute"))
@@ -339,15 +339,6 @@ struct ProfilesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
                 pageHeader
-
-                // A short library is faster to scan than to search.
-                if tunnel.profiles.count > Self.searchThreshold {
-                    AetherSearchField(
-                        text: $searchText,
-                        prompt: AppLocalization.string("Search profiles"),
-                        accessibilityIdentifier: "profiles-search-field"
-                    )
-                }
 
                 if let message = tunnel.profileMessage, !tunnel.isImportingProfile {
                     profileMessageBanner(message: message, isError: tunnel.profileMessageIsError)
@@ -778,7 +769,7 @@ struct ProfilesView: View {
         let isCloudSyncBusy = tunnel.isImportingProfile || tunnel.isUpdatingProfiles || tunnel.isTransferringProfiles
         return VStack(spacing: AetherVisual.s5) {
             VStack(spacing: AetherVisual.s3) {
-                AetherIconTile(symbol: "sparkles", color: AppSection.profiles.tileColor, size: AetherVisual.heroTileSize)
+                AetherSubtleRowIcon(symbol: "sparkles", color: AppSection.profiles.tileColor, size: AetherVisual.heroTileSize)
                 .padding(.top, AetherVisual.s3)
 
                 Text(AppLocalization.string("No Profiles Added"))
@@ -825,7 +816,7 @@ struct ProfilesView: View {
                 }
 
                 onboardingOptionTile(
-                    symbol: "icloud.fill",
+                    symbol: "icloud",
                     tint: AetherVisual.iCloudTint,
                     title: AppLocalization.string("iCloud Sync…"),
                     subtitle: AppLocalization.string("Sync profiles from your iPhone or Mac."),
@@ -864,7 +855,7 @@ struct ProfilesView: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: AetherVisual.s2) {
                 HStack {
-                    AetherIconTile(symbol: symbol, color: tint, size: AetherVisual.cardTileSize)
+                    AetherSubtleRowIcon(symbol: symbol, color: tint, size: AetherVisual.cardTileSize)
 
                     Spacer(minLength: 0)
 
@@ -920,78 +911,87 @@ struct ProfilesView: View {
 
     private var profileLibraryCard: some View {
         VStack(alignment: .leading, spacing: AetherVisual.s2) {
-            AetherSectionHeader(title: AppLocalization.string("My profiles"))
-
-            VStack(spacing: 0) {
-                if filteredProfiles.isEmpty {
-                    ContentUnavailableView {
-                        Label(
-                            AppLocalization.format("No Results for “%@”", searchText),
-                            systemImage: "magnifyingglass"
-                        )
-                    } description: {
-                        Text(AppLocalization.string("Check the spelling or clear the search filter."))
-                    } actions: {
-                        Button(AppLocalization.string("Clear Search")) {
-                            searchText = ""
-                        }
-                        .aetherButton()
-                        .accessibilityIdentifier("profiles-clear-search-button")
-                    }
-                    .padding(AetherVisual.s4)
-                }
-                ForEach(Array(filteredProfiles.enumerated()), id: \.element.id) { index, managed in
-                    ManagedProfileRow(
-                        managed: managed,
-                        isActive: managed.id == tunnel.activeProfileID,
-                        isActivating: managed.id == tunnel.activatingProfileID,
-                        activeExitSummary: managed.id == tunnel.activeProfileID
-                            ? tunnel.resolvedActiveExitSummary()
-                            : nil,
-                        canActivate: tunnel.canActivateProfile,
-                        canModify: tunnel.canModifyProfile(id: managed.id),
-                        activate: {
-                            Task { await tunnel.activateProfile(id: managed.id) }
-                        },
-                        openProxies: {
-                            NotificationCenter.default.post(
-                                name: .aetherRouteNavigateToSection,
-                                object: AppSection.proxies.rawValue
-                            )
-                        },
-                        rename: {
-                            tunnel.clearProfileMessage()
-                            presentedSheet = .rename(managed)
-                        },
-                        editNative: managed.profile.nativeNodes == nil ? nil : {
-                            tunnel.clearProfileMessage()
-                            presentedSheet = .editNative(managed)
-                        },
-                        editSubscriptionURL: managed.profile.subscription == nil ? nil : {
-                            tunnel.clearProfileMessage()
-                            presentedSheet = .editSubscriptionURL(managed)
-                        },
-                        viewYAMLPreview: {
-                            tunnel.clearProfileMessage()
-                            presentedSheet = .yamlPreview(managed)
-                        },
-                        showQRCode: { title, payload, subtitle in
-                            tunnel.clearProfileMessage()
-                            presentedSheet = .qrShare(title: title, payload: payload, subtitle: subtitle)
-                        },
-                        remove: {
-                            profileToRemove = managed
-                        }
+            AetherSectionHeader(
+                title: AppLocalization.string("My profiles"),
+                count: tunnel.profiles.count
+            ) {
+                if tunnel.profiles.count > Self.searchThreshold {
+                    AetherSearchField(
+                        text: $searchText,
+                        prompt: AppLocalization.string("Search profiles"),
+                        accessibilityIdentifier: "profiles-search-field"
                     )
-                    .transition(AetherVisual.insertion)
+                    .frame(width: AetherVisual.searchFieldWidth)
+                }
+            }
 
-                    if index < filteredProfiles.count - 1 {
-                        Divider()
-                            .padding(.leading, AetherVisual.s4 + ManagedProfileRow.tileSize + AetherVisual.s3)
+            if filteredProfiles.isEmpty {
+                ContentUnavailableView {
+                    Label(
+                        AppLocalization.format("No Results for “%@”", searchText),
+                        systemImage: "magnifyingglass"
+                    )
+                } description: {
+                    Text(AppLocalization.string("Check the spelling or clear the search filter."))
+                } actions: {
+                    Button(AppLocalization.string("Clear Search")) {
+                        searchText = ""
+                    }
+                    .aetherButton()
+                    .accessibilityIdentifier("profiles-clear-search-button")
+                }
+                .padding(AetherVisual.s4)
+                .frame(maxWidth: .infinity)
+                .aetherPanel()
+            } else {
+                VStack(spacing: AetherVisual.sRow) {
+                    ForEach(filteredProfiles) { managed in
+                        ManagedProfileRow(
+                            managed: managed,
+                            isActive: managed.id == tunnel.activeProfileID,
+                            isActivating: managed.id == tunnel.activatingProfileID,
+                            activeExitSummary: managed.id == tunnel.activeProfileID
+                                ? tunnel.resolvedActiveExitSummary()
+                                : nil,
+                            canActivate: tunnel.canActivateProfile,
+                            canModify: tunnel.canModifyProfile(id: managed.id),
+                            activate: {
+                                Task { await tunnel.activateProfile(id: managed.id) }
+                            },
+                            openProxies: {
+                                NotificationCenter.default.post(
+                                    name: .aetherRouteNavigateToSection,
+                                    object: AppSection.proxies.rawValue
+                                )
+                            },
+                            rename: {
+                                tunnel.clearProfileMessage()
+                                presentedSheet = .rename(managed)
+                            },
+                            editNative: managed.profile.nativeNodes == nil ? nil : {
+                                tunnel.clearProfileMessage()
+                                presentedSheet = .editNative(managed)
+                            },
+                            editSubscriptionURL: managed.profile.subscription == nil ? nil : {
+                                tunnel.clearProfileMessage()
+                                presentedSheet = .editSubscriptionURL(managed)
+                            },
+                            viewYAMLPreview: {
+                                tunnel.clearProfileMessage()
+                                presentedSheet = .yamlPreview(managed)
+                            },
+                            showQRCode: { title, payload, subtitle in
+                                tunnel.clearProfileMessage()
+                                presentedSheet = .qrShare(title: title, payload: payload, subtitle: subtitle)
+                            },
+                            remove: {
+                                profileToRemove = managed
+                            }
+                        )
+                        .transition(AetherVisual.insertion)
                     }
                 }
             }
-            .aetherPanel()
 
             Label(
                 AppLocalization.string("Profiles and nodes are encrypted on this Mac. You can also drop a profile file onto this window to import it."),
@@ -1008,7 +1008,7 @@ struct ProfilesView: View {
 
     private var supportedFormatsCard: some View {
         HStack(spacing: AetherVisual.s3) {
-            AetherIconTile(symbol: "doc.text.fill", color: AetherVisual.localProfileTint, size: AetherVisual.cardTileSize)
+            AetherSubtleRowIcon(symbol: "doc.text", color: AetherVisual.localProfileTint, size: AetherVisual.cardTileSize)
 
             VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                 Text(AppLocalization.string("Supported formats"))
@@ -1395,20 +1395,34 @@ struct RoutingResourcesCard: View {
     }
 }
 
-/// A profile as a System Settings row: kind tile, name, details, and on the
-/// trailing edge either "Current" or a Use button.
+/// Individual elevated profile card: subtle kind icon, name + inline status
+/// pills, streamlined metadata, and vertically centered trailing actions.
 private struct ManagedProfileRowHoverModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isActive: Bool
     @State private var isHovered = false
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
         content
             .background(
                 isActive
-                    ? AetherVisual.tintWash(.accentColor)
-                    : (isHovered ? AetherVisual.hoverFill : Color.clear)
+                    ? AetherVisual.selectionFill
+                    : (isHovered ? AetherVisual.cardFill : AetherVisual.panelFill),
+                in: shape
             )
+            .overlay {
+                if isActive {
+                    shape.strokeBorder(
+                        Color.accentColor,
+                        lineWidth: AetherVisual.proxyNodeSelectedBorderWidth
+                    )
+                } else {
+                    shape.strokeBorder(AetherVisual.panelStroke, lineWidth: 1)
+                }
+            }
             .onHover { isHovered = $0 }
+            .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isHovered)
     }
 }
 
@@ -1444,40 +1458,80 @@ private struct ManagedProfileRow: View {
     }
 
     var body: some View {
-        HStack(spacing: AetherVisual.s3) {
-            HStack(spacing: AetherVisual.s3) {
-                AetherIconTile(symbol: iconName, color: iconTint, size: Self.tileSize)
+        HStack(alignment: .center, spacing: AetherVisual.s3) {
+            HStack(alignment: .center, spacing: AetherVisual.s3) {
+                AetherSubtleRowIcon(symbol: iconName, color: iconTint, size: Self.tileSize)
 
-                VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
-                    HStack(spacing: AetherVisual.s2) {
+                VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                    HStack(alignment: .center, spacing: AetherVisual.s2) {
                         Text(managed.profile.name)
                             .help(managed.profile.name)
                             .font(.body.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                            .layoutPriority(1)
+
+                        if isActive && !isActivating {
+                            HStack(spacing: AetherVisual.s1) {
+                                Circle()
+                                    .fill(Color.accentColor)
+                                    .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                                    .accessibilityHidden(true)
+                                Text(AppLocalization.string("Current profile"))
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(AetherReadableTint(color: .accentColor))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, AetherVisual.pillHorizontalPadding)
+                            .padding(.vertical, AetherVisual.sMicro)
+                            .background(AetherVisual.tintFill(.accentColor), in: Capsule())
+                            .fixedSize()
+                            .transition(.opacity)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("profile-current-\(managed.id.uuidString)")
+                        }
+
+                        if isActive, let activeExitSummary, !activeExitSummary.isEmpty {
+                            Text(AppLocalization.format("Exit: %@", activeExitSummary))
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(AetherVisual.secondaryText)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .padding(.horizontal, AetherVisual.pillHorizontalPadding)
+                                .padding(.vertical, AetherVisual.sMicro)
+                                .background(
+                                    AetherVisual.cardFill,
+                                    in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                                )
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                                        .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+                                }
+                                .help(AppLocalization.format("Exit: %@", activeExitSummary))
+                                .accessibilityIdentifier("profile-active-exit-\(managed.id.uuidString)")
+                        }
+
                         if let compatibilityReport {
                             ProfileCompatibilityBadge(report: compatibilityReport)
                                 .lineLimit(1)
+                                .fixedSize()
                         }
                     }
+
                     Text(detail)
                         .font(.caption)
                         .foregroundStyle(AetherVisual.secondaryText)
                         .lineLimit(1)
-                    if isActive, let activeExitSummary, !activeExitSummary.isEmpty {
-                        Text(AppLocalization.format("Exit: %@", activeExitSummary))
-                            .font(.caption)
-                            .foregroundStyle(AetherVisual.secondaryText)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .accessibilityIdentifier("profile-active-exit-\(managed.id.uuidString)")
-                    }
+                        .truncationMode(.tail)
+                        .help(detailTooltip)
+
                     if let usage = managed.profile.subscription?.usage
                         ?? inspectedFallbackUsage
                         ?? ProfileNodeCountCache.fallbackUsages[ProfileNodeCountCache.key(for: managed)] {
                         SubscriptionUsageLine(usage: usage)
                     }
+
                     if let updateFailure = tunnel.subscriptionUpdateErrors[managed.id] {
                         HStack(spacing: AetherVisual.s1) {
                             Image(systemName: "exclamationmark.triangle.fill")
@@ -1504,84 +1558,64 @@ private struct ManagedProfileRow: View {
                 activate()
             }
 
-            if isActive && !isActivating {
-                VStack(alignment: .trailing, spacing: AetherVisual.s1) {
-                    Label(AppLocalization.string("Current profile"), systemImage: "checkmark")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AetherReadableTint(color: .accentColor))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .transition(.scale(scale: 0.8).combined(with: .opacity))
-                        .accessibilityIdentifier("profile-current-\(managed.id.uuidString)")
+            HStack(spacing: AetherVisual.s2) {
+                if isSubscription {
+                    refreshSubscriptionButton
+                }
 
-                    HStack(spacing: AetherVisual.s2) {
-                        if isSubscription {
-                            refreshSubscriptionButton
-                        }
-
-                        Button {
-                            openProxies()
-                        } label: {
-                            HStack(spacing: AetherVisual.sMicro) {
-                                Text(AppLocalization.string("Choose Nodes"))
-                                Image(systemName: "arrow.right")
-                                    .font(.caption2.weight(.semibold))
-                                    .accessibilityHidden(true)
-                            }
+                if isActivating {
+                    HStack(spacing: AetherVisual.s1) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(AppLocalization.string("Switching…"))
+                            .font(.subheadline)
+                            .foregroundStyle(AetherVisual.secondaryText)
                             .lineLimit(1)
-                        }
-                        .aetherButton()
-                        .controlSize(.small)
-                        .fixedSize()
-                        .accessibilityIdentifier("profile-choose-nodes-\(managed.id.uuidString)")
-
-                        profileActionsMenu
                     }
-                }
-            } else {
-                HStack(spacing: AetherVisual.s2) {
-                    if isSubscription {
-                        refreshSubscriptionButton
-                    }
-
-                    if isActivating {
-                        HStack(spacing: AetherVisual.s1) {
-                            ProgressView()
-                                .controlSize(.small)
-                            Text(AppLocalization.string("Switching…"))
-                                .font(.subheadline)
-                                .foregroundStyle(AetherVisual.secondaryText)
-                                .lineLimit(1)
-                        }
-                        .fixedSize()
-                        .accessibilityIdentifier("profile-switching-\(managed.id.uuidString)")
-                    } else {
-                        Button(AppLocalization.string("Use")) {
-                            activate()
+                    .fixedSize()
+                    .accessibilityIdentifier("profile-switching-\(managed.id.uuidString)")
+                } else if isActive {
+                    Button {
+                        openProxies()
+                    } label: {
+                        HStack(spacing: AetherVisual.sMicro) {
+                            Text(AppLocalization.string("Choose Nodes"))
+                            Image(systemName: "arrow.right")
+                                .font(.caption2.weight(.semibold))
+                                .accessibilityHidden(true)
                         }
                         .lineLimit(1)
-                        .aetherButton()
-                        .controlSize(.small)
-                        .fixedSize()
-                        .disabled(!canActivate)
-                        .help(
-                            canActivate
-                                ? AppLocalization.string("Use this profile")
-                                : (tunnel.profileEditLockReason
-                                    ?? AppLocalization.string("Wait for the current network operation to finish before changing profiles."))
-                        )
-                        .transition(.opacity)
-                        .accessibilityIdentifier("radio-select-\(managed.id.uuidString)")
                     }
-
-                    profileActionsMenu
+                    .aetherButton(prominent: true)
+                    .controlSize(.small)
+                    .fixedSize()
+                    .accessibilityIdentifier("profile-choose-nodes-\(managed.id.uuidString)")
+                } else {
+                    Button(AppLocalization.string("Use")) {
+                        activate()
+                    }
+                    .lineLimit(1)
+                    .aetherButton()
+                    .controlSize(.small)
+                    .fixedSize()
+                    .disabled(!canActivate)
+                    .help(
+                        canActivate
+                            ? AppLocalization.string("Use this profile")
+                            : (tunnel.profileEditLockReason
+                                ?? AppLocalization.string("Wait for the current network operation to finish before changing profiles."))
+                    )
+                    .transition(.opacity)
+                    .accessibilityIdentifier("radio-select-\(managed.id.uuidString)")
                 }
+
+                profileActionsMenu
             }
         }
         .padding(.horizontal, AetherVisual.s4)
-        .padding(.vertical, AetherVisual.sRow)
+        .padding(.vertical, AetherVisual.s3)
         .frame(minHeight: AetherVisual.twoLineRowHeight)
-        .contentShape(Rectangle())
+        .contentShape(RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous))
         .modifier(ManagedProfileRowHoverModifier(isActive: isActive))
         .aetherAnimation(AetherVisual.gentleSpring, value: isActive)
         .aetherAnimation(AetherVisual.gentleSpring, value: isActivating)
@@ -1924,23 +1958,21 @@ private struct ManagedProfileRow: View {
         if managed.profile.nativeNodes != nil {
             return "point.3.connected.trianglepath.dotted"
         }
-        return "doc.text.fill"
+        if managed.mergedSpec != nil {
+            return "square.stack.3d.up"
+        }
+        return "doc.text"
     }
 
-    /// One tile colour per kind of profile, like System Settings' rows.
+    /// One subtle tint per kind of profile, shared with the creation sheets.
     private var iconTint: Color {
         if isSubscription { return AetherVisual.subscriptionTint }
         if managed.profile.nativeNodes != nil { return AetherVisual.manualNodesTint }
         return AetherVisual.localProfileTint
     }
 
-    private var detail: String {
-        let source = isSubscription
-            ? AppLocalization.string("HTTPS subscription")
-            : (managed.profile.nativeNodes != nil
-                ? AppLocalization.string("Manual nodes")
-                : AppLocalization.string("Local profile"))
-        let importedAt = AppLocalization.format(
+    private var importedAtText: String {
+        AppLocalization.format(
             "Imported %@",
             AppLocalization.date(
                 managed.profile.importedAt,
@@ -1948,18 +1980,40 @@ private struct ManagedProfileRow: View {
                 time: .omitted
             )
         )
-        let updatedAt = managed.profile.subscription?.lastUpdatedAt
-        let updateDetail = updatedAt.map {
-            " · " + AppLocalization.format(
-                "Updated %@",
-                AppLocalization.date($0, date: .abbreviated, time: .shortened)
-            )
-        } ?? ""
+    }
+
+    private var detail: String {
+        var parts = [String]()
+        let source = isSubscription
+            ? AppLocalization.string("HTTPS subscription")
+            : (managed.profile.nativeNodes != nil
+                ? AppLocalization.string("Manual nodes")
+                : AppLocalization.string("Local profile"))
+        parts.append(source)
+
         let count = managed.profile.nativeNodes?.count
             ?? inspectedNodeCount
             ?? ProfileNodeCountCache.counts[ProfileNodeCountCache.key(for: managed)]
-        let nodeDetail = count.map { " · " + AppLocalization.format("%lld nodes", Int64($0)) } ?? ""
-        return "\(source) · \(importedAt)\(nodeDetail)\(updateDetail)"
+        if let count {
+            parts.append(AppLocalization.format("%lld nodes", Int64(count)))
+        }
+
+        if isSubscription, let updatedAt = managed.profile.subscription?.lastUpdatedAt {
+            parts.append(AppLocalization.format(
+                "Updated %@",
+                AppLocalization.date(updatedAt, date: .abbreviated, time: .shortened)
+            ))
+        } else {
+            parts.append(importedAtText)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var detailTooltip: String {
+        if isSubscription, managed.profile.subscription?.lastUpdatedAt != nil {
+            return "\(detail) · \(importedAtText)"
+        }
+        return detail
     }
 }
 
@@ -2538,6 +2592,8 @@ private enum ProfileNodeCountCache {
 /// Used and total traffic with the expiry date, coloured once the
 /// subscription is running out or has ended.
 struct SubscriptionUsageLine: View {
+    private static let barWidth: CGFloat = 140
+    private static let barHeight: CGFloat = 6
     let usage: SubscriptionUsage
 
     var body: some View {
@@ -2562,13 +2618,13 @@ struct SubscriptionUsageLine: View {
                     .overlay(alignment: .leading) {
                         Capsule()
                             .fill(tint(for: alert))
-                            .frame(width: clamped <= 0 ? 0 : max(4, 96 * clamped))
+                            .frame(width: clamped <= 0 ? 0 : max(Self.barHeight, Self.barWidth * clamped))
                     }
-                    .frame(width: 96, height: 5)
+                    .frame(width: Self.barWidth, height: Self.barHeight)
                     .accessibilityHidden(true)
             }
             Text(Self.summary(usage, alert: alert, now: now))
-                .font(.caption)
+                .font(.caption.monospacedDigit())
                 .foregroundStyle(
                     alert == .none
                         ? AnyShapeStyle(AetherVisual.secondaryText)
@@ -2654,59 +2710,78 @@ private extension ProfilesView {
             && !tunnel.isTransferringProfiles
     }
 
-    var externalProvidersCard: some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s2) {
-            AetherSectionHeader(
-                title: AppLocalization.string("External Providers")
-            ) {
-                Button {
-                    guard canRefreshExternalProviders else { return }
-                    isRefreshingProviders = true
-                    Task {
-                        let refreshed = await tunnel.refreshAllExternalProviders()
-                        ruleProviders = refreshed.rules
-                        proxyProviders = refreshed.proxies
-                        isRefreshingProviders = false
-                    }
-                } label: {
-                    AetherProgressButtonLabel(
-                        AppLocalization.string("Refresh Providers"),
-                        systemImage: "arrow.clockwise",
-                        isWorking: isRefreshingProviders
-                    )
-                }
-                .aetherButton()
-                .controlSize(.small)
-                .disabled(!canRefreshExternalProviders)
-                .help(!canRefreshExternalProviders ? importLockReason : "")
-                .accessibilityIdentifier("refresh-external-providers")
+    private var refreshExternalProvidersButton: some View {
+        Button {
+            guard canRefreshExternalProviders else { return }
+            isRefreshingProviders = true
+            Task {
+                let refreshed = await tunnel.refreshAllExternalProviders()
+                ruleProviders = refreshed.rules
+                proxyProviders = refreshed.proxies
+                isRefreshingProviders = false
             }
+        } label: {
+            AetherProgressButtonLabel(
+                AppLocalization.string("Refresh Providers"),
+                systemImage: "arrow.clockwise",
+                isWorking: isRefreshingProviders
+            )
+        }
+        .aetherButton()
+        .controlSize(.small)
+        .fixedSize()
+        .disabled(!canRefreshExternalProviders)
+        .help(!canRefreshExternalProviders ? importLockReason : "")
+        .accessibilityIdentifier("refresh-external-providers")
+    }
 
-            VStack(spacing: 0) {
-                if proxyProviders.isEmpty && ruleProviders.isEmpty {
-                    HStack(spacing: AetherVisual.s3) {
-                        AetherIconTile(
-                            symbol: "shippingbox",
-                            color: AetherVisual.localProfileTint,
-                            size: AetherVisual.cardTileSize
-                        )
-                        VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
-                            Text(AppLocalization.string("No staged providers yet"))
-                                .font(.body.weight(.semibold))
-                            Text(AppLocalization.string("Remote rule-providers (.yaml, .txt, .mrs) and proxy-providers will be staged locally for TUN and Transparent Proxy."))
-                            .font(.caption)
-                            .foregroundStyle(AetherVisual.secondaryText)
-                        }
-                        Spacer()
-                    }
-                    .padding(.horizontal, AetherVisual.s4)
-                    .padding(.vertical, AetherVisual.sRow)
-                } else {
+    @ViewBuilder
+    var externalProvidersCard: some View {
+        if proxyProviders.isEmpty && ruleProviders.isEmpty {
+            HStack(spacing: AetherVisual.s3) {
+                AetherSubtleRowIcon(
+                    symbol: "shippingbox",
+                    color: .secondary,
+                    size: AetherVisual.rowTileSize
+                )
+                HStack(spacing: AetherVisual.sCompact) {
+                    Text(AppLocalization.string("External Rule & Proxy Providers"))
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    Text(verbatim: "·")
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.tertiaryText)
+                        .accessibilityHidden(true)
+                    Text(AppLocalization.string("No staged providers yet"))
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: AetherVisual.s2)
+                refreshExternalProvidersButton
+            }
+            .padding(.horizontal, AetherVisual.s4)
+            .padding(.vertical, AetherVisual.sRow)
+            .frame(minHeight: AetherVisual.compactRowHeight)
+            .aetherPanel()
+        } else {
+            VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                AetherSectionHeader(
+                    title: AppLocalization.string("External Providers"),
+                    count: proxyProviders.count + ruleProviders.count
+                ) {
+                    refreshExternalProvidersButton
+                }
+
+                VStack(spacing: 0) {
                     ForEach(Array(proxyProviders.enumerated()), id: \.element.id) { index, provider in
                         HStack(spacing: AetherVisual.s3) {
-                            AetherIconTile(
+                            AetherSubtleRowIcon(
                                 symbol: "server.rack",
-                                color: AppSection.profiles.tileColor,
+                                color: AetherVisual.subscriptionTint,
                                 size: AetherVisual.cardTileSize
                             )
                             VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
@@ -2746,7 +2821,7 @@ private extension ProfilesView {
                     }
                     ForEach(Array(ruleProviders.enumerated()), id: \.element.id) { index, provider in
                         HStack(spacing: AetherVisual.s3) {
-                            AetherIconTile(
+                            AetherSubtleRowIcon(
                                 symbol: "doc.badge.gearshape",
                                 color: AetherVisual.localProfileTint,
                                 size: AetherVisual.cardTileSize
@@ -2785,8 +2860,8 @@ private extension ProfilesView {
                         }
                     }
                 }
+                .aetherPanel()
             }
-            .aetherPanel()
         }
     }
 
