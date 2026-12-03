@@ -35,23 +35,23 @@ final class OverviewInlineSwitchTests: XCTestCase {
     func testOverviewViewPreservesThreeSectionLayoutAndOverviewExitRowUsesInlineDrawer() throws {
         let contentView = try readSource("Sources/AetherRouteApp/ContentView.swift")
 
-        // 1. OverviewView places ConnectionHero -> controlsSection -> TrafficCard -> routeSection.
+        // 1. OverviewView places ConnectionHero -> Bento console (controlsSection + TrafficCard) -> full-width OverviewEgressRow.
         let overviewBody = try XCTUnwrap(
             sliceBetween(startMarker: "ConnectionHero(", endMarker: "private var needsOnboarding", in: contentView),
-            "OverviewView must preserve ConnectionHero -> controlsSection -> TrafficCard -> routeSection layout"
+            "OverviewView must preserve ConnectionHero -> controlsSection -> TrafficCard -> OverviewEgressRow layout"
         )
         let heroIndex = try XCTUnwrap(overviewBody.range(of: "ConnectionHero(")?.lowerBound)
         let controlsIndex = try XCTUnwrap(overviewBody.range(of: "controlsSection")?.lowerBound)
         let trafficIndex = try XCTUnwrap(overviewBody.range(of: "TrafficCard(")?.lowerBound)
-        let routeIndex = try XCTUnwrap(overviewBody.range(of: "routeSection")?.lowerBound)
+        let egressIndex = try XCTUnwrap(overviewBody.range(of: "OverviewEgressRow()")?.lowerBound)
         XCTAssertLessThan(heroIndex, controlsIndex)
         XCTAssertLessThan(controlsIndex, trafficIndex)
-        XCTAssertLessThan(trafficIndex, routeIndex)
+        XCTAssertLessThan(trafficIndex, egressIndex)
 
-        // 2. Compact headerless controlsSection above TrafficCard orders Network engine -> Routing mode -> Exit node.
+        // 2. Compact headerless controlsSection alongside TrafficCard orders Network engine -> Routing mode -> Profile -> Exit node -> Local proxy footer.
         let controlsSection = try XCTUnwrap(
-            sliceBetween(startMarker: "private var controlsSection: some View", endMarker: "private var routeSection: some View", in: contentView),
-            "OverviewView must define controlsSection above routeSection"
+            sliceBetween(startMarker: "private var controlsSection: some View", endMarker: "private struct OverviewBentoTwoColumnLayout", in: contentView),
+            "OverviewView must define controlsSection above OverviewBentoTwoColumnLayout"
         )
         XCTAssertFalse(
             controlsSection.contains("AetherSectionHeader("),
@@ -61,9 +61,17 @@ final class OverviewInlineSwitchTests: XCTestCase {
             controlsSection.contains(".aetherPanel()") && controlsSection.contains("overview-controls-panel"),
             "controlsSection must render inside an .aetherPanel() card with identifier overview-controls-panel"
         )
+        XCTAssertFalse(
+            controlsSection.contains("maxHeight: .infinity"),
+            "controlsSection must size to its natural height instead of stretching vertically"
+        )
         let modesIndex = try XCTUnwrap(controlsSection.range(of: "OverviewModeRows(")?.lowerBound)
+        let profileIndex = try XCTUnwrap(controlsSection.range(of: "ProfileSwitcherMenu(")?.lowerBound)
         let exitIndex = try XCTUnwrap(controlsSection.range(of: "OverviewExitRow()")?.lowerBound)
-        XCTAssertLessThan(modesIndex, exitIndex)
+        let localProxyIndex = try XCTUnwrap(controlsSection.range(of: "OverviewLocalProxyFooterRow(")?.lowerBound)
+        XCTAssertLessThan(modesIndex, profileIndex)
+        XCTAssertLessThan(profileIndex, exitIndex)
+        XCTAssertLessThan(exitIndex, localProxyIndex)
         XCTAssertTrue(
             controlsSection.contains("overview-network-engine-message")
                 && controlsSection.contains("overview-engine-message-open-setup")
@@ -72,7 +80,7 @@ final class OverviewInlineSwitchTests: XCTestCase {
         )
 
         let modeRowsSection = try XCTUnwrap(
-            sliceBetween(startMarker: "private struct OverviewModeRows: View", endMarker: "private struct OverviewRouteCheckRow: View", in: contentView),
+            sliceBetween(startMarker: "private struct OverviewModeRows: View", endMarker: "struct NetworkEngineSegmentedControl:", in: contentView),
             "OverviewModeRows definition must exist in ContentView.swift"
         )
         let engineRowIndex = try XCTUnwrap(modeRowsSection.range(of: "\"Network engine\"")?.lowerBound)
@@ -81,35 +89,29 @@ final class OverviewInlineSwitchTests: XCTestCase {
         XCTAssertLessThan(engineRowIndex, modeDividerIndex)
         XCTAssertLessThan(modeDividerIndex, routingRowIndex)
 
-        // 3. routeSection below TrafficCard holds only Route check and Egress & AI availability in a 2-column Bento layout.
-        let routeSection = try XCTUnwrap(
-            sliceBetween(startMarker: "private var routeSection: some View", endMarker: "private struct OverviewBentoTwoColumnLayout", in: contentView)
+        // 3. Route check lives in-place inside ConnectionHero (HeroRouteCheckCapsule), while OverviewEgressRow spans full width without a half-width routeSection.
+        XCTAssertFalse(
+            contentView.contains("private var routeSection") || contentView.contains("OverviewRouteCheckRow"),
+            "OverviewView must remove legacy half-width routeSection and OverviewRouteCheckRow"
         )
         XCTAssertTrue(
-            routeSection.contains("AetherSectionHeader(title: AppLocalization.string(\"Overview route section\"))")
+            contentView.contains("private struct HeroRouteCheckCapsule: View")
+                && contentView.contains("recheckActiveRouteInPlace()"),
+            "ConnectionHero must mount HeroRouteCheckCapsule invoking recheckActiveRouteInPlace() in place"
         )
-        XCTAssertTrue(
-            routeSection.contains("OverviewBentoTwoColumnLayout("),
-            "routeSection must arrange Route check and Egress & AI availability via OverviewBentoTwoColumnLayout"
-        )
-        let routeCheckIndex = try XCTUnwrap(routeSection.range(of: "OverviewRouteCheckRow()")?.lowerBound)
-        let egressIndex = try XCTUnwrap(routeSection.range(of: "OverviewEgressRow()")?.lowerBound)
-        XCTAssertLessThan(routeCheckIndex, egressIndex)
-        XCTAssertFalse(routeSection.contains("OverviewModeRows("))
-        XCTAssertFalse(routeSection.contains("OverviewExitRow()"))
 
-        // 3. OverviewExitRow expands/collapses inline instead of unconditionally navigating on click.
+        // 4. OverviewExitRow presents a floating popover instead of stretching the layout or unconditionally navigating on click.
         let exitRowSection = try XCTUnwrap(
             sliceBetween(startMarker: "private struct OverviewExitRow: View", endMarker: "private struct OverviewModeRows", in: contentView),
             "OverviewExitRow definition must exist in ContentView.swift"
         )
         XCTAssertTrue(
             exitRowSection.contains("@State private var isExpanded = false"),
-            "OverviewExitRow must track inline drawer expansion state"
+            "OverviewExitRow must track popover expansion state"
         )
         XCTAssertTrue(
-            exitRowSection.contains("withAnimation(AetherVisual.animation(AetherVisual.gentleSpring))"),
-            "OverviewExitRow must toggle drawer expansion with AetherVisual.animation(AetherVisual.gentleSpring)"
+            exitRowSection.contains(".popover(") && exitRowSection.contains("AetherVisual.exitNodePopoverWidth"),
+            "OverviewExitRow must present its node switcher in a floating .popover with AetherVisual.exitNodePopoverWidth"
         )
         XCTAssertTrue(
             exitRowSection.contains("isExpanded ? \"chevron.up\" : \"chevron.down\""),
@@ -162,8 +164,8 @@ final class OverviewInlineSwitchTests: XCTestCase {
             "Overview inline node rows must reuse AetherProtocolBadge and ProxyLatencyText"
         )
         XCTAssertTrue(
-            exitRowSection.contains("ScrollView") && exitRowSection.contains("maxHeight: 240"),
-            "Overview inline node list must cap height in a ScrollView with maxHeight: 240"
+            exitRowSection.contains("ScrollView") && exitRowSection.contains("maxHeight: AetherVisual.exitNodePopoverListMaxHeight"),
+            "Overview popover node list must cap height in a ScrollView with maxHeight: AetherVisual.exitNodePopoverListMaxHeight"
         )
         XCTAssertTrue(
             exitRowSection.contains("tunnel.selectGlobalOutlet(") && exitRowSection.contains("tunnel.selectProxy(group:"),

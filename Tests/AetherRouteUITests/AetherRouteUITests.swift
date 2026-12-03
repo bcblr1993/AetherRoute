@@ -1015,7 +1015,7 @@ final class AetherRouteUITests: XCTestCase {
             language: "en",
             appearance: "dark",
             destinations: [
-                ("Overview", "Last 30 seconds", "overview-page"),
+                ("Overview", "Live traffic", "overview-page"),
                 ("Proxies", "Test latency", "proxies-page"),
                 ("Connections", "Counted on this Mac only; nothing is reported.", "connections-page"),
                 ("Profiles", "Use", "profiles-page"),
@@ -1030,7 +1030,7 @@ final class AetherRouteUITests: XCTestCase {
             language: "zh-Hans",
             appearance: "light",
             destinations: [
-                ("概览", "最近 30 秒", "overview-page"),
+                ("概览", "实时流量", "overview-page"),
                 ("代理", "测试延迟", "proxies-page"),
                 ("连接", "只统计本机可见的连接，不上报", "connections-page"),
                 ("配置", "使用", "profiles-page"),

@@ -3466,7 +3466,8 @@ struct MacUISmoothnessAndPolishTests {
         if let overviewBlock {
             let bentoUsagesInOverview = allSwiftBraceBlocks(
                 in: overviewBlock,
-                matching: #"OverviewBentoTwoColumnLayout\s*\("#
+                matching: #"OverviewBentoTwoColumnLayout\s*\("#,
+                extraTailChars: 0
             )
             let egressInsideBento = bentoUsagesInOverview.contains { $0.contains("OverviewEgressRow") }
             if !overviewBlock.contains("OverviewEgressRow()") || egressInsideBento {

@@ -5505,6 +5505,23 @@
         }
       }
     },
+    "Check route": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check route"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "校验线路"
+          }
+        }
+      }
+    },
     "Check the spelling or clear the search filter.": {
       "localizations": {
         "zh-Hans": {
@@ -5617,6 +5634,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在校验线路质量"
+          }
+        }
+      }
+    },
+    "Checking route…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking route…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在校验线路…"
           }
         }
       }
@@ -7702,6 +7736,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "复制节点名称"
+          }
+        }
+      }
+    },
+    "Core": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内核"
           }
         }
       }
@@ -13884,6 +13935,23 @@
         }
       }
     },
+    "IP Purity %lld/100": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IP Purity %lld/100"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IP 纯净 %lld/100"
+          }
+        }
+      }
+    },
     "IP address": {
       "extractionState": "manual",
       "localizations": {
@@ -17036,6 +17104,23 @@
         }
       }
     },
+    "Need live tunnel diagnostics, node inventory, or extension logs?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Need live tunnel diagnostics, node inventory, or extension logs?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要实时隧道诊断、节点清单或扩展日志？"
+          }
+        }
+      }
+    },
     "Needs approval": {
       "extractionState": "manual",
       "localizations": {
@@ -19170,6 +19255,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开 AetherRoute 查看订阅详情。"
+          }
+        }
+      }
+    },
+    "Open Full Diagnostics & Logs…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Full Diagnostics & Logs…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开完整诊断与日志…"
           }
         }
       }
@@ -24041,6 +24143,23 @@
         }
       }
     },
+    "Route degraded": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route degraded"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "线路受限"
+          }
+        }
+      }
+    },
     "Route traffic through a first-hop proxy or group before reaching the landing node, while keeping your subscription untouched.": {
       "localizations": {
         "zh-Hans": {
@@ -27374,6 +27493,23 @@
         }
       }
     },
+    "Streaming %lld/%lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Streaming %lld/%lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流媒体 %1$lld/%2$lld"
+          }
+        }
+      }
+    },
     "Subnet": {
       "localizations": {
         "en": {
@@ -27989,6 +28125,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "在透明代理与 TUN 网络引擎之间切换 AetherRoute。"
+          }
+        }
+      }
+    },
+    "Switch Profile": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch Profile"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换配置文件"
           }
         }
       }
@@ -31487,6 +31640,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "流量已恢复到正常网络路径。"
+          }
+        }
+      }
+    },
+    "Traffic is already routed. Click to verify the active route in place.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traffic is already routed. Click to verify the active route in place."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流量已开始路由，点击可在当前视图原地校验活动线路。"
           }
         }
       }
