@@ -9,6 +9,7 @@ struct OverviewQuickDiagnosticsCard: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
+    @Environment(\.openSettings) private var openSettings
     let telemetry: NetworkTelemetryViewModel
 
     @State private var isExpanded = false
@@ -61,7 +62,7 @@ struct OverviewQuickDiagnosticsCard: View {
             .accessibilityIdentifier("overview-quick-diagnostics-toggle")
 
             if isExpanded {
-                OverviewRowDivider()
+                Divider()
                 expandedContent
                     .transition(.opacity)
             }
@@ -86,8 +87,35 @@ struct OverviewQuickDiagnosticsCard: View {
                 telemetry: telemetry,
                 isConnected: tunnel.isConnected
             )
+            Divider()
+            fullDiagnosticsFooter
         }
         .padding(AetherVisual.s4)
+    }
+
+    private var fullDiagnosticsFooter: some View {
+        HStack(spacing: AetherVisual.s2) {
+            Text(AppLocalization.string("Need live tunnel diagnostics, node inventory, or extension logs?"))
+                .font(.caption)
+                .foregroundStyle(AetherVisual.secondaryText)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: AetherVisual.s2)
+            Button {
+                AppWindowManager.shared.requestSettingsTab("diagnostics")
+                openSettings()
+            } label: {
+                Label(
+                    AppLocalization.string("Open Full Diagnostics & Logs…"),
+                    systemImage: "arrow.up.forward.square"
+                )
+            }
+            .aetherButton()
+            .controlSize(.small)
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityIdentifier("overview-open-full-diagnostics")
+        }
     }
 
     private var quickRouteTestSection: some View {

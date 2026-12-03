@@ -2,8 +2,8 @@ import AetherRouteKit
 import AppKit
 import SwiftUI
 
-/// Always-available egress IP & AI/Streaming availability row inside
-/// `OverviewView.routeSection`. Automatically checks when connected unless in UI review mode.
+/// Always-available full-width collapsible egress IP & AI/Streaming availability card inside
+/// `OverviewView`. Automatically checks when connected unless in UI review mode.
 struct OverviewEgressRow: View {
     @EnvironmentObject private var tunnel: TunnelManager
 
@@ -20,12 +20,14 @@ private struct OverviewEgressRowContent: View {
     @Environment(\.locale) private var locale
     @ObservedObject var tunnel: TunnelManager
     @ObservedObject var egressStore: EgressProbeStore
-    @State private var isExpanded = true
+    @AppStorage("AetherRouteOverviewEgressExpanded") private var isExpanded = true
     @State private var revealsFullIP = false
     @State private var didCopyIP = false
     @State private var copyFeedbackTask: Task<Void, Never>?
-    @State private var isCompactWidth = true
-    @State private var isCompactHeader = true
+    @State private var isCompactWidth = false
+    @State private var isCompactHeader = false
+    @State private var isWideServiceGrid = true
+    @State private var showsFullSummaryLabels = true
 
     private var report: EgressProbeReport? {
         tunnel.latestEgressReportForCurrentNode()
@@ -58,20 +60,28 @@ private struct OverviewEgressRowContent: View {
             headerRow
 
             if isExpanded, tunnel.isConnected {
-                OverviewRowDivider()
+                Divider()
                 expandedDrawer(for: report)
                     .transition(.opacity)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             guard width > 0 else { return }
+            let nextCompactHeader = width < 480
             let nextCompactWidth = width < 560
-            let nextCompactHeader = width < 460
+            let nextWideServiceGrid = width >= 600
+            let nextFullSummary = width >= 660
+            if isCompactHeader != nextCompactHeader {
+                isCompactHeader = nextCompactHeader
+            }
             if isCompactWidth != nextCompactWidth {
                 isCompactWidth = nextCompactWidth
             }
-            if isCompactHeader != nextCompactHeader {
-                isCompactHeader = nextCompactHeader
+            if isWideServiceGrid != nextWideServiceGrid {
+                isWideServiceGrid = nextWideServiceGrid
+            }
+            if showsFullSummaryLabels != nextFullSummary {
+                showsFullSummaryLabels = nextFullSummary
             }
         }
         .accessibilityElement(children: .contain)
@@ -150,6 +160,7 @@ private struct OverviewEgressRowContent: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
+        .layoutPriority(1)
     }
 
     @ViewBuilder
@@ -161,30 +172,7 @@ private struct OverviewEgressRowContent: View {
                 .accessibilityIdentifier("overview-egress-disconnected")
         } else if let report {
             HStack(spacing: AetherVisual.s2) {
-                Button {
-                    withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
-                        isExpanded.toggle()
-                    }
-                } label: {
-                    HStack(spacing: AetherVisual.s2) {
-                        summaryPill(for: report)
-                        AetherDisclosureChevron(isExpanded: isExpanded)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.aetherPressable)
-                .accessibilityLabel(AppLocalization.string("Egress & AI availability"))
-                .accessibilityValue(
-                    isExpanded
-                        ? AppLocalization.string("Expanded")
-                        : AppLocalization.string("Collapsed")
-                )
-                .accessibilityHint(
-                    isExpanded
-                        ? AppLocalization.string("Hide details")
-                        : AppLocalization.string("Show details")
-                )
-                .accessibilityIdentifier("overview-egress-expand-toggle")
+                summaryPill(for: report)
 
                 if egressStore.isProbing {
                     HStack(spacing: AetherVisual.s2) {
@@ -193,6 +181,7 @@ private struct OverviewEgressRowContent: View {
                         Text(AppLocalization.string("Checking…"))
                             .font(.subheadline)
                             .foregroundStyle(AetherVisual.secondaryText)
+                            .lineLimit(1)
                     }
                     .accessibilityIdentifier("overview-egress-probing")
                 } else {
@@ -203,23 +192,33 @@ private struct OverviewEgressRowContent: View {
                     }
                     .aetherButton()
                     .controlSize(.small)
+                    .lineLimit(1)
+                    .fixedSize()
                     .accessibilityIdentifier("overview-egress-check-button")
                 }
+
+                expandToggleButton
             }
         } else if egressStore.isProbing {
             HStack(spacing: AetherVisual.s2) {
-                ProgressView()
-                    .controlSize(.small)
-                Text(AppLocalization.string("Checking…"))
-                    .font(.subheadline)
-                    .foregroundStyle(AetherVisual.secondaryText)
+                HStack(spacing: AetherVisual.s2) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(AppLocalization.string("Checking…"))
+                        .font(.subheadline)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .lineLimit(1)
+                }
+                .accessibilityIdentifier("overview-egress-probing")
+
+                expandToggleButton
             }
-            .accessibilityIdentifier("overview-egress-probing")
         } else if currentErrorMessage != nil {
-            HStack(spacing: AetherVisual.s3) {
+            HStack(spacing: AetherVisual.s2) {
                 Label(AppLocalization.string("Check failed"), systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline)
                     .foregroundStyle(AetherReadableTint(color: .red))
+                    .lineLimit(1)
                     .accessibilityIdentifier("overview-egress-error-status")
                 Button {
                     runCheck()
@@ -228,13 +227,18 @@ private struct OverviewEgressRowContent: View {
                 }
                 .aetherButton()
                 .controlSize(.small)
+                .lineLimit(1)
+                .fixedSize()
                 .accessibilityIdentifier("overview-egress-check-button")
+
+                expandToggleButton
             }
         } else {
-            HStack(spacing: AetherVisual.s3) {
+            HStack(spacing: AetherVisual.s2) {
                 Text(AppLocalization.string("On-demand check"))
                     .font(.subheadline)
                     .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(1)
                 Button {
                     runCheck()
                 } label: {
@@ -242,9 +246,47 @@ private struct OverviewEgressRowContent: View {
                 }
                 .aetherButton()
                 .controlSize(.small)
+                .lineLimit(1)
+                .fixedSize()
                 .accessibilityIdentifier("overview-egress-check-button")
+
+                expandToggleButton
             }
         }
+    }
+
+    private var expandToggleButton: some View {
+        Button {
+            withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+                isExpanded.toggle()
+            }
+        } label: {
+            AetherDisclosureChevron(isExpanded: isExpanded)
+                .frame(width: AetherVisual.iconButtonSize, height: AetherVisual.iconButtonSize)
+                .background(
+                    AetherVisual.neutralFill,
+                    in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.aetherPressable)
+        .help(
+            isExpanded
+                ? AppLocalization.string("Collapse Egress & AI availability")
+                : AppLocalization.string("Expand Egress & AI availability")
+        )
+        .accessibilityLabel(AppLocalization.string("Egress & AI availability"))
+        .accessibilityValue(
+            isExpanded
+                ? AppLocalization.string("Expanded")
+                : AppLocalization.string("Collapsed")
+        )
+        .accessibilityHint(
+            isExpanded
+                ? AppLocalization.string("Hide details")
+                : AppLocalization.string("Show details")
+        )
+        .accessibilityIdentifier("overview-egress-expand-toggle")
     }
 
     private func runCheck() {
@@ -255,7 +297,7 @@ private struct OverviewEgressRowContent: View {
     }
 
     private func summaryPill(for report: EgressProbeReport) -> some View {
-        HStack(spacing: AetherVisual.s2) {
+        HStack(spacing: AetherVisual.sCompact) {
             if let identity = report.identity {
                 let normalizedCode = identity.countryCode?
                     .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -280,7 +322,34 @@ private struct OverviewEgressRowContent: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                 }
+
+                let pTint = purityTint(identity.purity.level)
+                let purityText = showsFullSummaryLabels
+                    ? AppLocalization.format("IP Purity %lld/100", Int64(identity.purity.score))
+                    : "\(identity.purity.score)/100"
+                Text(verbatim: purityText)
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+                    .foregroundStyle(
+                        pTint == .secondary
+                            ? AnyShapeStyle(AetherVisual.secondaryText)
+                            : AnyShapeStyle(AetherReadableTint(color: pTint))
+                    )
+                    .padding(.horizontal, AetherVisual.sCompact)
+                    .padding(.vertical, AetherVisual.sMicro)
+                    .background(
+                        pTint == .secondary ? AetherVisual.neutralFill : AetherVisual.tintFill(pTint),
+                        in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                    )
+                    .help(
+                        Text(
+                            verbatim: "\(AppLocalization.string("IP Purity")) · \(AppLocalization.format("%lld / 100", Int64(identity.purity.score)))"
+                        )
+                    )
             }
+
             let aiCount = report.availableAICount
             let aiTotal = max(report.aiServices.count, EgressServiceKind.aiServices.count)
             let isRestricted = !isDirectMode && report.isAIRestricted
@@ -288,13 +357,60 @@ private struct OverviewEgressRowContent: View {
             Text(AppLocalization.format("AI %lld/%lld", Int64(aiCount), Int64(aiTotal)))
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
-                .foregroundStyle(aiTint == .secondary ? AnyShapeStyle(AetherVisual.secondaryText) : AnyShapeStyle(AetherReadableTint(color: aiTint)))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(
+                    aiTint == .secondary
+                        ? AnyShapeStyle(AetherVisual.secondaryText)
+                        : AnyShapeStyle(AetherReadableTint(color: aiTint))
+                )
                 .padding(.horizontal, AetherVisual.sCompact)
                 .padding(.vertical, AetherVisual.sMicro)
                 .background(
                     aiTint == .secondary ? AetherVisual.neutralFill : AetherVisual.tintFill(aiTint),
                     in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
                 )
+
+            if !report.streamingServices.isEmpty {
+                let streamingCount = report.availableStreamingCount
+                let streamingTotal = report.streamingServices.count
+                Group {
+                    if isWideServiceGrid {
+                        Text(
+                            AppLocalization.format(
+                                "Streaming %lld/%lld",
+                                Int64(streamingCount),
+                                Int64(streamingTotal)
+                            )
+                        )
+                    } else {
+                        HStack(spacing: AetherVisual.sMicro) {
+                            Image(systemName: "play.tv")
+                                .font(.caption2.weight(.semibold))
+                                .accessibilityHidden(true)
+                            Text(verbatim: "\(streamingCount)/\(streamingTotal)")
+                        }
+                    }
+                }
+                .font(.caption.weight(.medium))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(AetherVisual.secondaryText)
+                .padding(.horizontal, AetherVisual.sCompact)
+                .padding(.vertical, AetherVisual.sMicro)
+                .background(
+                    AetherVisual.neutralFill,
+                    in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                )
+                .help(
+                    AppLocalization.format(
+                        "Streaming %lld/%lld",
+                        Int64(streamingCount),
+                        Int64(streamingTotal)
+                    )
+                )
+            }
         }
     }
 
@@ -302,8 +418,8 @@ private struct OverviewEgressRowContent: View {
         let aiResults = report?.aiServices ?? Self.placeholderServices(for: EgressServiceKind.aiServices)
         let streamingResults = report?.streamingServices ?? Self.placeholderServices(for: EgressServiceKind.streamingServices)
         let identityColumns = isCompactWidth
-            ? Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 2)
-            : Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 3)
+            ? Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 1)
+            : Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s3), count: 3)
 
         return VStack(alignment: .leading, spacing: AetherVisual.s3) {
             if egressStore.isProbing {
@@ -348,11 +464,11 @@ private struct OverviewEgressRowContent: View {
                 .aetherCallout(tint: .accentColor)
                 .accessibilityIdentifier("overview-egress-direct-notice")
             } else if report != nil || currentErrorMessage == nil {
-                // Equal-width identity row spanning the full container width (2 columns on narrow windows, 3 on wide).
+                // Full-width 1×3 equal identity row on >= 560pt (single-column stack on narrower widths).
                 LazyVGrid(
                     columns: identityColumns,
                     alignment: .leading,
-                    spacing: AetherVisual.s2
+                    spacing: isCompactWidth ? AetherVisual.s2 : AetherVisual.s3
                 ) {
                     ipInsetCard(identity: report?.identity)
                     asnInsetCard(identity: report?.identity)
@@ -360,7 +476,7 @@ private struct OverviewEgressRowContent: View {
                 }
                 .opacity(egressStore.isProbing ? 0.65 : 1)
 
-                // Equal-width service grids matching the identity row edges cleanly (2 columns on narrow windows, 4 on wide).
+                // Full-width 1×4 equal service rows on >= 600pt (3/2 columns on narrower widths).
                 serviceGridSection(
                     title: AppLocalization.string("AI Services"),
                     results: aiResults
@@ -603,9 +719,13 @@ private struct OverviewEgressRowContent: View {
         title: String,
         results: [EgressServiceProbeResult]
     ) -> some View {
-        let columns = isCompactWidth
-            ? Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 2)
-            : Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 4)
+        let columns: [GridItem] = if isWideServiceGrid {
+            Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 4)
+        } else if !isCompactHeader && results.count.isMultiple(of: 3) {
+            Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 3)
+        } else {
+            Array(repeating: GridItem(.flexible(), spacing: AetherVisual.s2), count: 2)
+        }
         return VStack(alignment: .leading, spacing: AetherVisual.s2) {
             Text(title)
                 .font(.caption.weight(.semibold))
