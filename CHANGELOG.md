@@ -6,6 +6,50 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.5.2] - 2026-12-03
+
+### Changed & Improved
+- **「代理」页一体化策略组停靠栏、分段式辅助工具栏与子组卡片层级重塑**（`2473888`、`0b1217d`；TDD：`MacUISmoothnessAndPolishTests` 14 项 `[V352-*]` 守卫在 `v3.5.1` 上实测 RED 全败后全部转绿）：
+  - 在 [AetherRouteVisualSystem.swift](Sources/AetherRouteApp/AetherRouteVisualSystem.swift) 与 [ProxiesPageView.swift](Sources/AetherRouteApp/ProxiesPageView.swift) 新增 `AetherScrollableDockLayout`、`groupTabSelectedBorderWidth`（`1pt`）、`toolbarPopoverWidth`（`340pt`）与 `groupTabTextMaxWidth`（`176pt`），将 `ProxiesView` 页面宽度放宽至 `.full`，并将策略组标签与新建分组 `+` 按钮收拢进同一圆角内嵌停靠轨道（`proxyGroupStrip`），选中标签采用轻量状态圆点与立体卡片表面区分；
+  - 将 `ActiveProxyGroupView.toolbar` 中的批量选择、排序、视图切换、定位当前节点（及自动切换历史按钮）整合入统一的圆角分段容器，并将 `ProxyGroupTestLatencyButton`（「测试延迟」）升级为主强调按钮样式（`.aetherButton(prominent: !isTesting)`）；
+  - 在 `ProxyNodeRow` 中为子策略组卡片抑制右上角 `checkmark.circle.fill` 避免与 `>` 碰撞，改为前置蓝色状态圆点搭配胶囊样式下钻入口（`drillIntoGroupButton`），并为内置 `DIRECT` / `REJECT` 卡片的 `primaryMetadataText` 补充「本地网络直连」（`Local network direct`）与「拦截匹配流量」（`Blocks matched traffic`）本地化副标题（[Localizable.xcstrings](Sources/AetherRouteApp/Localizable.xcstrings) 2703 keys `en` + `zh-Hans`）。
+- **工具栏「配置切换器」原生悬浮弹窗**（`2473888`、`0b1217d`）：
+  - 将 [ProfileSwitcherMenu.swift](Sources/AetherRouteApp/ProfileSwitcherMenu.swift) `.toolbarPill` 由系统 `Menu` 升级为 `Button` + 原生悬浮 `.popover(isPresented: $isExpanded, arrowEdge: .bottom)`（`Switch Profile` 标题 + 计数徽章 + 轻盈 `AetherSubtleRowIcon` 行），每条订阅行展示剩余流量额度或过期状态（`enrichedSubtitle`），底部并排提供「管理配置…」与一键「全部更新」（`refreshAllSubscriptions`）。
+- **「配置」页独立卡片化、内联标题栏搜索与克制图标体系**（`48e4ce3`、`0b1217d`）：
+  - 在 [ProfilesPageView.swift](Sources/AetherRouteApp/ProfilesPageView.swift) 与 [FeatureViews.swift](Sources/AetherRouteApp/FeatureViews.swift) 中将 `EmptyProfileOnboardingCard`、引导区、`ManagedProfileRow`、`externalProvidersCard` 与 `ProviderRow` 的高饱和 `AetherIconTile` 全面替换为轻盈的 `AetherSubtleRowIcon`；
+  - 移除「我的配置」上方全宽独立搜索框，将 `AetherSearchField`（`220pt`，`profiles-search-field`）内联至「我的配置」`AetherSectionHeader` 尾侧；
+  - 将 `profileLibraryCard` 升级为间距 `AetherVisual.sRow` 的独立 `compactPanelRadius` 圆角卡片（激活态高亮描边 `proxyNodeSelectedBorderWidth` + `selectionFill`，悬停态 `cardFill`），将「当前」胶囊与出口摘要内联至配置标题右侧并将所有尾侧操作按钮单行居中对齐，升级订阅用量条为 `140×6pt` 胶囊样式；当外部规则与代理集合为空时，`externalProvidersCard` 收拢为紧凑单行提示条（`External Rule & Proxy Providers` / `外部规则与代理集合` + 内联「刷新外部集合」）。
+- **官网、Appcast 与 Homebrew Cask 同步**：同步更新 `Services/WebDistribution/public/index.html`、`Distribution/Homebrew/aetherroute.rb`、`appcast.xml` 与 `Services/WebDistribution/public/appcast.xml`。
+
+### Fixed
+- **修复工具栏配置弹窗子控件标识被覆盖及策略组滚动容器辅助功能审计缺口**（`d76e0fc`）：
+  - 为 [ProfileSwitcherMenu.swift](Sources/AetherRouteApp/ProfileSwitcherMenu.swift) `inlineProfileDrawer` 添加 `.accessibilityElement(children: .contain)`，确保弹窗内每行配置及底部「管理配置…」「全部更新」保留各自独立的 `accessibilityIdentifier`；
+  - 为 [ProxiesPageView.swift](Sources/AetherRouteApp/ProxiesPageView.swift) `proxyGroupStrip` 内层 `LazyHStack` 补充 `.accessibilityElement(children: .contain)` 与「代理组」辅助功能标签，并移除 `ProxyGroupTabButton.selectedTabBody` 上冗余的 `.onTapGesture` 包装，使 `Proxies` 与 `Profiles` 在浅/深色下的 `performAccessibilityAudit` 100% 通过；同步补齐 [AetherRouteUITests.swift](Tests/AetherRouteUITests/AetherRouteUITests.swift) 中 `testV352ProxiesDockToolbarPopoverAndProfilesBeautification`、`custom-group-kind-picker` 审计列表及配置列表滚动检查。
+
+### Verification & Qualification (Release Build `3.5.2` / `2026120302`)
+- **TDD & 本地 17 项全量门禁 + VM 交互视觉验收**：
+  - `MacUISmoothnessAndPolishTests` 14 项 `[V352-*]` 守卫在 `v3.5.1`（`1143524`）上实测 RED 全败（14 failures, exit 133）后于 `0b1217d` / `d76e0fc` 全部转绿；`AETHERROUTE_REQUIRE_SPARKLE=1 sh Tests/AetherRouteTests/run.sh` PASS（`MacUISmoothnessAndPolishTests` ALL PASS、`MacFuncLifecycleAndV3FixTests` `54/54 PASS`、`ProfileNodeUXFlowTests` `6/6 PASS`）；
+  - `verify_ui_design_tokens.sh`、`test_ui_design_token_guards.sh`、`test_motion_guards.sh`（4 项）、`test_telemetry_observation_scope.sh`、`verify_localizations.sh`（2455 direct literals / 2703 keys `en + zh-Hans`）、`Tests/MenuBarIcon`（41×2）、`Tests/MenuBarTraffic`（6000 frames）、`Tests/AllowLAN`（20/20）、`Tests/EngineReconnect`、`Tests/RuntimeEnvironment`、`test_network_switch_gate.py`（3/3）、`verify_protocol_matrix.sh`、`verify_licenses.sh source`（458 components）、`xcodebuild ... SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build`（0 warnings）全部 PASS；
+  - 无头 `macos27` 交互式 XCUITest 10/10 PASS（含 `testV352ProxiesDockToolbarPopoverAndProfilesBeautification`、`testProxiesPassAccessibilityAuditInLightAndDark`、`testProfilesPassAccessibilityAuditInLightAndDark`、`testCustomGroupCreateEditAndDelete` 等），提取全部 8 张 Dark/Light Retina PNG 截图逐帧查验零布局/截断/对比度缺陷；`./scripts/test_distribution_web.sh` PASS。
+- **Fast Lane, Full Suite, Interop & Protocol Lab**：
+  - `./scripts/test_fast_lane.sh` `14/14 PASS`（`71s`，`outputs/fast-lane-20261203T101609Z`）；`./scripts/test.sh` 全量 PASS（exit 0）；
+  - Chrome ALPS + ECH Real-Site（`real_site_tests`）：**`2 passed; 0 failed`**（`2.40s`；9 站点 ALPS 握手全通 + `crypto.cloudflare.com` `tls=TLSv1.3, sni=encrypted, kex=X25519MLKEM768`）；
+  - 12-Protocol Interop Default（`outputs/interop-default-3.5.2-2026120302`）与 Chrome 指纹（`outputs/interop-chrome-3.5.2-2026120302`）：均 **`11/11 suites PASS`**（各 `68 case passes, 34 certificate rejections`，测试二进制 SHA-256 `a416dbbdc28b2be0b09a1fd791db723650e51b81c39524cc7b35ad02b8ce51fd`）；
+  - 43 节点 `protocol_lab` Real-Network Diff on `vm:macos27`（`outputs/protocol-lab-diff-3.5.2-2026120302`）：`both_ok=40, mihomo_fail=1, both_fail=2, ours_missing=0, ours_fail=0, mihomo_missing=0`（`Findings: None`）。
+- **VM Matrix, Remote Arm64 & Notarized DMG Runtime Receipts（`vm:macos27`）**：
+  - `vm-matrix`（`macos27` 6 维矩阵，`outputs/acceptance-3.5.2-2026120302-20261203-190301`）：`210` 项校验 `160 PASS, 0 FAIL, 50 SKIP`（透明代理 5 项专项门禁各 `3/3 PASS`）；`remote-arm64`（`macos27`, `fast`）：PASS；
+  - 公证候选 DMG 运行时证据（`outputs/physical-runtime-3.5.2-2026120302`，App Notary `3da2587d-b2e6-49ab-a794-398345680f06`, Candidate DMG Notary `7bb8bcad-f2e3-429e-b08b-e5efdeb74510`）：
+    - TUN：50s 空闲复用 PASS、2 MiB 上传 `3.86s` PASS、3 轮 6 次网卡切换恢复 **`0s / 0s / 2s / 1s / 2s / 1s`**（限期 15s）PASS；
+    - Transparent Proxy：50s 空闲复用 PASS、2 MiB 上传 `2.13s` PASS、3 轮 6 次网卡切换恢复 **`2s / 0s / 0s / 1s / 2s / 0s`**（限期 15s）PASS。
+- **UI Performance & Memory Budget Gate（`vm:macos27`, 300s/profile, `outputs/perf-gate-3.5.2-2026120302-final/result.txt`）**：
+  - `showcase`（420 switches）：p50 `121.4 ms` / p95 `169.8 ms` / max `178.6 ms`（`main.proxies` p50 `42.2 ms` / p95 `47.3 ms`, `main.profiles` p50 `91.2 ms` / p95 `101.9 ms`）；内存占用中位数 `87 MB` / 峰值 `105 MB` / 增长 `+2 MB`（vs `3.5.1`: 内存 `89 MB` → `87 MB`，峰值 `107 MB` → `105 MB`）；
+  - `large`（414 switches）：p50 `120.0 ms` / p95 `170.0 ms` / max `224.2 ms`（`main.proxies` p50 `39.1 ms` / p95 `47.6 ms`, `main.profiles` p50 `92.8 ms` / p95 `103.4 ms`）；内存占用中位数 `87 MB` / 峰值 `104 MB` / 增长 `+0 MB`（vs `3.5.1`: 内存 `88 MB` → `87 MB`，峰值 `105 MB` → `104 MB`，增长 `+3 MB` → `+0 MB`）。
+
+### Distribution
+- **DMG**: `AetherRoute-3.5.2-build-2026120302-arm64.dmg` (`36425357` bytes)
+- **SHA-256**: `799c3703e8262762df3b36058955dbc86ec198d102e22801f9bdb9d9a0293226`
+- **Sparkle Ed25519**: `k5pK4/e7ez9fgn3/XeHrSh2fWyMIcoXw7fH9MR4s3Q1ywPLLnrH3QKGjD0vck/m1RC+rAyhUGaZZchcd9QetCQ==`
+
 ## [3.5.1] - 2026-12-03
 
 ### Changed & Improved
