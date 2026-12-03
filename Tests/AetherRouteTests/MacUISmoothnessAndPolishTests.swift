@@ -46,6 +46,7 @@ struct MacUISmoothnessAndPolishTests {
         try testV343RouteHealthRegressionGuards(rootURL: rootURL)
         try testV350FlagshipRedesignAndIconSyncGuards(rootURL: rootURL)
         try testV351OverviewPopoverAndLayoutRefactorGuards(rootURL: rootURL)
+        try testV352ProxiesPopoverAndProfilesBeautificationGuards(rootURL: rootURL)
 
         print("All MacUISmoothnessAndPolishTests passed.")
     }
@@ -2369,13 +2370,10 @@ struct MacUISmoothnessAndPolishTests {
         }
 
         // 4. ProfileSwitcherMenu must not collapse rows under .menuStyle(.borderlessButton);
-        //    use inline disclosure buttons for .menuBarRow/.overviewRow and inline Picker checkmarks in .toolbarPill.
+        //    use pressable disclosure/popover triggers rather than borderless system menus.
         let profileSwitcher = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProfileSwitcherMenu.swift")
         if profileSwitcher.contains(".menuStyle(.borderlessButton)") {
             v.append("[UX-PROFILE-02] ProfileSwitcherMenu must not use .menuStyle(.borderlessButton) which collapses row layout")
-        }
-        if !profileSwitcher.contains(".pickerStyle(.inline)") {
-            v.append("[UX-PROFILE-02] ProfileSwitcherMenu .toolbarPill must use .pickerStyle(.inline) for native macOS checkmarks")
         }
         if !profileSwitcher.contains(".buttonStyle(.aetherPressable)") {
             v.append("[UX-PROFILE-02] ProfileSwitcherMenu inline disclosure rows must use .buttonStyle(.aetherPressable)")
@@ -2390,7 +2388,8 @@ struct MacUISmoothnessAndPolishTests {
         } else {
             v.append("[UX-PROXIES-02] Could not locate historySparklineButton in ProxiesPageView.swift")
         }
-        if let groupTabSlice = slice(in: proxiesView, from: "private struct ProxyGroupTabButton: View", maxChars: 2_500) {
+        if let groupTabSlice = swiftBraceBlock(in: proxiesView, from: "private struct ProxyGroupTabButton")
+            ?? slice(in: proxiesView, from: "private struct ProxyGroupTabButton: View", maxChars: 3_500) {
             if !groupTabSlice.contains(".truncationMode(.tail)") || groupTabSlice.contains(".truncationMode(.middle)") {
                 v.append("[UX-PROXIES-02] ProxyGroupTabButton subtitle must use .truncationMode(.tail) instead of .middle")
             }
@@ -3517,6 +3516,298 @@ struct MacUISmoothnessAndPolishTests {
         precondition(
             v.isEmpty,
             "v3.5.1 overview popover, full-width egress & settings visual guard failures (\(v.count)):\n - "
+                + v.joined(separator: "\n - ")
+        )
+    }
+
+    // MARK: - v3.5.2 Pre-Fix (RED) Proxies Group Dock, Toolbar Popover & Profiles Beautification Guards
+
+    private static func testV352ProxiesPopoverAndProfilesBeautificationGuards(rootURL: URL) throws {
+        var v: [String] = []
+
+        let profileSwitcher = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProfileSwitcherMenu.swift")
+        let proxiesView = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProxiesPageView.swift")
+        let profilesView = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProfilesPageView.swift")
+        let featureViews = try readRepoFile(rootURL, "Sources/AetherRouteApp/FeatureViews.swift")
+
+        // 1. [V352-TOOLBAR-POPOVER]: ProfileSwitcherMenu.toolbarPillBody uses .popover(isPresented: $isExpanded
+        //    instead of raw Menu { toolbarMenuItems }, and the popover footer includes a quick subscription update
+        //    button (refreshAllSubscriptions) when subscriptions exist alongside Manage Profiles….
+        if let toolbarPillBlock = swiftBraceBlock(
+            in: profileSwitcher,
+            from: "private var toolbarPillBody: some View",
+            extraTailChars: 240
+        ) {
+            let usesPopover = containsRegex(toolbarPillBlock, #"\.popover\(\s*isPresented:\s*\$isExpanded\b"#)
+            let usesRawMenu = containsRegex(toolbarPillBlock, #"\bMenu\s*(?:\(|\{)"#)
+                || toolbarPillBlock.contains("toolbarMenuItems")
+            if !usesPopover || usesRawMenu {
+                v.append("[V352-TOOLBAR-POPOVER] ProfileSwitcherMenu.toolbarPillBody must present .popover(isPresented: $isExpanded instead of raw Menu { toolbarMenuItems }")
+            }
+        } else {
+            v.append("[V352-TOOLBAR-POPOVER] Could not locate ProfileSwitcherMenu.toolbarPillBody in ProfileSwitcherMenu.swift")
+        }
+
+        let hasPopoverManageProfiles = profileSwitcher.contains("Manage Profiles…")
+            && profileSwitcher.contains("-manage-profiles\"")
+        let hasQuickSubscriptionRefresh = profileSwitcher.contains("refreshAllSubscriptions()")
+            && (profileSwitcher.contains("subscription != nil")
+                || profileSwitcher.contains("hasSubscription")
+                || profileSwitcher.contains("canRefreshAnySubscription"))
+        if !hasPopoverManageProfiles || !hasQuickSubscriptionRefresh {
+            v.append("[V352-TOOLBAR-POPOVER] ProfileSwitcherMenu popover footer must include a quick subscription update button (refreshAllSubscriptions) when subscriptions exist alongside Manage Profiles…")
+        }
+
+        // 2. [V352-PROXIES-GROUP-DOCK-TOOLBAR]:
+        //    - ProxiesPageView places proxyGroupStrip + newGroupButton inside a cohesive inset group rail container
+        //      (instead of stranding + across a full-width spacer);
+        //    - ProxyGroupTabButton distinguishes group selection via elevated pill surface without duplicating
+        //      proxyNodeSelectedBorderWidth;
+        //    - ActiveProxyGroupView.toolbar groups secondary icon actions into a unified segmented container
+        //      and gives Test latency prominent accent styling (prominent: true / !isTesting).
+        if let groupStripBlock = swiftBraceBlock(in: proxiesView, from: "private func proxyGroupStrip(") {
+            let groupRailHelpers = allSwiftBraceBlocks(
+                in: proxiesView,
+                matching: #"(?:func|var|struct)\s+[A-Za-z0-9_]*[Gg]roup(?:Rail|Dock|Track|Container)[A-Za-z0-9_]*"#
+            )
+            let groupStripScope = ([groupStripBlock] + groupRailHelpers).joined(separator: "\n")
+            let hasCohesiveRailSurface = groupStripScope.contains(".background(")
+                && groupStripScope.contains("RoundedRectangle(")
+                && groupStripScope.contains(".strokeBorder(")
+                && groupStripScope.contains("newGroupButton(")
+            let strandsPlusAcrossSpacer = groupStripBlock.contains("Spacer(")
+            if !hasCohesiveRailSurface || strandsPlusAcrossSpacer {
+                v.append("[V352-PROXIES-GROUP-DOCK-TOOLBAR] ProxiesPageView.proxyGroupStrip must wrap group tabs + newGroupButton inside a cohesive rounded inset rail container without stranding + across a Spacer")
+            }
+        } else {
+            v.append("[V352-PROXIES-GROUP-DOCK-TOOLBAR] Could not locate proxyGroupStrip in ProxiesPageView.swift")
+        }
+
+        if let groupTabBlock = swiftBraceBlock(in: proxiesView, from: "private struct ProxyGroupTabButton") {
+            let duplicatesNodeSelectedBorder = groupTabBlock.contains("proxyNodeSelectedBorderWidth")
+            let hasElevatedSelectionSurface = groupTabBlock.contains("AetherVisual.cardFill")
+                || groupTabBlock.contains("AetherVisual.selectionFill")
+                || groupTabBlock.contains("AetherVisual.panelFill")
+            if duplicatesNodeSelectedBorder || !hasElevatedSelectionSurface {
+                v.append("[V352-PROXIES-GROUP-DOCK-TOOLBAR] ProxyGroupTabButton must distinguish group selection via an elevated pill surface without duplicating AetherVisual.proxyNodeSelectedBorderWidth")
+            }
+        } else {
+            v.append("[V352-PROXIES-GROUP-DOCK-TOOLBAR] Could not locate ProxyGroupTabButton in ProxiesPageView.swift")
+        }
+
+        if let activeGroupBlock = swiftBraceBlock(in: proxiesView, from: "private struct ActiveProxyGroupView"),
+           let toolbarBlock = swiftBraceBlock(in: activeGroupBlock, from: "private func toolbar(") {
+            let toolbarClusterHelpers = allSwiftBraceBlocks(
+                in: activeGroupBlock,
+                matching: #"private\s+(?:func|var)\s+[A-Za-z0-9_]*(?:Cluster|Segmented|Utility|Secondary|Actions)[A-Za-z0-9_]*"#
+            )
+            let toolbarScope = ([toolbarBlock] + toolbarClusterHelpers).joined(separator: "\n")
+            let segmentedContainerBlocks = allSwiftBraceBlocks(
+                in: toolbarScope,
+                matching: #"HStack\s*(?:\([^)]*\))?\s*\{"#,
+                extraTailChars: 340
+            )
+            let groupsSecondaryIconsInSegmentedContainer = segmentedContainerBlocks.contains { hstack in
+                hstack.contains("sortMenu")
+                    && hstack.contains("layoutToggle")
+                    && hstack.contains(".background(")
+                    && (hstack.contains("RoundedRectangle(") || hstack.contains("Capsule("))
+            }
+            if !groupsSecondaryIconsInSegmentedContainer {
+                v.append("[V352-PROXIES-GROUP-DOCK-TOOLBAR] ActiveProxyGroupView.toolbar must group secondary utility icon actions (sortMenu, layoutToggle, locate/select) inside a unified segmented container")
+            }
+        } else {
+            v.append("[V352-PROXIES-GROUP-DOCK-TOOLBAR] Could not locate ActiveProxyGroupView.toolbar in ProxiesPageView.swift")
+        }
+
+        if let testLatencyBlock = swiftBraceBlock(in: proxiesView, from: "private struct ProxyGroupTestLatencyButton") {
+            let hasProminentAccentTestLatency = containsRegex(
+                testLatencyBlock,
+                #"\.aetherButton\(\s*prominent:\s*(?:true|!isTesting)\s*\)"#
+            )
+            if !hasProminentAccentTestLatency {
+                v.append("[V352-PROXIES-GROUP-DOCK-TOOLBAR] ProxyGroupTestLatencyButton must style Test latency with prominent accent styling (.aetherButton(prominent: true / !isTesting))")
+            }
+        } else {
+            v.append("[V352-PROXIES-GROUP-DOCK-TOOLBAR] Could not locate ProxyGroupTestLatencyButton in ProxiesPageView.swift")
+        }
+
+        // 3. [V352-PROXIES-NODE-CARDS]:
+        //    - ProxyNodeRow eliminates colliding checkmark.circle.fill + chevron.right side-by-side in selectionAccessory
+        //      on subgroup cards (renders a clean subgroup drilldown pill/affordance + leading status dot/border);
+        //    - Provides descriptive subtitles ("Local network direct" / "Blocks matched traffic") for built-in
+        //      DIRECT/REJECT cards in primaryMetadataText so DIRECT is never a half-empty box.
+        if let proxyRowBlock = swiftBraceBlock(in: proxiesView, from: "private struct ProxyNodeRow") {
+            if let selectionAccessoryBlock = swiftBraceBlock(in: proxyRowBlock, from: "private var selectionAccessory") {
+                let collidesCheckmarkWithDrillChevron = selectionAccessoryBlock.contains("\"checkmark.circle.fill\"")
+                    && !selectionAccessoryBlock.contains("onDrillIntoGroup")
+                if collidesCheckmarkWithDrillChevron {
+                    v.append("[V352-PROXIES-NODE-CARDS] ProxyNodeRow.selectionAccessory must suppress checkmark.circle.fill on subgroup cards (onDrillIntoGroup != nil) so it never collides with chevron.right")
+                }
+            } else {
+                v.append("[V352-PROXIES-NODE-CARDS] Could not locate ProxyNodeRow.selectionAccessory in ProxiesPageView.swift")
+            }
+
+            let drillBlock = swiftBraceBlock(in: proxyRowBlock, from: "private func drillIntoGroupButton(") ?? ""
+            let hasCleanDrilldownPill = drillBlock.contains("\"chevron.right\"")
+                && drillBlock.contains("\"proxy-drill-group-\\(row.member)\"")
+                && drillBlock.contains(".background(")
+            let hasLeadingStatusDot = proxyRowBlock.contains("Circle()")
+                || proxyRowBlock.contains("statusDot")
+            if !hasCleanDrilldownPill || !hasLeadingStatusDot {
+                v.append("[V352-PROXIES-NODE-CARDS] ProxyNodeRow must render a styled subgroup drilldown pill/affordance in drillIntoGroupButton and a leading selection status dot")
+            }
+
+            if let metadataBlock = swiftBraceBlock(in: proxyRowBlock, from: "private var primaryMetadataText") {
+                let metadataHelpers = allSwiftBraceBlocks(
+                    in: proxyRowBlock,
+                    matching: #"private\s+(?:func|var|static\s+func)\s+[A-Za-z0-9_]*(?:Metadata|Outlet|Subtitle|BuiltIn)[A-Za-z0-9_]*"#
+                )
+                let metadataScope = ([metadataBlock] + metadataHelpers).joined(separator: "\n")
+                let hasBuiltInSubtitles = metadataScope.contains("\"Local network direct\"")
+                    && metadataScope.contains("\"Blocks matched traffic\"")
+                if !hasBuiltInSubtitles {
+                    v.append("[V352-PROXIES-NODE-CARDS] ProxyNodeRow.primaryMetadataText must provide \"Local network direct\" and \"Blocks matched traffic\" subtitles for built-in DIRECT/REJECT cards")
+                }
+            } else {
+                v.append("[V352-PROXIES-NODE-CARDS] Could not locate ProxyNodeRow.primaryMetadataText in ProxiesPageView.swift")
+            }
+        } else {
+            v.append("[V352-PROXIES-NODE-CARDS] Could not locate ProxyNodeRow in ProxiesPageView.swift")
+        }
+
+        // 4. [V352-PROFILES-BEAUTIFY]:
+        //    - ProfilesPageView.swift & FeatureViews.swift replace saturated AetherIconTile in ManagedProfileRow,
+        //      ExternalProviderCacheCard (externalProvidersCard), and ProviderRow with AetherSubtleRowIcon;
+        //    - ProfilesView places compact inline search beside the My profiles header instead of a full-width stretched bar;
+        //    - ManagedProfileRow renders individual rounded profile cards with inline Current profile pill next to the
+        //      profile title and single-row vertically centered trailing buttons;
+        //    - ExternalProviderCacheCard renders a compact single-row strip when proxyProviders.isEmpty && ruleProviders.isEmpty.
+        let managedRowBlock = swiftBraceBlock(in: profilesView, from: "private struct ManagedProfileRow")
+            ?? swiftBraceBlock(in: profilesView, from: "struct ManagedProfileRow")
+        let externalProvidersCardBlock = swiftBraceBlock(in: profilesView, from: "var externalProvidersCard: some View")
+        let externalProvidersExtBlock = allSwiftBraceBlocks(
+            in: profilesView,
+            matching: #"(?:private\s+)?extension\s+ProfilesView\b"#
+        ).first { $0.contains("externalProvidersCard") }
+        let externalProviderStructBlock = swiftBraceBlock(in: profilesView, from: "struct ExternalProviderCacheCard")
+        let externalProvidersScope = [externalProvidersExtBlock, externalProvidersCardBlock, externalProviderStructBlock]
+            .compactMap { $0 }
+            .joined(separator: "\n")
+        let providerRowBlock = swiftBraceBlock(in: featureViews, from: "struct ProviderRow")
+
+        let usesSubtleRowIconsEverywhere = (managedRowBlock?.contains("AetherSubtleRowIcon(") == true)
+            && externalProvidersScope.contains("AetherSubtleRowIcon(")
+            && (providerRowBlock?.contains("AetherSubtleRowIcon(") == true)
+            && !profilesView.contains("AetherIconTile(")
+            && !featureViews.contains("AetherIconTile(")
+        if !usesSubtleRowIconsEverywhere {
+            v.append("[V352-PROFILES-BEAUTIFY] ProfilesPageView.swift and FeatureViews.swift must replace saturated AetherIconTile in ManagedProfileRow, ExternalProviderCacheCard, onboarding, and ProviderRow with AetherSubtleRowIcon")
+        }
+
+        if let profilesStructBlock = swiftBraceBlock(in: profilesView, from: "struct ProfilesView: View") {
+            let profilesBodyBlock = swiftBraceBlock(in: profilesStructBlock, from: "var body: some View") ?? ""
+            let libraryCardBlock = swiftBraceBlock(in: profilesStructBlock, from: "private var profileLibraryCard: some View") ?? ""
+            let hasStretchedTopSearchInBody = profilesBodyBlock.contains("AetherSearchField(")
+            let hasCompactHeaderInlineSearch = containsRegex(
+                libraryCardBlock,
+                #"AetherSectionHeader\([\s\S]{0,520}AetherSearchField\([\s\S]{0,280}"profiles-search-field""#
+            ) && libraryCardBlock.contains("AetherVisual.searchFieldWidth")
+            if hasStretchedTopSearchInBody || !hasCompactHeaderInlineSearch {
+                v.append("[V352-PROFILES-BEAUTIFY] ProfilesView must remove the full-width top search bar and place compact AetherSearchField (width: AetherVisual.searchFieldWidth, id: \"profiles-search-field\") inline in the My profiles AetherSectionHeader")
+            }
+
+            let cardHelperBlocks = allSwiftBraceBlocks(
+                in: profilesView,
+                matching: #"(?:struct|func)\s+[A-Za-z0-9_]*Profile[A-Za-z0-9_]*(?:Card|Row|Surface|Modifier)[A-Za-z0-9_]*"#
+            )
+            let profileCardScope = ([libraryCardBlock, managedRowBlock ?? ""] + cardHelperBlocks).joined(separator: "\n")
+            let hasDividedSinglePanelList = containsRegex(
+                libraryCardBlock,
+                #"ManagedProfileRow\([\s\S]{0,1600}Divider\(\)"#
+            )
+            let rendersIndividualRoundedCards = profileCardScope.contains("RoundedRectangle(")
+                && profileCardScope.contains("compactPanelRadius")
+                && profileCardScope.contains("proxyNodeSelectedBorderWidth")
+                && !hasDividedSinglePanelList
+            if !rendersIndividualRoundedCards {
+                v.append("[V352-PROFILES-BEAUTIFY] ManagedProfileRow / profileLibraryCard must render individual rounded profile cards (compactPanelRadius + proxyNodeSelectedBorderWidth on active) rather than a single divided panel")
+            }
+        } else {
+            v.append("[V352-PROFILES-BEAUTIFY] Could not locate struct ProfilesView: View in ProfilesPageView.swift")
+        }
+
+        if let managedRowBlock {
+            let managedBodyBlock = swiftBraceBlock(in: managedRowBlock, from: "var body: some View") ?? managedRowBlock
+            let titleHeaderWindow = slice(in: managedBodyBlock, from: "Text(managed.profile.name)", maxChars: 950) ?? ""
+            let currentBadgeHelperNames: [String] = allSwiftBraceBlocks(
+                in: managedRowBlock,
+                matching: #"private\s+(?:var|func)\s+[A-Za-z0-9_]+"#
+            ).compactMap { helperBlock in
+                guard helperBlock.contains("\"profile-current-") else { return nil }
+                guard let regex = try? NSRegularExpression(pattern: #"private\s+(?:var|func)\s+([A-Za-z0-9_]+)"#),
+                      let match = regex.firstMatch(in: helperBlock, range: NSRange(helperBlock.startIndex..<helperBlock.endIndex, in: helperBlock)),
+                      let nameRange = Range(match.range(at: 1), in: helperBlock) else {
+                    return nil
+                }
+                return String(helperBlock[nameRange])
+            }
+            let currentBadgeInlineWithTitle = titleHeaderWindow.contains("\"profile-current-")
+                || currentBadgeHelperNames.contains { titleHeaderWindow.contains($0) }
+            let stacksTrailingCurrentAboveButtons = containsRegex(
+                managedBodyBlock,
+                #"VStack\(\s*alignment:\s*\.trailing[\s\S]{0,450}(?:"profile-current-|currentProfile)"#
+            )
+            let chooseNodesScope = managedRowBlock
+            let hasProminentChooseNodes = containsRegex(
+                chooseNodesScope,
+                #"openProxies[\s\S]{0,480}\.aetherButton\(\s*prominent:\s*true\s*\)"#
+            )
+            if !currentBadgeInlineWithTitle || stacksTrailingCurrentAboveButtons || !hasProminentChooseNodes {
+                v.append("[V352-PROFILES-BEAUTIFY] ManagedProfileRow must place the \"Current profile\" pill inline beside the profile title and render single-row vertically centered trailing buttons with prominent Choose Nodes")
+            }
+        } else {
+            v.append("[V352-PROFILES-BEAUTIFY] Could not locate ManagedProfileRow in ProfilesPageView.swift")
+        }
+
+        if let externalCardRoot = externalProvidersCardBlock ?? externalProviderStructBlock {
+            let headerRange = externalCardRoot.range(of: "AetherSectionHeader(")
+            let emptyCheckRange = externalCardRoot.range(of: "proxyProviders.isEmpty && ruleProviders.isEmpty")
+                ?? externalCardRoot.range(of: "ruleProviders.isEmpty && proxyProviders.isEmpty")
+                ?? externalProvidersScope.range(of: "proxyProviders.isEmpty && ruleProviders.isEmpty")
+                ?? externalProvidersScope.range(of: "ruleProviders.isEmpty && proxyProviders.isEmpty")
+            let rendersSectionHeaderBeforeEmptyCheck: Bool = {
+                guard let headerRange,
+                      let rootEmptyRange = externalCardRoot.range(of: "proxyProviders.isEmpty && ruleProviders.isEmpty")
+                          ?? externalCardRoot.range(of: "ruleProviders.isEmpty && proxyProviders.isEmpty") else {
+                    return false
+                }
+                return headerRange.lowerBound < rootEmptyRange.lowerBound
+            }()
+            let hasLegacyTwoLineEmptyParagraph = externalProvidersScope.contains(
+                "Remote rule-providers (.yaml, .txt, .mrs) and proxy-providers will be staged locally"
+            )
+            let hasCompactEmptyStrip = emptyCheckRange != nil
+                && externalProvidersScope.contains("\"No staged providers yet\"")
+                && externalProvidersScope.contains("\"refresh-external-providers\"")
+                && !rendersSectionHeaderBeforeEmptyCheck
+                && !hasLegacyTwoLineEmptyParagraph
+            if !hasCompactEmptyStrip {
+                v.append("[V352-PROFILES-BEAUTIFY] ExternalProviderCacheCard (externalProvidersCard) must render a compact single-row strip with inline refresh button when proxyProviders.isEmpty && ruleProviders.isEmpty")
+            }
+        } else {
+            v.append("[V352-PROFILES-BEAUTIFY] Could not locate externalProvidersCard / ExternalProviderCacheCard in ProfilesPageView.swift")
+        }
+
+        if !v.isEmpty {
+            print("MacUISmoothnessAndPolishTests v3.5.2 RED summary: \(v.count) beautification guard failure(s)")
+            for item in v {
+                print("RED: \(item)")
+            }
+        }
+        precondition(
+            v.isEmpty,
+            "v3.5.2 proxies popover & profiles beautification guard failures (\(v.count)):\n - "
                 + v.joined(separator: "\n - ")
         )
     }
