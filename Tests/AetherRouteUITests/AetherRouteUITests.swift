@@ -4460,7 +4460,9 @@ final class AetherRouteUITests: XCTestCase {
         networkSetup: String? = nil,
         failover: Bool = false,
         panel: Bool = false,
-        menuBarIcon: String? = nil
+        menuBarIcon: String? = nil,
+        populatedEgress: Bool = false,
+        routeQuality: String? = nil
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["AETHERROUTE_UI_REVIEW"] = state
@@ -4469,6 +4471,12 @@ final class AetherRouteUITests: XCTestCase {
         }
         if failover {
             app.launchEnvironment["AETHERROUTE_UI_REVIEW_FAILOVER"] = "1"
+        }
+        if populatedEgress {
+            app.launchEnvironment["AETHERROUTE_UI_REVIEW_POPULATED_EGRESS"] = "1"
+        }
+        if let routeQuality {
+            app.launchEnvironment["AETHERROUTE_UI_REVIEW_ROUTE_QUALITY"] = routeQuality
         }
         if let networkSetup {
             app.launchEnvironment["AETHERROUTE_UI_REVIEW_SETUP"] = networkSetup
@@ -4800,6 +4808,216 @@ final class AetherRouteUITests: XCTestCase {
             return string == "1" || string.caseInsensitiveCompare("true") == .orderedSame
         }
         return element.isSelected
+    }
+
+    func testV351OverviewPopoversInPlaceRouteCheckAndFullWidthEgress() throws {
+        func saveScreenshot(_ screenshot: XCUIScreenshot, name: String) {
+            let attachment = XCTAttachment(screenshot: screenshot)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        // Pass 1: zh-Hans Dark — default wide Overview, Profile popover (0px stretch),
+        // full-width populated Egress (1x3 + 1x4 + 1x4), expanded Quick Diagnostics, and Settings -> Privacy & Diagnostics.
+        do {
+            let app = launchReviewApp(
+                appearance: "dark",
+                state: "connected",
+                language: "zh-Hans",
+                windowSize: "1160x920",
+                section: "overview",
+                populatedEgress: true
+            )
+            defer { app.terminate() }
+
+            let mainWindow = mainProductWindow(in: app)
+            XCTAssertTrue(mainWindow.waitForExistence(timeout: 5))
+            let overviewPage = app.descendants(matching: .any)["overview-page"]
+            let controlsPanel = app.descendants(matching: .any)["overview-controls-panel"]
+            let trafficCard = app.descendants(matching: .any)["overview-traffic"]
+            let egressRow = app.descendants(matching: .any)["overview-egress-row"]
+            let diagnoseButton = app.buttons["overview-diagnose-button"]
+
+            XCTAssertTrue(overviewPage.waitForExistence(timeout: 5))
+            XCTAssertTrue(controlsPanel.waitForExistence(timeout: 3))
+            XCTAssertTrue(trafficCard.waitForExistence(timeout: 3))
+            XCTAssertTrue(egressRow.waitForExistence(timeout: 3))
+            XCTAssertTrue(diagnoseButton.waitForExistence(timeout: 3))
+            XCTAssertTrue(diagnoseButton.label.contains("线路已校验"))
+            Thread.sleep(forTimeInterval: 0.35)
+
+            // 1. overview-zh-dark-default.png
+            saveScreenshot(mainWindow.screenshot(), name: "v351-overview-zh-dark-default")
+
+            let baselineTrafficHeight = trafficCard.frame.height
+            let baselineControlsHeight = controlsPanel.frame.height
+            XCTAssertGreaterThan(baselineTrafficHeight, 160)
+            XCTAssertGreaterThan(baselineControlsHeight, 160)
+            XCTAssertLessThanOrEqual(
+                abs(baselineControlsHeight - baselineTrafficHeight),
+                90,
+                "Overview left/right Bento console heights must stay naturally balanced"
+            )
+
+            // 3. overview-zh-dark-profile-popover.png — floating popover with 0px stretch on TrafficCard
+            let profileSwitcher = app.buttons["overview-profile-switcher"]
+            XCTAssertTrue(profileSwitcher.waitForExistence(timeout: 2))
+            profileSwitcher.click()
+            let popover = app.popovers.firstMatch
+            XCTAssertTrue(popover.waitForExistence(timeout: 3), "Profile switcher must open a native floating popover")
+            Thread.sleep(forTimeInterval: 0.3)
+            XCTAssertEqual(
+                trafficCard.frame.height,
+                baselineTrafficHeight,
+                accuracy: 1.0,
+                "Opening Profile popover must cause 0px height stretch on TrafficCard"
+            )
+            XCTAssertEqual(
+                controlsPanel.frame.height,
+                baselineControlsHeight,
+                accuracy: 1.0,
+                "Opening Profile popover must cause 0px height stretch on controlsPanel"
+            )
+            saveScreenshot(app.screenshot(), name: "v351-overview-zh-dark-profile-popover")
+
+            // Dismiss popover cleanly by clicking the neutral page header area
+            mainWindow.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.06)).click()
+            Thread.sleep(forTimeInterval: 0.25)
+
+            // 5. overview-zh-dark-egress-populated.png — full-width 1x3 + 1x4 + 1x4 Egress card
+            XCTAssertGreaterThan(
+                egressRow.frame.width,
+                mainWindow.frame.width * 0.65,
+                "OverviewEgressRow must span full Overview content width rather than half width"
+            )
+            overviewPage.scroll(byDeltaX: 0, deltaY: -260)
+            Thread.sleep(forTimeInterval: 0.3)
+            saveScreenshot(mainWindow.screenshot(), name: "v351-overview-zh-dark-egress-populated")
+
+            // 6. overview-zh-dark-diagnostics-expanded.png — Quick Diagnostics expanded with explicit Settings link
+            let quickDiagToggle = app.buttons["overview-quick-diagnostics-toggle"]
+            XCTAssertTrue(quickDiagToggle.waitForExistence(timeout: 2))
+            for _ in 0..<4 {
+                if quickDiagToggle.isHittable { break }
+                overviewPage.scroll(byDeltaX: 0, deltaY: -220)
+            }
+            quickDiagToggle.click()
+            Thread.sleep(forTimeInterval: 0.35)
+
+            let openFullDiagnostics = app.buttons["overview-open-full-diagnostics"]
+            for _ in 0..<5 {
+                if openFullDiagnostics.exists && openFullDiagnostics.isHittable
+                    && mainWindow.frame.contains(openFullDiagnostics.frame) {
+                    break
+                }
+                overviewPage.scroll(byDeltaX: 0, deltaY: -260)
+            }
+            XCTAssertTrue(openFullDiagnostics.waitForExistence(timeout: 3))
+            XCTAssertTrue(openFullDiagnostics.isHittable)
+            Thread.sleep(forTimeInterval: 0.25)
+            saveScreenshot(mainWindow.screenshot(), name: "v351-overview-zh-dark-diagnostics-expanded")
+
+            // 7. settings-privacy-zh-dark.png — clicking overview-open-full-diagnostics opens Settings -> 隐私与诊断
+            openFullDiagnostics.click()
+            let settingsWindow = app.windows["com_apple_SwiftUI_Settings_window"]
+            XCTAssertTrue(settingsWindow.waitForExistence(timeout: 5))
+            Thread.sleep(forTimeInterval: 0.4)
+            saveScreenshot(settingsWindow.screenshot(), name: "v351-settings-privacy-zh-dark")
+        }
+
+        // Pass 2: zh-Hans Dark Showcase — verify in-place route check (does NOT open Settings)
+        // and 380pt Exit Node floating popover with 0px stretch on TrafficCard.
+        do {
+            let app = launchReviewApp(
+                appearance: "dark",
+                state: "connected",
+                language: "zh-Hans",
+                windowSize: "1160x920",
+                section: "overview",
+                reviewProfile: "showcase",
+                populatedEgress: true,
+                routeQuality: "unknown"
+            )
+            defer { app.terminate() }
+
+            let mainWindow = mainProductWindow(in: app)
+            XCTAssertTrue(mainWindow.waitForExistence(timeout: 5))
+            let controlsPanel = app.descendants(matching: .any)["overview-controls-panel"]
+            let trafficCard = app.descendants(matching: .any)["overview-traffic"]
+            let diagnoseButton = app.buttons["overview-diagnose-button"]
+            XCTAssertTrue(controlsPanel.waitForExistence(timeout: 3))
+            XCTAssertTrue(trafficCard.waitForExistence(timeout: 3))
+            XCTAssertTrue(diagnoseButton.waitForExistence(timeout: 3))
+            XCTAssertTrue(diagnoseButton.label.contains("校验线路"))
+
+            // Clicking Hero route check verifies in place and NEVER opens Settings window
+            diagnoseButton.click()
+            XCTAssertFalse(
+                app.windows["com_apple_SwiftUI_Settings_window"].waitForExistence(timeout: 0.6),
+                "Hero overview-diagnose-button must verify route in place without opening Settings"
+            )
+            let verifiedExpectation = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label CONTAINS %@", "线路已校验"),
+                object: diagnoseButton
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [verifiedExpectation], timeout: 4), .completed)
+            XCTAssertFalse(app.windows["com_apple_SwiftUI_Settings_window"].exists)
+
+            let baselineTrafficHeight = trafficCard.frame.height
+            let baselineControlsHeight = controlsPanel.frame.height
+
+            // 4. overview-zh-dark-exit-popover.png — floating 380pt Node Picker popover with 0px stretch
+            let exitOutlet = app.buttons["overview-active-outlet"]
+            XCTAssertTrue(exitOutlet.waitForExistence(timeout: 2))
+            exitOutlet.click()
+            let popover = app.popovers.firstMatch
+            XCTAssertTrue(popover.waitForExistence(timeout: 3), "Exit node row must open a native floating popover")
+            Thread.sleep(forTimeInterval: 0.35)
+            XCTAssertEqual(
+                trafficCard.frame.height,
+                baselineTrafficHeight,
+                accuracy: 1.0,
+                "Opening Exit node popover must cause 0px height stretch on TrafficCard"
+            )
+            XCTAssertEqual(
+                controlsPanel.frame.height,
+                baselineControlsHeight,
+                accuracy: 1.0,
+                "Opening Exit node popover must cause 0px height stretch on controlsPanel"
+            )
+            saveScreenshot(app.screenshot(), name: "v351-overview-zh-dark-exit-popover")
+        }
+
+        // Pass 3: English Light — default wide Overview and Settings -> Privacy & Diagnostics.
+        do {
+            let app = launchReviewApp(
+                appearance: "light",
+                state: "connected",
+                language: "en",
+                windowSize: "1160x920",
+                section: "overview",
+                populatedEgress: true
+            )
+            defer { app.terminate() }
+
+            let mainWindow = mainProductWindow(in: app)
+            XCTAssertTrue(mainWindow.waitForExistence(timeout: 5))
+            let diagnoseButton = app.buttons["overview-diagnose-button"]
+            XCTAssertTrue(diagnoseButton.waitForExistence(timeout: 3))
+            XCTAssertTrue(diagnoseButton.label.contains("Route verified"))
+            Thread.sleep(forTimeInterval: 0.35)
+
+            // 2. overview-en-light-default.png
+            saveScreenshot(mainWindow.screenshot(), name: "v351-overview-en-light-default")
+
+            // 8. settings-privacy-en-light.png
+            openSettings(in: app, tabLabel: "Privacy")
+            let settingsWindow = app.windows["com_apple_SwiftUI_Settings_window"]
+            XCTAssertTrue(settingsWindow.waitForExistence(timeout: 5))
+            Thread.sleep(forTimeInterval: 0.35)
+            saveScreenshot(settingsWindow.screenshot(), name: "v351-settings-privacy-en-light")
+        }
     }
 
     private func attachFailureScreenshot(_ app: XCUIApplication, name: String) {

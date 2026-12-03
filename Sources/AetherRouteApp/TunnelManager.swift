@@ -1283,6 +1283,17 @@ final class TunnelManager: ObservableObject {
                 if environment["AETHERROUTE_UI_REVIEW_FAILOVER"] == "1" {
                     installReviewFailover()
                 }
+                switch environment["AETHERROUTE_UI_REVIEW_ROUTE_QUALITY"] {
+                case "unknown":
+                    connectionQuality = .unknown
+                case "degraded":
+                    setConnectionQuality(.degraded)
+                default:
+                    setConnectionQuality(.verified)
+                }
+                if environment["AETHERROUTE_UI_REVIEW_POPULATED_EGRESS"] == "1" {
+                    installPopulatedReviewEgressReport()
+                }
             }
             return
         }
@@ -4386,6 +4397,35 @@ extension TunnelManager {
         proxyLatencies["Auto"] = latencies
         proxyLatencies["Streaming"] = latencies
     }
+
+    func installPopulatedReviewEgressReport() {
+        let nodeName = currentEgressProbeNodeName ?? "Singapore Edge"
+        let report = EgressProbeReport(
+            nodeName: nodeName,
+            checkedAt: Date.now.addingTimeInterval(-12),
+            identity: EgressIdentity(
+                ip: "43.155.148.62",
+                countryCode: "KR",
+                countryName: "South Korea",
+                city: "Seoul",
+                asn: "AS132203",
+                organization: "Tencent Building, Kejizhongyi Avenue",
+                ipType: .isp,
+                purity: EgressPurityAssessment(level: .clean, score: 88, reasons: [])
+            ),
+            services: [
+                EgressServiceProbeResult(service: .chatGPT, status: .available(detail: nil), latencyMilliseconds: 142),
+                EgressServiceProbeResult(service: .claude, status: .available(detail: nil), latencyMilliseconds: 168),
+                EgressServiceProbeResult(service: .gemini, status: .available(detail: nil), latencyMilliseconds: 119),
+                EgressServiceProbeResult(service: .githubCopilot, status: .available(detail: nil), latencyMilliseconds: 134),
+                EgressServiceProbeResult(service: .netflix, status: .available(detail: "Full"), latencyMilliseconds: 95),
+                EgressServiceProbeResult(service: .disneyPlus, status: .available(detail: nil), latencyMilliseconds: 128),
+                EgressServiceProbeResult(service: .youtube, status: .available(detail: nil), latencyMilliseconds: 88),
+                EgressServiceProbeResult(service: .tiktok, status: .available(detail: nil), latencyMilliseconds: 112),
+            ]
+        )
+        egressProbeStore.completeProbe(report: report, nodeName: nodeName)
+    }
 }
 #else
 extension TunnelManager {
@@ -4393,6 +4433,7 @@ extension TunnelManager {
     static let showcaseReviewProfileYAML = ""
     func installShowcaseReviewSelections() {}
     func installReviewFailover() {}
+    func installPopulatedReviewEgressReport() {}
 }
 #endif
 
