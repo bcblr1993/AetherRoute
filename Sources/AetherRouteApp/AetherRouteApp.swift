@@ -22,6 +22,11 @@ final class AetherRouteApplicationDelegate: NSObject, NSApplicationDelegate, NSM
         AppDockVisibilityController.shared.apply(force: true)
         DispatchQueue.main.async {
             AppDockVisibilityController.shared.apply(force: true)
+            if StartupBehaviorPreferences.launchSilentlyInMenuBar() {
+                for window in NSApplication.shared.windows where window.canBecomeMain {
+                    window.orderOut(nil)
+                }
+            }
         }
         installTerminationSignalSource()
         installQuitAppleEventHandler()
@@ -414,6 +419,7 @@ private enum NavigationShortcutMonitor {
         case "4": return .connections
         case "5": return .rules
         case "6": return .dns
+        case "7": return .logs
         default: return nil
         }
     }
@@ -1229,8 +1235,7 @@ private struct MenuBarContent: View {
     /// The exit and the two modes in one glass group, rows as in System
     /// Settings.
     private var routeGroup: some View {
-        let isAllowLANDisabled = !tunnel.canModifyLocalProxySettings
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             if !tunnel.profiles.isEmpty {
                 ProfileSwitcherMenu(
                     style: .menuBarRow,
@@ -1281,6 +1286,26 @@ private struct MenuBarContent: View {
             }
             rowDivider
             panelRow(
+                symbol: "globe.badge.chevron.backward",
+                tint: .blue,
+                title: AppLocalization.string("System Proxy")
+            ) {
+                Toggle(
+                    AppLocalization.string("System Proxy"),
+                    isOn: Binding(
+                        get: { tunnel.localProxySettings.setAsSystemProxy },
+                        set: { enabled in
+                            tunnel.setSystemProxyEnabled(enabled)
+                        }
+                    )
+                )
+                .toggleStyle(MenuPopoverSwitchToggleStyle())
+                .labelsHidden()
+                .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine)
+                .accessibilityIdentifier("menu-system-proxy-toggle")
+            }
+            rowDivider
+            panelRow(
                 symbol: "network",
                 tint: .teal,
                 title: AppLocalization.string("Allow LAN")
@@ -1290,24 +1315,68 @@ private struct MenuBarContent: View {
                     isOn: Binding(
                         get: { tunnel.localProxySettings.allowLAN },
                         set: { enabled in
-                            withAnimation(AetherVisual.animation(AetherVisual.disclosure, reduceMotion: reduceMotion)) {
-                                tunnel.setLocalProxyAllowLAN(enabled)
+                            Task {
+                                await tunnel.setAllowLAN(enabled, reconnectTUNIfNeeded: true)
                             }
                         }
                     )
                 )
                 .toggleStyle(MenuPopoverSwitchToggleStyle())
                 .labelsHidden()
-                .disabled(isAllowLANDisabled)
+                .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine)
                 .accessibilityIdentifier("menu-allow-lan-toggle")
             }
-            if tunnel.isConnected && tunnel.networkEngineMode == .tun {
-                Text(AppLocalization.string("Disconnect TUN mode to change Allow LAN."))
-                    .font(.caption2)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, AetherVisual.s3)
-                    .padding(.bottom, AetherVisual.s2)
+            rowDivider
+            panelRow(
+                symbol: "waveform.path.ecg.rectangle",
+                tint: .purple,
+                title: AppLocalization.string("MITM Inspection")
+            ) {
+                Toggle(
+                    AppLocalization.string("MITM Inspection"),
+                    isOn: Binding(
+                        get: { tunnel.mitmConfiguration.isEnabled },
+                        set: { enabled in
+                            tunnel.setMITMEnabled(enabled)
+                        }
+                    )
+                )
+                .toggleStyle(MenuPopoverSwitchToggleStyle())
+                .labelsHidden()
+                .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine)
+                .accessibilityIdentifier("menu-mitm-toggle")
+            }
+            if tunnel.activeProfile?.subscription != nil || tunnel.isConnected {
+                rowDivider
+                HStack(spacing: AetherVisual.s2) {
+                    if let activeID = tunnel.activeProfileID, tunnel.activeProfile?.subscription != nil {
+                        Button {
+                            Task { await tunnel.refreshSubscription(id: activeID) }
+                        } label: {
+                            Label(AppLocalization.string("Refresh Subscription"), systemImage: "arrow.clockwise")
+                                .font(.caption.weight(.medium))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .aetherButton()
+                        .controlSize(.small)
+                        .disabled(!tunnel.canRefreshSubscription(id: activeID))
+                        .accessibilityIdentifier("menu-refresh-subscription-button")
+                    }
+                    if tunnel.isConnected {
+                        Button {
+                            Task { _ = await tunnel.closeConnections(.all) }
+                        } label: {
+                            Label(AppLocalization.string("Close All"), systemImage: "xmark.circle")
+                                .font(.caption.weight(.medium))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .aetherButton()
+                        .controlSize(.small)
+                        .accessibilityIdentifier("menu-close-all-connections-button")
+                    }
+                }
+                .padding(.horizontal, AetherVisual.s3)
+                .padding(.vertical, AetherVisual.s2)
             }
             if let proxyMessage = tunnel.localProxySettingsMessage {
                 Text(verbatim: proxyMessage)
@@ -3647,6 +3716,8 @@ private struct SettingsView: View {
                     Text(verbatim: AppLocalization.string("Unified delay (exclude handshake)"))
                 }
                 .accessibilityIdentifier("unified-delay-toggle")
+
+                LatencyTestSettingsControls()
             } header: {
                 Text(AppLocalization.string("Advanced"))
             } footer: {
@@ -3794,6 +3865,24 @@ private struct SettingsView: View {
                 )
             )
             .accessibilityIdentifier("launch-at-login-toggle")
+
+            Toggle(
+                AppLocalization.string("Start silently in menu bar"),
+                isOn: Binding(
+                    get: { startup.launchSilentlyInMenuBar },
+                    set: { startup.setLaunchSilentlyInMenuBar($0) }
+                )
+            )
+            .accessibilityIdentifier("launch-silently-toggle")
+
+            Toggle(
+                AppLocalization.string("Automatically connect on launch"),
+                isOn: Binding(
+                    get: { startup.autoConnectOnLaunch },
+                    set: { startup.setAutoConnectOnLaunch($0) }
+                )
+            )
+            .accessibilityIdentifier("auto-connect-on-launch-toggle")
 
             if startup.serviceStatus == .requiresApproval {
                 VStack(alignment: .leading, spacing: AetherVisual.s2) {
@@ -4443,6 +4532,73 @@ private struct SettingsView: View {
 #endif
 }
 
+struct LatencyTestSettingsControls: View {
+    @State private var probeURLText: String = LatencyTestPreferences.probeURL
+    @State private var timeoutMs: Int = Int(LatencyTestPreferences.timeoutMilliseconds)
+    @State private var validationError: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s2) {
+            LabeledContent(AppLocalization.string("Latency test URL")) {
+                HStack(spacing: AetherVisual.s2) {
+                    TextField(LatencyTestPreferences.defaultProbeURL, text: $probeURLText)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(minWidth: 220)
+                        .onSubmit { saveURL() }
+                        .onChange(of: probeURLText) { _, newValue in
+                            if LatencyTestPreferences.setProbeURL(newValue, in: .standard) {
+                                validationError = nil
+                            }
+                        }
+                    Menu {
+                        ForEach(LatencyTestPreferences.presetProbeURLs, id: \.self) { preset in
+                            Button(preset) {
+                                probeURLText = preset
+                                _ = LatencyTestPreferences.setProbeURL(preset, in: .standard)
+                                validationError = nil
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "chevron.down.circle")
+                    }
+                    .menuStyle(.button)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+            }
+
+            if let validationError {
+                Text(verbatim: validationError)
+                    .font(.caption)
+                    .foregroundStyle(AetherReadableTint(color: .red))
+            }
+
+            LabeledContent(AppLocalization.string("Latency test timeout")) {
+                Picker(AppLocalization.string("Latency test timeout"), selection: $timeoutMs) {
+                    Text(verbatim: "2,000 ms").tag(2_000)
+                    Text(verbatim: "3,000 ms").tag(3_000)
+                    Text(verbatim: "5,000 ms").tag(5_000)
+                    Text(verbatim: "8,000 ms").tag(8_000)
+                    Text(verbatim: "10,000 ms").tag(10_000)
+                }
+                .labelsHidden()
+                .frame(width: 120)
+                .onChange(of: timeoutMs) { _, newValue in
+                    LatencyTestPreferences.setTimeoutMilliseconds(UInt32(newValue), in: .standard)
+                }
+            }
+        }
+    }
+
+    private func saveURL() {
+        if LatencyTestPreferences.setProbeURL(probeURLText, in: .standard) {
+            validationError = nil
+        } else {
+            validationError = AppLocalization.string("Enter a valid http:// or https:// test URL.")
+        }
+    }
+}
+
 private struct ShortcutAssignmentRow: View {
     @EnvironmentObject private var automation: AppAutomationController
     @State private var isPresentingChoices = false
@@ -4452,15 +4608,93 @@ private struct ShortcutAssignmentRow: View {
 
     private var localizedTitle: String { AppLocalization.string(title) }
 
+    @State private var isRecordingCustomKey = false
+    @State private var keyMonitor: Any?
+
     private var isConflictingSelection: Bool {
-        guard case let .conflict(conflictKey) = automation.shortcutState else {
-            return false
-        }
-        return conflictKey == selection.displayTitle
+        automation.shortcutConflicts[action] != nil
     }
 
     private var selection: GlobalShortcutKey {
         automation.shortcutPreferences[action]
+    }
+
+    private var displayedKeyTitle: String {
+        isRecordingCustomKey
+            ? AppLocalization.string("Press shortcut…")
+            : automation.shortcutPreferences.effectiveDisplayTitle(for: action)
+    }
+
+    private func startRecordingShortcut() {
+        stopRecordingShortcut()
+        isRecordingCustomKey = true
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // Esc cancels recording
+            if event.keyCode == 53 {
+                stopRecordingShortcut()
+                return nil
+            }
+            // Delete/Backspace clears custom binding back to preset
+            if event.keyCode == 51 || event.keyCode == 117 {
+                automation.clearCustomShortcut(for: action)
+                stopRecordingShortcut()
+                return nil
+            }
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            // Require at least one primary modifier (Command, Option, or Control)
+            guard !flags.intersection([.command, .option, .control]).isEmpty else {
+                return nil
+            }
+            let carbonMods = Self.carbonModifiers(from: flags)
+            let title = Self.formatShortcutTitle(flags: flags, keyCode: event.keyCode, characters: event.charactersIgnoringModifiers)
+            let binding = GlobalShortcutCustomBinding(
+                keyCode: UInt32(event.keyCode),
+                carbonModifiers: carbonMods,
+                displayTitle: title
+            )
+            automation.assignCustomShortcut(binding, to: action)
+            stopRecordingShortcut()
+            return nil
+        }
+    }
+
+    private func stopRecordingShortcut() {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+        isRecordingCustomKey = false
+    }
+
+    private static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
+        var result: UInt32 = 0
+        if flags.contains(.command) { result |= 0x0100 }
+        if flags.contains(.shift) { result |= 0x0200 }
+        if flags.contains(.option) { result |= 0x0800 }
+        if flags.contains(.control) { result |= 0x1000 }
+        return result
+    }
+
+    private static func formatShortcutTitle(
+        flags: NSEvent.ModifierFlags,
+        keyCode: UInt16,
+        characters: String?
+    ) -> String {
+        var prefix = ""
+        if flags.contains(.control) { prefix += "⌃" }
+        if flags.contains(.option) { prefix += "⌥" }
+        if flags.contains(.shift) { prefix += "⇧" }
+        if flags.contains(.command) { prefix += "⌘" }
+        let keyLabel: String
+        switch keyCode {
+        case 49: keyLabel = "Space"
+        case 36: keyLabel = "↩"
+        case 48: keyLabel = "⇥"
+        default:
+            let cleaned = (characters ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            keyLabel = cleaned.isEmpty ? "#\(keyCode)" : cleaned
+        }
+        return prefix + keyLabel
     }
 
     private var shortcutChoices: some View {
@@ -4483,7 +4717,7 @@ private struct ShortcutAssignmentRow: View {
                                 Text(key.displayTitle)
                                     .monospaced()
                                 Spacer()
-                                if key == selection {
+                                if key == selection && automation.shortcutPreferences.customBindings[action] == nil {
                                     Image(systemName: "checkmark")
                                         .foregroundStyle(Color.accentColor)
                                 }
@@ -4504,17 +4738,33 @@ private struct ShortcutAssignmentRow: View {
 
     var body: some View {
         LabeledContent {
-            Button {
-                isPresentingChoices = true
-            } label: {
-                HStack(spacing: AetherVisual.s2) {
-                    Text(selection.displayTitle)
+            HStack(spacing: AetherVisual.s2) {
+                Button {
+                    if isRecordingCustomKey {
+                        stopRecordingShortcut()
+                    } else {
+                        startRecordingShortcut()
+                    }
+                } label: {
+                    Text(displayedKeyTitle)
                         .monospaced()
                         .foregroundStyle(
-                            isConflictingSelection
-                                ? AnyShapeStyle(AetherReadableTint(color: .orange))
-                                : AnyShapeStyle(.primary)
+                            isRecordingCustomKey
+                                ? AnyShapeStyle(Color.accentColor)
+                                : (isConflictingSelection
+                                    ? AnyShapeStyle(AetherReadableTint(color: .orange))
+                                    : AnyShapeStyle(.primary))
                         )
+                }
+                .aetherButton()
+                .help(AppLocalization.string("Click and press any key combination (Esc to cancel, Delete to reset)."))
+                .accessibilityLabel(localizedTitle)
+                .accessibilityValue(displayedKeyTitle)
+
+                Button {
+                    stopRecordingShortcut()
+                    isPresentingChoices = true
+                } label: {
                     Image(systemName: isConflictingSelection ? "exclamationmark.triangle.fill" : "chevron.down")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(
@@ -4523,12 +4773,13 @@ private struct ShortcutAssignmentRow: View {
                                 : AnyShapeStyle(AetherVisual.secondaryText)
                         )
                 }
+                .aetherButton()
+                .popover(isPresented: $isPresentingChoices, arrowEdge: .trailing) {
+                    shortcutChoices
+                }
             }
-            .aetherButton()
-            .accessibilityLabel(localizedTitle)
-            .accessibilityValue(selection.displayTitle)
-            .popover(isPresented: $isPresentingChoices, arrowEdge: .trailing) {
-                shortcutChoices
+            .onDisappear {
+                stopRecordingShortcut()
             }
         } label: {
             Text(localizedTitle)
@@ -4773,6 +5024,8 @@ private struct NetworkAutomationRulesEditor: View {
             AppLocalization.string("Engine: Transparent")
         case .setEngineMode(.tun):
             AppLocalization.string("Engine: TUN")
+        case .setEngineMode(.systemProxy):
+            AppLocalization.string("Engine: System Proxy")
         case let .switchProfile(profileID):
             if let managed = tunnel.profiles.first(where: { $0.id == profileID }) {
                 AppLocalization.format("Profile: %@", managed.profile.name)

@@ -790,6 +790,17 @@ extension TunnelManager {
         _ data: Data,
         timeout: Duration = TunnelStartupTimingPolicy.standardProviderMessageTimeout
     ) async throws -> Data {
+        if systemProxyDriver.isRunning,
+           sessionNetworkEngineMode == .systemProxy || networkEngineMode == .systemProxy {
+            guard state == .connected
+                    || (state == .connecting && isVerifyingProxyReadiness) else {
+                throw TunnelManagerError.providerSessionUnavailable
+            }
+            let response = await systemProxyDriver.handleProviderMessage(data)
+            consecutiveProviderUnresponsiveCount = 0
+            return response
+        }
+
         guard state == .connected
                 || (state == .connecting && isVerifyingProxyReadiness),
               let session = manager?.connection as? NETunnelProviderSession,

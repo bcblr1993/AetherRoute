@@ -48,8 +48,8 @@ settings:
     INFOPLIST_KEY_AetherRouteTunnelBundleIdentifier: $(AETHERROUTE_TUNNEL_BUNDLE_ID)
     INFOPLIST_KEY_AetherRouteTransparentProxyBundleIdentifier: $(AETHERROUTE_TRANSPARENT_PROXY_BUNDLE_ID)
     INFOPLIST_KEY_AetherRouteProfileArchiveTypeIdentifier: $(AETHERROUTE_PROFILE_ARCHIVE_TYPE)
-    MARKETING_VERSION: "3.5.3"
-    CURRENT_PROJECT_VERSION: "2026120401"
+    MARKETING_VERSION: "3.6.0"
+    CURRENT_PROJECT_VERSION: "2026120602"
   configs:
     Release:
       CODE_SIGN_STYLE: Manual
@@ -102,6 +102,8 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
+    dependencies:
+      - sdk: JavaScriptCore.framework
 
   AetherRouteTransparentProxySupport:
     type: framework
@@ -328,6 +330,10 @@ targets:
               - clash
     dependencies:
       - target: AetherRouteKit
+      - target: AetherRouteTransparentProxySupport
+        embed: true
+      - target: AetherRouteFlowCoreBridge
+        embed: true
       - target: AetherRouteTransparentProxy
         embed: true
       - target: AetherRoutePacketTunnel
@@ -340,6 +346,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(AETHERROUTE_BUNDLE_ID)
         PRODUCT_NAME: AetherRoute
         GENERATE_INFOPLIST_FILE: NO
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Core/Headers
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Config/App/AppIcon.icns (every size, 16–1024 px) is the bundle's
         # loose icon. By default the asset catalog also writes a thin

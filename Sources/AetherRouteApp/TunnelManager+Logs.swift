@@ -47,7 +47,11 @@ extension TunnelManager {
             return
         }
         let connectionID = providerConnectionID
-        let process = networkEngineMode == .transparent ? "transparent-proxy" : "tunnel"
+        let process: String = switch networkEngineMode {
+        case .transparent: "transparent-proxy"
+        case .tun: "tunnel"
+        case .systemProxy: "system-proxy"
+        }
         let client = ProxySelectionProviderClient { [weak self] data in
             guard let self else {
                 throw TunnelManagerError.providerSessionUnavailable
@@ -126,7 +130,7 @@ extension TunnelManager {
         let prefix = "# process="
         guard header.hasPrefix(prefix) else { return nil }
         let process = String(header.dropFirst(prefix.count))
-        guard process == "tunnel" || process == "transparent-proxy" else { return nil }
+        guard process == "tunnel" || process == "transparent-proxy" || process == "system-proxy" else { return nil }
         let body = String(content[content.index(after: firstNewline)...])
         guard !body.isEmpty else { return nil }
         return (process: process, text: body)
@@ -157,7 +161,11 @@ extension TunnelManager {
             if let text = try? await client.recentLog(
                 maximumKilobytes: Self.logViewerKilobytesPerProcess
             ) {
-                let process = networkEngineMode == .transparent ? "transparent-proxy" : "tunnel"
+                let process: String = switch networkEngineMode {
+        case .transparent: "transparent-proxy"
+        case .tun: "tunnel"
+        case .systemProxy: "system-proxy"
+        }
                 if !text.isEmpty {
                     storeCachedExtensionDiagnosticLog(process: process, text: text)
                 }

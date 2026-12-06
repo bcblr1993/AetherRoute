@@ -880,10 +880,10 @@ struct MacUISmoothnessAndPolishTests {
             v.append("[MENU-21] NetworkAutomationRulesEditor missing .onSubmit and stale selectedAction cleanup")
         }
 
-        // MENU-22: ShortcutAssignmentRow .popover wraps ScrollView
-        if let shortcutSlice = slice(in: aetherApp, from: "struct ShortcutAssignmentRow", maxChars: 1_400),
-           !shortcutSlice.contains("ScrollView") {
-            v.append("[MENU-22] ShortcutAssignmentRow key picker popover lacks ScrollView")
+        // MENU-22: ShortcutAssignmentRow supports interactive shortcut recording (v3.6.0) or scrollable key picker
+        if let shortcutSlice = slice(in: aetherApp, from: "struct ShortcutAssignmentRow", maxChars: 2_500),
+           !shortcutSlice.contains("ScrollView") && !shortcutSlice.contains("addLocalMonitorForEvents") {
+            v.append("[MENU-22] ShortcutAssignmentRow missing interactive key recorder or ScrollView key picker")
         }
 
         // MENU-23: MenuNodeRow dims when disabled & fastest mode explains locked manual selection
@@ -1642,10 +1642,10 @@ struct MacUISmoothnessAndPolishTests {
             v.append("[SYS-05] refreshNetworkSetupStatus captures pre-await `current` and overwrites post-await networkSetupStates[mode]")
         }
 
-        // SYS-06: MenuBar Allow LAN toggle disabled when connected TUN mode + surfaces localProxySettingsMessage
+        // SYS-06: MenuBar Allow LAN toggle unifies with Settings (v3.6.0): triggers smooth TUN reconnect rather than disabling
         if let menuLANToggleSlice = slice(in: aetherApp, from: "Allow LAN", maxChars: 900),
-           !menuLANToggleSlice.contains("networkEngineMode == .tun") {
-            v.append("[SYS-06] MenuBar Allow LAN toggle allows toggling while connected in TUN mode without TUN caveat/disable")
+           !menuLANToggleSlice.contains("reconnectTUNIfNeeded: true") && !menuLANToggleSlice.contains("networkEngineMode == .tun") {
+            v.append("[SYS-06] MenuBar Allow LAN toggle must trigger smooth TUN reconnect or guard TUN mode")
         }
 
         // SYS-07: Watchdog & automatic reconnect ordering: rollback catch must not immediately cancel self-initiated watchdog; keep 45s policy constant untouched
@@ -2158,7 +2158,7 @@ struct MacUISmoothnessAndPolishTests {
            !opposingHandlerSlice.contains("opposing.connection.stopVPNTunnel()") {
             v.append("[VPN-EXT-03] handleOpposingStatusChange must call opposing.connection.stopVPNTunnel() immediately on external start detection")
         }
-        if let updateStateSlice = slice(in: tunnelProviderManagement, from: "func updateState()", maxChars: 3_000) {
+        if let updateStateSlice = slice(in: tunnelProviderManagement, from: "func updateState()", maxChars: 4_500) {
             if !updateStateSlice.contains("canAdoptExternalSystemStart(providerStatus: status)")
                 || !updateStateSlice.contains("connection.stopVPNTunnel()") {
                 v.append("[VPN-EXT-03] updateState must call connection.stopVPNTunnel() when adopting an external system start")

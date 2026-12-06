@@ -1,6 +1,6 @@
 import Foundation
 
-private let cliVersion = "3.5.3"
+private let cliVersion = "3.6.0"
 
 private enum CLIError: Error, CustomStringConvertible {
     case usage(String)
@@ -50,9 +50,20 @@ private enum Command {
     case mode(String)
     case latency(group: String, url: String, timeoutMs: Int)
     case connections
+    case closeConnection(id: String)
     case closeAll
     case connect
     case disconnect
+    case profilesList
+    case profilesUse(idOrName: String)
+    case rules
+    case ruleTest(host: String, ip: String?, port: Int, network: String, processPath: String?)
+    case logs(level: String?, limit: Int)
+    case dnsQuery(domain: String, type: String)
+    case dnsFlush
+    case engineStatus
+    case engineSet(String)
+    case providers(kind: String?)
 }
 
 private struct VersionPayload: Codable {
@@ -178,6 +189,123 @@ private struct ModeActionPayload: Encodable {
     let transport: String
 }
 
+private struct ProfileInfoPayload: Codable {
+    let id: String
+    let name: String
+    let isActive: Bool
+    let nodeCount: Int
+    let ruleCount: Int
+}
+
+private struct ProfilesEnvelopePayload: Codable {
+    let profiles: [ProfileInfoPayload]
+}
+
+private struct RuleInfoPayload: Codable {
+    let type: String
+    let payload: String
+    let proxy: String
+}
+
+private struct RulesEnvelopePayload: Codable {
+    let rules: [RuleInfoPayload]
+}
+
+private struct RuleTestRequestPayload: Encodable {
+    let host: String?
+    let ip: String?
+    let port: Int?
+    let network: String?
+    let processPath: String?
+}
+
+private struct RuleTestResponsePayload: Codable {
+    let matchedRule: String
+    let target: String
+    let finalNode: String
+}
+
+private struct LogEntryPayload: Codable {
+    let type: String
+    let payload: String
+}
+
+private struct LogsEnvelopePayload: Codable {
+    let logs: [LogEntryPayload]
+}
+
+private struct DNSQuestionPayload: Codable {
+    let name: String
+    let type: String
+
+    private enum CodingKeys: String, CodingKey {
+        case name = "Name"
+        case type = "Type"
+    }
+}
+
+private struct DNSAnswerPayload: Codable {
+    let name: String
+    let type: String
+    let ttl: Int
+    let data: String
+
+    private enum CodingKeys: String, CodingKey {
+        case name = "Name"
+        case type = "Type"
+        case ttl = "TTL"
+        case data
+    }
+}
+
+private struct DNSQueryPayload: Codable {
+    let status: Int
+    let question: [DNSQuestionPayload]?
+    let answer: [DNSAnswerPayload]?
+
+    private enum CodingKeys: String, CodingKey {
+        case status = "Status"
+        case question = "Question"
+        case answer = "Answer"
+    }
+}
+
+private struct EngineStatusPayload: Codable {
+    let engine: String
+    let connected: Bool
+    let systemProxyActive: Bool
+}
+
+private struct ProxyProviderInfoPayload: Codable {
+    let name: String
+    let type: String
+    let vehicleType: String
+    let proxies: [ProxyInfoPayload]?
+    let updatedAt: String?
+}
+
+private struct ProxyProvidersEnvelopePayload: Codable {
+    let providers: [String: ProxyProviderInfoPayload]
+}
+
+private struct RuleProviderInfoPayload: Codable {
+    let name: String
+    let type: String
+    let vehicleType: String
+    let behavior: String
+    let ruleCount: Int
+    let updatedAt: String?
+}
+
+private struct RuleProvidersEnvelopePayload: Codable {
+    let providers: [String: RuleProviderInfoPayload]
+}
+
+private struct CombinedProvidersJSONPayload: Encodable {
+    let proxyProviders: [String: ProxyProviderInfoPayload]
+    let ruleProviders: [String: RuleProviderInfoPayload]
+}
+
 private func printHelp() {
     let text = """
     aetherroute \(cliVersion) — Standalone CLI for AetherRoute External Controller
@@ -203,9 +331,20 @@ private func printHelp() {
       latency <group> [--url <url>] [--timeout <ms>]
                                            Measure proxy or group latency
       connections                          List active connections and traffic totals
+      close <id>                           Close a single active connection by ID
       close-all                            Close all active connections
       connect                              Connect via External Controller (or --url-scheme)
       disconnect                           Disconnect via External Controller (or --url-scheme)
+      profiles [use <id|name>]             List profiles or activate a profile by ID or name
+      rules                                List active routing rules
+      rule-test <dest> [--dest-port <p>] [--network <tcp|udp>] [--process <path>] [--ip <ip>]
+                                           Simulate rule matching for a destination
+      logs [--level <debug|info|warn|error>] [--limit <n>]
+                                           Show recent controller logs
+      dns query <domain> [--type <A|AAAA>] Resolve DNS via controller
+      dns flush                            Flush DNS and FakeIP caches
+      engine [transparent|tun|systemProxy] Show or switch network engine mode
+      providers [proxies|rules]            List proxy and rule providers
     """
     print(text)
 }
@@ -239,6 +378,13 @@ private func parseArguments(_ args: [String]) throws -> (GlobalOptions, Command?
     var positionals: [String] = []
     var latencyURL = "https://www.gstatic.com/generate_204"
     var latencyTimeoutMs = 5_000
+    var destPort = 443
+    var networkKind = "tcp"
+    var processPath: String?
+    var ruleTestIP: String?
+    var logLevelFilter: String?
+    var logLimit = 100
+    var dnsRecordType = "A"
 
     var index = 1
     while index < args.count {
@@ -290,6 +436,52 @@ private func parseArguments(_ args: [String]) throws -> (GlobalOptions, Command?
                 throw CLIError.usage("Invalid or missing value for --timeout (expected positive integer ms)")
             }
             latencyTimeoutMs = ms
+        case "--dest-port":
+            index += 1
+            guard index < args.count, let parsed = Int(args[index]), (1...65535).contains(parsed) else {
+                throw CLIError.usage("Invalid or missing value for --dest-port (expected 1-65535)")
+            }
+            destPort = parsed
+        case "--network":
+            index += 1
+            guard index < args.count else {
+                throw CLIError.usage("Missing value for --network")
+            }
+            let normalizedNet = args[index].lowercased()
+            guard normalizedNet == "tcp" || normalizedNet == "udp" else {
+                throw CLIError.usage("Invalid value for --network (expected tcp or udp)")
+            }
+            networkKind = normalizedNet
+        case "--process":
+            index += 1
+            guard index < args.count else {
+                throw CLIError.usage("Missing value for --process")
+            }
+            processPath = args[index]
+        case "--ip":
+            index += 1
+            guard index < args.count else {
+                throw CLIError.usage("Missing value for --ip")
+            }
+            ruleTestIP = args[index]
+        case "--level":
+            index += 1
+            guard index < args.count, !args[index].isEmpty else {
+                throw CLIError.usage("Missing value for --level")
+            }
+            logLevelFilter = args[index].lowercased()
+        case "--limit":
+            index += 1
+            guard index < args.count, let parsed = Int(args[index]), parsed > 0 else {
+                throw CLIError.usage("Invalid or missing value for --limit (expected positive integer)")
+            }
+            logLimit = parsed
+        case "--type":
+            index += 1
+            guard index < args.count, !args[index].isEmpty else {
+                throw CLIError.usage("Missing value for --type")
+            }
+            dnsRecordType = args[index].uppercased()
         default:
             if arg.hasPrefix("-") {
                 throw CLIError.usage("Unknown option: \(arg)")
@@ -339,6 +531,11 @@ private func parseArguments(_ args: [String]) throws -> (GlobalOptions, Command?
             throw CLIError.usage("connections takes no positional arguments")
         }
         return (options, .connections)
+    case "close":
+        guard rest.count == 1, !rest[0].isEmpty else {
+            throw CLIError.usage("Usage: aetherroute close <id>")
+        }
+        return (options, .closeConnection(id: rest[0]))
     case "close-all":
         guard rest.isEmpty else {
             throw CLIError.usage("close-all takes no positional arguments")
@@ -354,6 +551,73 @@ private func parseArguments(_ args: [String]) throws -> (GlobalOptions, Command?
             throw CLIError.usage("disconnect takes no positional arguments")
         }
         return (options, .disconnect)
+    case "profiles":
+        if rest.isEmpty {
+            return (options, .profilesList)
+        }
+        if rest.count == 2, rest[0] == "use", !rest[1].isEmpty {
+            return (options, .profilesUse(idOrName: rest[1]))
+        }
+        throw CLIError.usage("Usage: aetherroute profiles [use <id|name>]")
+    case "rules":
+        guard rest.isEmpty else {
+            throw CLIError.usage("rules takes no positional arguments")
+        }
+        return (options, .rules)
+    case "rule-test":
+        guard rest.count == 1, !rest[0].isEmpty else {
+            throw CLIError.usage("Usage: aetherroute rule-test <dest> [--dest-port <p>] [--network <tcp|udp>] [--process <path>] [--ip <ip>]")
+        }
+        return (options, .ruleTest(host: rest[0], ip: ruleTestIP, port: destPort, network: networkKind, processPath: processPath))
+    case "logs":
+        guard rest.isEmpty else {
+            throw CLIError.usage("logs takes no positional arguments")
+        }
+        return (options, .logs(level: logLevelFilter, limit: logLimit))
+    case "dns":
+        guard let sub = rest.first else {
+            throw CLIError.usage("Usage: aetherroute dns <query <domain> [--type <A|AAAA>] | flush>")
+        }
+        switch sub {
+        case "query":
+            guard rest.count == 2, !rest[1].isEmpty else {
+                throw CLIError.usage("Usage: aetherroute dns query <domain> [--type <A|AAAA>]")
+            }
+            return (options, .dnsQuery(domain: rest[1], type: dnsRecordType))
+        case "flush":
+            guard rest.count == 1 else {
+                throw CLIError.usage("Usage: aetherroute dns flush")
+            }
+            return (options, .dnsFlush)
+        default:
+            throw CLIError.usage("Unknown dns subcommand '\(sub)'. Expected: query, flush.")
+        }
+    case "engine":
+        if rest.isEmpty {
+            return (options, .engineStatus)
+        }
+        guard rest.count == 1 else {
+            throw CLIError.usage("Usage: aetherroute engine [transparent|tun|systemProxy]")
+        }
+        let raw = rest[0]
+        let lower = raw.lowercased()
+        let canonical: String
+        switch lower {
+        case "transparent": canonical = "transparent"
+        case "tun": canonical = "tun"
+        case "systemproxy", "system-proxy", "system_proxy": canonical = "systemProxy"
+        default:
+            throw CLIError.usage("Invalid engine '\(raw)'. Expected one of: transparent, tun, systemProxy.")
+        }
+        return (options, .engineSet(canonical))
+    case "providers":
+        if rest.isEmpty {
+            return (options, .providers(kind: nil))
+        }
+        guard rest.count == 1, ["proxies", "rules"].contains(rest[0].lowercased()) else {
+            throw CLIError.usage("Usage: aetherroute providers [proxies|rules]")
+        }
+        return (options, .providers(kind: rest[0].lowercased()))
     default:
         throw CLIError.usage("Unknown command '\(subcommand)'. Run with --help for usage.")
     }
@@ -662,6 +926,14 @@ private func executeCommand(_ command: Command, options: GlobalOptions) async th
             }
         }
 
+    case let .closeConnection(id):
+        _ = try await client.request(method: "DELETE", pathSegments: ["connections", id])
+        if options.jsonOutput {
+            try printJSON(OKActionPayload(ok: true, action: "close", detail: id))
+        } else {
+            print("Closed connection '\(id)'.")
+        }
+
     case .closeAll:
         _ = try await client.request(method: "DELETE", pathSegments: ["connections"])
         if options.jsonOutput {
@@ -702,6 +974,183 @@ private func executeCommand(_ command: Command, options: GlobalOptions) async th
             try printJSON(OKActionPayload(ok: true, action: "disconnect", detail: "controller"))
         } else {
             print("Sent disconnect request via controller.")
+        }
+
+    case .profilesList:
+        let data = try await client.request(method: "GET", pathSegments: ["aether", "profiles"])
+        if options.jsonOutput {
+            try printPrettyJSONData(data)
+        } else {
+            let envelope = try JSONDecoder().decode(ProfilesEnvelopePayload.self, from: data)
+            if envelope.profiles.isEmpty {
+                print("No profiles found.")
+                return
+            }
+            for profile in envelope.profiles {
+                let marker = profile.isActive ? "*" : " "
+                print("\(marker) \(profile.name) (\(profile.id)) — \(profile.nodeCount) nodes, \(profile.ruleCount) rules")
+            }
+        }
+
+    case let .profilesUse(idOrName):
+        _ = try await client.request(method: "PUT", pathSegments: ["aether", "profiles", idOrName])
+        if options.jsonOutput {
+            try printJSON(OKActionPayload(ok: true, action: "profiles-use", detail: idOrName))
+        } else {
+            print("Activated profile '\(idOrName)'.")
+        }
+
+    case .rules:
+        let data = try await client.request(method: "GET", pathSegments: ["rules"])
+        if options.jsonOutput {
+            try printPrettyJSONData(data)
+        } else {
+            let envelope = try JSONDecoder().decode(RulesEnvelopePayload.self, from: data)
+            print("Rules: \(envelope.rules.count)")
+            for rule in envelope.rules {
+                let spec = rule.payload.isEmpty ? rule.type : "\(rule.type),\(rule.payload)"
+                print("  \(spec) -> \(rule.proxy)")
+            }
+        }
+
+    case let .ruleTest(host, ip, port, network, processPath):
+        let reqBody = try JSONEncoder().encode(
+            RuleTestRequestPayload(
+                host: host,
+                ip: ip,
+                port: port,
+                network: network,
+                processPath: processPath
+            )
+        )
+        let data = try await client.request(method: "POST", pathSegments: ["aether", "rule-test"], body: reqBody)
+        if options.jsonOutput {
+            try printPrettyJSONData(data)
+        } else {
+            let result = try JSONDecoder().decode(RuleTestResponsePayload.self, from: data)
+            print("Matched Rule: \(result.matchedRule)")
+            print("Target:       \(result.target)")
+            print("Final Node:   \(result.finalNode)")
+        }
+
+    case let .logs(level, limit):
+        var queryItems = [URLQueryItem(name: "limit", value: String(limit))]
+        if let level, !level.isEmpty {
+            queryItems.append(URLQueryItem(name: "level", value: level))
+        }
+        let data = try await client.request(method: "GET", pathSegments: ["aether", "logs"], queryItems: queryItems)
+        if options.jsonOutput {
+            try printPrettyJSONData(data)
+        } else {
+            let envelope = try JSONDecoder().decode(LogsEnvelopePayload.self, from: data)
+            for entry in envelope.logs {
+                print("[\(entry.type.uppercased())] \(entry.payload)")
+            }
+        }
+
+    case let .dnsQuery(domain, type):
+        let queryItems = [
+            URLQueryItem(name: "name", value: domain),
+            URLQueryItem(name: "type", value: type),
+        ]
+        let data = try await client.request(method: "GET", pathSegments: ["dns", "query"], queryItems: queryItems)
+        if options.jsonOutput {
+            try printPrettyJSONData(data)
+        } else {
+            let payload = try JSONDecoder().decode(DNSQueryPayload.self, from: data)
+            let answers = payload.answer ?? []
+            if answers.isEmpty {
+                print("\(domain) (\(type)): no records (status \(payload.status))")
+            } else {
+                for ans in answers {
+                    print("\(ans.name)\t\(ans.ttl)\tIN\t\(ans.type)\t\(ans.data)")
+                }
+            }
+        }
+
+    case .dnsFlush:
+        _ = try await client.request(method: "POST", pathSegments: ["cache", "dns", "flush"])
+        _ = try? await client.request(method: "POST", pathSegments: ["cache", "fakeip", "flush"])
+        if options.jsonOutput {
+            try printJSON(OKActionPayload(ok: true, action: "dns-flush", detail: nil))
+        } else {
+            print("Flushed DNS and FakeIP caches.")
+        }
+
+    case .engineStatus:
+        let data = try await client.request(method: "GET", pathSegments: ["aether", "engine"])
+        if options.jsonOutput {
+            try printPrettyJSONData(data)
+        } else {
+            let status = try JSONDecoder().decode(EngineStatusPayload.self, from: data)
+            print("Engine:       \(status.engine)")
+            print("Connected:    \(status.connected ? "yes" : "no")")
+            print("System Proxy: \(status.systemProxyActive ? "active" : "inactive")")
+        }
+
+    case let .engineSet(targetEngine):
+        if options.useURLScheme {
+            let opened = try openControlURLScheme(
+                action: "engine",
+                queryItems: [URLQueryItem(name: "mode", value: targetEngine)],
+                controlToken: options.controlToken
+            )
+            if options.jsonOutput {
+                try printJSON(OKActionPayload(ok: true, action: "engine", detail: opened))
+            } else {
+                print("Requested engine '\(targetEngine)' via \(opened).")
+            }
+            return
+        }
+        struct EngineBody: Encodable { let engine: String }
+        let body = try JSONEncoder().encode(EngineBody(engine: targetEngine))
+        _ = try await client.request(method: "PUT", pathSegments: ["aether", "engine"], body: body)
+        if options.jsonOutput {
+            try printJSON(OKActionPayload(ok: true, action: "engine", detail: targetEngine))
+        } else {
+            print("Network engine set to '\(targetEngine)'.")
+        }
+
+    case let .providers(kind):
+        if kind == "proxies" {
+            let data = try await client.request(method: "GET", pathSegments: ["providers", "proxies"])
+            if options.jsonOutput {
+                try printPrettyJSONData(data)
+            } else {
+                let envelope = try JSONDecoder().decode(ProxyProvidersEnvelopePayload.self, from: data)
+                for (_, provider) in envelope.providers.sorted(by: { $0.key < $1.key }) {
+                    print("[Proxy] \(provider.name) (\(provider.vehicleType)) — \(provider.proxies?.count ?? 0) nodes")
+                }
+            }
+        } else if kind == "rules" {
+            let data = try await client.request(method: "GET", pathSegments: ["providers", "rules"])
+            if options.jsonOutput {
+                try printPrettyJSONData(data)
+            } else {
+                let envelope = try JSONDecoder().decode(RuleProvidersEnvelopePayload.self, from: data)
+                for (_, provider) in envelope.providers.sorted(by: { $0.key < $1.key }) {
+                    print("[Rule]  \(provider.name) (\(provider.behavior), \(provider.vehicleType)) — \(provider.ruleCount) rules")
+                }
+            }
+        } else {
+            async let proxyData = client.request(method: "GET", pathSegments: ["providers", "proxies"])
+            async let ruleData = client.request(method: "GET", pathSegments: ["providers", "rules"])
+            let (pData, rData) = try await (proxyData, ruleData)
+            let decoder = JSONDecoder()
+            let proxyEnv = try decoder.decode(ProxyProvidersEnvelopePayload.self, from: pData)
+            let ruleEnv = try decoder.decode(RuleProvidersEnvelopePayload.self, from: rData)
+            if options.jsonOutput {
+                try printJSON(CombinedProvidersJSONPayload(proxyProviders: proxyEnv.providers, ruleProviders: ruleEnv.providers))
+            } else {
+                print("Proxy Providers (\(proxyEnv.providers.count)):")
+                for (_, provider) in proxyEnv.providers.sorted(by: { $0.key < $1.key }) {
+                    print("  \(provider.name) (\(provider.vehicleType)) — \(provider.proxies?.count ?? 0) nodes")
+                }
+                print("Rule Providers (\(ruleEnv.providers.count)):")
+                for (_, provider) in ruleEnv.providers.sorted(by: { $0.key < $1.key }) {
+                    print("  \(provider.name) (\(provider.behavior), \(provider.vehicleType)) — \(provider.ruleCount) rules")
+                }
+            }
         }
     }
 }

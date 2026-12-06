@@ -40,6 +40,18 @@ public enum GlobalShortcutKey: String, CaseIterable, Codable, Sendable {
     }
 }
 
+public struct GlobalShortcutCustomBinding: Codable, Equatable, Hashable, Sendable {
+    public let keyCode: UInt32
+    public let carbonModifiers: UInt32
+    public let displayTitle: String
+
+    public init(keyCode: UInt32, carbonModifiers: UInt32, displayTitle: String) {
+        self.keyCode = keyCode
+        self.carbonModifiers = carbonModifiers
+        self.displayTitle = displayTitle
+    }
+}
+
 public struct GlobalShortcutPreferences: Codable, Equatable, Sendable {
     public static let currentVersion = 1
 
@@ -49,6 +61,17 @@ public struct GlobalShortcutPreferences: Codable, Equatable, Sendable {
     public var routingRule: GlobalShortcutKey
     public var routingGlobal: GlobalShortcutKey
     public var routingDirect: GlobalShortcutKey
+    public var customBindings: [GlobalShortcutAction: GlobalShortcutCustomBinding]
+
+    enum CodingKeys: String, CodingKey {
+        case version
+        case isEnabled
+        case toggleConnection
+        case routingRule
+        case routingGlobal
+        case routingDirect
+        case customBindings
+    }
 
     public init(
         version: Int = Self.currentVersion,
@@ -56,7 +79,8 @@ public struct GlobalShortcutPreferences: Codable, Equatable, Sendable {
         toggleConnection: GlobalShortcutKey = .controlOptionC,
         routingRule: GlobalShortcutKey = .controlOption1,
         routingGlobal: GlobalShortcutKey = .controlOption2,
-        routingDirect: GlobalShortcutKey = .controlOption3
+        routingDirect: GlobalShortcutKey = .controlOption3,
+        customBindings: [GlobalShortcutAction: GlobalShortcutCustomBinding] = [:]
     ) {
         self.version = version
         self.isEnabled = isEnabled
@@ -64,6 +88,39 @@ public struct GlobalShortcutPreferences: Codable, Equatable, Sendable {
         self.routingRule = routingRule
         self.routingGlobal = routingGlobal
         self.routingDirect = routingDirect
+        self.customBindings = customBindings
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        isEnabled = try container.decode(Bool.self, forKey: .isEnabled)
+        toggleConnection = try container.decode(GlobalShortcutKey.self, forKey: .toggleConnection)
+        routingRule = try container.decode(GlobalShortcutKey.self, forKey: .routingRule)
+        routingGlobal = try container.decode(GlobalShortcutKey.self, forKey: .routingGlobal)
+        routingDirect = try container.decode(GlobalShortcutKey.self, forKey: .routingDirect)
+        let rawMap = try container.decodeIfPresent([String: GlobalShortcutCustomBinding].self, forKey: .customBindings) ?? [:]
+        var decodedBindings: [GlobalShortcutAction: GlobalShortcutCustomBinding] = [:]
+        for (rawKey, binding) in rawMap {
+            if let action = GlobalShortcutAction(rawValue: rawKey) {
+                decodedBindings[action] = binding
+            }
+        }
+        customBindings = decodedBindings
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encode(isEnabled, forKey: .isEnabled)
+        try container.encode(toggleConnection, forKey: .toggleConnection)
+        try container.encode(routingRule, forKey: .routingRule)
+        try container.encode(routingGlobal, forKey: .routingGlobal)
+        try container.encode(routingDirect, forKey: .routingDirect)
+        let encodedMap = Dictionary(
+            uniqueKeysWithValues: customBindings.map { ($0.key.rawValue, $0.value) }
+        )
+        try container.encode(encodedMap, forKey: .customBindings)
     }
 
     public subscript(action: GlobalShortcutAction) -> GlobalShortcutKey {
@@ -85,6 +142,29 @@ public struct GlobalShortcutPreferences: Codable, Equatable, Sendable {
         }
     }
 
+    public func effectiveDisplayTitle(for action: GlobalShortcutAction) -> String {
+        customBindings[action]?.displayTitle ?? self[action].displayTitle
+    }
+
+    public mutating func setCustomBinding(
+        _ binding: GlobalShortcutCustomBinding,
+        for action: GlobalShortcutAction
+    ) {
+        // Clear same custom combo from any other action to avoid internal collision.
+        for other in GlobalShortcutAction.allCases where other != action {
+            if let existing = customBindings[other],
+               existing.keyCode == binding.keyCode,
+               existing.carbonModifiers == binding.carbonModifiers {
+                customBindings.removeValue(forKey: other)
+            }
+        }
+        customBindings[action] = binding
+    }
+
+    public mutating func clearCustomBinding(for action: GlobalShortcutAction) {
+        customBindings.removeValue(forKey: action)
+    }
+
     public var hasUniqueAssignments: Bool {
         Set(GlobalShortcutAction.allCases.map { self[$0] }).count
             == GlobalShortcutAction.allCases.count
@@ -96,6 +176,7 @@ public struct GlobalShortcutPreferences: Codable, Equatable, Sendable {
         _ key: GlobalShortcutKey,
         to action: GlobalShortcutAction
     ) {
+        customBindings.removeValue(forKey: action)
         let previous = self[action]
         guard previous != key else { return }
         if let conflictingAction = GlobalShortcutAction.allCases.first(
@@ -152,8 +233,16 @@ public enum NetworkRuleMoveDirection: Sendable {
 public enum NetworkEngineMode: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
     case transparent
     case tun
+    case systemProxy
 
     public var id: Self { self }
+
+    /// Whether this engine requires an installed macOS System Extension and
+    /// NetworkExtension configuration. Pure System Proxy mode runs the protocol
+    /// engine in-process with local HTTP/SOCKS5 listeners only.
+    public var requiresSystemExtension: Bool {
+        self != .systemProxy
+    }
 }
 
 public enum NetworkAutomationAction: Codable, Equatable, Hashable, Sendable {

@@ -369,6 +369,7 @@ enum AetherVisual {
     static let sheetFormMinHeight: CGFloat = 240
     static let sheetFormIdealHeight: CGFloat = 420
     static let sheetFormMaxHeight: CGFloat = 520
+    static let codeEditorMinHeight: CGFloat = 152
     /// A large sheet with a sidebar and a detail pane (licenses).
     static let splitSheetMinWidth: CGFloat = 760
     static let onboardingTopPadding = s6 + s5

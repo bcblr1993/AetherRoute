@@ -25,8 +25,11 @@ printf '%s' "$HELP_OUT" | grep -Fq "select <group> <node>"
 printf '%s' "$HELP_OUT" | grep -Fq "close-all"
 
 VERSION_OUT=$("$BIN" --version)
-printf '%s' "$VERSION_OUT" | grep -Fq "aetherroute 3.5.3"
+printf '%s' "$VERSION_OUT" | grep -Fq "aetherroute 3.6.0"
 printf '%s' "$HELP_OUT" | grep -Fq -- "--control-token"
+printf '%s' "$HELP_OUT" | grep -Fq "profiles"
+printf '%s' "$HELP_OUT" | grep -Fq "rule-test"
+printf '%s' "$HELP_OUT" | grep -Fq "providers"
 
 # 2. Spin up ephemeral loopback Clash HTTP mock server
 PORT_FILE="$TEMP_DIR/port"
@@ -45,6 +48,10 @@ expected_secret = sys.argv[3]
 
 STATE = {
     "mode": "rule",
+    "engine": "transparent",
+    "activeProfile": "prof-1",
+    "flushedDNS": False,
+    "flushedFakeIP": False,
     "selected": {
         "Proxy": "HK-01",
     },
@@ -68,7 +75,27 @@ STATE = {
             "chains": ["Proxy", "HK-01"],
             "rule": "MATCH",
             "rulePayload": "",
-        }
+        },
+        {
+            "id": "conn-2",
+            "metadata": {
+                "network": "udp",
+                "type": "UDP",
+                "sourceIP": "127.0.0.1",
+                "destinationIP": "8.8.8.8",
+                "sourcePort": "54322",
+                "destinationPort": "53",
+                "host": "dns.google",
+                "dnsMode": "normal",
+                "processPath": "/usr/sbin/mDNSResponder",
+            },
+            "upload": 128,
+            "download": 256,
+            "start": "2026-11-26T00:00:01Z",
+            "chains": ["DIRECT"],
+            "rule": "DOMAIN",
+            "rulePayload": "dns.google",
+        },
     ],
 }
 
@@ -120,7 +147,7 @@ class MockClashHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if method == "GET" and path == "/version":
-            self._send_json(200, {"version": "3.5.3", "meta": True, "premium": False})
+            self._send_json(200, {"version": "3.6.0", "meta": True, "premium": False})
             return
 
         if method == "POST" and path == "/aether/connect":
@@ -209,6 +236,126 @@ class MockClashHandler(http.server.BaseHTTPRequestHandler):
             self._send_empty(204)
             return
 
+        if method == "DELETE" and path.startswith("/connections/"):
+            cid = urllib.parse.unquote(path[len("/connections/"):])
+            before = len(STATE["connections"])
+            STATE["connections"] = [c for c in STATE["connections"] if c["id"] != cid]
+            if len(STATE["connections"]) == before:
+                self._send_json(404, {"message": f"Connection not found: {cid}"})
+                return
+            self._send_empty(204)
+            return
+
+        if method == "GET" and path == "/rules":
+            self._send_json(200, {
+                "rules": [
+                    {"type": "DOMAIN-SUFFIX", "payload": "google.com", "proxy": "Proxy"},
+                    {"type": "MATCH", "payload": "", "proxy": "DIRECT"},
+                ]
+            })
+            return
+
+        if method == "GET" and path == "/providers/proxies":
+            self._send_json(200, {
+                "providers": {
+                    "default": {
+                        "name": "default",
+                        "type": "Proxy",
+                        "vehicleType": "Compatible",
+                        "proxies": [{"name": "HK-01", "type": "Trojan", "history": [], "udp": True}],
+                        "updatedAt": "2026-12-06T00:00:00Z",
+                    }
+                }
+            })
+            return
+
+        if method == "GET" and path == "/providers/rules":
+            self._send_json(200, {
+                "providers": {
+                    "reject": {
+                        "name": "reject",
+                        "type": "Rule",
+                        "vehicleType": "HTTP",
+                        "behavior": "domain",
+                        "ruleCount": 42,
+                        "updatedAt": "2026-12-06T00:00:00Z",
+                    }
+                }
+            })
+            return
+
+        if method == "GET" and path == "/dns/query":
+            name = query.get("name", [""])[0]
+            qtype = query.get("type", ["A"])[0]
+            self._send_json(200, {
+                "Status": 0,
+                "Question": [{"Name": name, "Type": qtype}],
+                "Answer": [{"Name": name, "Type": qtype, "TTL": 60, "data": "93.184.216.34"}],
+            })
+            return
+
+        if method == "POST" and path == "/cache/dns/flush":
+            STATE["flushedDNS"] = True
+            self._send_empty(204)
+            return
+
+        if method == "POST" and path == "/cache/fakeip/flush":
+            STATE["flushedFakeIP"] = True
+            self._send_empty(204)
+            return
+
+        if method == "GET" and path == "/aether/profiles":
+            self._send_json(200, {
+                "profiles": [
+                    {"id": "prof-1", "name": "Main", "isActive": STATE["activeProfile"] == "prof-1", "nodeCount": 2, "ruleCount": 10},
+                    {"id": "prof-2", "name": "Backup", "isActive": STATE["activeProfile"] == "prof-2", "nodeCount": 1, "ruleCount": 5},
+                ]
+            })
+            return
+
+        if method == "PUT" and path.startswith("/aether/profiles/"):
+            target = urllib.parse.unquote(path[len("/aether/profiles/"):])
+            if target in ("prof-1", "Main"):
+                STATE["activeProfile"] = "prof-1"
+            elif target in ("prof-2", "Backup"):
+                STATE["activeProfile"] = "prof-2"
+            else:
+                self._send_json(404, {"message": "Profile not found"})
+                return
+            self._send_empty(204)
+            return
+
+        if method == "GET" and path == "/aether/engine":
+            self._send_json(200, {"engine": STATE["engine"], "connected": True, "systemProxyActive": STATE["engine"] == "systemProxy"})
+            return
+
+        if method in ("PUT", "PATCH") and path == "/aether/engine":
+            eng = (body_obj or {}).get("engine", "")
+            if eng not in ("transparent", "tun", "systemProxy"):
+                self._send_json(400, {"message": "Unsupported engine"})
+                return
+            STATE["engine"] = eng
+            self._send_empty(204)
+            return
+
+        if method == "POST" and path == "/aether/rule-test":
+            host = (body_obj or {}).get("host", "")
+            self._send_json(200, {
+                "matchedRule": f"DOMAIN-SUFFIX,{host}" if host else "MATCH",
+                "target": "Proxy",
+                "finalNode": "HK-01",
+            })
+            return
+
+        if method == "GET" and path == "/aether/logs":
+            self._send_json(200, {
+                "logs": [
+                    {"type": "info", "payload": "engine ready"},
+                    {"type": "warning", "payload": "slow upstream"},
+                ]
+            })
+            return
+
         self._send_json(404, {"message": "Not found"})
 
     def do_GET(self):
@@ -248,7 +395,7 @@ STATUS_JSON=$("$BIN" --host 127.0.0.1 --port "$PORT" --secret "$SECRET" --json s
 printf '%s' "$STATUS_JSON" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-assert d["version"]["version"] == "3.5.3"
+assert d["version"]["version"] == "3.6.0"
 assert d["configs"]["mode"] == "rule"
 assert d["configs"]["port"] == 7890
 assert d["configs"]["tun"]["enable"] is True
@@ -290,13 +437,29 @@ assert d["name"] == "Proxy"
 assert d["delay"] == 42
 '
 
-# 8. Test connections --json and close-all
+# 8. Test connections --json, close <id>, and close-all
 CONN_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json connections)
 printf '%s' "$CONN_JSON" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-assert len(d["connections"]) == 1
+assert len(d["connections"]) == 2
 assert d["connections"][0]["metadata"]["host"] == "example.com"
+'
+
+CLOSE_ONE_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json close conn-1)
+printf '%s' "$CLOSE_ONE_JSON" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["ok"] is True
+assert d["action"] == "close"
+assert d["detail"] == "conn-1"
+'
+CONN_MID=$("$BIN" --port "$PORT" --secret "$SECRET" --json connections)
+printf '%s' "$CONN_MID" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert len(d["connections"]) == 1
+assert d["connections"][0]["id"] == "conn-2"
 '
 
 "$BIN" --port "$PORT" --secret "$SECRET" close-all >/dev/null
@@ -305,6 +468,82 @@ printf '%s' "$CONN_AFTER" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 assert d["connections"] == []
+'
+
+# 8c. Phase 2 subcommands: profiles, rules, rule-test, logs, dns, engine, providers
+PROFILES_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json profiles)
+printf '%s' "$PROFILES_JSON" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert len(d["profiles"]) == 2
+assert d["profiles"][0]["isActive"] is True
+'
+"$BIN" --port "$PORT" --secret "$SECRET" profiles use Backup >/dev/null
+PROFILES_AFTER=$("$BIN" --port "$PORT" --secret "$SECRET" --json profiles)
+printf '%s' "$PROFILES_AFTER" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["profiles"][1]["isActive"] is True
+'
+
+RULES_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json rules)
+printf '%s' "$RULES_JSON" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert len(d["rules"]) == 2
+assert d["rules"][0]["payload"] == "google.com"
+'
+
+RULE_TEST_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json rule-test example.com --dest-port 443 --network tcp --process /usr/bin/curl)
+printf '%s' "$RULE_TEST_JSON" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["target"] == "Proxy"
+assert d["finalNode"] == "HK-01"
+'
+
+LOGS_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json logs --level info --limit 10)
+printf '%s' "$LOGS_JSON" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert len(d["logs"]) == 2
+'
+
+DNS_QUERY_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json dns query example.com --type A)
+printf '%s' "$DNS_QUERY_JSON" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["Answer"][0]["data"] == "93.184.216.34"
+'
+DNS_FLUSH_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json dns flush)
+printf '%s' "$DNS_FLUSH_JSON" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["ok"] is True
+assert d["action"] == "dns-flush"
+'
+
+ENGINE_GET_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json engine)
+printf '%s' "$ENGINE_GET_JSON" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["engine"] == "transparent"
+'
+"$BIN" --port "$PORT" --secret "$SECRET" engine systemProxy >/dev/null
+ENGINE_AFTER_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json engine)
+printf '%s' "$ENGINE_AFTER_JSON" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["engine"] == "systemProxy"
+assert d["systemProxyActive"] is True
+'
+
+PROVIDERS_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json providers)
+printf '%s' "$PROVIDERS_JSON" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert "default" in d["proxyProviders"]
+assert "reject" in d["ruleProviders"]
 '
 
 # 8b. Test connect and disconnect go over authenticated HTTP controller endpoints (not aetherroute:// URL scheme)

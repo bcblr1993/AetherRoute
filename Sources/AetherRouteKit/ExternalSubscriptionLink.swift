@@ -95,6 +95,7 @@ public enum ExternalSubscriptionLinkParser {
         "disconnect",
         "toggle",
         "set-mode",
+        "engine",
         "switch-profile"
     ]
     public static let maximumIncomingLinkBytes = 8 * 1_024
@@ -151,7 +152,7 @@ public enum ExternalSubscriptionLinkParser {
             return .control(.disconnect)
         case "toggle":
             return .control(.toggle)
-        case "set-mode":
+        case "set-mode", "engine":
             let modeItems = items.filter { $0.name.lowercased() == "mode" }
             guard modeItems.count == 1,
                   let rawMode = modeItems[0].value?
@@ -160,11 +161,14 @@ public enum ExternalSubscriptionLinkParser {
                   !rawMode.isEmpty else {
                 throw ExternalSubscriptionLinkError.invalidParameters
             }
-            if let routingMode = RoutingMode(rawValue: rawMode) {
+            if host == "set-mode", let routingMode = RoutingMode(rawValue: rawMode) {
                 return .control(.setRoutingMode(routingMode))
             }
             if let engineMode = NetworkEngineMode(rawValue: rawMode) {
                 return .control(.setEngineMode(engineMode))
+            }
+            if rawMode == "systemproxy" || rawMode == "system-proxy" || rawMode == "system_proxy" {
+                return .control(.setEngineMode(.systemProxy))
             }
             throw ExternalSubscriptionLinkError.invalidParameters
         case "switch-profile":

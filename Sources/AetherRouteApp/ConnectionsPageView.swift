@@ -333,6 +333,8 @@ private final class ConnectionsRowsModel: ObservableObject {
         let hasActiveFilter = drafts.filter != .all
             || drafts.appFilter != nil
             || drafts.dimensionFilter != nil
+            || drafts.transportFilter != nil
+            || drafts.ruleFilter != nil
             || !trimmedSearch.isEmpty
         if usesLiveSnapshot && !hasActiveFilter && drafts.sort == .traffic {
             let base = telemetry.trafficSortedSnapshotConnections()
@@ -357,6 +359,14 @@ private final class ConnectionsRowsModel: ObservableObject {
             let needsAppPresentation = drafts.appFilter != nil || !trimmedSearch.isEmpty
             filtered = identified.filter { item in
                 guard ConnectionOutlet.matches(proxyChain: item.connection.proxyChain, filter: drafts.filter) else {
+                    return false
+                }
+                if let transportFilter = drafts.transportFilter,
+                   item.connection.transport != transportFilter {
+                    return false
+                }
+                if let ruleFilter = drafts.ruleFilter,
+                   item.connection.rule != ruleFilter {
                     return false
                 }
                 if let dimensionFilter = drafts.dimensionFilter,
@@ -631,6 +641,9 @@ private struct ConnectionsBodyView: View {
         .sheet(isPresented: $isHTTPWorkbenchPresented) {
             MITMHTTPWorkbenchSheet()
                 .environmentObject(tunnel)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .aetherRouteOpenMITMWorkbench)) { _ in
+            isHTTPWorkbenchPresented = true
         }
         .onChange(of: drafts.sort) { _, newSort in
             sortAscending = (newSort == .destination)
@@ -1188,6 +1201,8 @@ private struct ConnectionsListSection: View {
                 dimensionFilterBar(dimensionFilter)
             }
 
+            connectionsSecondaryFilterStrip(rows: rows, allConnections: derived.displayedConnections)
+
             if rows.isEmpty {
                 ContentUnavailableView {
                     Label(AppLocalization.string("No matching connections"), systemImage: "magnifyingglass")
@@ -1274,7 +1289,7 @@ private struct ConnectionsListSection: View {
     // (verify_ui_design_tokens.sh) for abbreviated Chinese durations.
     private func connectionTable(_ rows: [ConnectionTableItem]) -> some View {
         let showsLiveRates = drafts.pausedConnections == nil && !drafts.showsRecentlyClosed
-        return Table(rows, selection: $drafts.selectedConnectionID) {
+        return Table(rows, selection: $drafts.selectedConnectionIDs) {
             TableColumn(AppLocalization.string("App")) { row in
                 let app = SourceAppDirectory.shared.presentation(for: row.connection)
                 ConnectionAppCell(app: app)
@@ -1326,6 +1341,12 @@ private struct ConnectionsListSection: View {
         .accessibilityLabel(AppLocalization.string("Connections"))
         .accessibilityIdentifier("connections-table")
         .scrollIndicators(.hidden, axes: .horizontal)
+        .onChange(of: drafts.selectedConnectionIDs) { _, ids in
+            let nextSingle = ids.count == 1 ? ids.first : nil
+            if drafts.selectedConnectionID != nextSingle {
+                drafts.selectedConnectionID = nextSingle
+            }
+        }
         .onKeyPress(.return) {
             guard inspectedConnection == nil, let selected = selectedRow(in: rows) else {
                 return .ignored
@@ -1385,10 +1406,177 @@ private struct ConnectionsListSection: View {
         .onTapGesture(count: 2) { inspectedConnection = row }
     }
 
+    private func testConnectionInRuleTester(_ connection: ConnectionTelemetry) {
+        let dest = connection.destination
+        let isIPAddress = dest.contains(":") || dest.split(separator: ".").allSatisfy { Int($0) != nil }
+        let host = isIPAddress ? "" : dest
+        let ip = isIPAddress ? dest : ""
+        let port = Int(connection.destinationPort)
+        let network = connection.transport == .udp ? "udp" : "tcp"
+        let processPath = connection.sourceAppPath
+        NotificationCenter.default.post(
+            name: .aetherRouteNavigateToSection,
+            object: AppSection.dns.rawValue
+        )
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            NotificationCenter.default.post(
+                name: .aetherRouteTestRuleWithContext,
+                object: nil,
+                userInfo: [
+                    "host": host,
+                    "ip": ip,
+                    "port": port,
+                    "network": network,
+                    "processPath": processPath,
+                ]
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func connectionsSecondaryFilterStrip(
+        rows: [ConnectionTableItem],
+        allConnections: [ConnectionTelemetry]
+    ) -> some View {
+        let distinctRules = Set(allConnections.lazy.map(\.rule).filter { !$0.isEmpty }).sorted()
+        HStack(spacing: AetherVisual.s2) {
+            transportChip(title: AppLocalization.string("All"), value: nil)
+            transportChip(title: "TCP", value: .tcp)
+            transportChip(title: "UDP", value: .udp)
+
+            if !distinctRules.isEmpty {
+                Menu {
+                    Button(AppLocalization.string("All Rules")) {
+                        drafts.ruleFilter = nil
+                    }
+                    Divider()
+                    ForEach(distinctRules.prefix(25), id: \.self) { rule in
+                        Button(rule) {
+                            drafts.ruleFilter = rule
+                        }
+                    }
+                } label: {
+                    Label(
+                        drafts.ruleFilter ?? AppLocalization.string("Rule Filter"),
+                        systemImage: "line.3.horizontal.decrease.circle"
+                    )
+                    .font(.caption)
+                    .lineLimit(1)
+                }
+                .menuStyle(.button)
+                .controlSize(.small)
+                .fixedSize()
+            }
+
+            Spacer(minLength: AetherVisual.s2)
+
+            if !drafts.selectedConnectionIDs.isEmpty, tunnel.isConnected, !drafts.showsRecentlyClosed {
+                let selectedRows = rows.filter { drafts.selectedConnectionIDs.contains($0.id) }
+                if !selectedRows.isEmpty {
+                    Button(role: .destructive) {
+                        let toClose = selectedRows
+                        drafts.selectedConnectionIDs.removeAll()
+                        Task {
+                            for item in toClose {
+                                _ = await tunnel.closeConnections(.init(row: item.connection))
+                            }
+                        }
+                    } label: {
+                        Label(
+                            AppLocalization.format("Close Selected (%lld)", Int64(selectedRows.count)),
+                            systemImage: "xmark.circle"
+                        )
+                        .font(.caption.weight(.medium))
+                    }
+                    .aetherButton()
+                    .controlSize(.small)
+                    .accessibilityIdentifier("connections-close-selected-button")
+                }
+            }
+
+            if !rows.isEmpty {
+                Menu {
+                    Button(AppLocalization.string("Export as CSV…")) {
+                        exportConnections(rows, asJSON: false)
+                    }
+                    Button(AppLocalization.string("Export as JSON…")) {
+                        exportConnections(rows, asJSON: true)
+                    }
+                } label: {
+                    Label(AppLocalization.string("Export"), systemImage: "square.and.arrow.up")
+                        .font(.caption)
+                }
+                .menuStyle(.button)
+                .controlSize(.small)
+                .fixedSize()
+                .accessibilityIdentifier("connections-export-menu")
+            }
+        }
+        .padding(.horizontal, AetherVisual.s3)
+        .padding(.bottom, AetherVisual.s2)
+    }
+
+    private func transportChip(title: String, value: NetworkTelemetryTransport?) -> some View {
+        let isSelected = drafts.transportFilter == value
+        return Button {
+            drafts.transportFilter = value
+        } label: {
+            Text(verbatim: title)
+                .font(.caption.weight(isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? .white : .primary)
+                .padding(.horizontal, AetherVisual.s2)
+                .padding(.vertical, AetherVisual.s1)
+                .background(
+                    isSelected ? Color.accentColor : AetherVisual.neutralFill,
+                    in: Capsule()
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func exportConnections(_ rows: [ConnectionTableItem], asJSON: Bool) {
+        let exportRows = rows.map { item in
+            let conn = item.connection
+            let app = SourceAppDirectory.shared.presentation(for: conn)
+            let isIPAddress = conn.destination.contains(":") || conn.destination.split(separator: ".").allSatisfy { Int($0) != nil }
+            let connKey = "\(conn.transport.rawValue):\(conn.destination):\(conn.destinationPort):\(conn.startedAtUnixMilliseconds)"
+            return ConnectionExportRow(
+                id: connKey,
+                host: isIPAddress ? "" : conn.destination,
+                destinationIP: isIPAddress ? conn.destination : "",
+                destinationPort: Int(conn.destinationPort),
+                network: conn.transport == .udp ? "udp" : "tcp",
+                rule: conn.rule,
+                proxyChain: conn.proxyChain,
+                processName: app.displayName,
+                uploadBytes: conn.uploadTotal,
+                downloadBytes: conn.downloadTotal
+            )
+        }
+        let panel = NSSavePanel()
+        panel.title = AppLocalization.string("Export Connections")
+        panel.nameFieldStringValue = asJSON ? "aetherroute-connections.json" : "aetherroute-connections.csv"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if asJSON {
+            if let data = try? ConnectionsExporter.exportJSON(exportRows) {
+                try? data.write(to: url, options: Data.WritingOptions.atomic)
+            }
+        } else {
+            let csv = ConnectionsExporter.exportCSV(exportRows)
+            try? Data(csv.utf8).write(to: url, options: Data.WritingOptions.atomic)
+        }
+    }
+
     @ViewBuilder
     private func connectionRowContextMenu(for row: ConnectionTableItem) -> some View {
         Button(AppLocalization.string("Copy destination")) { copyDestination(row.connection) }
         Button(AppLocalization.string("Connection details")) { inspectedConnection = row }
+        Button {
+            testConnectionInRuleTester(row.connection)
+        } label: {
+            Label(AppLocalization.string("Test in Rule Tester"), systemImage: "wand.and.stars")
+        }
         if tunnel.isConnected, !drafts.showsRecentlyClosed {
             Button(AppLocalization.string("Close Connection")) {
                 onCloseRequest(.init(row: row.connection))
@@ -1470,6 +1658,12 @@ private struct ConnectionsListSection: View {
         .accessibilityLabel(AppLocalization.string("Apps"))
         .accessibilityIdentifier("connections-app-table")
         .scrollIndicators(.hidden, axes: .horizontal)
+        .onChange(of: drafts.selectedConnectionIDs) { _, ids in
+            let nextSingle = ids.count == 1 ? ids.first : nil
+            if drafts.selectedConnectionID != nextSingle {
+                drafts.selectedConnectionID = nextSingle
+            }
+        }
         .onKeyPress(.return) {
             guard inspectedConnection == nil, let selected = selectedAppRow(in: apps) else {
                 return .ignored
@@ -1589,6 +1783,12 @@ private struct ConnectionsListSection: View {
         .accessibilityLabel(primaryColumnTitle)
         .accessibilityIdentifier("connections-leaderboard-table")
         .scrollIndicators(.hidden, axes: .horizontal)
+        .onChange(of: drafts.selectedConnectionIDs) { _, ids in
+            let nextSingle = ids.count == 1 ? ids.first : nil
+            if drafts.selectedConnectionID != nextSingle {
+                drafts.selectedConnectionID = nextSingle
+            }
+        }
         .onKeyPress(.return) {
             guard inspectedConnection == nil, let selected = selectedLeaderboardEntry(in: entries) else {
                 return .ignored

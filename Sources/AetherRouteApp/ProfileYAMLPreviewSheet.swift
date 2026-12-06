@@ -10,6 +10,9 @@ struct ProfileYAMLPreviewSheet: View {
         case compiledRuntime
         case originalProfile
         case overrideChanges
+        case editYAML
+        case mixinAndScript
+        case snapshots
 
         var title: String {
             switch self {
@@ -19,6 +22,12 @@ struct ProfileYAMLPreviewSheet: View {
                 AppLocalization.string("Original Profile")
             case .overrideChanges:
                 AppLocalization.string("Override Changes")
+            case .editYAML:
+                AppLocalization.string("Edit YAML")
+            case .mixinAndScript:
+                AppLocalization.string("Mixin & Script")
+            case .snapshots:
+                AppLocalization.string("History")
             }
         }
     }
@@ -69,6 +78,36 @@ struct ProfileYAMLPreviewSheet: View {
     @State private var document: ComputedDocument?
     @State private var loadTask: Task<Void, Never>?
 
+    // Built-in YAML Editor & External Editor state
+    @State private var draftYAML = ""
+    @State private var showsEditDiff = false
+    @State private var isSavingEdit = false
+    @State private var editValidationMessage: String?
+    @State private var editValidationIsError = false
+    @State private var editValidationIsWarning = false
+    @State private var editValidationTask: Task<Void, Never>?
+    @StateObject private var externalWatcher = ExternalProfileFileWatcher()
+
+    // YAML Mixin & JS Override Script state
+    @State private var mixinEnabled = false
+    @State private var mixinText = ""
+    @State private var jsScriptEnabled = false
+    @State private var jsScriptText = ""
+    @State private var overrideDryRunMessage: String?
+    @State private var overrideDryRunIsError = false
+    @State private var isSavingOverrides = false
+
+    // Version Snapshots state
+    @State private var snapshots: [ProfileSnapshot] = []
+    @State private var isLoadingSnapshots = false
+    @State private var rollingBackSnapshotID: UUID?
+    @State private var snapshotStatusMessage: String?
+    @State private var snapshotStatusIsError = false
+
+    private var currentManagedProfile: ManagedProfile {
+        tunnel.profiles.first(where: { $0.id == managed.id }) ?? managed
+    }
+
     private nonisolated static let maxRenderedDiffInputLines = 12_000
     private nonisolated static let maxDisplayedLines = 8_000
 
@@ -93,14 +132,27 @@ struct ProfileYAMLPreviewSheet: View {
             dismiss()
         }
         .onAppear {
+            seedEditorsFromCurrentProfile()
             startLoading()
+            loadSnapshots()
         }
         .onChange(of: redactSensitiveData) { _, _ in
             startLoading()
         }
+        .onChange(of: draftYAML) { _, newValue in
+            scheduleDraftValidation(newValue)
+        }
+        .onChange(of: selectedTab) { _, newTab in
+            if newTab == .snapshots {
+                loadSnapshots()
+            }
+        }
         .onDisappear {
             loadTask?.cancel()
             loadTask = nil
+            editValidationTask?.cancel()
+            editValidationTask = nil
+            externalWatcher.stop()
             document = nil
         }
         .accessibilityElement(children: .contain)
@@ -120,24 +172,298 @@ struct ProfileYAMLPreviewSheet: View {
 
                 Spacer(minLength: AetherVisual.s2)
 
-                AetherSearchField(
-                    text: $searchText,
-                    prompt: AppLocalization.string("Filter lines"),
-                    accessibilityIdentifier: "yaml-preview-search"
-                )
+                if selectedTab == .compiledRuntime || selectedTab == .originalProfile || selectedTab == .overrideChanges {
+                    AetherSearchField(
+                        text: $searchText,
+                        prompt: AppLocalization.string("Filter lines"),
+                        accessibilityIdentifier: "yaml-preview-search"
+                    )
+                }
             }
 
-            Toggle(isOn: $redactSensitiveData) {
-                Text(AppLocalization.string("Redact server addresses & credentials"))
-                    .font(.callout)
+            if selectedTab == .compiledRuntime || selectedTab == .originalProfile || selectedTab == .overrideChanges {
+                Toggle(isOn: $redactSensitiveData) {
+                    Text(AppLocalization.string("Redact server addresses & credentials"))
+                        .font(.callout)
+                }
+                .toggleStyle(AetherRowToggleStyle())
+                .accessibilityIdentifier("yaml-preview-redact-toggle")
             }
-            .toggleStyle(AetherRowToggleStyle())
-            .accessibilityIdentifier("yaml-preview-redact-toggle")
         }
     }
 
     @ViewBuilder
     private var contentArea: some View {
+        switch selectedTab {
+        case .editYAML:
+            editYAMLContent
+        case .mixinAndScript:
+            mixinAndScriptContent
+        case .snapshots:
+            snapshotsContent
+        case .compiledRuntime, .originalProfile, .overrideChanges:
+            readOnlyPreviewContent
+        }
+    }
+
+    @ViewBuilder
+    private var editYAMLContent: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s3) {
+            HStack(spacing: AetherVisual.s2) {
+                if externalWatcher.isWatching {
+                    Label(
+                        externalWatcher.reloadCount > 0
+                            ? AppLocalization.format("External editor active (%lld reloads)", Int64(externalWatcher.reloadCount))
+                            : AppLocalization.string("Watching external editor…"),
+                        systemImage: "arrow.triangle.2.circlepath.circle.fill"
+                    )
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(AetherReadableTint(color: .green))
+
+                    Button(AppLocalization.string("Stop Watching")) {
+                        externalWatcher.stop()
+                    }
+                    .aetherButton()
+                    .controlSize(.small)
+                } else {
+                    Button {
+                        openInExternalEditor()
+                    } label: {
+                        Label(AppLocalization.string("Open in External Editor"), systemImage: "square.and.pencil")
+                    }
+                    .aetherButton()
+                    .controlSize(.small)
+                    .accessibilityIdentifier("yaml-open-external-editor")
+                }
+
+                Toggle(isOn: $showsEditDiff) {
+                    Text(AppLocalization.string("Diff Preview"))
+                        .font(.caption)
+                }
+                .toggleStyle(.checkbox)
+
+                Spacer(minLength: AetherVisual.s2)
+
+                Button(AppLocalization.string("Save & Apply")) {
+                    Task { await saveEditedYAML() }
+                }
+                .aetherButton(prominent: true)
+                .controlSize(.small)
+                .disabled(isSavingEdit || editValidationIsError || draftYAML == currentManagedProfile.profile.yaml)
+                .accessibilityIdentifier("yaml-save-edited")
+            }
+
+            if let externalMsg = externalWatcher.lastStatusMessage, externalWatcher.isWatching {
+                AetherInlineMessage(
+                    text: externalMsg,
+                    kind: externalWatcher.lastStatusIsError ? .failure : .success,
+                    systemImage: externalWatcher.lastStatusIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
+                    isCompact: true
+                )
+            }
+
+            if let msg = editValidationMessage {
+                AetherInlineMessage(
+                    text: msg,
+                    kind: editValidationIsError ? .failure : (editValidationIsWarning ? .warning : .success),
+                    systemImage: editValidationIsError ? "xmark.octagon.fill" : (editValidationIsWarning ? "exclamationmark.triangle.fill" : "checkmark.seal.fill"),
+                    isCompact: true
+                )
+            }
+
+            if showsEditDiff {
+                let diff = Self.computeDiffLines(
+                    before: currentManagedProfile.profile.yaml.split(separator: "\n", omittingEmptySubsequences: false).map(String.init),
+                    after: draftYAML.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                )
+                ScrollView([.vertical, .horizontal]) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if diff.lines.isEmpty {
+                            Text(AppLocalization.string("No unsaved YAML changes."))
+                                .font(.callout)
+                                .foregroundStyle(AetherVisual.secondaryText)
+                                .padding(AetherVisual.s3)
+                        } else {
+                            ForEach(diff.lines) { line in
+                                lineRow(line)
+                            }
+                        }
+                    }
+                    .padding(AetherVisual.s2)
+                }
+                .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormIdealHeight, maxHeight: .infinity)
+                .background(
+                    AetherVisual.subtleFill,
+                    in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                )
+            } else {
+                TextEditor(text: $draftYAML)
+                    .font(.system(.caption, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .padding(AetherVisual.s2)
+                    .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormIdealHeight, maxHeight: .infinity)
+                    .background(
+                        AetherVisual.subtleFill,
+                        in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                            .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+                    }
+                    .accessibilityIdentifier("yaml-inline-editor")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var mixinAndScriptContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: AetherVisual.s4) {
+                VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                    Toggle(isOn: $mixinEnabled) {
+                        Text(AppLocalization.string("Enable YAML Mixin (deep merge)"))
+                            .font(.callout.weight(.medium))
+                    }
+                    .toggleStyle(AetherRowToggleStyle())
+
+                    Text(AppLocalization.string("Supports nested keys (dns, hosts, sniffer) and prepend-rules / append-rules."))
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
+
+                    TextEditor(text: $mixinText)
+                        .font(.system(.caption, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .padding(AetherVisual.s2)
+                        .frame(minHeight: AetherVisual.codeEditorMinHeight)
+                        .background(
+                            AetherVisual.subtleFill,
+                            in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                                .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+                        }
+                }
+
+                VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                    Toggle(isOn: $jsScriptEnabled) {
+                        Text(AppLocalization.string("Enable JavaScript Override Script"))
+                            .font(.callout.weight(.medium))
+                    }
+                    .toggleStyle(AetherRowToggleStyle())
+
+                    Text(AppLocalization.string("Runs main(config) in an isolated JavaScriptCore sandbox with timeout protection."))
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
+
+                    TextEditor(text: $jsScriptText)
+                        .font(.system(.caption, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .padding(AetherVisual.s2)
+                        .frame(minHeight: AetherVisual.codeEditorMinHeight)
+                        .background(
+                            AetherVisual.subtleFill,
+                            in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                                .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+                        }
+                }
+
+                if let msg = overrideDryRunMessage {
+                    AetherInlineMessage(
+                        text: msg,
+                        kind: overrideDryRunIsError ? .failure : .success,
+                        systemImage: overrideDryRunIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
+                        isCompact: true
+                    )
+                }
+
+                HStack(spacing: AetherVisual.s2) {
+                    Button(AppLocalization.string("Test Run")) {
+                        runMixinAndScriptDryRun()
+                    }
+                    .aetherButton()
+
+                    Spacer()
+
+                    Button(AppLocalization.string("Save Overrides")) {
+                        Task { await saveMixinAndScriptOverrides() }
+                    }
+                    .aetherButton(prominent: true)
+                    .disabled(isSavingOverrides)
+                }
+            }
+            .padding(AetherVisual.s2)
+        }
+        .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormIdealHeight, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var snapshotsContent: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s3) {
+            if let msg = snapshotStatusMessage {
+                AetherInlineMessage(
+                    text: msg,
+                    kind: snapshotStatusIsError ? .failure : .info,
+                    systemImage: snapshotStatusIsError ? "exclamationmark.triangle.fill" : "clock.arrow.circlepath",
+                    isCompact: true
+                )
+            }
+
+            if isLoadingSnapshots {
+                ProgressView()
+                    .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormMinHeight, maxHeight: .infinity)
+            } else if snapshots.isEmpty {
+                ContentUnavailableView {
+                    Label(AppLocalization.string("No Version Snapshots Yet"), systemImage: "clock.arrow.circlepath")
+                } description: {
+                    Text(AppLocalization.string("AetherRoute automatically keeps the latest 5 encrypted snapshots whenever you edit YAML or refresh a subscription."))
+                }
+                .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormMinHeight, maxHeight: .infinity)
+                .background(
+                    AetherVisual.subtleFill,
+                    in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                )
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: AetherVisual.s2) {
+                        ForEach(snapshots) { snapshot in
+                            HStack(spacing: AetherVisual.s3) {
+                                VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+                                    Text(snapshotReasonTitle(snapshot.reason))
+                                        .font(.callout.weight(.medium))
+                                    Text(
+                                        verbatim: "\(snapshot.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(ByteCountFormatter.string(fromByteCount: Int64(snapshot.yamlByteCount), countStyle: .file))"
+                                    )
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(AetherVisual.secondaryText)
+                                }
+                                Spacer()
+                                Button(AppLocalization.string("Rollback")) {
+                                    Task { await performSnapshotRollback(snapshot) }
+                                }
+                                .aetherButton()
+                                .controlSize(.small)
+                                .disabled(rollingBackSnapshotID != nil)
+                            }
+                            .padding(AetherVisual.s3)
+                            .background(
+                                AetherVisual.subtleFill,
+                                in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                            )
+                        }
+                    }
+                    .padding(AetherVisual.s1)
+                }
+                .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormIdealHeight, maxHeight: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var readOnlyPreviewContent: some View {
         if isLoading || document == nil {
             VStack(spacing: AetherVisual.s3) {
                 ProgressView()
@@ -323,6 +649,15 @@ struct ProfileYAMLPreviewSheet: View {
         case .compiledRuntime: document.compiledLineTotal
         case .originalProfile: document.originalLineTotal
         case .overrideChanges: document.diffLines.count
+        case .editYAML: draftYAML.split(separator: "\n", omittingEmptySubsequences: false).count
+        case .mixinAndScript: 0
+        case .snapshots: snapshots.count
+        }
+        if selectedTab == .snapshots {
+            return AppLocalization.format("%lld snapshots", Int64(snapshots.count))
+        }
+        if selectedTab == .mixinAndScript {
+            return AppLocalization.string("Mixin & Script")
         }
         if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             if totalForTab > Self.maxDisplayedLines && selectedTab != .overrideChanges {
@@ -338,10 +673,178 @@ struct ProfileYAMLPreviewSheet: View {
         case .compiledRuntime: document.compiledLines
         case .originalProfile: document.originalLines
         case .overrideChanges: document.diffLines
+        case .editYAML, .mixinAndScript, .snapshots: document.compiledLines
         }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return source }
         return source.filter { $0.text.localizedCaseInsensitiveContains(query) }
+    }
+
+    private func seedEditorsFromCurrentProfile() {
+        let current = currentManagedProfile.profile
+        draftYAML = current.yaml
+        mixinEnabled = current.overrides?.isYAMLMixinEnabled ?? false
+        mixinText = current.overrides?.yamlMixin ?? """
+        # Example YAML Mixin
+        # prepend-rules:
+        #   - DOMAIN-SUFFIX,example.com,DIRECT
+        """
+        jsScriptEnabled = current.overrides?.isJSOverrideScriptEnabled ?? false
+        jsScriptText = current.overrides?.jsOverrideScript ?? """
+        function main(config) {
+          return config;
+        }
+        """
+    }
+
+    private func scheduleDraftValidation(_ yaml: String) {
+        editValidationTask?.cancel()
+        editValidationTask = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            let outcome = await Task.detached(priority: .userInitiated) { () -> (String?, Bool, Bool) in
+                do {
+                    let result = try ProfileImportValidator.validateAndSanitize(data: Data(yaml.utf8))
+                    if result.warnings.isEmpty {
+                        return (nil, false, false)
+                    }
+                    let skipped = result.skippedProxyNames.joined(separator: ", ")
+                    return (
+                        AppLocalization.format("Valid with warnings: unsupported plugin nodes will be skipped (%@).", skipped),
+                        false,
+                        true
+                    )
+                } catch {
+                    return (error.localizedDescription, true, false)
+                }
+            }.value
+            guard !Task.isCancelled else { return }
+            editValidationMessage = outcome.0
+            editValidationIsError = outcome.1
+            editValidationIsWarning = outcome.2
+        }
+    }
+
+    private func saveEditedYAML() async {
+        isSavingEdit = true
+        defer { isSavingEdit = false }
+        let outcome = await tunnel.saveEditedProfileYAML(
+            id: managed.id,
+            yaml: draftYAML,
+            reason: .manualEdit
+        )
+        if outcome.succeeded {
+            draftYAML = currentManagedProfile.profile.yaml
+            editValidationMessage = AppLocalization.string("Profile YAML saved and applied.")
+            editValidationIsError = false
+            editValidationIsWarning = !outcome.warnings.isEmpty
+            startLoading()
+            loadSnapshots()
+        } else if let errorMessage = outcome.errorMessage {
+            editValidationMessage = errorMessage
+            editValidationIsError = true
+            editValidationIsWarning = false
+        }
+    }
+
+    private func openInExternalEditor() {
+        do {
+            try externalWatcher.openAndWatch(
+                profileName: currentManagedProfile.profile.name,
+                initialYAML: currentManagedProfile.profile.yaml
+            ) { updatedYAML in
+                let outcome = await tunnel.saveEditedProfileYAML(
+                    id: managed.id,
+                    yaml: updatedYAML,
+                    reason: .externalEditorReload
+                )
+                if outcome.succeeded {
+                    draftYAML = currentManagedProfile.profile.yaml
+                    startLoading()
+                    loadSnapshots()
+                    return (true, AppLocalization.string("Reloaded from external editor."))
+                }
+                return (false, outcome.errorMessage ?? AppLocalization.string("External edit failed validation."))
+            }
+        } catch {
+            editValidationMessage = error.localizedDescription
+            editValidationIsError = true
+        }
+    }
+
+    private func runMixinAndScriptDryRun() {
+        var candidate = currentManagedProfile.profile.overrides ?? ProfileOverride()
+        candidate.isYAMLMixinEnabled = mixinEnabled
+        candidate.yamlMixin = mixinText
+        candidate.isJSOverrideScriptEnabled = jsScriptEnabled
+        candidate.jsOverrideScript = jsScriptText
+        let result = ProfileOverrideCompiler.apply(
+            candidate,
+            globalOverride: tunnel.loadGlobalProfileOverride(),
+            to: ProfileRuntimeYAML.canonicalize(currentManagedProfile.profile.yaml)
+        )
+        if result.diagnostics.isEmpty {
+            let lineCount = result.yaml.split(separator: "\n").count
+            overrideDryRunMessage = AppLocalization.format("Dry run succeeded (%lld lines compiled).", Int64(lineCount))
+            overrideDryRunIsError = false
+        } else {
+            overrideDryRunMessage = result.diagnostics.map(Self.diagnosticSummary).joined(separator: " · ")
+            overrideDryRunIsError = true
+        }
+    }
+
+    private func saveMixinAndScriptOverrides() async {
+        isSavingOverrides = true
+        defer { isSavingOverrides = false }
+        var updated = currentManagedProfile.profile.overrides ?? ProfileOverride()
+        updated.isYAMLMixinEnabled = mixinEnabled
+        updated.yamlMixin = mixinText
+        updated.isJSOverrideScriptEnabled = jsScriptEnabled
+        updated.jsOverrideScript = jsScriptText
+        let saved = await tunnel.setProfileOverrides(updated, profileID: managed.id)
+        if saved {
+            overrideDryRunMessage = AppLocalization.string("Overrides saved and applied.")
+            overrideDryRunIsError = false
+            startLoading()
+        } else {
+            overrideDryRunMessage = tunnel.profileMessage ?? AppLocalization.string("Could not save overrides.")
+            overrideDryRunIsError = true
+        }
+    }
+
+    private func loadSnapshots() {
+        isLoadingSnapshots = true
+        Task {
+            let loaded = await tunnel.profileSnapshots(for: managed.id)
+            snapshots = loaded
+            isLoadingSnapshots = false
+        }
+    }
+
+    private func performSnapshotRollback(_ snapshot: ProfileSnapshot) async {
+        rollingBackSnapshotID = snapshot.id
+        defer { rollingBackSnapshotID = nil }
+        let ok = await tunnel.rollbackProfile(id: managed.id, toSnapshotID: snapshot.id)
+        if ok {
+            draftYAML = currentManagedProfile.profile.yaml
+            snapshotStatusMessage = AppLocalization.string("Profile restored to selected snapshot.")
+            snapshotStatusIsError = false
+            startLoading()
+            loadSnapshots()
+        } else {
+            snapshotStatusMessage = tunnel.profileMessage ?? AppLocalization.string("Rollback failed.")
+            snapshotStatusIsError = true
+        }
+    }
+
+    private func snapshotReasonTitle(_ reason: ProfileSnapshotReason) -> String {
+        switch reason {
+        case .manualEdit: AppLocalization.string("Before Manual YAML Edit")
+        case .externalEditorReload: AppLocalization.string("Before External Editor Reload")
+        case .subscriptionRefresh: AppLocalization.string("Before Subscription Refresh")
+        case .overrideChange: AppLocalization.string("Before Override Change")
+        case .rollbackBackup: AppLocalization.string("Before Rollback")
+        }
     }
 
     private func copyableText() -> String {
@@ -353,8 +856,8 @@ struct ProfileYAMLPreviewSheet: View {
         loadTask?.cancel()
         isLoading = true
 
-        let rawYAML = managed.profile.yaml
-        let perProfileOverride = managed.profile.overrides
+        let rawYAML = currentManagedProfile.profile.yaml
+        let perProfileOverride = currentManagedProfile.profile.overrides
         let globalOverride = tunnel.loadGlobalProfileOverride()
         let activeRuleProviders = tunnel.isUIReviewMode ? [] : tunnel.customRuleProviders.filter(\.isEnabled)
         let shouldRedact = redactSensitiveData
@@ -456,6 +959,14 @@ struct ProfileYAMLPreviewSheet: View {
             return "\(group): group not editable"
         case .unsupportedProfileLayout:
             return "Unsupported profile layout"
+        case let .invalidYAMLMixin(reason):
+            return "YAML Mixin error: \(reason)"
+        case let .jsScriptFailed(reason):
+            return "JS Override error: \(reason)"
+        case .jsScriptTimedOut:
+            return "JS Override script timed out"
+        case let .overrideOutputRejected(reason):
+            return "Override output rejected: \(reason)"
         }
     }
 

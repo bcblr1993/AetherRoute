@@ -14,6 +14,7 @@ extension NetworkEngineMode {
 #if AETHERROUTE_INDEPENDENT
         case .tun: AppLocalization.string("TUN")
 #endif
+        case .systemProxy: AppLocalization.string("System Proxy")
         }
     }
 
@@ -25,6 +26,7 @@ extension NetworkEngineMode {
 #if AETHERROUTE_INDEPENDENT
         case .tun: AppLocalization.string("TUN")
 #endif
+        case .systemProxy: AppLocalization.string("System Proxy (short engine name)")
         }
     }
 
@@ -36,6 +38,8 @@ extension NetworkEngineMode {
         case .tun:
             AppLocalization.string("Captures all traffic through a virtual network interface and can offer a local proxy for Terminal.")
 #endif
+        case .systemProxy:
+            AppLocalization.string("Runs locally without a System Extension. Coexists cleanly with corporate VPNs like AnyConnect, GlobalProtect, and Tailscale.")
         }
     }
 
@@ -45,6 +49,7 @@ extension NetworkEngineMode {
 #if AETHERROUTE_INDEPENDENT
         case .tun: AppConstants.tunnelBundleIdentifier
 #endif
+        case .systemProxy: ""
         }
     }
 
@@ -54,6 +59,7 @@ extension NetworkEngineMode {
 #if AETHERROUTE_INDEPENDENT
         case .tun: "Local packet tunnel"
 #endif
+        case .systemProxy: "Local system proxy"
         }
     }
 
@@ -63,6 +69,7 @@ extension NetworkEngineMode {
 #if AETHERROUTE_INDEPENDENT
         case .tun: AppConstants.localizedDescription
 #endif
+        case .systemProxy: AppConstants.localizedDescription
         }
     }
 
@@ -603,6 +610,7 @@ final class TunnelManager: ObservableObject {
     @Published var isSwitchingNetworkEngine = false
     @Published var isDomesticOptimizationEnabled: Bool
     let engineReconnect = NetworkEngineReconnectCoordinator()
+    let systemProxyDriver = SystemProxyEngineDriver()
     @Published var networkEngineMessage: String?
     @Published var networkEngineMessageIsError = false
     @Published var networkEngineBlockedNeedsSetup = false
@@ -970,6 +978,7 @@ final class TunnelManager: ObservableObject {
 
     var wasConnectedBeforeTermination: Bool {
         connectionIntentStore.wasConnected
+            || StartupBehaviorPreferences.autoConnectOnLaunch(in: userDefaults)
     }
 
     init(
@@ -1539,43 +1548,53 @@ final class TunnelManager: ObservableObject {
             }
             guard prepareGeneration == generation else { return }
             installProfileProjection(initialProjection)
-            try await systemExtensionActivator.activate(
-                identifier: networkEngineMode.providerBundleIdentifier
-            ) { [weak self] in
-                guard let self, self.prepareGeneration == generation else { return }
-                self.failureContext = .configuration
-                self.systemExtensionApprovalRequired = true
-                self.isPreparing = false
-                self.prepareTask = nil
-                self.state = .failed(
-                    AppLocalization.string(
-                        "Approve the AetherRoute network extension to continue."
-                    )
-                )
-            }
-            guard prepareGeneration == generation else { return }
-            systemExtensionApprovalRequired = false
-            await deactivateOpposingNetworkEngineManagers(for: networkEngineMode)
-            guard prepareGeneration == generation else { return }
-            installManager(try await loadOrCreateManager())
-            observeConfigurationChanges()
-            updateState()
-            if prepareGeneration == generation {
-                isPreparing = false
-            }
-            if !isUIReviewMode,
-               qaAutomationEnvironment["AETHERROUTE_QA_AUTOCONNECT"] == nil,
-               NSClassFromString("XCTestCase") == nil,
-               ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
-#if AETHERROUTE_INDEPENDENT
-                let opposingMode: NetworkEngineMode =
-                    networkEngineMode == .transparent ? .tun : .transparent
-                let opposingIdentifier = opposingMode.providerBundleIdentifier
-                Task { @MainActor [weak self] in
-                    await self?.systemExtensionActivator
-                        .upgradeEnabledIfOutdated(identifier: opposingIdentifier)
+            if !networkEngineMode.requiresSystemExtension {
+                systemExtensionApprovalRequired = false
+                await deactivateOpposingNetworkEngineManagers(for: networkEngineMode)
+                guard prepareGeneration == generation else { return }
+                updateState()
+                if prepareGeneration == generation {
+                    isPreparing = false
                 }
+            } else {
+                try await systemExtensionActivator.activate(
+                    identifier: networkEngineMode.providerBundleIdentifier
+                ) { [weak self] in
+                    guard let self, self.prepareGeneration == generation else { return }
+                    self.failureContext = .configuration
+                    self.systemExtensionApprovalRequired = true
+                    self.isPreparing = false
+                    self.prepareTask = nil
+                    self.state = .failed(
+                        AppLocalization.string(
+                            "Approve the AetherRoute network extension to continue."
+                        )
+                    )
+                }
+                guard prepareGeneration == generation else { return }
+                systemExtensionApprovalRequired = false
+                await deactivateOpposingNetworkEngineManagers(for: networkEngineMode)
+                guard prepareGeneration == generation else { return }
+                installManager(try await loadOrCreateManager())
+                observeConfigurationChanges()
+                updateState()
+                if prepareGeneration == generation {
+                    isPreparing = false
+                }
+                if !isUIReviewMode,
+                   qaAutomationEnvironment["AETHERROUTE_QA_AUTOCONNECT"] == nil,
+                   NSClassFromString("XCTestCase") == nil,
+                   ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+#if AETHERROUTE_INDEPENDENT
+                    let opposingMode: NetworkEngineMode =
+                        networkEngineMode == .transparent ? .tun : .transparent
+                    let opposingIdentifier = opposingMode.providerBundleIdentifier
+                    Task { @MainActor [weak self] in
+                        await self?.systemExtensionActivator
+                            .upgradeEnabledIfOutdated(identifier: opposingIdentifier)
+                    }
 #endif
+                }
             }
             if shouldRunAutomaticSubscriptionCheck, !isApplicationTerminating {
                 Task { @MainActor [weak self] in
@@ -1981,41 +2000,46 @@ final class TunnelManager: ObservableObject {
             }
             let newRequestID = beginConnectionRequest()
             requestID = newRequestID
-            if manager == nil {
-                Self.runtimeLogger.info(
-                    "stage=setEnabled prepareRequired reason=managerMissing"
-                )
-                state = .loading
-                await prepare()
-                guard isCurrentConnectionRequest(newRequestID) else {
+            if !networkEngineMode.requiresSystemExtension {
+                resetConnectionReadiness()
+                state = .connecting
+            } else {
+                if manager == nil {
                     Self.runtimeLogger.info(
-                        "stage=setEnabled stopped reason=staleAfterPrepare"
+                        "stage=setEnabled prepareRequired reason=managerMissing"
                     )
-                    return
+                    state = .loading
+                    await prepare()
+                    guard isCurrentConnectionRequest(newRequestID) else {
+                        Self.runtimeLogger.info(
+                            "stage=setEnabled stopped reason=staleAfterPrepare"
+                        )
+                        return
+                    }
+                    guard manager != nil else {
+                        Self.runtimeLogger.info(
+                            "stage=setEnabled deferred reason=managerUnavailable"
+                        )
+                        completeConnectionRequest(newRequestID)
+                        return
+                    }
+                    guard TunnelLifecycleTransitionPolicy.canBeginConnection(
+                        hostIsTransitioning: isTransitioning,
+                        providerPermitsStart: managerConnectionPermitsStart,
+                        isAutomaticReconnect: isAutomaticReconnect,
+                        hostIsRecovering: state == .recovering
+                    ) else {
+                        Self.runtimeLogger.info(
+                            "stage=setEnabled stopped reason=transitioningAfterPrepare"
+                        )
+                        completeConnectionRequest(newRequestID)
+                        return
+                    }
                 }
-                guard manager != nil else {
-                    Self.runtimeLogger.info(
-                        "stage=setEnabled deferred reason=managerUnavailable"
-                    )
-                    completeConnectionRequest(newRequestID)
-                    return
-                }
-                guard TunnelLifecycleTransitionPolicy.canBeginConnection(
-                    hostIsTransitioning: isTransitioning,
-                    providerPermitsStart: managerConnectionPermitsStart,
-                    isAutomaticReconnect: isAutomaticReconnect,
-                    hostIsRecovering: state == .recovering
-                ) else {
-                    Self.runtimeLogger.info(
-                        "stage=setEnabled stopped reason=transitioningAfterPrepare"
-                    )
-                    completeConnectionRequest(newRequestID)
-                    return
-                }
+                resetConnectionReadiness()
+                lastObservedProviderStatus = manager?.connection.status
+                state = .connecting
             }
-            resetConnectionReadiness()
-            lastObservedProviderStatus = manager?.connection.status
-            state = .connecting
         } else {
             disconnectErrorLookupID = nil
             cancelConnectionWatchdog()
@@ -2025,8 +2049,27 @@ final class TunnelManager: ObservableObject {
             guard state == .connected
                 || state == .connecting
                 || state == .recovering
-                || (state == .loading && manager == nil) else {
+                || (state == .loading && manager == nil)
+                || systemProxyDriver.isRunning else {
                 Self.runtimeLogger.info("stage=setEnabled ignored reason=notActive")
+                return
+            }
+            if sessionNetworkEngineMode == .systemProxy || systemProxyDriver.isRunning {
+                let sampleBeforeStop = state == .connected
+                state = .disconnecting
+                if sampleBeforeStop {
+                    await recordFinalTrafficSample()
+                }
+                await stopSystemProxySession()
+                resetConnectionReadiness()
+                connectedSince = nil
+                sessionRoutingMode = nil
+                sessionNetworkEngineMode = nil
+                providerConnectionID = nil
+                readinessVerifiedConnectionID = nil
+                clearProxySelectionRuntimeState()
+                state = .disconnected
+                Self.runtimeLogger.info("stage=setEnabled stoppedSystemProxyDriver")
                 return
             }
             if self.manager == nil {
@@ -2071,6 +2114,26 @@ final class TunnelManager: ObservableObject {
                 }
                 launchSnapshot = snapshot
                 launchPayload = payload
+                if !networkEngineMode.requiresSystemExtension {
+                    try await startSystemProxySession(snapshot: snapshot)
+                    guard shouldContinueConnectionPreparation(requestID) else {
+                        await stopSystemProxySession()
+                        return
+                    }
+                    completeConnectionRequest(requestID)
+                    providerConnectionID = UUID()
+                    readinessVerifiedConnectionID = providerConnectionID
+                    connectedSince = .now
+                    sessionRoutingMode = requestedMode
+                    sessionNetworkEngineMode = .systemProxy
+                    state = .connected
+                    startTelemetryPollingIfNeeded()
+                    if let firstGroup = activeProfileSummary?.proxyGroups.first?.name {
+                        Task { await self.refreshProxySelection(group: firstGroup, now: .distantFuture) }
+                    }
+                    Self.runtimeLogger.info("stage=startSystemProxyDriver connected")
+                    return
+                }
             } else if self.manager == nil {
                 cancelDisconnectionWatchdog()
                 resetConnectionReadiness()
@@ -2893,12 +2956,16 @@ final class TunnelManager: ObservableObject {
             installLANProxyCallbacks()
             let usesHostProxyListener = !tunnelOwnsLoopbackListener(for: localProxySettings)
             if usesHostProxyListener,
-               localProxySettings.allowLAN || localProxySettings.setAsSystemProxy || localProxySettings.isEnabled {
+               localProxySettings.allowLAN
+                || localProxySettings.setAsSystemProxy
+                || localProxySettings.isEnabled
+                || networkEngineMode == .systemProxy
+                || sessionNetworkEngineMode == .systemProxy {
                 LANProxyServerController.shared.updateConfiguration(
                     settings: localProxySettings,
                     lanPassword: lanProxyPassword,
                     isTunnelConnected: true,
-                    allowStandaloneLoopback: networkEngineMode == .transparent
+                    allowStandaloneLoopback: networkEngineMode == .transparent || networkEngineMode == .systemProxy
                 )
             } else {
                 LANProxyServerController.shared.updateConfiguration(
@@ -3268,13 +3335,59 @@ final class TunnelManager: ObservableObject {
     }
 
     var managerConnectionIsActive: Bool {
+        if systemProxyDriver.isRunning {
+            return true
+        }
         guard let status = manager?.connection.status else { return false }
         return Self.isActiveProviderStatus(status)
     }
 
     var managerConnectionPermitsStart: Bool {
+        if !networkEngineMode.requiresSystemExtension {
+            return !systemProxyDriver.isRunning
+        }
         guard let status = manager?.connection.status else { return true }
         return status == .invalid || status == .disconnected
+    }
+
+    func startSystemProxySession(snapshot: ProviderLaunchSnapshot) async throws {
+        let runtimeDir = Self.systemProxyRuntimeDirectoryURL()
+        try FileManager.default.createDirectory(
+            at: runtimeDir,
+            withIntermediateDirectories: true
+        )
+        for (resource, data) in snapshot.routingResources {
+            let fileURL = runtimeDir.appendingPathComponent(resource.fileName)
+            try data.write(to: fileURL, options: .atomic)
+        }
+        let mitmData = try? JSONEncoder().encode(mitmConfiguration)
+        try await systemProxyDriver.start(
+            profileYAML: snapshot.profileYAML,
+            runtimeDirectory: runtimeDir,
+            routingMode: snapshot.routingMode,
+            mitmConfigData: mitmConfiguration.isEnabled ? mitmData : nil
+        )
+        for (group, member) in snapshot.proxySelections {
+            if let encoded = try? ProxySelectionProviderMessageCodec.encode(
+                request: .select(group: group, member: member)
+            ) {
+                _ = await systemProxyDriver.handleProviderMessage(encoded)
+            }
+        }
+        LANProxyServerController.shared.outboundTransport = systemProxyDriver
+    }
+
+    func stopSystemProxySession() async {
+        restoreSystemProxyIfNeeded()
+        LANProxyServerController.shared.outboundTransport = nil
+        LANProxyServerController.shared.stop()
+        await systemProxyDriver.stop()
+    }
+
+    static func systemProxyRuntimeDirectoryURL() -> URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("AetherRouteSystemProxyRuntime", isDirectory: true)
     }
 
     var canConnect: Bool {
@@ -3474,7 +3587,7 @@ final class TunnelManager: ObservableObject {
     }
 
     var canModifyLocalProxySettings: Bool {
-        canChangeNetworkEngine && !(state == .connected && networkEngineMode == .tun)
+        canChangeNetworkEngine
     }
 
     var canModifySystemProxySettings: Bool {
@@ -4182,6 +4295,7 @@ final class TunnelManager: ObservableObject {
 #if AETHERROUTE_INDEPENDENT
         case .tun: .packetTunnel
 #endif
+        case .systemProxy: .systemProxy
         }
     }
 

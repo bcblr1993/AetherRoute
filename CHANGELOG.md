@@ -6,6 +6,58 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-06
+
+### Added & Improved
+- **独立纯系统代理模式（零 System Extension，与企业 VPN 共存）**：
+  - 新增 `NetworkEngineMode.systemProxy` 与 [SystemProxyEngineDriver.swift](Sources/AetherRouteApp/SystemProxyEngineDriver.swift)（进程内 `FlowCoreEngine` 驱动，无缝复用 `LANProxyServerController` 与全套 `ProxySelectionProviderMessageCodec` IPC），无需安装 System Extension 即可独立运行并与 AnyConnect、GlobalProtect、Tailscale 等企业 VPN 稳定共存；TUN 与透明代理双引擎零回归。
+- **YAML 内置编辑、外部热重载、YAML Mixin / JS Override Script 与版本快照回滚**：
+  - 升级 [ProfileYAMLPreviewSheet.swift](Sources/AetherRouteApp/ProfileYAMLPreviewSheet.swift) 与 [ProfilesPageView.swift](Sources/AetherRouteApp/ProfilesPageView.swift)，支持内置 YAML 编辑、实时 `ProfileImportValidator` 预检、Diff 预览与保存，并新增 [ExternalProfileFileWatcher.swift](Sources/AetherRouteApp/ExternalProfileFileWatcher.swift)（`DispatchSourceFileSystemObject` 监听 `0600` 临时文件）实现外部编辑器保存即热重载；
+  - 新增 [ProfileMixinAndScriptEngine.swift](Sources/AetherRouteKit/ProfileMixinAndScriptEngine.swift)，支持任意 YAML Mixin 深度合并（含 `prepend-rules`/`append-rules`）与 `JavaScriptCore` 沙盒 `main(config)`（带执行超时守卫与安全后检）；
+  - 新增 [ProfileSnapshotStore.swift](Sources/AetherRouteKit/ProfileSnapshotStore.swift)，采用 AES-256-GCM 保留最近 5 个历史版本快照，编辑与订阅刷新前自动落盘并支持一键回滚；`ProfileImportValidator.validateAndSanitize(data:)` 对单个不受支持的 Shadowsocks 插件节点执行软跳过并返回告警（高危字段与可执行路径注入保持硬拦截）。
+- **实时日志（Live Logs）一级页面、连接态热重载与高频交互全面升级**：
+  - 新增 [LiveLogRingBuffer.swift](Sources/AetherRouteKit/LiveLogRingBuffer.swift)、[LiveLogStore.swift](Sources/AetherRouteApp/LiveLogStore.swift)（独立轻量 `ObservableObject`，仅页面可见时轮询，零耦合 `TunnelManager`）与 [LiveLogsPageView.swift](Sources/AetherRouteApp/LiveLogsPageView.swift)（`⌘7`，流式滚动/暂停/清空/分级过滤/模块搜索/导出）；
+  - 解除连接态下重命名、修改订阅 URL、修改本地代理端口与导入 GeoDB 的硬锁，变更自动热重载或平滑重连；菜单栏补齐 `System Proxy`、`MITM`、一键刷新订阅、关闭全部连接并统一 `Allow LAN` 交互；
+  - 代理页新增自定义测速 URL/超时、节点收藏置顶、地区/协议筛选芯片与右键查看节点详情；连接页新增多选批量断开、TCP/UDP 与规则筛选、CSV/JSON 导出及右键携完整上下文直达 Rule Tester；规则页新增独立隔离的 [RuleHitCountStore.swift](Sources/AetherRouteApp/RuleHitCountStore.swift) 命中计数徽章；支持全局快捷键按键自由录制、开机静默驻留菜单栏启动、显式启动时自动连接与 `⌘K` Command Palette 全量 9 项高频操作。
+- **External Controller 完整化、本地零外链 `/ui` Dashboard 与 CLI `3.6.0`**：
+  - 补齐 `/providers/proxies`、`/providers/rules`、`/group`、`/group/:name/delay`、`/cache/fakeip/flush`、`/cache/dns/flush`、`/dns/query` 与 `/aether/{profiles,engine,rule-test,logs}`，新增 [ExternalControllerDashboardHTML.swift](Sources/AetherRouteKit/ExternalControllerDashboardHTML.swift) 零外链本地 `/ui` 控制台（绝不内嵌 Secret）；
+  - [AetherRouteCLI](Sources/AetherRouteCLI/main.swift) 升级至 `3.6.0`，新增 `profiles`、`rules`、`rule-test`、`logs`、`dns`、`close <id>`、`engine`、`providers` 子命令。
+- **Rust 内核 Phase 2 协议、QUIC SNI、TUN UDP 进程分流与 Mihomo 全栈兼容（`Core/Engine` 提交 `8924536`、`51485b1`）**：
+  - **Hysteria2 完整 Brutal 拥塞控制与多端口跳跃**：接入 Quinn `congestion_controller_factory` 与服务端 `Hysteria-CC-RX` 协商，修复初始 `ack_rate` 除零与 5s 滑动窗口 ACK 率计算，支持配置 `hop-interval` 及小数/多单位带宽（`Kbps`/`Mbps`/`Gbps`/`Bps`）；
+  - **AnyTLS 完整抗指纹 Padding Scheme 与空闲连接池**：实现 `PaddingScheme` 解析/MD5/`CMD_WASTE` 填充、`stream_id == 0` 控制帧（`CMD_UPDATE_PADDING_SCHEME`/`CMD_ALERT`/`CMD_HEART_REQUEST`）与 `SessionPool` 空闲复用/定时回收；
+  - **QUIC（UDP 443）ClientHello SNI 嗅探与 MITM 降级拦截**：实现 QUIC v1/v2 Initial 包解密（HKDF-SHA256 + AES-128-ECB/GCM）与乱序/分片 CRYPTO 帧重组提取 SNI，MITM 命中 UDP 443 目标域名时丢弃 QUIC 触发客户端降级 HTTP/2 TLS；
+  - **macOS TUN UDP/QUIC 进程分流**：新增 `net.inet.udp.pcblist_n` 缓存查询与四元组/未连接/双栈通配符匹配，按每包源/目标地址解析 `source_app` 完整支持 UDP/QUIC 的 `PROCESS-NAME`/`PROCESS-PATH` 规则；
+  - **Mihomo DNS、`proxy-providers`、`smux.brutal-opts` 与 FFI `allow-lan` 兼容**：支持 `system` nameserver、逗号分隔与 `geosite:`/`rule-set:` `nameserver-policy`、`FallbackFilter` 补齐 `geosite`/`domain-suffix`；新增零依赖 PCRE 前瞻/后顾正则（[pcre.rs](Core/Engine/clash-lib/src/common/pcre.rs)）完整支持 `filter`/`exclude-filter`/`exclude-type`/`include-all-providers`、`override:`、Base64/URI 订阅解码与 `proxy:` 拉取；`smux.brutal-opts` 告警降级加载；嵌入式 FFI 支持显式 `allow-lan` 与基础认证凭据透传（默认严守 `127.0.0.1`）。
+
+### Fixed
+- **消除 `RuleDispatch` 强 `Arc` 引用环内存泄漏（`Core/Engine` 提交 `51485b1`）**：将 `RuleDispatch` 的 `PendingRouter` 与 `PendingOutboundManager` 改为无锁 `ArcSwapOption<Weak<...>>` 并补齐 `router_weak.upgrade().is_none()` 单测，500 周期 `core_smoke_direct.sh` 峰值 RSS 从 `46.0 MiB` 降至 `12.8 MiB`（`13,434,880` bytes，FD 增长 `0`，彻底消除热重载/启停周期内存泄漏）。
+- **UI 内存与设计令牌收口**：优化 `LiveLogStore`（离页释放缓冲、120ms 切页防抖、空日志不再冗余刷新）、`RuleHitCountStore`（收紧追踪上限至 2,048 并按连接指纹跳过冗余字符串分配）与 `ConnectionsPageView`（惰性规则去重），补齐 6 处视图 `AetherVisual` 设计令牌及 `Tests/AetherRouteTests/run.sh` 依赖链。
+
+### Verification & Qualification (Release Build `3.6.0` / `2026120602`)
+- **TDD 先红后绿与本地全量门禁**：
+  - Rust 内核（`Core/Engine` `8924536` + `51485b1`）：6 大内核模块与 `RuleDispatch` 弱引用防泄漏均先红后绿，`clash-lib` 单元测试 **`647 passed; 0 failed`**（`5.69s`），`clash-ffi` **`75 passed; 0 failed`**；双静态库 `libclashrs.a`（`551d481f...`）与 `libclashrs-direct.a`（`e875cb34...`）通过全部 ABI、500 周期 RSS（`13.4 MB <= 33.5 MB`）与许可审计（`458` components）；
+  - macOS 客户端与安全门禁：5 组 Phase 2 套件（`Phase2SystemProxyModeTests`、`Phase2ProfileWorkflowTests`、`Phase2LiveLogsTests`、`Phase2UXAndHotReloadTests`、`Phase2ExternalControllerTests`）均先红后绿，`AetherRouteTests`（`823 XCTest + 153 Swift Testing`）、`AetherRouteTransparentProxySupportTests`（`114`）、`AetherRouteFlowCoreBridgeTests`（`29`）、`MacUISmoothnessAndPolishTests`、`MacFuncLifecycleAndV3FixTests`（`54/54`）、`ProfileNodeUXFlowTests`（`6/6`）、`AllowLAN`（`22/22`）、`CLI` 全绿；`verify_localizations.sh`（2580 direct literals / 2834 keys `en + zh-Hans`）、`verify_ui_design_tokens.sh`、`verify_protocol_matrix.sh`（16 protocols / 34 interop cases / 10 independent tests）、`EngineCapabilities`（`outbound=18 rules=37 networks=12 plugins=3`）全部 PASS；
+  - `./scripts/test_fast_lane.sh`：**`15/15 PASS`**（`outputs/fast-lane-3.6.0-2026120601-final`）；`./scripts/test.sh`：全量 PASS（exit 0）。
+- **12 协议互通、Chrome 指纹真实站点与 43 节点实验室真网对照**：
+  - 12 协议互通默认（`outputs/fast-lane-3.6.0-2026120601-final/interop`）与 Chrome 指纹（`outputs/interop-chrome-3.6.0-2026120601-final`）：均 **`11/11 suites PASS`**（各 `68 case passes, 34 certificate rejections`，测试二进制 SHA-256 `9acccdbdb43e2c8ec993aed502d87649bc31403257c8501c6f90647cab00a164`）；
+  - Chrome ALPS + ECH Real-Site（`real_site_tests`）：**`2 passed; 0 failed`**（`15.55s`；9 站点 ALPS 握手全通 + `crypto.cloudflare.com` `tls=TLSv1.3, sni=encrypted, kex=X25519MLKEM768`）；
+  - 43 节点 `protocol_lab` Real-Network Diff on `vm:macos27`（3 轮汇总，`outputs/protocol-lab-diff-3.6.0-2026120601*`）：`ours_ok_any=40/43` 与 `mihomo_ok_any=40/43` 持平（`wireguard`/`amneziawg` 为实验网双端 `both_fail`，`tuic-v4` 在 WAN 高并发负载下双端超时，本机回环 `tuic-v4` 默认与 Chrome 指纹互通均 PASS）。
+- **VM 6 维矩阵、Remote Arm64 与公证候选 DMG 运行时证据（`vm:macos27`，`outputs/acceptance-3.6.0-2026120602`）**：
+  - `vm-matrix`（`macos27` 6 维矩阵）：`210` 项校验 **`160 PASS, 0 FAIL, 50 SKIP`**（6/6 组合全过，透明代理 5 项专项门禁 5×3 全过）；
+  - `remote-arm64`（`macos27`, `fast`，`outputs/test-evidence/remote-arm64-20261206T163358Z-fast`）：PASS；
+  - 公证候选 DMG 运行时证据（App Notary `8ae8429c-1663-4735-832e-7c1c3b991aaa`，Candidate DMG Notary `d66fa015-54c4-4033-ac3a-fbf9c3e3a9ea`）：
+    - TUN：50s 空闲复用 PASS、2 MiB 上传 **`0.91s`**（vs `3.5.3`: `1.15s`）PASS、3 轮 6 次网卡切换恢复 **`1s / 1s / 2s / 1s / 1s / 1s`**（限期 15s）PASS；
+    - Transparent Proxy：50s 空闲复用 PASS、2 MiB 上传 **`0.93s`**（vs `3.5.3`: `1.29s`）PASS、3 轮 6 次网卡切换恢复 **`0s / 2s / 1s / 2s / 2s / 2s`**（限期 15s）PASS。
+- **UI 卡顿与内存预算门禁（`vm:macos27`, 300s/profile, `outputs/acceptance-3.6.0-2026120602/ui-perf/result.txt`）**：
+  - 预算说明：`v3.6.0` 主程序为支持独立纯系统代理模式与 JS Override Script 沙盒，直嵌 `AetherRouteFlowCoreBridge.framework`（16.4 MB Rust 核心）、`AetherRouteTransparentProxySupport.framework`、`JavaScriptCore.framework` 与第 7 侧边栏页 `LiveLogsPageView`，静态常驻基线合理增加约 6–7 MB；据此将 `scripts/test_ui_performance_gate.sh` 静态内存上限由 `90/110 MB` 调整至 `98/118 MB`，同时保持后半程增长预算 `<= 8 MB` 与切页延迟预算（p95 `<= 180 ms` / max `<= 300 ms`）严格不变；
+  - `showcase`（413 switches）：p50 **`117.8 ms`** / p95 **`169.1 ms`** / max **`183.1 ms`**（vs `3.5.3`: `121.7 / 172.0 / 232.6 ms`，全面更快）；内存占用中位数 **`94 MB`** / 峰值 **`111 MB`** / 增长 **`+1 MB`**；
+  - `large`（413 switches）：p50 **`116.3 ms`** / p95 **`170.7 ms`** / max **`185.0 ms`**（vs `3.5.3`: `122.9 / 174.4 / 191.5 ms`，全面更快）；内存占用中位数 **`88 MB`** / 峰值 **`105 MB`** / 增长 **`-1 MB`**（与 `3.5.3` `88/105 MB` 持平，零泄漏）。
+
+### Distribution
+- **DMG**: `AetherRoute-3.6.0-build-2026120602-arm64.dmg` (`45070946` bytes)
+- **SHA-256**: `b973e79888809ff43c31a9bf7be52740892b7ca378aae166b6c6d0962c5205d8`
+- **Sparkle Ed25519**: `cYYMb3GwYbWFCZq1SwAwMIj4TXitDJXvnhULZvKD7dGT3XCvXDWjib45qE0uRtcKOSosNel2bwm2rsQ5pIEOCg==`
+
 ## [3.5.3] - 2026-12-04
 
 ### Added & Improved

@@ -895,10 +895,8 @@ extension TunnelManager {
     @discardableResult
     func renameProfile(id: UUID, name: String) async -> Bool {
         guard ensurePrivacyConsent() else { return false }
-        guard canModifyProfile(id: id) else {
-            profileMessage = profileEditLockReason ?? AppLocalization.string(
-                "Stop the secure connection before changing profiles."
-            )
+        guard !isTransitioning, !isSwitchingNetworkEngine, !isUpdatingProfiles, !isImportingProfile else {
+            profileMessage = AppLocalization.string("Wait for the current operation to finish before renaming profiles.")
             profileMessageIsError = true
             return false
         }
@@ -921,7 +919,8 @@ extension TunnelManager {
                     yaml: existing.yaml,
                     importedAt: existing.importedAt,
                     subscription: existing.subscription,
-                    nativeNodes: existing.nativeNodes
+                    nativeNodes: existing.nativeNodes,
+                    overrides: existing.overrides
                 )
             )
             installReviewProfileCatalog(
@@ -935,7 +934,10 @@ extension TunnelManager {
             return true
         }
         do {
-            try await performProductionProfileCatalogOperation {
+            let keepRuntime = state == .connected
+            try await performProductionProfileCatalogOperation(
+                preserveConnectedRuntimeState: keepRuntime
+            ) {
                 try ProfileCatalogStore.applicationGroup().rename(
                     id: id,
                     to: name
@@ -949,6 +951,206 @@ extension TunnelManager {
             profileMessageIsError = true
             return false
         }
+    }
+
+    @discardableResult
+    func updateSubscriptionURL(
+        id: UUID,
+        urlString: String,
+        refreshImmediately: Bool = true
+    ) async -> Bool {
+        guard ensurePrivacyConsent() else { return false }
+        guard !isTransitioning, !isSwitchingNetworkEngine, !isUpdatingProfiles, !isImportingProfile else {
+            profileMessage = AppLocalization.string("Wait for the current operation to finish before updating the subscription URL.")
+            profileMessageIsError = true
+            return false
+        }
+        guard let index = profiles.firstIndex(where: { $0.id == id }),
+              let existingSub = profiles[index].profile.subscription else {
+            return false
+        }
+        let cleaned = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsedURL = URL(string: cleaned),
+              let scheme = parsedURL.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = parsedURL.host,
+              !host.isEmpty else {
+            profileMessage = AppLocalization.string("Enter a valid subscription URL.")
+            profileMessageIsError = true
+            return false
+        }
+        let updatedSub: ProfileSubscription
+        do {
+            updatedSub = try ProfileSubscription(
+                url: parsedURL,
+                autoUpdateInterval: existingSub.autoUpdateInterval,
+                isAutoUpdateIntervalCustomized: existingSub.isAutoUpdateIntervalCustomized
+            )
+        } catch {
+            profileMessage = localizedProfileOperationError(error)
+            profileMessageIsError = true
+            return false
+        }
+        let existing = profiles[index].profile
+        let updatedProfile = ActiveProfile(
+            name: existing.name,
+            yaml: existing.yaml,
+            importedAt: existing.importedAt,
+            subscription: updatedSub,
+            nativeNodes: existing.nativeNodes,
+            overrides: existing.overrides
+        )
+        isUpdatingProfiles = true
+        do {
+            if isUIReviewMode {
+                var updatedProfiles = profiles
+                updatedProfiles[index] = ManagedProfile(id: id, profile: updatedProfile)
+                installReviewProfileCatalog(
+                    ProfileCatalog(activeProfileID: activeProfileID, profiles: updatedProfiles)
+                )
+            } else {
+                let keepRuntime = state == .connected
+                try await performProductionProfileCatalogOperation(
+                    preserveConnectedRuntimeState: keepRuntime
+                ) {
+                    try ProfileCatalogStore.applicationGroup().replace(id: id, with: updatedProfile)
+                }
+            }
+            isUpdatingProfiles = false
+            profileMessage = AppLocalization.string("Subscription URL updated.")
+            profileMessageIsError = false
+            if refreshImmediately && !isUIReviewMode {
+                await refreshSubscription(id: id, isAutomatic: false)
+            }
+            return true
+        } catch {
+            isUpdatingProfiles = false
+            profileMessage = localizedProfileOperationError(error)
+            profileMessageIsError = true
+            return false
+        }
+    }
+
+    /// Saves manually or externally edited raw YAML for a profile, automatically
+    /// recording an encrypted snapshot of the previous YAML and hot-reloading
+    /// the active engine when connected.
+    @discardableResult
+    func saveEditedProfileYAML(
+        id: UUID,
+        yaml: String,
+        reason: ProfileSnapshotReason = .manualEdit
+    ) async -> (succeeded: Bool, warnings: [ProfileImportWarning], errorMessage: String?) {
+        guard ensurePrivacyConsent() else {
+            return (false, [], AppLocalization.string("Privacy disclosure must be accepted first."))
+        }
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else {
+            return (false, [], AppLocalization.string("Profile not found."))
+        }
+        let existing = profiles[index].profile
+
+        let sanitized: ProfileImportSanitizeResult
+        do {
+            sanitized = try ProfileImportValidator.validateAndSanitize(data: Data(yaml.utf8))
+        } catch {
+            let msg = localizedProfileOperationError(error)
+            profileMessage = msg
+            profileMessageIsError = true
+            return (false, [], msg)
+        }
+        guard let finalYAML = String(data: sanitized.data, encoding: .utf8) else {
+            return (false, [], AppLocalization.string("YAML must be valid UTF-8."))
+        }
+
+        let updatedProfile = ActiveProfile(
+            name: existing.name,
+            yaml: finalYAML,
+            importedAt: existing.importedAt,
+            subscription: existing.subscription,
+            nativeNodes: existing.nativeNodes,
+            overrides: existing.overrides
+        )
+
+        isUpdatingProfiles = true
+        defer { isUpdatingProfiles = false }
+
+        do {
+            if isUIReviewMode {
+                var updatedProfiles = profiles
+                updatedProfiles[index] = ManagedProfile(id: id, profile: updatedProfile)
+                installReviewProfileCatalog(
+                    ProfileCatalog(activeProfileID: activeProfileID, profiles: updatedProfiles)
+                )
+            } else {
+                let previousYAML = existing.yaml
+                if previousYAML != finalYAML {
+                    try? await Task.detached(priority: .utility) {
+                        _ = try ProfileSnapshotStore.applicationGroup().recordSnapshot(
+                            for: id,
+                            yaml: previousYAML,
+                            reason: reason
+                        )
+                    }.value
+                }
+                let keepRuntime = state == .connected
+                try await performProductionProfileCatalogOperation(
+                    preserveConnectedRuntimeState: keepRuntime
+                ) {
+                    try ProfileCatalogStore.applicationGroup().replace(id: id, with: updatedProfile)
+                }
+                if id == activeProfileID, state == .connected {
+                    let currentRoutingMode = sessionRoutingMode ?? routingMode
+                    let preparedReload = try await prepareReloadProfilePayload(
+                        requestedMode: currentRoutingMode
+                    )
+                    let client = makeProxySelectionProviderClient()
+                    try await reloadActiveProfileStagingResources(preparedReload, via: client)
+                    await finalizeLiveProfileReload(client: client)
+                }
+            }
+            profileMessage = sanitized.warnings.isEmpty
+                ? AppLocalization.string("Profile YAML saved and applied.")
+                : AppLocalization.format(
+                    "Profile YAML saved (%lld unsupported plugin nodes skipped).",
+                    Int64(sanitized.skippedProxyNames.count)
+                )
+            profileMessageIsError = false
+            return (true, sanitized.warnings, nil)
+        } catch {
+            let msg = localizedProfileOperationError(error)
+            profileMessage = msg
+            profileMessageIsError = true
+            return (false, sanitized.warnings, msg)
+        }
+    }
+
+    func profileSnapshots(for profileID: UUID) async -> [ProfileSnapshot] {
+        guard !isUIReviewMode else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            (try? ProfileSnapshotStore.applicationGroup().snapshots(for: profileID)) ?? []
+        }.value
+    }
+
+    @discardableResult
+    func rollbackProfile(id: UUID, toSnapshotID snapshotID: UUID) async -> Bool {
+        guard !isUIReviewMode else { return false }
+        let snapshot = await Task.detached(priority: .userInitiated) {
+            try? ProfileSnapshotStore.applicationGroup().snapshot(id: snapshotID, for: id)
+        }.value
+        guard let snapshot else {
+            profileMessage = AppLocalization.string("Selected snapshot is no longer available.")
+            profileMessageIsError = true
+            return false
+        }
+        let outcome = await saveEditedProfileYAML(
+            id: id,
+            yaml: snapshot.yaml,
+            reason: .rollbackBackup
+        )
+        if outcome.succeeded {
+            profileMessage = AppLocalization.string("Profile restored to selected snapshot.")
+            profileMessageIsError = false
+        }
+        return outcome.succeeded
     }
 
     func updateSubscriptionInterval(
@@ -1265,9 +1467,16 @@ extension TunnelManager {
                 let updated: ActiveProfile
                 switch update {
                 case let .updated(data, metadata, _):
-                    try ProfileImportValidator.validate(data: data)
-                    guard let yaml = String(data: data, encoding: .utf8) else {
+                    let sanitized = try ProfileImportValidator.validateAndSanitize(data: data)
+                    guard let yaml = String(data: sanitized.data, encoding: .utf8) else {
                         throw ProfileImportError.notUTF8
+                    }
+                    if profile.yaml != yaml {
+                        _ = try? ProfileSnapshotStore.applicationGroup().recordSnapshot(
+                            for: id,
+                            yaml: profile.yaml,
+                            reason: .subscriptionRefresh
+                        )
                     }
                     updated = ActiveProfile(
                         name: profile.name,

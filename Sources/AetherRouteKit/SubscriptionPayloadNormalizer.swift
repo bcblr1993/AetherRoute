@@ -26,10 +26,16 @@ public enum SubscriptionPayloadError: LocalizedError, Equatable, Sendable {
 public struct SubscriptionPayloadReport: Equatable, Sendable {
     public let usableNodeCount: Int?
     public let skippedNodeCount: Int
+    public let warnings: [ProfileImportWarning]
 
-    public init(usableNodeCount: Int?, skippedNodeCount: Int) {
+    public init(
+        usableNodeCount: Int?,
+        skippedNodeCount: Int,
+        warnings: [ProfileImportWarning] = []
+    ) {
         self.usableNodeCount = usableNodeCount
         self.skippedNodeCount = skippedNodeCount
+        self.warnings = warnings
     }
 }
 
@@ -77,10 +83,14 @@ public enum SubscriptionPayloadNormalizer {
         let candidateData = stripHarmlessSubscriptionDirectivesIfPresent(in: text) ?? data
 
         do {
-            try ProfileImportValidator.validate(data: candidateData)
+            let sanitized = try ProfileImportValidator.validateAndSanitize(data: candidateData)
             return SubscriptionPayloadNormalization(
-                data: candidateData,
-                report: .init(usableNodeCount: nil, skippedNodeCount: 0)
+                data: sanitized.data,
+                report: .init(
+                    usableNodeCount: nil,
+                    skippedNodeCount: sanitized.skippedProxyNames.count,
+                    warnings: sanitized.warnings
+                )
             )
         } catch let error as ProfileImportError {
             if case .forbiddenExecutableKey = error { throw error }
@@ -103,10 +113,14 @@ public enum SubscriptionPayloadNormalizer {
             }
             let sanitizedDecoded = stripHarmlessSubscriptionDirectivesIfPresent(in: decodedText) ?? decoded
             do {
-                try ProfileImportValidator.validate(data: sanitizedDecoded)
+                let sanitized = try ProfileImportValidator.validateAndSanitize(data: sanitizedDecoded)
                 return SubscriptionPayloadNormalization(
-                    data: sanitizedDecoded,
-                    report: .init(usableNodeCount: nil, skippedNodeCount: 0)
+                    data: sanitized.data,
+                    report: .init(
+                        usableNodeCount: nil,
+                        skippedNodeCount: sanitized.skippedProxyNames.count,
+                        warnings: sanitized.warnings
+                    )
                 )
             } catch let decodedError as ProfileImportError {
                 if case .forbiddenExecutableKey = decodedError {

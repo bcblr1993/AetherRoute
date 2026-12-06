@@ -123,6 +123,18 @@ struct ExternalControllerSettingsSection: View {
 
                 LabeledContent(AppLocalization.string("Web UI")) {
                     HStack(spacing: AetherVisual.s2) {
+                        Button(AppLocalization.string("Open Local Dashboard")) {
+                            if let url = URL(string: "http://127.0.0.1:\(tunnel.externalControllerSettings.port)/ui") {
+                                openURL(url)
+                            }
+                        }
+                        .aetherButton()
+                        .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .disabled(!tunnel.externalControllerIsRunning)
+                        .accessibilityIdentifier("external-controller-open-local-ui")
+
                         Button(AppLocalization.string("Open MetaCubeXD")) {
                             if let url = ExternalControllerURLBuilder.metacubexdURL(
                                 port: tunnel.externalControllerSettings.port,
@@ -155,7 +167,7 @@ struct ExternalControllerSettingsSection: View {
 
                 Text(
                     AppLocalization.string(
-                        "Opening a Web UI appends the API secret in the URL fragment. Safari blocks HTTP/WebSocket loopback requests from HTTPS dashboards; use Chrome/Edge or host the dashboard locally if blocked."
+                        "Local Dashboard (/ui) runs directly from 127.0.0.1 with zero external requests and never puts the API secret in the URL. Third-party Web UIs append the secret in the URL fragment and may be blocked by Safari mixed-content restrictions."
                     )
                 )
                 .font(.caption)

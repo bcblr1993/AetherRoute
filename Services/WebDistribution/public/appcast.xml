@@ -6,12 +6,12 @@
         <description>Most recent updates for AetherRoute</description>
         <language>en</language>
         <item>
-            <title>Version 3.5.3 (Build 2026120401)</title>
-            <pubDate>Sun, 06 Dec 2026 09:20:31 +0800</pubDate>
-            <sparkle:version>2026120401</sparkle:version>
-            <sparkle:shortVersionString>3.5.3</sparkle:shortVersionString>
+            <title>Version 3.6.0 (Build 2026120602)</title>
+            <pubDate>Mon, 07 Dec 2026 01:29:07 +0800</pubDate>
+            <sparkle:version>2026120602</sparkle:version>
+            <sparkle:shortVersionString>3.6.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.5.3/</sparkle:fullReleaseNotesLink>
+            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.6.0/</sparkle:fullReleaseNotesLink>
             <description xml:lang="en"><![CDATA[
 <style>
   :root {
@@ -120,42 +120,41 @@
 </style>
 
 <div class="release-header">
-  <span class="release-title">AetherRoute 3.5.3 更新要点</span>
-  <span class="release-badge">Build 2026120401 · 正式发布</span>
+  <span class="release-title">AetherRoute 3.6.0 更新要点</span>
+  <span class="release-badge">Build 2026120602 · 正式发布</span>
 </div>
-<p class="summary">Phase 1 全栈安全、内核协议与跨端同步重磅更新：全新 CloudKit 私有数据库加密云同步突破 980 KiB 限制；打通内核真实 DNS 与 Fake-IP 缓存清空；全面加固局域网代理、CLI 与 External Controller 安全边界，并系统修复 Rust 内核内置策略、load-balance、WireGuard、DoH/DoQ/DoH3、MITM 与 Smart 组缺陷。</p>
+<p class="summary">Phase 2 全栈能力跃迁正式版：推出零 System Extension 的独立纯系统代理模式（与企业 VPN 共存），落地 YAML 内置编辑/外部热重载、YAML Mixin 与 JS Override Script、AES-256-GCM 历史快照回滚、实时日志一级页面、完整 External Controller 与本地 /ui 控制台，并升级 Rust 内核 Hysteria2 Brutal CC、AnyTLS Padding/连接池、QUIC SNI 嗅探、macOS TUN UDP 进程分流及 Mihomo 全栈兼容。</p>
 <div class="section">
   <span class="section-tag tag-feature">新增功能</span>
   <ul>
-    <li><strong>跨端 CloudKit 私有数据库加密云同步</strong>：新增 <code>CloudKitSyncTransport</code>（支持超过 256 KiB 自动转 <code>CKAsset</code> 上传与 <code>AES-256-GCM</code> AAD 绑定），突破原 iCloud KVS 980 KiB 容量限制，支持旧数据自动迁移、多端冲突合并及无权限时安全回退 KVS。</li>
-    <li><strong>真实内核 DNS + Fake-IP 缓存清空</strong>：Rust 内核新增 <code>clash_packet_flush_dns_cache_v1</code> 并在 Packet Tunnel 全链路接入「清除 DNS 缓存」，一键清空内核 DNS LRU、反向查找缓存与 Fake-IP 映射及本地查询记录。</li>
-    <li><strong>局域网共享代理认证与访问控制</strong>：新增常量时间 HTTP Basic（<code>407</code>）与 SOCKS5 RFC 1929 认证（凭据存本地 Keychain）、源 IP/CIDR 白名单，默认阻断本机全网卡端口探测与跨网段内网横向 SSRF。</li>
+    <li><strong>独立纯系统代理模式（与企业 VPN 共存）</strong>：新增进程内 <code>FlowCoreEngine</code> 驱动的 <code>System Proxy</code> 引擎模式，无需安装 System Extension 即可独立提供完整 Clash 路由与局域网代理，与 AnyConnect、GlobalProtect、Tailscale 等企业 VPN 无缝共存。</li>
+    <li><strong>YAML 内置编辑、外部热重载、Mixin / JS Script 与版本快照</strong>：配置页支持内置 YAML 编辑、实时预检与 Diff 预览，外部编辑器保存自动热重载；新增任意 YAML Mixin 深度合并（含 <code>prepend-rules</code>/<code>append-rules</code>）与 <code>JavaScriptCore</code> 沙盒 <code>main(config)</code>；AES-256-GCM 自动保留最近 5 个版本快照并支持一键回滚。</li>
+    <li><strong>实时日志（Live Logs）一级页面与完整 External Controller / 本地 <code>/ui</code></strong>：侧边栏新增实时日志页（<code>⌘7</code>，流式滚动/暂停/分级过滤/模块搜索/导出）；补齐 <code>/providers/*</code>、<code>/group/*</code>、<code>/cache/dns/flush</code>、<code>/dns/query</code> 与 <code>/aether/*</code> 接口及零外链本地 <code>/ui</code> 控制台，<code>aetherroute</code> CLI 升至 <code>3.6.0</code> 并新增 8 项子命令。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-improve">体验优化</span>
   <ul>
-    <li><strong>Rust 内核协议与策略能力完善</strong>：注册内置 <code>REJECT-DROP</code>（静默丢弃）/ <code>PASS</code> / <code>COMPATIBLE</code> 策略并确保 <code>REJECT*</code> 严格 fail-closed；支持 WireGuard <code>reserved</code> 别名（数组与 Base64）及纯 IPv6 节点；保留 DoH/DoH3 自定义路径并使 DoQ/DoH3 完整遵循代理与接口路由；<code>proxy-providers</code> 单坏节点容错跳过且支持可选 <code>health-check</code>；Shadowsocks 补齐 <code>obfs-local</code> / <code>simple-obfs</code> / <code>shadowtls</code> 插件别名。</li>
-    <li><strong>CLI 与 External Controller 鉴权升级</strong>：<code>aetherroute</code> CLI 默认通过 External Controller <code>Authorization: Bearer</code> 控制连接与模式，不再将 Secret 拼入 URL Scheme；<code>controlURLSchemeToken</code> 迁移至本地 Data Protection Keychain。</li>
+    <li><strong>Rust 内核协议、QUIC SNI、UDP 进程分流与 Mihomo 全栈兼容</strong>：Hysteria2 完整接入 Brutal 拥塞控制、<code>Hysteria-CC-RX</code> 协商、<code>hop-interval</code> 与小数/多单位带宽；AnyTLS 补齐 <code>PaddingScheme</code>、控制帧与空闲 <code>SessionPool</code>；新增 QUIC（UDP 443）Initial 解密 SNI 嗅探与 MITM 降级拦截；macOS TUN 新增 <code>net.inet.udp.pcblist_n</code> UDP/QUIC 进程分流；DNS 与 <code>proxy-providers</code> 全面支持 <code>system</code>、<code>geosite:</code>/<code>rule-set:</code> 策略、零依赖 PCRE 前瞻/后顾过滤、Base64/URI 解码、<code>proxy:</code> 拉取与 <code>override:</code>，<code>smux.brutal-opts</code> 告警降级兼容。</li>
+    <li><strong>连接态热重载与高频交互全面升级</strong>：解除连接态重命名、改订阅 URL、改端口与导入 GeoDB 硬锁；代理页新增自定义测速 URL/超时、收藏置顶、地区/协议筛选与右键节点详情；连接页新增多选批量断开、TCP/UDP 与规则筛选、CSV/JSON 导出及直达 Rule Tester；规则页新增独立命中计数徽章；支持全局快捷键自由录制、开机静默驻留菜单栏启动、启动自动连接与 <code>⌘K</code> 全部 9 项高频操作。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-fix">问题修复</span>
   <ul>
-    <li><strong>修复 MITM 引擎与重载持久化缺陷</strong>：完整保留多值 <code>Set-Cookie</code>、响应/请求体 4 MiB 有界缓冲与超限流式透传、SSE 零缓冲转发、WebSocket 101 升级双向透传及 <code>gzip</code>/<code>deflate</code>/<code>br</code>/<code>zstd</code> 抓包预览解压；Packet Tunnel 与透明代理在重载/恢复/回滚时持久重推 MITM 配置，cURL 与 HAR 导出默认脱敏敏感请求头并防范命令注入。</li>
-    <li><strong>修复 load-balance、Smart 策略组与 External Controller 缺陷</strong>：修复 <code>load-balance</code> 健康过滤、<code>udp</code> 透传与空列表防除零 panic；移除 <code>Smart</code> 组嵌套 Runtime 阻塞并实现 <code>shutdown()</code>/<code>Drop</code> 确定性任务回收；修复 WS <code>/logs</code> 冻结、收紧 CORS 白名单与 <code>Host</code> 防 DNS Rebinding、加入并发与读超时防 Slowloris，并修复 <code>PATCH /configs</code> 与 <code>GET /proxies/:name/delay</code> 参数透传。</li>
-    <li><strong>修复 Wi-Fi 自动化授权、卸载器与日志脱敏</strong>：补齐 Wi-Fi SSID 自动化定位权限请求与 <code>NSLocationUsageDescription</code>；<code>AppUninstaller</code> 补齐全部 5 项本地 Keychain 服务清理；<code>BypassPolicy</code> 支持流式 YAML <code>fake-ip-filter: [...]</code>；公开诊断日志自动脱敏 URL 与凭据。</li>
+    <li><strong>消除 <code>RuleDispatch</code> 强引用环内存泄漏</strong>：将 Rust 内核 <code>RuleDispatch</code> 的 <code>Router</code> / <code>OutboundManager</code> 句柄升级为无锁 <code>Weak</code> 引用，500 周期连续启停 RSS 由 46.0 MiB 降至 12.8 MiB（FD 增长 0），彻底根除热重载与重连内存泄漏。</li>
+    <li><strong>软跳过不受支持 Shadowsocks 插件节点与 UI 内存收口</strong>：配置校验对单个不支持的 SS 插件节点执行软跳过并返回告警（高危字段保持硬拦截）；优化实时日志离页缓冲释放与规则命中计数指纹去重，页面切换延迟 p95 降至 169–171 ms（优于 3.5.3）。</li>
   </ul>
 </div>
 <div class="footer-bar">
   <span>已通过 Apple 官方公证 · Ed25519 签名验证</span>
-  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.5.3/" target="_blank">查看网页完整更新日志 ↗</a>
+  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.6.0/" target="_blank">查看网页完整更新日志 ↗</a>
 </div>
             ]]></description>
             <enclosure
-                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.5.3/AetherRoute-3.5.3-build-2026120401-arm64.dmg"
-                sparkle:edSignature="0kHxSUnuCobs/nlGm9xTh1SWk+nABYfhiuBTnxPW8+OteTiARMNnKiI7IQXHm+WsvU4f9LaVJ0ipxnyNJZiYAg=="
-                length="36780656"
+                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.6.0/AetherRoute-3.6.0-build-2026120602-arm64.dmg"
+                sparkle:edSignature="cYYMb3GwYbWFCZq1SwAwMIj4TXitDJXvnhULZvKD7dGT3XCvXDWjib45qE0uRtcKOSosNel2bwm2rsQ5pIEOCg=="
+                length="45070946"
                 type="application/octet-stream" />
         </item>
     </channel>

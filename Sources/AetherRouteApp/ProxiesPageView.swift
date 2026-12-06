@@ -1150,6 +1150,10 @@ private final class ActiveProxyGroupListModel: ObservableObject {
         let filtersAIAvailableOnly: Bool
         let showsSubscriptionNotices: Bool
         let pendingMember: String?
+        let favoriteNodes: Set<String>
+        let favoritesOnly: Bool
+        let selectedRegionCode: String?
+        let selectedProtocolKind: String?
     }
 
     @Published private(set) var rows: [ProxyMemberTableItem] = []
@@ -1157,6 +1161,8 @@ private final class ActiveProxyGroupListModel: ObservableObject {
     @Published private(set) var allMembersCount: Int = 0
     @Published private(set) var hasTestableMembers: Bool = false
     @Published private(set) var resolvedSelectedMember: String?
+    @Published private(set) var availableRegions: [(code: String, flag: String)] = []
+    @Published private(set) var availableProtocols: [String] = []
 
     private weak var latencyStore: ProxyLatencyStore?
     private weak var egressStore: EgressProbeStore?
@@ -1292,8 +1298,44 @@ private final class ActiveProxyGroupListModel: ObservableObject {
                 ? ordered.filter { aiNodes.contains($0) }
                 : ordered
 
+            // Collect dynamic Region & Protocol facets from the current group members
+            var regionOrder: [(code: String, flag: String)] = []
+            var seenRegions = Set<String>()
+            var protoOrder: [String] = []
+            var seenProtos = Set<String>()
+            for member in allMembers {
+                if let region = NodeRegion.resolve(from: member),
+                   seenRegions.insert(region.code).inserted {
+                    regionOrder.append((code: region.code, flag: region.flag))
+                }
+                if let protoLabel = resolvedTypeLabels[member],
+                   !protoLabel.isEmpty,
+                   !Self.isBuiltInOutlet(member, protocols: inputs.inventory.protocols),
+                   seenProtos.insert(protoLabel).inserted {
+                    protoOrder.append(protoLabel)
+                }
+            }
+            availableRegions = regionOrder
+            availableProtocols = protoOrder
+
+            var facetFiltered = aiFiltered
+            if query.favoritesOnly {
+                facetFiltered = facetFiltered.filter { query.favoriteNodes.contains($0) }
+            }
+            if let regionCode = query.selectedRegionCode {
+                facetFiltered = facetFiltered.filter { NodeRegion.resolve(from: $0)?.code == regionCode }
+            }
+            if let protoFilter = query.selectedProtocolKind {
+                facetFiltered = facetFiltered.filter { resolvedTypeLabels[$0] == protoFilter }
+            }
+            if !query.favoriteNodes.isEmpty {
+                let pinned = facetFiltered.filter { query.favoriteNodes.contains($0) }
+                let unpinned = facetFiltered.filter { !query.favoriteNodes.contains($0) }
+                facetFiltered = pinned + unpinned
+            }
+
             let pending = inputs.isSelectionBusy ? query.pendingMember : nil
-            nextRows = aiFiltered.map { member in
+            nextRows = facetFiltered.map { member in
                 ProxyMemberTableItem(
                     member: member,
                     protocolName: resolvedTypeLabels[member],
@@ -1426,6 +1468,14 @@ private struct ActiveProxyGroupView: View {
     let onCreateGroupFromSelection: ([String]) -> Void
     let onDrillIntoGroup: (String) -> Void
 
+    @State private var favoriteNodes: Set<String> = ProxyNodeFavoritesStore().allFavorites
+    @State private var favoritesOnly = false
+    @State private var selectedRegionCode: String? = nil
+    @State private var selectedProtocolFilter: String? = nil
+    @State private var showsLatencySettingsPopover = false
+    @State private var inspectedNodeDetail: ProxyNodeDetail? = nil
+    private let favoritesStore = ProxyNodeFavoritesStore()
+
     init(
         tunnel: TunnelManager,
         inputs: ActiveProxyGroupInputs,
@@ -1471,7 +1521,11 @@ private struct ActiveProxyGroupView: View {
             hidesTimedOutNodes: hidesTimedOutNodes.wrappedValue,
             filtersAIAvailableOnly: filtersAIAvailableOnly.wrappedValue,
             showsSubscriptionNotices: showsSubscriptionNotices,
-            pendingMember: nil
+            pendingMember: nil,
+            favoriteNodes: ProxyNodeFavoritesStore().allFavorites,
+            favoritesOnly: false,
+            selectedRegionCode: nil,
+            selectedProtocolKind: nil
         )
         _listModel = StateObject(
             wrappedValue: ActiveProxyGroupListModel(
@@ -1500,7 +1554,11 @@ private struct ActiveProxyGroupView: View {
             hidesTimedOutNodes: hidesTimedOutNodes,
             filtersAIAvailableOnly: filtersAIAvailableOnly,
             showsSubscriptionNotices: showsSubscriptionNotices,
-            pendingMember: pendingSelections[inputs.group.name]
+            pendingMember: pendingSelections[inputs.group.name],
+            favoriteNodes: favoriteNodes,
+            favoritesOnly: favoritesOnly,
+            selectedRegionCode: selectedRegionCode,
+            selectedProtocolKind: selectedProtocolFilter
         )
     }
 
@@ -1528,6 +1586,10 @@ private struct ActiveProxyGroupView: View {
                     hasTestableMembers: hasTestableMembers,
                     scroller: scroller
                 )
+
+                if totalCount > 0 && (!listModel.availableRegions.isEmpty || !listModel.availableProtocols.isEmpty || !favoriteNodes.isEmpty) {
+                    facetFilterChipStrip
+                }
 
                 if !isManuallySelectable || isAutomaticSelectionMode {
                     Label {
@@ -1842,8 +1904,86 @@ private struct ActiveProxyGroupView: View {
                         tunnel.cancelProxyLatency(group: group.name)
                     }
                 )
+                Button {
+                    showsLatencySettingsPopover = true
+                } label: {
+                    Image(systemName: "slider.horizontal.2.square")
+                }
+                .aetherButton()
+                .controlSize(.small)
+                .help(AppLocalization.string("Latency test URL & timeout"))
+                .accessibilityIdentifier("proxy-latency-settings-button")
+                .popover(isPresented: $showsLatencySettingsPopover, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: AetherVisual.s3) {
+                        Text(AppLocalization.string("Latency Test Settings"))
+                            .font(.headline)
+                        LatencyTestSettingsControls()
+                    }
+                    .padding(AetherVisual.s4)
+                    .frame(width: 380)
+                }
             }
         }
+        .sheet(item: $inspectedNodeDetail) { detail in
+            ProxyNodeDetailSheet(detail: detail)
+        }
+    }
+
+    private var facetFilterChipStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: AetherVisual.s1) {
+                let hasFacet = favoritesOnly || selectedRegionCode != nil || selectedProtocolFilter != nil
+                facetChip(title: AppLocalization.string("All"), isSelected: !hasFacet) {
+                    favoritesOnly = false
+                    selectedRegionCode = nil
+                    selectedProtocolFilter = nil
+                }
+                if !favoriteNodes.isEmpty || favoritesOnly {
+                    facetChip(
+                        title: "★ \(AppLocalization.string("Favorites"))",
+                        isSelected: favoritesOnly
+                    ) {
+                        favoritesOnly.toggle()
+                    }
+                }
+                ForEach(listModel.availableRegions.prefix(12), id: \.code) { region in
+                    facetChip(
+                        title: "\(region.flag) \(region.code)",
+                        isSelected: selectedRegionCode == region.code
+                    ) {
+                        selectedRegionCode = (selectedRegionCode == region.code) ? nil : region.code
+                    }
+                }
+                ForEach(listModel.availableProtocols.prefix(8), id: \.self) { proto in
+                    facetChip(
+                        title: proto,
+                        isSelected: selectedProtocolFilter == proto
+                    ) {
+                        selectedProtocolFilter = (selectedProtocolFilter == proto) ? nil : proto
+                    }
+                }
+            }
+            .padding(.vertical, AetherVisual.sMicro)
+        }
+    }
+
+    private func facetChip(
+        title: String,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(verbatim: title)
+                .font(.caption.weight(isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? .white : .primary)
+                .padding(.horizontal, AetherVisual.sRow)
+                .padding(.vertical, AetherVisual.s1)
+                .background(
+                    isSelected ? Color.accentColor : AetherVisual.neutralFill,
+                    in: Capsule()
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     private func nodeCountText(displayedCount: Int, totalCount: Int) -> some View {
@@ -1877,6 +2017,9 @@ private struct ActiveProxyGroupView: View {
                     searchText = ""
                     filtersAIAvailableOnly = false
                     hidesTimedOutNodes = false
+                    favoritesOnly = false
+                    selectedRegionCode = nil
+                    selectedProtocolFilter = nil
                 }
             }
             .aetherButton()
@@ -2285,9 +2428,24 @@ private struct ActiveProxyGroupView: View {
             isCompact: isCompact,
             isBatchSelectionMode: isBatchSelectionMode,
             isBatchSelected: selectedNodeNames.contains(row.member),
+            isFavorite: favoriteNodes.contains(row.member),
             shareInfo: shareInfo,
             latencyStore: tunnel.latencyStore,
             tunnel: tunnel,
+            onToggleFavorite: {
+                _ = favoritesStore.toggle(row.member)
+                favoriteNodes = favoritesStore.allFavorites
+            },
+            onInspectDetails: {
+                if let yaml = tunnel.activeProfile?.yaml {
+                    let details = ProxyNodeDetailExtractor.extractDetails(from: yaml)
+                    inspectedNodeDetail = details[row.member] ?? ProxyNodeDetail(
+                        name: row.member,
+                        protocolType: row.protocolName ?? "unknown",
+                        server: "—"
+                    )
+                }
+            },
             onSelect: {
                 guard canSelect, row.isSelectable else { return }
                 pendingSelections[group.name] = row.member
@@ -2685,9 +2843,12 @@ private struct ProxyNodeRow: View {
     var isCompact = false
     var isBatchSelectionMode = false
     var isBatchSelected = false
+    var isFavorite = false
     var shareInfo: ProxySharePayload? = nil
     let latencyStore: ProxyLatencyStore
     let tunnel: TunnelManager
+    var onToggleFavorite: (() -> Void)? = nil
+    var onInspectDetails: (() -> Void)? = nil
     let onSelect: () -> Void
     var onToggleBatchSelection: () -> Void = {}
     let onTest: () -> Void
@@ -2792,6 +2953,21 @@ private struct ProxyNodeRow: View {
             if row.showsLatency {
                 Button(AppLocalization.string("Test latency"), action: onTest)
                     .disabled(!row.isSelectable)
+            }
+            if let onToggleFavorite {
+                Button(action: onToggleFavorite) {
+                    Label(
+                        isFavorite
+                            ? AppLocalization.string("Unpin Favorite")
+                            : AppLocalization.string("Pin to Favorites"),
+                        systemImage: isFavorite ? "star.slash" : "star.fill"
+                    )
+                }
+            }
+            if let onInspectDetails, row.showsLatency {
+                Button(action: onInspectDetails) {
+                    Label(AppLocalization.string("View Node Details…"), systemImage: "info.circle")
+                }
             }
             if let onCopyShareLink, let onShowQRCode, shareInfo != nil {
                 Divider()
@@ -4541,6 +4717,14 @@ private struct BatchCreateCustomGroupSheet: View {
 
     private static let noParent = ""
 
+    @State private var favoriteNodes: Set<String> = ProxyNodeFavoritesStore().allFavorites
+    @State private var favoritesOnly = false
+    @State private var selectedRegionCode: String? = nil
+    @State private var selectedProtocolFilter: String? = nil
+    @State private var showsLatencySettingsPopover = false
+    @State private var inspectedNodeDetail: ProxyNodeDetail? = nil
+    private let favoritesStore = ProxyNodeFavoritesStore()
+
     init(
         members: [String],
         defaultParent: String?,
@@ -4721,6 +4905,82 @@ private struct BatchCreateCustomGroupSheet: View {
                 saveErrorMessage = (tunnel.profileMessageIsError ? tunnel.profileMessage : nil)
                     ?? AppLocalization.string("Could not save overrides. Check the active profile and try again.")
             }
+        }
+    }
+}
+
+private struct ProxyNodeDetailSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let detail: ProxyNodeDetail
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s4) {
+            AetherSheetHeader(
+                symbol: "info.circle",
+                title: detail.name,
+                subtitle: detail.protocolType.uppercased(),
+                tint: AppSection.proxies.tileColor
+            )
+
+            VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                detailRow(AppLocalization.string("Protocol"), value: detail.protocolType.uppercased())
+                detailRow(AppLocalization.string("Server"), value: detail.server.isEmpty ? "—" : detail.server)
+                if let port = detail.port {
+                    detailRow(AppLocalization.string("Port"), value: String(port))
+                }
+                if let sni = detail.sni, !sni.isEmpty {
+                    detailRow("SNI", value: sni)
+                }
+                if let tls = detail.tls {
+                    detailRow("TLS", value: tls ? AppLocalization.string("Enabled") : AppLocalization.string("Disabled"))
+                }
+                if let fp = detail.fingerprint, !fp.isEmpty {
+                    detailRow(AppLocalization.string("Fingerprint"), value: fp)
+                }
+                if let network = detail.network, !network.isEmpty {
+                    detailRow(AppLocalization.string("Transport"), value: network)
+                }
+                if let udp = detail.udp {
+                    detailRow("UDP", value: udp ? AppLocalization.string("Enabled") : AppLocalization.string("Disabled"))
+                }
+                if let skipVerify = detail.skipCertVerify {
+                    detailRow(
+                        AppLocalization.string("Skip Cert Verify"),
+                        value: skipVerify ? AppLocalization.string("Yes") : AppLocalization.string("No")
+                    )
+                }
+                if let dialer = detail.dialerProxy, !dialer.isEmpty {
+                    detailRow(AppLocalization.string("Dialer Proxy"), value: dialer)
+                }
+            }
+            .padding(AetherVisual.s3)
+            .background(
+                AetherVisual.subtleFill,
+                in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+            )
+
+            HStack {
+                Spacer()
+                Button(AppLocalization.string("Done")) {
+                    dismiss()
+                }
+                .aetherButton(prominent: true)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(AetherVisual.dialogPadding)
+        .frame(width: 420)
+    }
+
+    private func detailRow(_ label: String, value: String) -> some View {
+        HStack {
+            Text(verbatim: label)
+                .font(.callout)
+                .foregroundStyle(AetherVisual.secondaryText)
+            Spacer()
+            Text(verbatim: value)
+                .font(.system(.callout, design: .monospaced))
+                .textSelection(.enabled)
         }
     }
 }

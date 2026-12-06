@@ -7,6 +7,14 @@ extension Notification.Name {
     static let aetherRouteToggleCommandPalette = Notification.Name(
         "com.aetherroute.desktop.toggle-command-palette"
     )
+    /// Posted by the Command Palette to open the MITM HTTP Capture Workbench.
+    static let aetherRouteOpenMITMWorkbench = Notification.Name(
+        "com.aetherroute.desktop.open-mitm-workbench"
+    )
+    /// Posted from Connections context menu to run Rule Tester with full context.
+    static let aetherRouteTestRuleWithContext = Notification.Name(
+        "com.aetherroute.desktop.test-rule-with-context"
+    )
 }
 
 /// One runnable entry in the command palette.
@@ -133,7 +141,7 @@ struct CommandPaletteView: View {
                 kind: .action,
                 title: mode.localizedTitle,
                 subtitle: AppLocalization.string("Network engine"),
-                symbol: mode == .tun ? "bolt.shield" : "network",
+                symbol: mode == .tun ? "bolt.shield" : (mode == .systemProxy ? "globe.badge.chevron.backward" : "network"),
                 isCurrent: tunnel.networkEngineMode == mode,
                 isEnabled: tunnel.canChangeNetworkEngine,
                 perform: { Task { await tunnel.setNetworkEngineMode(mode) } }
@@ -154,6 +162,115 @@ struct CommandPaletteView: View {
                 perform: { Task { await tunnel.testProxyLatency(group: targetGroup.name) } }
             ))
         }
+        if let activeID = tunnel.activeProfileID, tunnel.activeProfile?.subscription != nil {
+            items.append(CommandPaletteItem(
+                id: "action.refresh-subscription",
+                kind: .action,
+                title: AppLocalization.string("Refresh subscription"),
+                subtitle: tunnel.activeProfile?.name ?? "",
+                symbol: "arrow.triangle.2.circlepath",
+                isEnabled: tunnel.canRefreshSubscription(id: activeID),
+                perform: { Task { await tunnel.refreshSubscription(id: activeID) } }
+            ))
+        }
+        items.append(CommandPaletteItem(
+            id: "action.copy-terminal-proxy",
+            kind: .action,
+            title: AppLocalization.string("Copy terminal proxy command"),
+            subtitle: "HTTP_PROXY / ALL_PROXY",
+            symbol: "terminal",
+            isEnabled: true,
+            perform: {
+                var settings = tunnel.localProxySettings
+                if !settings.isEnabled && !settings.allowLAN && !settings.setAsSystemProxy {
+                    settings.isEnabled = true
+                }
+                if let command = try? settings.shellEnvironmentCommand() {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
+                }
+            }
+        ))
+        if tunnel.isConnected {
+            items.append(CommandPaletteItem(
+                id: "action.close-all-connections",
+                kind: .action,
+                title: AppLocalization.string("Close all connections"),
+                subtitle: AppLocalization.string("Active session"),
+                symbol: "xmark.circle",
+                isEnabled: true,
+                perform: { Task { _ = await tunnel.closeConnections(.all) } }
+            ))
+        }
+        items.append(CommandPaletteItem(
+            id: "action.toggle-system-proxy",
+            kind: .action,
+            title: tunnel.localProxySettings.setAsSystemProxy
+                ? AppLocalization.string("Disable System Proxy")
+                : AppLocalization.string("Enable System Proxy"),
+            subtitle: AppLocalization.string("macOS System Proxy"),
+            symbol: "globe.badge.chevron.backward",
+            isCurrent: tunnel.localProxySettings.setAsSystemProxy,
+            isEnabled: !tunnel.isTransitioning && !tunnel.isSwitchingNetworkEngine,
+            perform: { tunnel.setSystemProxyEnabled(!tunnel.localProxySettings.setAsSystemProxy) }
+        ))
+        items.append(CommandPaletteItem(
+            id: "action.toggle-allow-lan",
+            kind: .action,
+            title: tunnel.localProxySettings.allowLAN
+                ? AppLocalization.string("Disable Allow LAN")
+                : AppLocalization.string("Enable Allow LAN"),
+            subtitle: AppLocalization.string("LAN shared proxy"),
+            symbol: "network",
+            isCurrent: tunnel.localProxySettings.allowLAN,
+            isEnabled: !tunnel.isTransitioning && !tunnel.isSwitchingNetworkEngine,
+            perform: {
+                let next = !tunnel.localProxySettings.allowLAN
+                Task { await tunnel.setAllowLAN(next, reconnectTUNIfNeeded: true) }
+            }
+        ))
+        items.append(CommandPaletteItem(
+            id: "action.toggle-mitm",
+            kind: .action,
+            title: tunnel.mitmConfiguration.isEnabled
+                ? AppLocalization.string("Disable MITM Inspection")
+                : AppLocalization.string("Enable MITM Inspection"),
+            subtitle: AppLocalization.string("HTTPS traffic inspection"),
+            symbol: "waveform.path.ecg.rectangle",
+            isCurrent: tunnel.mitmConfiguration.isEnabled,
+            isEnabled: !tunnel.isTransitioning && !tunnel.isSwitchingNetworkEngine,
+            perform: { tunnel.setMITMEnabled(!tunnel.mitmConfiguration.isEnabled) }
+        ))
+        items.append(CommandPaletteItem(
+            id: "action.open-live-logs",
+            kind: .action,
+            title: AppLocalization.string("Open Live Logs"),
+            subtitle: AppLocalization.string("Real-time engine and app logs"),
+            symbol: "text.alignleft",
+            isEnabled: true,
+            perform: { navigate(.logs) }
+        ))
+        items.append(CommandPaletteItem(
+            id: "action.open-http-workbench",
+            kind: .action,
+            title: AppLocalization.string("Open HTTP Capture Workbench"),
+            subtitle: AppLocalization.string("Inspect MITM HTTP/HTTPS requests"),
+            symbol: "doc.text.magnifyingglass",
+            isEnabled: true,
+            perform: {
+                navigate(.connections)
+                NotificationCenter.default.post(name: .aetherRouteOpenMITMWorkbench, object: nil)
+            }
+        ))
+        items.append(CommandPaletteItem(
+            id: "action.egress-probe",
+            kind: .action,
+            title: AppLocalization.string("Run Egress Check"),
+            subtitle: AppLocalization.string("Test outbound IP and connectivity"),
+            symbol: "antenna.radiowaves.left.and.right",
+            isEnabled: tunnel.isConnected,
+            perform: { Task { await tunnel.runEgressAvailabilityProbe() } }
+        ))
 
         for managed in tunnel.profiles {
             let subtitle: String

@@ -12,17 +12,26 @@ final class AppStartupController: ObservableObject {
 
     @Published private(set) var isLaunchAtLoginEnabled: Bool = false
     @Published private(set) var serviceStatus: SMAppService.Status = .notRegistered
+    @Published private(set) var launchSilentlyInMenuBar: Bool = false
+    @Published private(set) var autoConnectOnLaunch: Bool = false
     @Published private(set) var errorMessage: String?
 
     private let isUIReviewMode: Bool
+    private let userDefaults: UserDefaults
     nonisolated(unsafe) private var appBecomeActiveObserver: (any NSObjectProtocol)?
 
-    init(environment: [String: String] = ProcessInfo.processInfo.environment) {
+    init(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        userDefaults: UserDefaults = .standard
+    ) {
+        self.userDefaults = userDefaults
 #if DEBUG || AETHERROUTE_UI_RESPONSIVENESS
         self.isUIReviewMode = environment["AETHERROUTE_UI_REVIEW"] != nil
 #else
         self.isUIReviewMode = false
 #endif
+        self.launchSilentlyInMenuBar = StartupBehaviorPreferences.launchSilentlyInMenuBar(in: userDefaults)
+        self.autoConnectOnLaunch = StartupBehaviorPreferences.autoConnectOnLaunch(in: userDefaults)
         refreshStatus()
         guard !isUIReviewMode else { return }
         appBecomeActiveObserver = NotificationCenter.default.addObserver(
@@ -80,5 +89,17 @@ final class AppStartupController: ObservableObject {
                 "stage=startup launchAtLogin updateFailed error=\(error.localizedDescription, privacy: .public)"
             )
         }
+    }
+
+    func setLaunchSilentlyInMenuBar(_ enabled: Bool) {
+        launchSilentlyInMenuBar = enabled
+        guard !isUIReviewMode else { return }
+        StartupBehaviorPreferences.setLaunchSilentlyInMenuBar(enabled, in: userDefaults)
+    }
+
+    func setAutoConnectOnLaunch(_ enabled: Bool) {
+        autoConnectOnLaunch = enabled
+        guard !isUIReviewMode else { return }
+        StartupBehaviorPreferences.setAutoConnectOnLaunch(enabled, in: userDefaults)
     }
 }

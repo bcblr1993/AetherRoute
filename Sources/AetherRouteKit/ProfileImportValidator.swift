@@ -1,5 +1,25 @@
 import Foundation
 
+public enum ProfileImportWarning: Equatable, Sendable {
+    case skippedUnsupportedPlugin(proxyName: String, plugin: String)
+}
+
+public struct ProfileImportSanitizeResult: Equatable, Sendable {
+    public let data: Data
+    public let warnings: [ProfileImportWarning]
+    public let skippedProxyNames: [String]
+
+    public init(
+        data: Data,
+        warnings: [ProfileImportWarning] = [],
+        skippedProxyNames: [String] = []
+    ) {
+        self.data = data
+        self.warnings = warnings
+        self.skippedProxyNames = skippedProxyNames
+    }
+}
+
 public enum ProfileImportValidator {
     public static let maximumProfileBytes = 10 * 1_024 * 1_024
 
@@ -13,6 +33,280 @@ public enum ProfileImportValidator {
         "shadow-tls",
         "shadowtls",
     ]
+
+    /// Validates a profile and, when a multi-node subscription contains individual
+    /// nodes using a benign unsupported Shadowsocks plugin identifier (e.g. `kcptun`,
+    /// `gost-plugin`), strips only those nodes and returns structured warnings
+    /// instead of rejecting the entire subscription.
+    ///
+    /// High-risk executable directives (`command`, `exec`, `external-ui-url`,
+    /// `script`, `scripts`) and path/shell-like plugin values remain hard-rejected.
+    public static func validateAndSanitize(
+        data: Data,
+        allowsApplicationRules: Bool = false,
+        maximumBytes: Int = maximumProfileBytes,
+        cancellationCheck: () throws -> Void = {}
+    ) throws -> ProfileImportSanitizeResult {
+        do {
+            try validate(
+                data: data,
+                allowsApplicationRules: allowsApplicationRules,
+                maximumBytes: maximumBytes,
+                cancellationCheck: cancellationCheck
+            )
+            return ProfileImportSanitizeResult(data: data)
+        } catch ProfileImportError.forbiddenExecutableKey("plugin") {
+            guard let text = String(data: data, encoding: .utf8) else {
+                throw ProfileImportError.notUTF8
+            }
+            let sanitized = try stripBenignUnsupportedPluginProxies(
+                in: text,
+                cancellationCheck: cancellationCheck
+            )
+            guard !sanitized.skippedProxyNames.isEmpty else {
+                throw ProfileImportError.forbiddenExecutableKey("plugin")
+            }
+            let sanitizedData = Data(sanitized.text.utf8)
+            try validate(
+                data: sanitizedData,
+                allowsApplicationRules: allowsApplicationRules,
+                maximumBytes: maximumBytes,
+                cancellationCheck: cancellationCheck
+            )
+            return ProfileImportSanitizeResult(
+                data: sanitizedData,
+                warnings: sanitized.warnings,
+                skippedProxyNames: sanitized.skippedProxyNames
+            )
+        }
+    }
+
+    private static func isBenignUnsupportedPluginIdentifier(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.count <= 64,
+              trimmed.lowercased() != "executable",
+              !trimmed.contains("/"),
+              !trimmed.contains("\\"),
+              !trimmed.contains("..") else {
+            return false
+        }
+        return trimmed.unicodeScalars.allSatisfy { scalar in
+            let v = scalar.value
+            return (v >= 0x30 && v <= 0x39) // 0-9
+                || (v >= 0x41 && v <= 0x5A) // A-Z
+                || (v >= 0x61 && v <= 0x7A) // a-z
+                || v == 0x2D // -
+                || v == 0x5F // _
+                || v == 0x2E // .
+        }
+    }
+
+    private static func stripBenignUnsupportedPluginProxies(
+        in text: String,
+        cancellationCheck: () throws -> Void
+    ) throws -> (text: String, warnings: [ProfileImportWarning], skippedProxyNames: [String]) {
+        try cancellationCheck()
+        // JSON profile path
+        if text.first(where: { !$0.isWhitespace }) == "{",
+           var root = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
+           let proxies = root["proxies"] as? [[String: Any]] {
+            var kept: [[String: Any]] = []
+            var skippedNames: [String] = []
+            var warnings: [ProfileImportWarning] = []
+            for proxy in proxies {
+                if let plugin = proxy["plugin"] as? String {
+                    let normalizedPlugin = plugin.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    if !safeBuiltinPlugins.contains(normalizedPlugin) {
+                        guard isBenignUnsupportedPluginIdentifier(normalizedPlugin) else {
+                            throw ProfileImportError.forbiddenExecutableKey("plugin")
+                        }
+                        let name = (proxy["name"] as? String) ?? "unnamed"
+                        skippedNames.append(name)
+                        warnings.append(.skippedUnsupportedPlugin(proxyName: name, plugin: normalizedPlugin))
+                        continue
+                    }
+                }
+                kept.append(proxy)
+            }
+            guard !kept.isEmpty || root["proxy-providers"] != nil else {
+                throw ProfileImportError.forbiddenExecutableKey("plugin")
+            }
+            let skippedSet = Set(skippedNames)
+            root["proxies"] = kept
+            if var groups = root["proxy-groups"] as? [[String: Any]] {
+                for idx in groups.indices {
+                    if let members = groups[idx]["proxies"] as? [String] {
+                        let filtered = members.filter { !skippedSet.contains($0) }
+                        groups[idx]["proxies"] = filtered.isEmpty ? ["DIRECT"] : filtered
+                    }
+                }
+                root["proxy-groups"] = groups
+            }
+            let outData = try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
+            let outText = String(data: outData, encoding: .utf8) ?? text
+            return (outText, warnings, skippedNames)
+        }
+
+        // YAML profile path
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var outputLines: [String] = []
+        var skippedNames: [String] = []
+        var warnings: [ProfileImportWarning] = []
+        var keptProxyCount = 0
+        var hasProviders = false
+
+        var i = 0
+        var inProxiesSection = false
+        var proxiesSectionIndent = 0
+
+        while i < lines.count {
+            let line = lines[i]
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let indent = line.prefix { $0 == " " || $0 == "\t" }.count
+
+            if trimmed.hasPrefix("proxy-providers:") && indent == 0 {
+                hasProviders = true
+            }
+
+            if !trimmed.isEmpty && !trimmed.hasPrefix("#") && indent == 0 {
+                if trimmed == "proxies:" || trimmed.hasPrefix("proxies:") {
+                    inProxiesSection = true
+                    proxiesSectionIndent = indent
+                    outputLines.append(line)
+                    i += 1
+                    continue
+                } else if inProxiesSection {
+                    inProxiesSection = false
+                }
+            }
+
+            if inProxiesSection, !trimmed.isEmpty, !trimmed.hasPrefix("#"), trimmed.hasPrefix("-") {
+                // Collect this proxy item (either single-line flow or multi-line block)
+                let itemIndent = indent
+                var itemLines: [String] = [line]
+                var j = i + 1
+                while j < lines.count {
+                    let nextLine = lines[j]
+                    let nextTrimmed = nextLine.trimmingCharacters(in: .whitespaces)
+                    let nextIndent = nextLine.prefix { $0 == " " || $0 == "\t" }.count
+                    if nextTrimmed.isEmpty || nextTrimmed.hasPrefix("#") {
+                        itemLines.append(nextLine)
+                        j += 1
+                        continue
+                    }
+                    if nextIndent <= proxiesSectionIndent && !nextTrimmed.hasPrefix("-") {
+                        break
+                    }
+                    if nextIndent <= itemIndent && nextTrimmed.hasPrefix("-") {
+                        break
+                    }
+                    itemLines.append(nextLine)
+                    j += 1
+                }
+
+                let itemText = itemLines.joined(separator: "\n")
+                let itemEntries = (try? mappingEntries(in: itemText, cancellationCheck: cancellationCheck)) ?? []
+                if let pluginEntry = itemEntries.first(where: { $0.key == "plugin" }) {
+                    let pluginValue = pluginEntry.value ?? ""
+                    if !safeBuiltinPlugins.contains(pluginValue) {
+                        guard isBenignUnsupportedPluginIdentifier(pluginValue) else {
+                            throw ProfileImportError.forbiddenExecutableKey("plugin")
+                        }
+                        let proxyName = extractRawProxyName(from: itemText) ?? "unnamed"
+                        skippedNames.append(proxyName)
+                        warnings.append(.skippedUnsupportedPlugin(proxyName: proxyName, plugin: pluginValue))
+                        i = j
+                        continue
+                    }
+                }
+                keptProxyCount += 1
+                outputLines.append(contentsOf: itemLines)
+                i = j
+                continue
+            }
+
+            outputLines.append(line)
+            i += 1
+        }
+
+        guard keptProxyCount > 0 || hasProviders else {
+            throw ProfileImportError.forbiddenExecutableKey("plugin")
+        }
+
+        // Remove skipped proxy names from proxy-groups
+        if !skippedNames.isEmpty {
+            let skippedSet = Set(skippedNames)
+            var cleanedLines: [String] = []
+            var inGroupsSection = false
+            for line in outputLines {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                let indent = line.prefix { $0 == " " || $0 == "\t" }.count
+                if !trimmed.isEmpty && !trimmed.hasPrefix("#") && indent == 0 {
+                    inGroupsSection = trimmed == "proxy-groups:" || trimmed.hasPrefix("proxy-groups:")
+                }
+                if inGroupsSection {
+                    if trimmed.hasPrefix("- ") {
+                        let candidate = String(trimmed.dropFirst(2))
+                            .trimmingCharacters(in: .whitespaces)
+                            .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                        if skippedSet.contains(candidate) {
+                            continue
+                        }
+                    }
+                    if trimmed.contains("[") && trimmed.contains("]") {
+                        var rewrittenLine = line
+                        for name in skippedNames {
+                            rewrittenLine = removeTokenFromFlowSequence(name, in: rewrittenLine)
+                        }
+                        cleanedLines.append(rewrittenLine)
+                        continue
+                    }
+                }
+                cleanedLines.append(line)
+            }
+            outputLines = cleanedLines
+        }
+
+        return (outputLines.joined(separator: "\n"), warnings, skippedNames)
+    }
+
+    private static func extractRawProxyName(from itemText: String) -> String? {
+        let pattern = #"(?:^|[\s{,])['"]?name['"]?\s*:\s*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^,}\r\n#]+))"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]),
+              let match = regex.firstMatch(
+                in: itemText,
+                range: NSRange(itemText.startIndex..., in: itemText)
+              ) else {
+            return nil
+        }
+        for group in 1...3 {
+            if let range = Range(match.range(at: group), in: itemText) {
+                let value = String(itemText[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !value.isEmpty { return value }
+            }
+        }
+        return nil
+    }
+
+    private static func removeTokenFromFlowSequence(_ token: String, in line: String) -> String {
+        let escaped = NSRegularExpression.escapedPattern(for: token)
+        let patterns = [
+            #",\s*['"]?"# + escaped + #"['"]?"#,
+            #"['"]?"# + escaped + #"['"]?\s*,\s*"#,
+        ]
+        var result = line
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern) {
+                result = regex.stringByReplacingMatches(
+                    in: result,
+                    range: NSRange(result.startIndex..., in: result),
+                    withTemplate: ""
+                )
+            }
+        }
+        return result
+    }
 
     /// `allowsApplicationRules` is true only for the launch snapshot the host
     /// compiles itself, which carries the user's application rules as

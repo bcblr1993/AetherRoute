@@ -1,4 +1,5 @@
 import AetherRouteKit
+import Darwin
 import Foundation
 
 final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchecked Sendable {
@@ -13,7 +14,7 @@ final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchec
     }
 
     func controllerVersion() async -> ExternalControllerVersionPayload {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.5.3"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.6.0"
         return ExternalControllerVersionPayload(version: version, meta: true, premium: false)
     }
 
@@ -361,6 +362,273 @@ final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchec
                 return ExternalControllerMemorySample(inuse: 0, oslimit: 0)
             }
             return ExternalControllerMemorySample(inuse: snap.memoryBytes, oslimit: 0)
+        }
+    }
+
+    func controllerProxyProviders() async -> [String: ExternalControllerProxyProviderInfo] {
+        let proxiesMap = await controllerProxies()
+        return await MainActor.run {
+            let leafProxies = proxiesMap.values
+                .filter { $0.all == nil && $0.name != "DIRECT" && $0.name != "REJECT" }
+                .sorted { $0.name < $1.name }
+            var providers: [String: ExternalControllerProxyProviderInfo] = [:]
+            if !leafProxies.isEmpty {
+                providers["default"] = ExternalControllerProxyProviderInfo(
+                    name: "default",
+                    type: "Proxy",
+                    vehicleType: "Compatible",
+                    proxies: leafProxies,
+                    updatedAt: Date.now.ISO8601Format()
+                )
+            }
+            if let tunnel {
+                for managed in tunnel.profiles where managed.profile.subscription != nil {
+                    let subUpdated = managed.profile.subscription?.lastUpdatedAt?.ISO8601Format() ?? managed.updatedAt.ISO8601Format()
+                    providers[managed.profile.name] = ExternalControllerProxyProviderInfo(
+                        name: managed.profile.name,
+                        type: "Proxy",
+                        vehicleType: "HTTP",
+                        proxies: managed.id == tunnel.activeProfileID ? leafProxies : [],
+                        updatedAt: subUpdated
+                    )
+                }
+            }
+            return providers
+        }
+    }
+
+    func refreshProxyProvider(name: String) async throws {
+        let target: (TunnelManager, UUID)? = await MainActor.run {
+            guard let tunnel else { return nil }
+            if name == "default", let activeID = tunnel.activeProfileID, tunnel.activeProfile?.subscription != nil {
+                return (tunnel, activeID)
+            }
+            if let matched = tunnel.profiles.first(where: { $0.profile.name == name && $0.profile.subscription != nil }) {
+                return (tunnel, matched.id)
+            }
+            return nil
+        }
+        guard let (tunnel, profileID) = target else {
+            throw ExternalControllerRouteError.notFound("Proxy provider not found: \(name)")
+        }
+        await tunnel.refreshSubscription(id: profileID, isAutomatic: false)
+    }
+
+    func controllerRuleProviders() async -> [String: ExternalControllerRuleProviderInfo] {
+        await MainActor.run {
+            guard let tunnel else { return [:] }
+            var result: [String: ExternalControllerRuleProviderInfo] = [:]
+            for provider in tunnel.customRuleProviders {
+                result[provider.name] = ExternalControllerRuleProviderInfo(
+                    name: provider.name,
+                    type: "Rule",
+                    vehicleType: "HTTP",
+                    behavior: provider.behavior.rawValue,
+                    ruleCount: provider.ruleCount,
+                    updatedAt: provider.lastUpdatedAt?.ISO8601Format() ?? ""
+                )
+            }
+            return result
+        }
+    }
+
+    func refreshRuleProvider(name: String) async throws {
+        let target: (TunnelManager, UUID)? = await MainActor.run {
+            guard let tunnel,
+                  let provider = tunnel.customRuleProviders.first(where: { $0.name == name }) else {
+                return nil
+            }
+            return (tunnel, provider.id)
+        }
+        guard let (tunnel, providerID) = target else {
+            throw ExternalControllerRouteError.notFound("Rule provider not found: \(name)")
+        }
+        await tunnel.refreshCustomRuleProvider(id: providerID)
+    }
+
+    func measureGroupDelay(name: String, url: String, timeoutMs: Int) async throws -> [String: UInt32] {
+        let tunnelRef: TunnelManager? = await MainActor.run { tunnel }
+        guard let tunnel = tunnelRef else {
+            throw ExternalControllerRouteError.internalError("Tunnel unavailable")
+        }
+        let exists: Bool = await MainActor.run {
+            tunnel.latencyGroupsSnapshot().contains(where: { $0.name == name })
+        }
+        guard exists else {
+            throw ExternalControllerRouteError.notFound("Proxy group not found: \(name)")
+        }
+        await tunnel.testProxyLatency(group: name)
+        return await MainActor.run {
+            var delays: [String: UInt32] = [:]
+            if let state = tunnel.proxyLatencies[name] {
+                for entry in state.results {
+                    if let ms = entry.delayMilliseconds {
+                        delays[entry.member] = ms
+                    }
+                }
+            }
+            return delays
+        }
+    }
+
+    func flushFakeIPCache() async throws {
+        try await flushDNSCache()
+    }
+
+    func flushDNSCache() async throws {
+        let tunnelRef: TunnelManager? = await MainActor.run { tunnel }
+        guard let tunnel = tunnelRef else { return }
+        await tunnel.clearDNSCache()
+    }
+
+    func queryDNS(name: String, type: String) async throws -> ExternalControllerDNSQueryPayload {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw ExternalControllerRouteError.badRequest("Domain name is required")
+        }
+        let upperType = type.uppercased()
+        let addresses: [String] = await Task.detached(priority: .userInitiated) {
+            var hints = addrinfo()
+            hints.ai_socktype = SOCK_STREAM
+            if upperType == "A" {
+                hints.ai_family = AF_INET
+            } else if upperType == "AAAA" {
+                hints.ai_family = AF_INET6
+            } else {
+                hints.ai_family = AF_UNSPEC
+            }
+            var resultPtr: UnsafeMutablePointer<addrinfo>?
+            let status = Darwin.getaddrinfo(trimmed, nil, &hints, &resultPtr)
+            guard status == 0, let first = resultPtr else { return [] }
+            defer { Darwin.freeaddrinfo(first) }
+            var found: [String] = []
+            var seen = Set<String>()
+            var cursor: UnsafeMutablePointer<addrinfo>? = first
+            while let current = cursor {
+                defer { cursor = current.pointee.ai_next }
+                guard let addr = current.pointee.ai_addr else { continue }
+                var hostBuf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if Darwin.getnameinfo(addr, current.pointee.ai_addrlen, &hostBuf, socklen_t(hostBuf.count), nil, 0, NI_NUMERICHOST) == 0 {
+                    let ip = String(decoding: hostBuf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                    if !ip.isEmpty, seen.insert(ip).inserted {
+                        found.append(ip)
+                    }
+                }
+            }
+            return found
+        }.value
+        let answers = addresses.map { ip in
+            ExternalControllerDNSAnswer(
+                name: trimmed,
+                type: ip.contains(":") ? "AAAA" : "A",
+                ttl: 60,
+                data: ip
+            )
+        }
+        return ExternalControllerDNSQueryPayload(
+            status: answers.isEmpty ? 3 : 0,
+            question: [.init(name: trimmed, type: upperType)],
+            answer: answers
+        )
+    }
+
+    func controllerEngineStatus() async -> ExternalControllerEnginePayload {
+        await MainActor.run {
+            guard let tunnel else {
+                return ExternalControllerEnginePayload(engine: "transparent", connected: false, systemProxyActive: false)
+            }
+            return ExternalControllerEnginePayload(
+                engine: tunnel.networkEngineMode.rawValue,
+                connected: tunnel.isConnected,
+                systemProxyActive: tunnel.isSystemProxyActive
+            )
+        }
+    }
+
+    func setControllerEngine(_ mode: String) async throws {
+        let lower = mode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let parsed: NetworkEngineMode
+        if let direct = NetworkEngineMode(rawValue: mode) ?? NetworkEngineMode(rawValue: lower) {
+            parsed = direct
+        } else if lower == "systemproxy" || lower == "system-proxy" || lower == "system_proxy" {
+            parsed = .systemProxy
+        } else {
+            throw ExternalControllerRouteError.badRequest("Unsupported engine mode: \(mode)")
+        }
+        let tunnelRef: TunnelManager? = await MainActor.run { tunnel }
+        guard let tunnel = tunnelRef else {
+            throw ExternalControllerRouteError.internalError("Tunnel unavailable")
+        }
+        await tunnel.setNetworkEngineMode(parsed)
+    }
+
+    func controllerProfiles() async -> [ExternalControllerProfileInfo] {
+        await MainActor.run {
+            guard let tunnel else { return [] }
+            return tunnel.profiles.map { managed in
+                let isActive = managed.id == tunnel.activeProfileID
+                let summary = isActive ? tunnel.activeProfileSummary : nil
+                return ExternalControllerProfileInfo(
+                    id: managed.id.uuidString,
+                    name: managed.profile.name,
+                    isActive: isActive,
+                    nodeCount: summary?.proxyCount ?? 0,
+                    ruleCount: summary?.ruleCount ?? 0
+                )
+            }
+        }
+    }
+
+    func activateControllerProfile(idOrName: String) async throws {
+        let target: (TunnelManager, UUID)? = await MainActor.run {
+            guard let tunnel else { return nil }
+            if let uuid = UUID(uuidString: idOrName),
+               tunnel.profiles.contains(where: { $0.id == uuid }) {
+                return (tunnel, uuid)
+            }
+            if let matched = tunnel.profiles.first(where: { $0.profile.name.caseInsensitiveCompare(idOrName) == .orderedSame }) {
+                return (tunnel, matched.id)
+            }
+            return nil
+        }
+        guard let (tunnel, profileID) = target else {
+            throw ExternalControllerRouteError.notFound("Profile not found: \(idOrName)")
+        }
+        await tunnel.activateProfile(id: profileID)
+    }
+
+    func testRuleMatch(_ request: ExternalControllerRuleTestRequest) async throws -> ExternalControllerRuleTestResponse {
+        await MainActor.run {
+            guard let tunnel else {
+                return ExternalControllerRuleTestResponse(matchedRule: "UNAVAILABLE", target: "DIRECT", finalNode: "DIRECT")
+            }
+            let traceReq = RouteTraceRequest(
+                host: request.host ?? "",
+                ip: request.ip ?? "",
+                port: request.port ?? 443,
+                network: (request.network?.lowercased() == "udp") ? .udp : .tcp,
+                processPath: request.processPath ?? ""
+            )
+            let result = RouteSimulationInspector.evaluate(
+                request: traceReq,
+                routingMode: tunnel.effectiveRoutingMode,
+                profileYAML: tunnel.activeProfile?.yaml,
+                summary: tunnel.activeProfileSummary,
+                proxySelections: tunnel.proxySelections.compactMapValues(\.selectedMember),
+                customRules: tunnel.customRules,
+                source: .staticFallback
+            )
+            let matchedText: String
+            if let criteria = result.matchedRuleCriteria, !criteria.isEmpty {
+                matchedText = "\(result.matchedRuleKind),\(criteria)"
+            } else {
+                matchedText = result.matchedRuleKind
+            }
+            return ExternalControllerRuleTestResponse(
+                matchedRule: matchedText,
+                target: result.targetOutbound,
+                finalNode: result.outboundChain.last ?? result.targetOutbound
+            )
         }
     }
 

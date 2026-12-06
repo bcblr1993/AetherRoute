@@ -7,6 +7,29 @@ import OSLog
 import AetherRouteKit
 #endif
 
+/// Bidirectional TCP stream abstraction used when `LANProxyServerController`
+/// routes outbound proxy requests through an in-process protocol engine
+/// (Pure System Proxy Mode) instead of relying on a System Extension.
+protocol LANProxyOutboundFlow: AnyObject, Sendable {
+    func read(completion: @escaping @Sendable (Result<(Data, Bool), Error>) -> Void)
+    func write(_ data: Data, completion: @escaping @Sendable (Error?) -> Void)
+    func finishWrite(completion: @escaping @Sendable (Error?) -> Void)
+    func cancel()
+}
+
+/// Pluggable outbound transport factory for `LANProxyServerController`.
+/// When `nil`, sessions dial directly via `NWConnection` so traffic follows the
+/// active TUN or Transparent Proxy System Extension.
+protocol LANProxyOutboundTransport: AnyObject, Sendable {
+    func openTCPFlow(
+        host: String,
+        port: UInt16,
+        sourceHost: String?,
+        sourcePort: UInt16?,
+        completion: @escaping @Sendable (Result<any LANProxyOutboundFlow, Error>) -> Void
+    )
+}
+
 /// High-performance local area network (LAN) proxy gateway.
 ///
 /// Listens on 0.0.0.0 and serves HTTP CONNECT, standard HTTP proxy, and SOCKS5
@@ -35,6 +58,8 @@ final class LANProxyServerController: ObservableObject {
 
     var onListenerReady: (() -> Void)?
     var onListenerFailure: ((Int, Error) -> Void)?
+    /// Optional in-process protocol engine transport for Pure System Proxy Mode.
+    var outboundTransport: (any LANProxyOutboundTransport)?
 
     private static let logger = Logger(
         subsystem: "com.aetherroute.desktop",
@@ -115,7 +140,11 @@ final class LANProxyServerController: ObservableObject {
 
         let shouldRun = isTunnelConnected && (
             settings.allowLAN
-                || (allowStandaloneLoopback && (settings.setAsSystemProxy || settings.isEnabled))
+                || (allowStandaloneLoopback && (
+                    settings.setAsSystemProxy
+                        || settings.isEnabled
+                        || outboundTransport != nil
+                ))
         )
         let loopbackOnly = !settings.allowLAN
         if shouldRun {
@@ -440,6 +469,7 @@ final class LANProxyServerController: ObservableObject {
             clientIsLoopback: clientIsLoopback,
             authentication: sessionAuth,
             blockPrivateTargets: blockLANPrivateTargets,
+            outboundTransport: outboundTransport,
             onTerminated: { [weak self] closedSession in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
@@ -855,6 +885,7 @@ final class LANProxySession: Hashable, @unchecked Sendable {
     private var lock = os_unfair_lock_s()
     private var isCancelledInternal = false
     private var remoteConnectionInternal: NWConnection?
+    private var remoteFlowInternal: (any LANProxyOutboundFlow)?
     private var handshakeTimeoutItem: DispatchWorkItem?
     private var connectCompletionFired = false
     private var hasRelayStarted = false
@@ -885,6 +916,7 @@ final class LANProxySession: Hashable, @unchecked Sendable {
     private let localAddresses: Set<String>
     private let authentication: LANProxyAuthentication?
     private let blockPrivateTargets: Bool
+    private let outboundTransport: (any LANProxyOutboundTransport)?
 
     var isCancelled: Bool {
         os_unfair_lock_lock(&lock)
@@ -904,6 +936,7 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         clientIsLoopback: Bool? = nil,
         authentication: LANProxyAuthentication? = nil,
         blockPrivateTargets: Bool = true,
+        outboundTransport: (any LANProxyOutboundTransport)? = nil,
         onTerminated: @escaping @Sendable (LANProxySession) -> Void
     ) {
         self.clientConnection = clientConnection
@@ -917,6 +950,7 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         self.clientIsLoopback = clientIsLoopback ?? Self.endpointIsLoopback(clientConnection.endpoint)
         self.authentication = authentication
         self.blockPrivateTargets = blockPrivateTargets
+        self.outboundTransport = outboundTransport
         self.onTerminated = onTerminated
     }
 
@@ -954,6 +988,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         let client = clientConnection
         let remote = remoteConnectionInternal
         remoteConnectionInternal = nil
+        let remoteFlow = remoteFlowInternal
+        remoteFlowInternal = nil
         let timeoutItem = handshakeTimeoutItem
         handshakeTimeoutItem = nil
         let idleItem = halfCloseIdleItem
@@ -970,6 +1006,7 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         graceItem?.cancel()
         client.cancel()
         remote?.cancel()
+        remoteFlow?.cancel()
 
         onTerminated(self)
     }
@@ -1634,6 +1671,72 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         }
 
         let normalized = Self.normalizeHostString(host)
+        if let outboundTransport, let targetPort = UInt16(exactly: port) {
+            // Preserve the domain name so the in-process protocol engine can match
+            // DOMAIN / GEOSITE rules directly without local DNS pre-resolution,
+            // while still blocking loopback/private SSRF targets for literal IPs.
+            if let literal = Self.parseLiteralIP(normalized) {
+                let info = Self.classifyIP(literal)
+                guard !Self.shouldRejectClassifiedIP(
+                    info,
+                    port: port,
+                    clientIsLoopback: clientIsLoopback,
+                    selfPorts: selfPorts,
+                    localAddresses: localAddresses,
+                    blockPrivateTargets: blockPrivateTargets
+                ) else {
+                    fireConnectCompletion(completion, result: false)
+                    return
+                }
+            }
+            let sourceHost = Self.extractEndpointIPAddress(clientConnection.endpoint)
+            let sourcePort: UInt16?
+            if case let .hostPort(_, clientPort) = clientConnection.endpoint {
+                sourcePort = clientPort.rawValue
+            } else {
+                sourcePort = nil
+            }
+            outboundTransport.openTCPFlow(
+                host: normalized,
+                port: targetPort,
+                sourceHost: sourceHost,
+                sourcePort: sourcePort
+            ) { [weak self] result in
+                guard let self else {
+                    if case let .success(flow) = result {
+                        flow.cancel()
+                    }
+                    return
+                }
+                self.queue.async { [weak self] in
+                    guard let self else {
+                        if case let .success(flow) = result {
+                            flow.cancel()
+                        }
+                        return
+                    }
+                    switch result {
+                    case let .success(flow):
+                        os_unfair_lock_lock(&self.lock)
+                        if self.isCancelledInternal {
+                            os_unfair_lock_unlock(&self.lock)
+                            flow.cancel()
+                            self.fireConnectCompletion(completion, result: false)
+                            return
+                        }
+                        let previousFlow = self.remoteFlowInternal
+                        self.remoteFlowInternal = flow
+                        os_unfair_lock_unlock(&self.lock)
+                        previousFlow?.cancel()
+                        self.fireConnectCompletion(completion, result: true)
+                    case .failure:
+                        self.fireConnectCompletion(completion, result: false)
+                    }
+                }
+            }
+            return
+        }
+
         if let literal = Self.parseLiteralIP(normalized) {
             let info = Self.classifyIP(literal)
             guard !Self.shouldRejectClassifiedIP(
@@ -1847,7 +1950,31 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         }
         hasRelayStarted = true
         let remote = remoteConnectionInternal
+        let remoteFlow = remoteFlowInternal
         os_unfair_lock_unlock(&lock)
+
+        if let remoteFlow {
+            armOrEvaluateRelayIdleTimer(resetActivity: true)
+            let initialData = prefix + consumeHandshakeBytes(handshakeBuffer.count)
+            let clientFinished = clientReadComplete
+            relayFromOutboundFlow(remoteFlow, to: clientConnection)
+            if initialData.isEmpty {
+                if clientFinished { finishRelayDirectionToOutboundFlow(remoteFlow) }
+                else { relayFromClient(clientConnection, to: remoteFlow) }
+            } else {
+                remoteFlow.write(initialData) { [weak self] error in
+                    guard let self else { return }
+                    self.queue.async { [weak self] in
+                        guard let self, !self.isCancelled else { return }
+                        guard error == nil else { self.cancel(); return }
+                        self.recordRelayActivity()
+                        if clientFinished { self.finishRelayDirectionToOutboundFlow(remoteFlow) }
+                        else { self.relayFromClient(self.clientConnection, to: remoteFlow) }
+                    }
+                }
+            }
+            return
+        }
 
         guard let remote else {
             cancel()
@@ -1922,5 +2049,95 @@ final class LANProxySession: Hashable, @unchecked Sendable {
                 self.refreshHalfCloseIdleTimer(force: true)
             }
         })
+    }
+
+    private func relayFromOutboundFlow(
+        _ flow: any LANProxyOutboundFlow,
+        to client: NWConnection
+    ) {
+        guard !isCancelled else { return }
+        flow.read { [weak self, weak flow, weak client] result in
+            guard let self else { return }
+            self.queue.async { [weak self, weak flow, weak client] in
+                guard let self, !self.isCancelled, let flow, let client else { return }
+                switch result {
+                case let .success((data, isComplete)):
+                    if !data.isEmpty {
+                        self.recordRelayActivity()
+                        client.send(content: data, completion: .contentProcessed { [weak self, weak flow, weak client] sendError in
+                            guard let self, !self.isCancelled else { return }
+                            if sendError != nil { self.cancel(); return }
+                            self.recordRelayActivity()
+                            self.refreshHalfCloseIdleTimer()
+                            if isComplete, let client {
+                                self.finishRelayDirection(to: client)
+                            } else if let flow, let client {
+                                self.relayFromOutboundFlow(flow, to: client)
+                            }
+                        })
+                    } else if isComplete {
+                        self.finishRelayDirection(to: client)
+                    } else {
+                        self.relayFromOutboundFlow(flow, to: client)
+                    }
+                case .failure:
+                    self.cancel()
+                }
+            }
+        }
+    }
+
+    private func relayFromClient(
+        _ client: NWConnection,
+        to flow: any LANProxyOutboundFlow
+    ) {
+        guard !isCancelled else { return }
+        client.receive(minimumIncompleteLength: 1, maximumLength: 32_768) { [weak self, weak client, weak flow] content, _, isComplete, error in
+            guard let self, !self.isCancelled, let client, let flow else { return }
+            if error != nil {
+                self.cancel()
+                return
+            }
+            if let data = content, !data.isEmpty {
+                self.recordRelayActivity()
+                flow.write(data) { [weak self, weak client, weak flow] writeError in
+                    guard let self else { return }
+                    self.queue.async { [weak self, weak client, weak flow] in
+                        guard let self, !self.isCancelled, let client, let flow else { return }
+                        if writeError != nil { self.cancel(); return }
+                        self.recordRelayActivity()
+                        self.refreshHalfCloseIdleTimer()
+                        if isComplete {
+                            self.finishRelayDirectionToOutboundFlow(flow)
+                        } else {
+                            self.relayFromClient(client, to: flow)
+                        }
+                    }
+                }
+            } else if isComplete {
+                self.finishRelayDirectionToOutboundFlow(flow)
+            } else {
+                self.relayFromClient(client, to: flow)
+            }
+        }
+    }
+
+    private func finishRelayDirectionToOutboundFlow(_ flow: any LANProxyOutboundFlow) {
+        flow.finishWrite { [weak self] error in
+            guard let self else { return }
+            self.queue.async { [weak self] in
+                guard let self, !self.isCancelled else { return }
+                guard error == nil else { self.cancel(); return }
+                os_unfair_lock_lock(&self.lock)
+                self.completedRelayDirections += 1
+                let bothFinished = self.completedRelayDirections == 2
+                os_unfair_lock_unlock(&self.lock)
+                if bothFinished {
+                    self.cancel()
+                } else {
+                    self.refreshHalfCloseIdleTimer(force: true)
+                }
+            }
+        }
     }
 }

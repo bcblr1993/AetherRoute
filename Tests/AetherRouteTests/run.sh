@@ -77,7 +77,10 @@ for candidate in \
   "$ROOT/build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64" \
   "$ROOT/build/DerivedData-unit/Build/Products/Debug"
 do
-  if [ -n "$candidate" ] && [ -d "$candidate/Sparkle.framework" ]; then
+  if [ -n "$candidate" ] \
+    && [ -d "$candidate/Sparkle.framework" ] \
+    && [ -d "$candidate/AetherRouteFlowCoreBridge.framework" ] \
+    && [ -d "$candidate/AetherRouteTransparentProxySupport.framework" ]; then
     SPARKLE_DIR="$candidate"
     break
   fi
@@ -85,10 +88,10 @@ done
 
 if [ -z "$SPARKLE_DIR" ]; then
   if [ "${AETHERROUTE_REQUIRE_SPARKLE:-0}" = 1 ]; then
-    echo "MacFuncLifecycleAndV3FixTests requires Sparkle.framework in AETHERROUTE_PRODUCTS_DIR" >&2
+    echo "MacFuncLifecycleAndV3FixTests requires Sparkle and app frameworks in AETHERROUTE_PRODUCTS_DIR" >&2
     exit 1
   fi
-  echo "MacFuncLifecycleAndV3FixTests: Sparkle.framework not found, skipping"
+  echo "MacFuncLifecycleAndV3FixTests: built frameworks not found, skipping"
   exit 0
 fi
 
@@ -99,11 +102,16 @@ run_sparkle_suite() {
   echo "Running $SUITE_NAME..."
   xcrun --sdk macosx swiftc -sdk "$SDK_PATH" -swift-version 6 -warnings-as-errors \
     -D DEBUG -D AETHERROUTE_INDEPENDENT -parse-as-library \
-    -F "$TEST_TEMP" -F "$SPARKLE_DIR" \
-    -Xlinker -rpath -Xlinker "$TEST_TEMP" \
+    -I "$ROOT/Sources/AetherRouteFlowABI/include" \
+    -I "$ROOT/Core/Headers" \
+    -F "$SPARKLE_DIR" -F "$TEST_TEMP" \
     -Xlinker -rpath -Xlinker "$SPARKLE_DIR" \
-    -framework AetherRouteKit -framework Sparkle \
+    -Xlinker -rpath -Xlinker "$TEST_TEMP" \
+    -framework AetherRouteKit -framework AetherRouteFlowCoreBridge \
+    -framework AetherRouteTransparentProxySupport -framework Sparkle \
     "$ROOT/Sources/AetherRouteApp/ProxyLatencyStore.swift" \
+    "$ROOT/Sources/AetherRouteApp/RuleHitCountStore.swift" \
+    "$ROOT/Sources/AetherRouteApp/SystemProxyEngineDriver.swift" \
     "$ROOT"/Sources/AetherRouteApp/TunnelManager*.swift \
     "$ROOT/Sources/AetherRouteApp/ExternalControllerCoordinator.swift" \
     "$ROOT/Sources/AetherRouteApp/LANProxyServer.swift" \

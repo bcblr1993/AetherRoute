@@ -123,6 +123,25 @@ private struct DNSContentView: View {
             }
         }
         .accessibilityIdentifier("dns-page")
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name.aetherRouteTestRuleWithContext)) { notification in
+            guard let info = notification.userInfo else { return }
+            drafts.simHostInput = (info["host"] as? String) ?? ""
+            drafts.simIPInput = (info["ip"] as? String) ?? ""
+            if let port = info["port"] as? Int, port > 0 {
+                drafts.simPortInput = String(port)
+            }
+            if let transport = info["network"] as? String {
+                drafts.simNetwork = transport.lowercased() == "udp" ? .udp : .tcp
+            }
+            drafts.simProcessPathInput = (info["processPath"] as? String) ?? ""
+            simulatorTrigger = RouteSimulatorTrigger(
+                host: drafts.simHostInput,
+                ip: drafts.simIPInput.isEmpty ? nil : drafts.simIPInput,
+                port: drafts.simPortInput,
+                network: drafts.simNetwork,
+                processPath: drafts.simProcessPathInput
+            )
+        }
         .onChange(of: tunnel.activeProfileID) { _, _ in
             resetTransientState()
         }
@@ -2589,6 +2608,9 @@ private struct RouteSimulatorTrigger: Equatable {
     let id = UUID()
     let host: String
     let ip: String?
+    var port: String? = nil
+    var network: RouteTraceNetwork? = nil
+    var processPath: String? = nil
 }
 
 private struct RouteSimulatorSection: View {
@@ -2864,6 +2886,15 @@ private struct RouteSimulatorSection: View {
         lastConsumedTriggerID = trigger.id
         drafts.simHostInput = trigger.host
         drafts.simIPInput = trigger.ip ?? ""
+        if let port = trigger.port, !port.isEmpty {
+            drafts.simPortInput = port
+        }
+        if let network = trigger.network {
+            drafts.simNetwork = network
+        }
+        if let processPath = trigger.processPath {
+            drafts.simProcessPathInput = processPath
+        }
         simActionFeedback = nil
         runSimulation()
     }

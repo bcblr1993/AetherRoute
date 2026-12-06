@@ -17,6 +17,8 @@ public struct ProfileOverride: Codable, Equatable, Sendable {
     public static let maximumKeywordLength = 64
     public static let maximumNameLength = 64
     public static let maximumManualNodeCount = 512
+    public static let maximumYAMLMixinBytes = 256 * 1_024
+    public static let maximumJSOverrideScriptBytes = 128 * 1_024
     public static let standaloneChainedProxyGroupCandidates = [
         "链式代理",
         "🔗 链式代理",
@@ -38,6 +40,13 @@ public struct ProfileOverride: Codable, Equatable, Sendable {
     /// Scenario rule presets (v3.1) prepended to the profile's rules without
     /// mutating the original subscription text.
     public var scenarioPresets: [ScenarioRulePresetState]
+    /// Optional YAML Mixin snippet deep-merged onto the compiled profile (v3.6).
+    public var yamlMixin: String?
+    public var isYAMLMixinEnabled: Bool
+    /// Optional JavaScript override script defining `main(config)` executed in
+    /// a sandboxed JavaScriptCore VM (v3.6).
+    public var jsOverrideScript: String?
+    public var isJSOverrideScriptEnabled: Bool
 
     private enum CodingKeys: String, CodingKey {
         case formatVersion
@@ -46,6 +55,10 @@ public struct ProfileOverride: Codable, Equatable, Sendable {
         case chainedProxies
         case customHosts
         case scenarioPresets
+        case yamlMixin
+        case isYAMLMixinEnabled
+        case jsOverrideScript
+        case isJSOverrideScriptEnabled
     }
 
     public init(
@@ -53,7 +66,11 @@ public struct ProfileOverride: Codable, Equatable, Sendable {
         hiddenNodeKeywords: [String] = [],
         chainedProxies: [ChainedProxyOverride] = [],
         customHosts: [CustomHostMapping] = [],
-        scenarioPresets: [ScenarioRulePresetState] = []
+        scenarioPresets: [ScenarioRulePresetState] = [],
+        yamlMixin: String? = nil,
+        isYAMLMixinEnabled: Bool = false,
+        jsOverrideScript: String? = nil,
+        isJSOverrideScriptEnabled: Bool = false
     ) {
         formatVersion = Self.currentFormatVersion
         self.groups = groups
@@ -61,6 +78,10 @@ public struct ProfileOverride: Codable, Equatable, Sendable {
         self.chainedProxies = chainedProxies
         self.customHosts = customHosts
         self.scenarioPresets = scenarioPresets
+        self.yamlMixin = yamlMixin
+        self.isYAMLMixinEnabled = isYAMLMixinEnabled
+        self.jsOverrideScript = jsOverrideScript
+        self.isJSOverrideScriptEnabled = isJSOverrideScriptEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -71,6 +92,18 @@ public struct ProfileOverride: Codable, Equatable, Sendable {
         chainedProxies = try container.decodeIfPresent([ChainedProxyOverride].self, forKey: .chainedProxies) ?? []
         customHosts = try container.decodeIfPresent([CustomHostMapping].self, forKey: .customHosts) ?? []
         scenarioPresets = try container.decodeIfPresent([ScenarioRulePresetState].self, forKey: .scenarioPresets) ?? []
+        yamlMixin = try container.decodeIfPresent(String.self, forKey: .yamlMixin)
+        isYAMLMixinEnabled = try container.decodeIfPresent(Bool.self, forKey: .isYAMLMixinEnabled) ?? false
+        jsOverrideScript = try container.decodeIfPresent(String.self, forKey: .jsOverrideScript)
+        isJSOverrideScriptEnabled = try container.decodeIfPresent(Bool.self, forKey: .isJSOverrideScriptEnabled) ?? false
+    }
+
+    public var hasActiveYAMLMixin: Bool {
+        isYAMLMixinEnabled && !(yamlMixin?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
+    public var hasActiveJSOverrideScript: Bool {
+        isJSOverrideScriptEnabled && !(jsOverrideScript?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
     }
 
     public var isEmpty: Bool {
@@ -79,6 +112,10 @@ public struct ProfileOverride: Codable, Equatable, Sendable {
             && chainedProxies.isEmpty
             && customHosts.isEmpty
             && scenarioPresets.isEmpty
+            && !hasActiveYAMLMixin
+            && !hasActiveJSOverrideScript
+            && (yamlMixin?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            && (jsOverrideScript?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
     }
 
     public var hasStructuralOverrides: Bool {
@@ -86,6 +123,8 @@ public struct ProfileOverride: Codable, Equatable, Sendable {
             || !hiddenNodeKeywords.isEmpty
             || !chainedProxies.isEmpty
             || !customHosts.isEmpty
+            || hasActiveYAMLMixin
+            || hasActiveJSOverrideScript
     }
 
     /// Trims and bounds every field; throws on what cannot be fixed.
@@ -101,6 +140,12 @@ public struct ProfileOverride: Codable, Equatable, Sendable {
         }
         guard customHosts.count <= Self.maximumCustomHostCount else {
             throw ProfileOverrideError.tooManyCustomHosts
+        }
+        if let yamlMixin, yamlMixin.utf8.count > Self.maximumYAMLMixinBytes {
+            throw ProfileOverrideError.invalidKeyword
+        }
+        if let jsOverrideScript, jsOverrideScript.utf8.count > Self.maximumJSOverrideScriptBytes {
+            throw ProfileOverrideError.invalidKeyword
         }
         var copy = self
         copy.hiddenNodeKeywords = try Self.keywords(hiddenNodeKeywords)

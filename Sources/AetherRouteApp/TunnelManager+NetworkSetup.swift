@@ -9,8 +9,11 @@ import NetworkExtension
 extension TunnelManager {
     static let networkSetupCompletedKey = "AetherRoute.NetworkSetupCompleted"
 
-    /// Engines this build offers, in the order they are set up and shown.
-    var networkSetupEngines: [NetworkEngineMode] { NetworkEngineMode.allCases }
+    /// System-extension engines offered during first-run network setup.
+    /// Pure System Proxy Mode requires no System Extension and is always ready.
+    var networkSetupEngines: [NetworkEngineMode] {
+        NetworkEngineMode.allCases.filter(\.requiresSystemExtension)
+    }
 
     var orderedNetworkSetupStates: [NetworkSetupStepState] {
         networkSetupEngines.map { networkSetupStates[$0] ?? .checking }
@@ -206,6 +209,30 @@ extension TunnelManager {
         if !wasGated { invalidateCachedManager() }
         state = .loading
         await prepare()
+    }
+
+    func useSystemProxyModeWithoutSetup() async {
+        networkEngineMode = .systemProxy
+        if !isUIReviewMode {
+            userDefaults.set(NetworkEngineMode.systemProxy.rawValue, forKey: Self.networkEnginePreferenceKey)
+            userDefaults.set(true, forKey: Self.networkSetupCompletedKey)
+        }
+        isNetworkSetupRequired = false
+        networkEngineMessage = nil
+        networkEngineMessageIsError = false
+        networkEngineBlockedNeedsSetup = false
+        systemExtensionApprovalRequired = false
+        systemExtensionActivator.cancelPendingActivation()
+        if !isUIReviewMode {
+            if !localProxySettings.setAsSystemProxy {
+                setSystemProxyEnabled(true)
+            }
+            if !localProxySettings.isEnabled {
+                setLocalProxyEnabled(true)
+            }
+            state = .loading
+            await prepare()
+        }
     }
 
     func openNetworkExtensionSettings() {

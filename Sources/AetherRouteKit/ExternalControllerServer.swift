@@ -353,6 +353,168 @@ public struct ExternalControllerLogSequencer: Sendable {
     }
 }
 
+public struct ExternalControllerProxyProviderInfo: Codable, Equatable, Sendable {
+    public let name: String
+    public let type: String
+    public let vehicleType: String
+    public let proxies: [ExternalControllerProxyInfo]
+    public let updatedAt: String
+
+    public init(
+        name: String,
+        type: String = "Proxy",
+        vehicleType: String = "Compatible",
+        proxies: [ExternalControllerProxyInfo] = [],
+        updatedAt: String = ""
+    ) {
+        self.name = name
+        self.type = type
+        self.vehicleType = vehicleType
+        self.proxies = proxies
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct ExternalControllerRuleProviderInfo: Codable, Equatable, Sendable {
+    public let name: String
+    public let type: String
+    public let vehicleType: String
+    public let behavior: String
+    public let ruleCount: Int
+    public let updatedAt: String
+
+    public init(
+        name: String,
+        type: String = "Rule",
+        vehicleType: String = "HTTP",
+        behavior: String = "classical",
+        ruleCount: Int = 0,
+        updatedAt: String = ""
+    ) {
+        self.name = name
+        self.type = type
+        self.vehicleType = vehicleType
+        self.behavior = behavior
+        self.ruleCount = ruleCount
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct ExternalControllerDNSQuestion: Codable, Equatable, Sendable {
+    public let name: String
+    public let type: String
+
+    public init(name: String, type: String) {
+        self.name = name
+        self.type = type
+    }
+}
+
+public struct ExternalControllerDNSAnswer: Codable, Equatable, Sendable {
+    public let name: String
+    public let type: String
+    public let ttl: Int
+    public let data: String
+
+    public init(name: String, type: String, ttl: Int = 60, data: String) {
+        self.name = name
+        self.type = type
+        self.ttl = ttl
+        self.data = data
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name
+        case type
+        case ttl = "TTL"
+        case data
+    }
+}
+
+public struct ExternalControllerDNSQueryPayload: Codable, Equatable, Sendable {
+    public let status: Int
+    public let question: [ExternalControllerDNSQuestion]
+    public let answer: [ExternalControllerDNSAnswer]
+
+    public init(
+        status: Int = 0,
+        question: [ExternalControllerDNSQuestion],
+        answer: [ExternalControllerDNSAnswer]
+    ) {
+        self.status = status
+        self.question = question
+        self.answer = answer
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case status = "Status"
+        case question = "Question"
+        case answer = "Answer"
+    }
+}
+
+public struct ExternalControllerEnginePayload: Codable, Equatable, Sendable {
+    public let engine: String
+    public let connected: Bool
+    public let systemProxyActive: Bool
+
+    public init(engine: String, connected: Bool, systemProxyActive: Bool) {
+        self.engine = engine
+        self.connected = connected
+        self.systemProxyActive = systemProxyActive
+    }
+}
+
+public struct ExternalControllerProfileInfo: Codable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let isActive: Bool
+    public let nodeCount: Int
+    public let ruleCount: Int
+
+    public init(id: String, name: String, isActive: Bool, nodeCount: Int, ruleCount: Int) {
+        self.id = id
+        self.name = name
+        self.isActive = isActive
+        self.nodeCount = nodeCount
+        self.ruleCount = ruleCount
+    }
+}
+
+public struct ExternalControllerRuleTestRequest: Codable, Equatable, Sendable {
+    public let host: String?
+    public let ip: String?
+    public let port: Int?
+    public let network: String?
+    public let processPath: String?
+
+    public init(
+        host: String? = nil,
+        ip: String? = nil,
+        port: Int? = nil,
+        network: String? = nil,
+        processPath: String? = nil
+    ) {
+        self.host = host
+        self.ip = ip
+        self.port = port
+        self.network = network
+        self.processPath = processPath
+    }
+}
+
+public struct ExternalControllerRuleTestResponse: Codable, Equatable, Sendable {
+    public let matchedRule: String
+    public let target: String
+    public let finalNode: String
+
+    public init(matchedRule: String, target: String, finalNode: String) {
+        self.matchedRule = matchedRule
+        self.target = target
+        self.finalNode = finalNode
+    }
+}
+
 public protocol ExternalControllerDelegate: AnyObject, Sendable {
     func controllerVersion() async -> ExternalControllerVersionPayload
     func controllerConfigs() async -> ExternalControllerConfigsPayload
@@ -369,6 +531,19 @@ public protocol ExternalControllerDelegate: AnyObject, Sendable {
     func controllerRecentLogs() async -> [ExternalControllerLogSample]
     func connectTunnel() async throws
     func disconnectTunnel() async throws
+    func controllerProxyProviders() async -> [String: ExternalControllerProxyProviderInfo]
+    func refreshProxyProvider(name: String) async throws
+    func controllerRuleProviders() async -> [String: ExternalControllerRuleProviderInfo]
+    func refreshRuleProvider(name: String) async throws
+    func measureGroupDelay(name: String, url: String, timeoutMs: Int) async throws -> [String: UInt32]
+    func flushFakeIPCache() async throws
+    func flushDNSCache() async throws
+    func queryDNS(name: String, type: String) async throws -> ExternalControllerDNSQueryPayload
+    func controllerEngineStatus() async -> ExternalControllerEnginePayload
+    func setControllerEngine(_ mode: String) async throws
+    func controllerProfiles() async -> [ExternalControllerProfileInfo]
+    func activateControllerProfile(idOrName: String) async throws
+    func testRuleMatch(_ request: ExternalControllerRuleTestRequest) async throws -> ExternalControllerRuleTestResponse
 }
 
 public extension ExternalControllerDelegate {
@@ -378,6 +553,58 @@ public extension ExternalControllerDelegate {
 
     func disconnectTunnel() async throws {
         throw ExternalControllerRouteError.notFound("Disconnect endpoint not supported")
+    }
+
+    func controllerProxyProviders() async -> [String: ExternalControllerProxyProviderInfo] {
+        [:]
+    }
+
+    func refreshProxyProvider(name: String) async throws {
+        throw ExternalControllerRouteError.notFound("Proxy provider not found: \(name)")
+    }
+
+    func controllerRuleProviders() async -> [String: ExternalControllerRuleProviderInfo] {
+        [:]
+    }
+
+    func refreshRuleProvider(name: String) async throws {
+        throw ExternalControllerRouteError.notFound("Rule provider not found: \(name)")
+    }
+
+    func measureGroupDelay(name: String, url: String, timeoutMs: Int) async throws -> [String: UInt32] {
+        let delay = try await measureProxyDelay(name: name, url: url, timeoutMs: timeoutMs)
+        return [name: delay]
+    }
+
+    func flushFakeIPCache() async throws {}
+    func flushDNSCache() async throws {}
+
+    func queryDNS(name: String, type: String) async throws -> ExternalControllerDNSQueryPayload {
+        ExternalControllerDNSQueryPayload(
+            status: 0,
+            question: [.init(name: name, type: type)],
+            answer: []
+        )
+    }
+
+    func controllerEngineStatus() async -> ExternalControllerEnginePayload {
+        ExternalControllerEnginePayload(engine: "transparent", connected: false, systemProxyActive: false)
+    }
+
+    func setControllerEngine(_ mode: String) async throws {
+        throw ExternalControllerRouteError.badRequest("Engine switching not supported")
+    }
+
+    func controllerProfiles() async -> [ExternalControllerProfileInfo] {
+        []
+    }
+
+    func activateControllerProfile(idOrName: String) async throws {
+        throw ExternalControllerRouteError.notFound("Profile not found: \(idOrName)")
+    }
+
+    func testRuleMatch(_ request: ExternalControllerRuleTestRequest) async throws -> ExternalControllerRuleTestResponse {
+        throw ExternalControllerRouteError.notFound("Rule test endpoint not supported")
     }
 }
 
@@ -723,6 +950,17 @@ public final class ExternalControllerServer: @unchecked Sendable {
             return
         }
 
+        // 1b. Built-in local single-page dashboard (/ui) — self-contained static shell,
+        // never embeds the controller secret or private data; API calls from /ui still
+        // require Bearer authentication below.
+        if request.method == "GET", request.path == "/ui" || request.path == "/ui/" {
+            sendHTMLResponseAndClose(
+                connection: connection,
+                html: ExternalControllerDashboardHTML.document
+            )
+            return
+        }
+
         // 2. Bearer / ?token= authentication (constant-time comparison)
         guard isAuthorized(request) else {
             sendJSONError(connection: connection, status: 401, reason: "Unauthorized", allowedOrigin: allowedOrigin, message: "Unauthorized")
@@ -789,8 +1027,125 @@ public final class ExternalControllerServer: @unchecked Sendable {
                 try await delegate.closeAllConnections()
                 sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
 
+            case ("GET", "/providers/proxies"):
+                let providers = await delegate.controllerProxyProviders()
+                struct ProvidersEnvelope: Encodable {
+                    let providers: [String: ExternalControllerProxyProviderInfo]
+                }
+                try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: ProvidersEnvelope(providers: providers))
+
+            case ("GET", "/providers/rules"):
+                let providers = await delegate.controllerRuleProviders()
+                struct RuleProvidersEnvelope: Encodable {
+                    let providers: [String: ExternalControllerRuleProviderInfo]
+                }
+                try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: RuleProvidersEnvelope(providers: providers))
+
+            case ("GET", "/group"):
+                let allProxies = await delegate.controllerProxies()
+                let groups = allProxies.values
+                    .filter { $0.all != nil }
+                    .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+                struct GroupListEnvelope: Encodable {
+                    let proxies: [ExternalControllerProxyInfo]
+                }
+                try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: GroupListEnvelope(proxies: groups))
+
+            case ("POST", "/cache/fakeip/flush"):
+                try await delegate.flushFakeIPCache()
+                sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
+
+            case ("POST", "/cache/dns/flush"):
+                try await delegate.flushDNSCache()
+                sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
+
+            case ("GET", "/dns/query"):
+                let rawName = (request.query["name"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !rawName.isEmpty else {
+                    sendJSONError(connection: connection, status: 400, reason: "Bad Request", allowedOrigin: allowedOrigin, message: "Missing DNS query name")
+                    return
+                }
+                let qType = (request.query["type"] ?? "A").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let answer = try await delegate.queryDNS(name: rawName, type: qType.isEmpty ? "A" : qType)
+                try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: answer)
+
+            case ("GET", "/aether/profiles"):
+                let profiles = await delegate.controllerProfiles()
+                struct ProfilesEnvelope: Encodable {
+                    let profiles: [ExternalControllerProfileInfo]
+                }
+                try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: ProfilesEnvelope(profiles: profiles))
+
+            case ("GET", "/aether/engine"):
+                let status = await delegate.controllerEngineStatus()
+                try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: status)
+
+            case ("PUT", "/aether/engine"), ("PATCH", "/aether/engine"):
+                struct EngineBody: Decodable { let engine: String }
+                let body = try JSONDecoder().decode(EngineBody.self, from: request.body)
+                try await delegate.setControllerEngine(body.engine)
+                sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
+
+            case ("POST", "/aether/rule-test"):
+                let testReq = try JSONDecoder().decode(ExternalControllerRuleTestRequest.self, from: request.body)
+                let testResp = try await delegate.testRuleMatch(testReq)
+                try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: testResp)
+
+            case ("GET", "/aether/logs"):
+                let rawLogs = await delegate.controllerRecentLogs()
+                let levelFilter = request.query["level"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let limit = min(max(Int(request.query["limit"] ?? "") ?? 100, 1), 500)
+                let filtered = rawLogs.filter { entry in
+                    guard let levelFilter, !levelFilter.isEmpty else { return true }
+                    return entry.type.lowercased() == levelFilter
+                        || (levelFilter == "warn" && entry.type.lowercased() == "warning")
+                }
+                struct LogsEnvelope: Encodable {
+                    let logs: [ExternalControllerLogSample]
+                }
+                try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: LogsEnvelope(logs: Array(filtered.suffix(limit))))
+
             default:
-                if request.path.hasPrefix("/proxies/") {
+                if request.path.hasPrefix("/group/") {
+                    let remainder = String(request.path.dropFirst("/group/".count))
+                    if request.method == "GET", remainder.hasSuffix("/delay") {
+                        let rawName = String(remainder.dropLast("/delay".count))
+                        let groupName = rawName.removingPercentEncoding ?? rawName
+                        let targetURL = request.query["url"] ?? LatencyTestPreferences.probeURL
+                        let timeout = Int(request.query["timeout"] ?? "") ?? Int(LatencyTestPreferences.timeoutMilliseconds)
+                        let delays = try await delegate.measureGroupDelay(name: groupName, url: targetURL, timeoutMs: timeout)
+                        try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: delays)
+                        return
+                    }
+                    let groupName = remainder.removingPercentEncoding ?? remainder
+                    if request.method == "GET", !groupName.contains("/") {
+                        let proxies = await delegate.controllerProxies()
+                        guard let info = proxies[groupName], info.all != nil else {
+                            sendJSONError(connection: connection, status: 404, reason: "Not Found", allowedOrigin: allowedOrigin, message: "Proxy group not found")
+                            return
+                        }
+                        try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: info)
+                        return
+                    }
+                } else if request.method == "PUT", request.path.hasPrefix("/providers/proxies/") {
+                    let rawName = String(request.path.dropFirst("/providers/proxies/".count))
+                    let name = rawName.removingPercentEncoding ?? rawName
+                    try await delegate.refreshProxyProvider(name: name)
+                    sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
+                    return
+                } else if request.method == "PUT", request.path.hasPrefix("/providers/rules/") {
+                    let rawName = String(request.path.dropFirst("/providers/rules/".count))
+                    let name = rawName.removingPercentEncoding ?? rawName
+                    try await delegate.refreshRuleProvider(name: name)
+                    sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
+                    return
+                } else if request.method == "PUT", request.path.hasPrefix("/aether/profiles/") {
+                    let rawID = String(request.path.dropFirst("/aether/profiles/".count))
+                    let idOrName = rawID.removingPercentEncoding ?? rawID
+                    try await delegate.activateControllerProfile(idOrName: idOrName)
+                    sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
+                    return
+                } else if request.path.hasPrefix("/proxies/") {
                     let remainder = String(request.path.dropFirst("/proxies/".count))
                     if request.method == "GET", remainder.hasSuffix("/delay") {
                         let rawName = String(remainder.dropLast("/delay".count))
@@ -1110,6 +1465,30 @@ public final class ExternalControllerServer: @unchecked Sendable {
             contentType: "application/json; charset=utf-8",
             body: data
         )
+    }
+
+    private func sendHTMLResponseAndClose(
+        connection: NWConnection,
+        html: String
+    ) {
+        let body = Data(html.utf8)
+        let lines = [
+            "HTTP/1.1 200 OK",
+            "Connection: close",
+            "Content-Type: text/html; charset=utf-8",
+            "Content-Length: \(body.count)",
+            "Cache-Control: no-store",
+            "X-Frame-Options: DENY",
+            "X-Content-Type-Options: nosniff",
+            "Content-Security-Policy: \(ExternalControllerDashboardHTML.cspHeaderValue)",
+            "",
+            "",
+        ]
+        var payload = Data(lines.joined(separator: "\r\n").utf8)
+        payload.append(body)
+        connection.send(content: payload, completion: .contentProcessed { _ in
+            connection.cancel()
+        })
     }
 
     private func sendHTTPResponseAndClose(

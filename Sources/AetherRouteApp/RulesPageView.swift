@@ -2175,6 +2175,36 @@ struct RuleTargetLabel: View {
     }
 }
 
+private struct RuleHitCountBadge: View {
+    @ObservedObject private var store = RuleHitCountStore.shared
+    let rule: RuleConfigurationSummary
+
+    private var lookupKey: String {
+        if let criteria = rule.criteria, !criteria.isEmpty {
+            return "\(rule.kind),\(criteria)"
+        }
+        return rule.kind
+    }
+
+    var body: some View {
+        if let stat = store.stat(forRule: lookupKey), stat.hitCount > 0 {
+            Text(verbatim: "\(stat.hitCount)")
+                .font(.caption2.monospacedDigit().weight(.medium))
+                .foregroundStyle(AetherReadableTint(color: .purple))
+                .padding(.horizontal, AetherVisual.sCompact)
+                .padding(.vertical, AetherVisual.sMicro)
+                .background(AetherVisual.tintFill(.purple), in: Capsule())
+                .help(
+                    AppLocalization.format(
+                        "Hits: %lld · Last hit: %@",
+                        Int64(stat.hitCount),
+                        stat.lastHitAt.formatted(date: .omitted, time: .shortened)
+                    )
+                )
+        }
+    }
+}
+
 private struct RuleRow: View {
     let rule: RuleConfigurationSummary
     let isHighlighted: Bool
@@ -2228,6 +2258,8 @@ private struct RuleRow: View {
             .buttonStyle(.aetherPressable)
             .help(AppLocalization.string("Copy Criteria"))
             .opacity(isHovered ? 1 : 0.35)
+
+            RuleHitCountBadge(rule: rule)
 
             RuleTargetLabel(target: rule.target)
                 .frame(maxWidth: 190, alignment: .trailing)

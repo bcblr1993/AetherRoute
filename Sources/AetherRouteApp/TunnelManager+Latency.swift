@@ -6,7 +6,11 @@ import OSLog
 
 extension TunnelManager {
     static var effectiveUILatencyTimeoutMilliseconds: UInt32 {
-        max(uiLatencyTimeoutMilliseconds, 5_000)
+        LatencyTestPreferences.timeoutMilliseconds
+    }
+
+    static var effectiveLatencyProbeURL: String {
+        LatencyTestPreferences.probeURL
     }
 
     public func isTestingLatency(group groupName: String, member memberName: String? = nil) -> Bool {
@@ -64,7 +68,7 @@ extension TunnelManager {
         }
         latencyIndex.beginRun(
             groups: latencyGroupsSnapshot(),
-            testURL: Self.defaultLatencyTestURL,
+            testURL: Self.effectiveLatencyProbeURL,
             selectedMembers: latencySelectedMembers
         )
         return token
@@ -439,7 +443,7 @@ extension TunnelManager {
     private static func probeVerifiedMemberLatency(
         member: String,
         client: ProxySelectionProviderClient,
-        url: String = TunnelManager.defaultLatencyTestURL,
+        url: String = TunnelManager.effectiveLatencyProbeURL,
         timeoutMilliseconds: UInt32 = TunnelManager.effectiveUILatencyTimeoutMilliseconds
     ) async throws -> ProxyLatencyMeasurement {
         try await client.displayLatency(
@@ -747,7 +751,7 @@ extension TunnelManager {
             return .failed(TunnelManagerError.providerSessionUnavailable)
         }
         let timeoutMilliseconds = overrideTimeout ?? Self.effectiveUILatencyTimeoutMilliseconds
-        let targetURL = probeURL ?? Self.defaultLatencyTestURL
+        let targetURL = probeURL ?? Self.effectiveLatencyProbeURL
         let client = makeLatencyProbeProviderClient(
             timeoutMilliseconds: timeoutMilliseconds
         )

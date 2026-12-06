@@ -1309,6 +1309,16 @@
         }
       }
     },
+    "%lld snapshots": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个快照"
+          }
+        }
+      }
+    },
     "%lld total": {
       "localizations": {
         "zh-Hans": {
@@ -2370,6 +2380,16 @@
         }
       }
     },
+    "Active session": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前会话"
+          }
+        }
+      }
+    },
     "Activity Monitor metric": {
       "localizations": {
         "zh-Hans": {
@@ -2930,6 +2950,16 @@
         }
       }
     },
+    "AetherRoute automatically keeps the latest 5 encrypted snapshots whenever you edit YAML or refresh a subscription.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次编辑 YAML 或刷新订阅时，AetherRoute 会自动保留最近 5 个加密历史快照。"
+          }
+        }
+      }
+    },
     "AetherRoute binds only 127.0.0.1 and never changes the macOS system proxy. Shell commands affect only the terminal where you paste them.": {
       "localizations": {
         "zh-Hans": {
@@ -3368,6 +3398,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "全部"
+          }
+        }
+      }
+    },
+    "All Modules": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部模块"
+          }
+        }
+      }
+    },
+    "All Rules": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部规则"
           }
         }
       }
@@ -4362,6 +4412,16 @@
         }
       }
     },
+    "Auto-scroll": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动滚动"
+          }
+        }
+      }
+    },
     "Auto-update interval updated.": {
       "localizations": {
         "zh-Hans": {
@@ -4463,6 +4523,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "连接或切换节点打开概览时自动检测，也可随时点击重新检测。"
+          }
+        }
+      }
+    },
+    "Automatically connect on launch": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动时自动连接"
           }
         }
       }
@@ -4612,6 +4682,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "均衡策略"
+          }
+        }
+      }
+    },
+    "Before External Editor Reload": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部编辑器重载前"
+          }
+        }
+      }
+    },
+    "Before Manual YAML Edit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手动编辑 YAML 前"
+          }
+        }
+      }
+    },
+    "Before Override Change": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修改覆写配置前"
+          }
+        }
+      }
+    },
+    "Before Rollback": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本回滚前"
+          }
+        }
+      }
+    },
+    "Before Subscription Refresh": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新订阅前"
           }
         }
       }
@@ -6401,6 +6521,16 @@
         }
       }
     },
+    "Click and press any key combination (Esc to cancel, Delete to reset).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击后按下任意组合键（按 Esc 取消，按 Delete 重置）。"
+          }
+        }
+      }
+    },
     "Client fingerprint": {
       "localizations": {
         "zh-Hans": {
@@ -6537,12 +6667,32 @@
         }
       }
     },
+    "Close Selected (%lld)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "断开所选（%lld）"
+          }
+        }
+      }
+    },
     "Close all active connections or disconnect": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "关闭所有活跃连接或断开连接"
+          }
+        }
+      }
+    },
+    "Close all connections": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭全部连接"
           }
         }
       }
@@ -7823,6 +7973,16 @@
         }
       }
     },
+    "Copy terminal proxy command": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制终端代理命令"
+          }
+        }
+      }
+    },
     "Core": {
       "extractionState": "manual",
       "localizations": {
@@ -8015,6 +8175,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "未能保存 Hosts 映射。"
+          }
+        }
+      }
+    },
+    "Could not save overrides.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存覆写配置。"
           }
         }
       }
@@ -9343,6 +9513,16 @@
         }
       }
     },
+    "Dialer Proxy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前置代理"
+          }
+        }
+      }
+    },
     "Dialer proxy": {
       "localizations": {
         "zh-Hans": {
@@ -9369,6 +9549,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "菱形"
+          }
+        }
+      }
+    },
+    "Diff Preview": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "变更对比预览"
           }
         }
       }
@@ -9571,6 +9761,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "直连规则 %lld"
+          }
+        }
+      }
+    },
+    "Disable Allow LAN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭局域网共享代理"
+          }
+        }
+      }
+    },
+    "Disable MITM Inspection": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭 MITM 流量检测"
+          }
+        }
+      }
+    },
+    "Disable System Proxy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭系统代理"
+          }
+        }
+      }
+    },
+    "Disabled": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已停用"
           }
         }
       }
@@ -10219,6 +10449,16 @@
         }
       }
     },
+    "Dry run succeeded (%lld lines compiled).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试运行成功（共编译 %lld 行配置）。"
+          }
+        }
+      }
+    },
     "Dual-Stack Routed": {
       "localizations": {
         "en": {
@@ -10446,6 +10686,26 @@
         }
       }
     },
+    "Edit YAML": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑 YAML"
+          }
+        }
+      }
+    },
+    "Edit YAML, Mixin & History…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑 YAML、Mixin 与历史版本…"
+          }
+        }
+      }
+    },
     "Edit chained proxy": {
       "localizations": {
         "zh-Hans": {
@@ -10623,6 +10883,16 @@
         }
       }
     },
+    "Enable Allow LAN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启局域网共享代理"
+          }
+        }
+      }
+    },
     "Enable External Controller": {
       "extractionState": "manual",
       "localizations": {
@@ -10669,6 +10939,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "请在“设置 → 网络”中启用 HTTPS 解密（MITM）并添加目标域名规则以捕获解密后的 HTTP 流量。"
+          }
+        }
+      }
+    },
+    "Enable JavaScript Override Script": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用 JavaScript 覆写脚本"
+          }
+        }
+      }
+    },
+    "Enable MITM Inspection": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启 MITM 流量检测"
+          }
+        }
+      }
+    },
+    "Enable System Proxy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启系统代理"
+          }
+        }
+      }
+    },
+    "Enable YAML Mixin (deep merge)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用 YAML Mixin（深度合并）"
           }
         }
       }
@@ -10911,6 +11221,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "网络引擎"
+          }
+        }
+      }
+    },
+    "Engine: System Proxy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引擎：系统代理"
           }
         }
       }
@@ -11258,6 +11578,16 @@
         }
       }
     },
+    "Enter a valid http:// or https:// test URL.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入有效的 http:// 或 https:// 测速地址。"
+          }
+        }
+      }
+    },
     "Enter a valid license key without spaces.": {
       "localizations": {
         "zh-Hans": {
@@ -11301,6 +11631,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "请输入 1 到 65535 之间的有效端口。"
+          }
+        }
+      }
+    },
+    "Enter a valid subscription URL.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入有效的订阅链接。"
           }
         }
       }
@@ -11605,6 +11945,16 @@
         }
       }
     },
+    "Export": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出"
+          }
+        }
+      }
+    },
     "Export .log…": {
       "localizations": {
         "en": {
@@ -11627,6 +11977,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "导出归档"
+          }
+        }
+      }
+    },
+    "Export Connections": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出连接列表"
           }
         }
       }
@@ -11669,6 +12029,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "导出 HTTP 归档（HAR 1.2）"
+          }
+        }
+      }
+    },
+    "Export Logs": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出日志"
           }
         }
       }
@@ -11726,6 +12096,26 @@
         }
       }
     },
+    "Export as CSV…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出为 CSV…"
+          }
+        }
+      }
+    },
+    "Export as JSON…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出为 JSON…"
+          }
+        }
+      }
+    },
     "Exportable links for %lld nodes": {
       "extractionState": "manual",
       "localizations": {
@@ -11772,6 +12162,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已导出 MITM 根证书。"
+          }
+        }
+      }
+    },
+    "Export…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出…"
           }
         }
       }
@@ -11891,6 +12291,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "外部规则与代理集合"
+          }
+        }
+      }
+    },
+    "External edit failed validation.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部编辑内容未通过校验。"
+          }
+        }
+      }
+    },
+    "External editor active (%lld reloads)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部编辑器监听中（已重载 %lld 次）"
           }
         }
       }
@@ -12137,6 +12557,16 @@
         }
       }
     },
+    "Favorites": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收藏"
+          }
+        }
+      }
+    },
     "Filled %@ (%@:%lld) from clipboard.": {
       "localizations": {
         "zh-Hans": {
@@ -12238,6 +12668,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已过滤"
+          }
+        }
+      }
+    },
+    "Fingerprint": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指纹"
           }
         }
       }
@@ -13432,6 +13872,16 @@
         }
       }
     },
+    "HTTPS traffic inspection": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTPS 流量抓包与检测"
+          }
+        }
+      }
+    },
     "HTTPUpgrade": {
       "localizations": {
         "zh-Hans": {
@@ -13803,6 +14253,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "优先级最高"
+          }
+        }
+      }
+    },
+    "History": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "历史快照"
+          }
+        }
+      }
+    },
+    "Hits: %lld · Last hit: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命中 %1$lld 次 · 最近命中：%2$@"
           }
         }
       }
@@ -14844,6 +15314,16 @@
         }
       }
     },
+    "Inspect MITM HTTP/HTTPS requests": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看 MITM HTTP/HTTPS 抓包请求"
+          }
+        }
+      }
+    },
     "Inspect decrypted MITM HTTP captures, replay requests, and export HAR": {
       "localizations": {
         "en": {
@@ -15343,6 +15823,16 @@
         }
       }
     },
+    "LAN shared proxy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "局域网共享代理"
+          }
+        }
+      }
+    },
     "LAN shared proxy is active.": {
       "localizations": {
         "zh-Hans": {
@@ -15497,6 +15987,16 @@
         }
       }
     },
+    "Latency Test Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测速设置"
+          }
+        }
+      }
+    },
     "Latency history, jitter & packet loss": {
       "extractionState": "manual",
       "localizations": {
@@ -15510,6 +16010,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "延迟趋势、抖动与丢包率"
+          }
+        }
+      }
+    },
+    "Latency test URL": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测速地址"
+          }
+        }
+      }
+    },
+    "Latency test URL & timeout": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测速地址与超时"
+          }
+        }
+      }
+    },
+    "Latency test timeout": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测速超时时间"
           }
         }
       }
@@ -15878,6 +16408,16 @@
         }
       }
     },
+    "Live Streaming": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时流式接收"
+          }
+        }
+      }
+    },
     "Live bandwidth": {
       "extractionState": "manual",
       "localizations": {
@@ -16063,6 +16603,16 @@
         }
       }
     },
+    "Local Dashboard (/ui) runs directly from 127.0.0.1 with zero external requests and never puts the API secret in the URL. Third-party Web UIs append the secret in the URL fragment and may be blocked by Safari mixed-content restrictions.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置本地面板（/ui）直接由 127.0.0.1 提供，不发起任何公网请求，也不会在 URL 中暴露 API 密钥。第三方 Web UI 会将密钥附在 URL 片段中，且可能受 Safari 混合内容策略拦截。"
+          }
+        }
+      }
+    },
     "Local IPv4 CIDR": {
       "localizations": {
         "zh-Hans": {
@@ -16199,6 +16749,16 @@
         }
       }
     },
+    "Local proxy only, no System Extension": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅运行本地代理，不加载系统扩展"
+          }
+        }
+      }
+    },
     "Local proxy port %@ is already in use or failed to bind (%@). System Proxy has been rolled back.": {
       "extractionState": "manual",
       "localizations": {
@@ -16324,6 +16884,16 @@
         }
       }
     },
+    "Logs from the app and active proxy engine will stream here automatically.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用与当前代理引擎的运行日志会自动实时流式显示于此。"
+          }
+        }
+      }
+    },
     "Loopback & localhost direct protection": {
       "extractionState": "manual",
       "localizations": {
@@ -16397,6 +16967,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "MITM 配置分区"
+          }
+        }
+      }
+    },
+    "MITM Inspection": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MITM 流量检测"
           }
         }
       }
@@ -16895,6 +17475,16 @@
         }
       }
     },
+    "Mixin & Script": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mixin 与脚本"
+          }
+        }
+      }
+    },
     "Mode: %@": {
       "extractionState": "manual",
       "localizations": {
@@ -16925,6 +17515,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "一般"
+          }
+        }
+      }
+    },
+    "Module": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模块"
           }
         }
       }
@@ -17597,6 +18197,16 @@
         }
       }
     },
+    "No": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "否"
+          }
+        }
+      }
+    },
     "No DNS policy loaded": {
       "localizations": {
         "zh-Hans": {
@@ -17665,6 +18275,16 @@
         }
       }
     },
+    "No Live Logs Yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无实时日志"
+          }
+        }
+      }
+    },
     "No Matching Captures": {
       "localizations": {
         "en": {
@@ -17693,6 +18313,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "无匹配行"
+          }
+        }
+      }
+    },
+    "No Matching Log Entries": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有匹配的日志条目"
           }
         }
       }
@@ -17784,6 +18414,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "未找到“%@”的相关结果"
+          }
+        }
+      }
+    },
+    "No Version Snapshots Yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无历史版本快照"
           }
         }
       }
@@ -18455,6 +19095,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "此配置中没有两个以上节点属于同一地区。可以用“新建分组”按关键词筛选。"
+          }
+        }
+      }
+    },
+    "No unsaved YAML changes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前没有未保存的 YAML 修改。"
           }
         }
       }
@@ -19413,6 +20063,16 @@
         }
       }
     },
+    "Open HTTP Capture Workbench": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 HTTP 抓包工作台"
+          }
+        }
+      }
+    },
     "Open Keychain Access": {
       "localizations": {
         "en": {
@@ -19425,6 +20085,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开钥匙串访问"
+          }
+        }
+      }
+    },
+    "Open Live Logs": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开实时日志"
+          }
+        }
+      }
+    },
+    "Open Local Dashboard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开本地控制台 (/ui)"
           }
         }
       }
@@ -19534,6 +20214,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开 Zashboard"
+          }
+        }
+      }
+    },
+    "Open in External Editor": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在外部编辑器中打开"
           }
         }
       }
@@ -19929,6 +20619,16 @@
         }
       }
     },
+    "Overrides saved and applied.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "覆写配置已保存并生效。"
+          }
+        }
+      }
+    },
     "Overrides saved, but the running connection could not reload them.": {
       "localizations": {
         "zh-Hans": {
@@ -20282,6 +20982,16 @@
         }
       }
     },
+    "Pause": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停"
+          }
+        }
+      }
+    },
     "Pause list": {
       "localizations": {
         "en": {
@@ -20509,6 +21219,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "固定为悬浮窗"
+          }
+        }
+      }
+    },
+    "Pin to Favorites": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收藏并置顶"
           }
         }
       }
@@ -20955,6 +21675,16 @@
         }
       }
     },
+    "Press shortcut…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请按下快捷键…"
+          }
+        }
+      }
+    },
     "Preview": {
       "localizations": {
         "zh-Hans": {
@@ -21165,6 +21895,16 @@
         }
       }
     },
+    "Privacy disclosure must be accepted first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先阅读并同意隐私说明。"
+          }
+        }
+      }
+    },
     "Privacy review": {
       "localizations": {
         "zh-Hans": {
@@ -21333,6 +22073,26 @@
         }
       }
     },
+    "Profile YAML saved (%lld unsupported plugin nodes skipped).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置 YAML 已保存（已跳过 %lld 个不支持的插件节点）。"
+          }
+        }
+      }
+    },
+    "Profile YAML saved and applied.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置 YAML 已保存并生效。"
+          }
+        }
+      }
+    },
     "Profile actions": {
       "localizations": {
         "zh-Hans": {
@@ -21453,6 +22213,16 @@
         }
       }
     },
+    "Profile not found.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到该配置。"
+          }
+        }
+      }
+    },
     "Profile order": {
       "localizations": {
         "zh-Hans": {
@@ -21489,6 +22259,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "配置已重命名。"
+          }
+        }
+      }
+    },
+    "Profile restored to selected snapshot.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已回滚至所选历史快照。"
           }
         }
       }
@@ -22338,6 +23118,16 @@
         }
       }
     },
+    "Real-time engine and app logs": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时查看引擎与应用日志"
+          }
+        }
+      }
+    },
     "Real-time inspection of Transparent Proxy, System DNS, and outbound TLS path.": {
       "localizations": {
         "en": {
@@ -22564,6 +23354,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "重连 TUN 后新的受控监听端口将生效。"
+          }
+        }
+      }
+    },
+    "Reconnecting TUN to apply updated local proxy settings…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在平滑重连 TUN 以应用新的本地代理设置…"
           }
         }
       }
@@ -22855,6 +23655,26 @@
         }
       }
     },
+    "Refresh Subscription": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新订阅"
+          }
+        }
+      }
+    },
+    "Refresh subscription": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新当前订阅"
+          }
+        }
+      }
+    },
     "Refresh: every 10 seconds": {
       "extractionState": "manual",
       "localizations": {
@@ -23119,6 +23939,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "发布信息"
+          }
+        }
+      }
+    },
+    "Reloaded from external editor.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从外部编辑器热重载。"
           }
         }
       }
@@ -23972,6 +24802,16 @@
         }
       }
     },
+    "Resume": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续"
+          }
+        }
+      }
+    },
     "Resume list": {
       "localizations": {
         "en": {
@@ -24168,6 +25008,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "阅读隐私说明后即可解锁连接控制。"
+          }
+        }
+      }
+    },
+    "Rollback": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回滚到此版本"
+          }
+        }
+      }
+    },
+    "Rollback failed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本回滚失败。"
           }
         }
       }
@@ -24656,6 +25516,16 @@
         }
       }
     },
+    "Rule Filter": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "规则筛选"
+          }
+        }
+      }
+    },
     "Rule Policy": {
       "localizations": {
         "zh-Hans": {
@@ -25057,6 +25927,16 @@
         }
       }
     },
+    "Run Egress Check": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行出口连通性检测"
+          }
+        }
+      }
+    },
     "Run end-to-end network connectivity diagnostics.": {
       "localizations": {
         "en": {
@@ -25120,6 +26000,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "即使在透明代理或未连接状态下，也可在 127.0.0.1 运行独立本地 HTTP / SOCKS5 代理；勾选上方「设为 macOS 系统代理」可自动接管系统流量。"
+          }
+        }
+      }
+    },
+    "Runs locally without a System Extension. Coexists cleanly with corporate VPNs like AnyConnect, GlobalProtect, and Tailscale.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "纯本地系统代理模式，无需加载系统扩展，可与 Cisco AnyConnect、GlobalProtect、Tailscale 等企业 VPN 无缝共存。"
+          }
+        }
+      }
+    },
+    "Runs main(config) in an isolated JavaScriptCore sandbox with timeout protection.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在隔离的 JavaScriptCore 沙盒中执行 main(config)，并带有超时保护与安全校验。"
           }
         }
       }
@@ -25369,6 +26269,16 @@
         }
       }
     },
+    "Save & Apply": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存并生效"
+          }
+        }
+      }
+    },
     "Save & Download": {
       "extractionState": "manual",
       "localizations": {
@@ -25392,6 +26302,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存更改"
+          }
+        }
+      }
+    },
+    "Save Overrides": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存覆写"
           }
         }
       }
@@ -25719,6 +26639,16 @@
         }
       }
     },
+    "Search module or keyword": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索模块或关键词"
+          }
+        }
+      }
+    },
     "Search nodes": {
       "localizations": {
         "zh-Hans": {
@@ -26037,6 +26967,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "所选页面内容"
+          }
+        }
+      }
+    },
+    "Selected snapshot is no longer available.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选快照已不可用。"
           }
         }
       }
@@ -26731,6 +27671,16 @@
         }
       }
     },
+    "Showing %lld of %lld buffered entries": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示 %1$lld / %2$lld 条缓冲日志"
+          }
+        }
+      }
+    },
     "Showing %lld of %lld connections": {
       "localizations": {
         "en": {
@@ -26941,6 +27891,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "分流测试命中: %@ -> %@"
+          }
+        }
+      }
+    },
+    "Skip Cert Verify": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过证书校验"
           }
         }
       }
@@ -27309,6 +28269,16 @@
         }
       }
     },
+    "Start silently in menu bar": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动时隐藏主窗口（仅驻留菜单栏）"
+          }
+        }
+      }
+    },
     "Started": {
       "localizations": {
         "zh-Hans": {
@@ -27507,6 +28477,16 @@
         }
       }
     },
+    "Stop Watching": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止监听"
+          }
+        }
+      }
+    },
     "Stop testing": {
       "localizations": {
         "zh-Hans": {
@@ -27639,6 +28619,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "自动测速"
+          }
+        }
+      }
+    },
+    "Stream Paused": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已暂停滚动"
+          }
+        }
+      }
+    },
+    "Stream live application and proxy engine logs.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时查看应用与代理引擎日志流。"
           }
         }
       }
@@ -28248,6 +29248,16 @@
         }
       }
     },
+    "Supports nested keys (dns, hosts, sniffer) and prepend-rules / append-rules.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持任意嵌套键深度合并（如 dns、hosts、sniffer）以及 prepend-rules / append-rules。"
+          }
+        }
+      }
+    },
     "Switch AetherRoute Mode": {
       "localizations": {
         "en": {
@@ -28600,6 +29610,32 @@
           "stringUnit": {
             "state": "translated",
             "value": "系统 IPv6"
+          }
+        }
+      }
+    },
+    "System Proxy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统代理"
+          }
+        }
+      }
+    },
+    "System Proxy (short engine name)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统代理"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sys Proxy"
           }
         }
       }
@@ -29043,6 +30079,16 @@
         }
       }
     },
+    "Test Run": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试运行"
+          }
+        }
+      }
+    },
     "Test This Destination": {
       "localizations": {
         "zh-Hans": {
@@ -29113,6 +30159,16 @@
         }
       }
     },
+    "Test in Rule Tester": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在规则测试器中测试"
+          }
+        }
+      }
+    },
     "Test latency": {
       "localizations": {
         "zh-Hans": {
@@ -29140,6 +30196,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开代理页时测试延迟"
+          }
+        }
+      }
+    },
+    "Test outbound IP and connectivity": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测当前出口 IP 与连通性"
           }
         }
       }
@@ -32143,6 +33209,16 @@
         }
       }
     },
+    "Try adjusting the severity filter, module, or search keyword.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请尝试调整日志级别、模块筛选或搜索关键词。"
+          }
+        }
+      }
+    },
     "Try clearing filters or running an AI availability check from Overview.": {
       "localizations": {
         "zh-Hans": {
@@ -32615,6 +33691,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "未知的网络扩展状态"
+          }
+        }
+      }
+    },
+    "Unpin Favorite": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消收藏置顶"
           }
         }
       }
@@ -33182,6 +34268,16 @@
         }
       }
     },
+    "Use System Proxy Only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅使用系统代理模式"
+          }
+        }
+      }
+    },
     "Use TLS": {
       "localizations": {
         "zh-Hans": {
@@ -33334,6 +34430,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "有效期至 %@"
+          }
+        }
+      }
+    },
+    "Valid with warnings: unsupported plugin nodes will be skipped (%@).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "校验通过（含警告）：不支持的插件节点将被跳过（%@）。"
           }
         }
       }
@@ -33568,6 +34674,16 @@
         }
       }
     },
+    "View Node Details…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看节点详情…"
+          }
+        }
+      }
+    },
     "View Runtime YAML & Override Diff…": {
       "localizations": {
         "en": {
@@ -33739,12 +34855,42 @@
         }
       }
     },
+    "Wait for the current connection transition to finish before changing local proxy settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请等待当前连接状态切换完成后再修改本地代理设置。"
+          }
+        }
+      }
+    },
     "Wait for the current network operation to finish before changing profiles.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "请等待当前网络操作完成后再切换配置。"
+          }
+        }
+      }
+    },
+    "Wait for the current operation to finish before renaming profiles.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请等待当前操作完成后再重命名配置。"
+          }
+        }
+      }
+    },
+    "Wait for the current operation to finish before updating the subscription URL.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请等待当前操作完成后再更新订阅链接。"
           }
         }
       }
@@ -33814,6 +34960,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "提示"
+          }
+        }
+      }
+    },
+    "Watching external editor for changes…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在监听外部编辑器保存并自动热重载…"
+          }
+        }
+      }
+    },
+    "Watching external editor…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在监听外部编辑器…"
           }
         }
       }
@@ -34021,6 +35187,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "XHTTP 模式（可选）"
+          }
+        }
+      }
+    },
+    "YAML must be valid UTF-8.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YAML 内容必须是有效的 UTF-8 文本。"
+          }
+        }
+      }
+    },
+    "Yes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是"
           }
         }
       }
@@ -34632,6 +35818,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "macOS 15 在未授予“定位服务”权限时可能隐藏 Wi-Fi SSID；也可改用路由器网关或子网 CIDR 进行匹配。"
+          }
+        }
+      }
+    },
+    "macOS System Proxy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 系统代理"
           }
         }
       }

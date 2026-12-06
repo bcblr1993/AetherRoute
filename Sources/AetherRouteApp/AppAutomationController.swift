@@ -32,6 +32,7 @@ enum GlobalShortcutRegistrationState: Equatable {
 final class AppAutomationController: ObservableObject {
     @Published private(set) var shortcutPreferences: GlobalShortcutPreferences
     @Published private(set) var shortcutState: GlobalShortcutRegistrationState = .disabled
+    @Published private(set) var shortcutConflicts: [GlobalShortcutAction: String] = [:]
     @Published private(set) var shortcutMessage: String?
     @Published private(set) var networkAutomationPreferences: NetworkAutomationPreferences
     @Published private(set) var currentNetworkEnvironment: NetworkEnvironmentSnapshot?
@@ -262,6 +263,21 @@ final class AppAutomationController: ObservableObject {
     ) {
         var updated = shortcutPreferences
         updated.assign(key, to: action)
+        persistAndApply(updated)
+    }
+
+    func assignCustomShortcut(
+        _ binding: GlobalShortcutCustomBinding,
+        to action: GlobalShortcutAction
+    ) {
+        var updated = shortcutPreferences
+        updated.setCustomBinding(binding, for: action)
+        persistAndApply(updated)
+    }
+
+    func clearCustomShortcut(for action: GlobalShortcutAction) {
+        var updated = shortcutPreferences
+        updated.clearCustomBinding(for: action)
         persistAndApply(updated)
     }
 
@@ -646,6 +662,7 @@ final class AppAutomationController: ObservableObject {
     private func applyGlobalShortcuts() {
         hotKeyRegistrar?.unregisterAll()
         hotKeyRegistrar = nil
+        shortcutConflicts = [:]
 
         guard shortcutPreferences.isEnabled else {
             shortcutState = .disabled
@@ -655,12 +672,17 @@ final class AppAutomationController: ObservableObject {
         let registrar = GlobalHotKeyRegistrar { [weak self] action in
             self?.performShortcut(action)
         }
-        if let failedKey = registrar.register(shortcutPreferences) {
-            shortcutState = .conflict(failedKey.displayTitle)
-            return
-        }
+        let conflicts = registrar.register(shortcutPreferences)
         hotKeyRegistrar = registrar
-        shortcutState = .active
+        shortcutConflicts = conflicts
+        if conflicts.isEmpty {
+            shortcutState = .active
+        } else {
+            let summary = GlobalShortcutAction.allCases
+                .compactMap { conflicts[$0] }
+                .joined(separator: ", ")
+            shortcutState = .conflict(summary)
+        }
     }
 
     private func performShortcut(_ action: GlobalShortcutAction) {
@@ -906,10 +928,12 @@ private final class GlobalHotKeyRegistrar {
         box?.unregisterAll()
     }
 
-    /// Returns the first key the system refused to register.
+    /// Registers each shortcut independently so a conflict on one key never
+    /// tears down the other working global shortcuts. Returns conflicted keys
+    /// mapped by action.
     func register(
         _ preferences: GlobalShortcutPreferences
-    ) -> GlobalShortcutKey? {
+    ) -> [GlobalShortcutAction: String] {
         unregisterAll()
 
         let registrationBox = HotKeyRegistrationBox(registrar: self)
@@ -929,18 +953,26 @@ private final class GlobalHotKeyRegistrar {
         )
         guard installStatus == noErr, let installedHandler else {
             retained.release()
-            return preferences[.toggleConnection]
+            return Dictionary(
+                uniqueKeysWithValues: GlobalShortcutAction.allCases.map {
+                    ($0, preferences.effectiveDisplayTitle(for: $0))
+                }
+            )
         }
         registrationBox.install(eventHandler: installedHandler, retainedContext: retained)
         box = registrationBox
 
+        var conflicts: [GlobalShortcutAction: String] = [:]
         for (offset, action) in GlobalShortcutAction.allCases.enumerated() {
             let identifier = UInt32(offset + 1)
-            let key = preferences[action]
+            let custom = preferences.customBindings[action]
+            let keyCode = custom?.keyCode ?? preferences[action].carbonKeyCode
+            let modifiers = custom?.carbonModifiers ?? preferences[action].carbonModifiers
+            let title = preferences.effectiveDisplayTitle(for: action)
             var reference: EventHotKeyRef?
             let status = RegisterEventHotKey(
-                key.carbonKeyCode,
-                key.carbonModifiers,
+                keyCode,
+                modifiers,
                 EventHotKeyID(
                     signature: Self.signature,
                     id: identifier
@@ -949,14 +981,17 @@ private final class GlobalHotKeyRegistrar {
                 0,
                 &reference
             )
-            guard status == noErr, let reference else {
-                unregisterAll()
-                return key
+            if status == noErr, let reference {
+                registrationBox.appendHotKey(reference)
+                actionsByIdentifier[identifier] = action
+            } else {
+                conflicts[action] = title
             }
-            registrationBox.appendHotKey(reference)
-            actionsByIdentifier[identifier] = action
         }
-        return nil
+        if actionsByIdentifier.isEmpty {
+            unregisterAll()
+        }
+        return conflicts
     }
 
     func unregisterAll() {

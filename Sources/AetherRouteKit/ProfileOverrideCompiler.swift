@@ -18,6 +18,14 @@ public enum ProfileOverrideDiagnostic: Equatable, Sendable {
     case groupNotEditable(group: String)
     /// The profile is written in a form the compiler does not edit.
     case unsupportedProfileLayout
+    /// YAML Mixin could not be parsed or merged cleanly.
+    case invalidYAMLMixin(String)
+    /// JavaScript override script threw an exception or returned an invalid object.
+    case jsScriptFailed(String)
+    /// JavaScript override script exceeded the execution watchdog timeout.
+    case jsScriptTimedOut
+    /// Post-override YAML failed `ProfileImportValidator` security checks.
+    case overrideOutputRejected(String)
 }
 
 /// The profile with an override applied.
@@ -91,6 +99,7 @@ public enum ProfileOverrideCompiler {
             profileYAML: yaml
         )
 
+        var result: ProfileOverrideResult
         if let globalOverride, globalOverride.hasStructuralOverrides {
             let filteredGlobal = filterGlobalOverride(globalOverride, shadowedBy: override)
             if filteredGlobal.hasStructuralOverrides {
@@ -100,18 +109,67 @@ public enum ProfileOverrideCompiler {
                     externalRules: hasPerProfile ? [] : compiledExternalRules,
                     to: yaml
                 )
-                guard let override, override.hasStructuralOverrides else {
-                    return globalResult
+                if let override, override.hasStructuralOverrides {
+                    let profileResult = applySingle(
+                        override,
+                        externalRules: compiledExternalRules,
+                        to: globalResult.yaml
+                    )
+                    result = mergeResults(globalResult, profileResult)
+                } else {
+                    result = globalResult
                 }
-                let profileResult = applySingle(
-                    override,
-                    externalRules: compiledExternalRules,
-                    to: globalResult.yaml
-                )
-                return mergeResults(globalResult, profileResult)
+            } else {
+                result = applySingle(override, externalRules: compiledExternalRules, to: yaml)
+            }
+        } else {
+            result = applySingle(override, externalRules: compiledExternalRules, to: yaml)
+        }
+
+        result = applyMixinAndScriptStages(
+            globalOverride: globalOverride,
+            override: override,
+            to: result
+        )
+        return result
+    }
+
+    private static func applyMixinAndScriptStages(
+        globalOverride: ProfileOverride?,
+        override: ProfileOverride?,
+        to initial: ProfileOverrideResult
+    ) -> ProfileOverrideResult {
+        var currentYAML = initial.yaml
+        var diagnostics = initial.diagnostics
+
+        for candidate in [globalOverride, override].compactMap({ $0 }) {
+            if candidate.hasActiveYAMLMixin, let mixin = candidate.yamlMixin {
+                let outcome = ProfileYAMLMixinMerger.apply(mixin: mixin, to: currentYAML)
+                currentYAML = outcome.yaml
+                if let diagnostic = outcome.diagnostic {
+                    diagnostics.append(diagnostic)
+                }
+            }
+            if candidate.hasActiveJSOverrideScript, let script = candidate.jsOverrideScript {
+                let outcome = ProfileJSOverrideEngine.apply(script: script, to: currentYAML)
+                currentYAML = outcome.yaml
+                if let diagnostic = outcome.diagnostic {
+                    diagnostics.append(diagnostic)
+                }
             }
         }
-        return applySingle(override, externalRules: compiledExternalRules, to: yaml)
+
+        guard currentYAML != initial.yaml || diagnostics != initial.diagnostics else {
+            return initial
+        }
+        return ProfileOverrideResult(
+            yaml: currentYAML,
+            diagnostics: diagnostics,
+            customGroupMembers: initial.customGroupMembers,
+            hiddenNodes: initial.hiddenNodes,
+            chainedProxies: initial.chainedProxies,
+            standaloneChainedProxyGroupName: initial.standaloneChainedProxyGroupName
+        )
     }
 
     private static func resolveScenarioPresetRules(
@@ -244,11 +302,15 @@ public enum ProfileOverrideCompiler {
             return applyToJSON(effectiveOverride, externalRules: externalRules, json: yaml)
         }
         let document = YAMLDocument(yaml)
-        if !effectiveOverride.hasStructuralOverrides && externalRules.isEmpty && document.nodeDialerProxies.isEmpty {
+        let hasCoreStructural = !effectiveOverride.groups.isEmpty
+            || !effectiveOverride.hiddenNodeKeywords.isEmpty
+            || !effectiveOverride.chainedProxies.isEmpty
+            || !effectiveOverride.customHosts.isEmpty
+        if !hasCoreStructural && externalRules.isEmpty && document.nodeDialerProxies.isEmpty {
             return ProfileOverrideResult(yaml: yaml, diagnostics: [], customGroupMembers: [:], hiddenNodes: [])
         }
         guard document.isEditable else {
-            if !effectiveOverride.hasStructuralOverrides && externalRules.isEmpty {
+            if !hasCoreStructural && externalRules.isEmpty {
                 return ProfileOverrideResult(yaml: yaml, diagnostics: [], customGroupMembers: [:], hiddenNodes: [])
             }
             return ProfileOverrideResult(
@@ -275,7 +337,7 @@ public enum ProfileOverrideCompiler {
             proxyItemIndent: document.proxyItemIndent
         )
         let newExternalRules = document.filterUnseenRules(externalRules)
-        if !effectiveOverride.hasStructuralOverrides && plan.strippedBaseDialerProxies.isEmpty && newExternalRules.isEmpty {
+        if !hasCoreStructural && plan.strippedBaseDialerProxies.isEmpty && newExternalRules.isEmpty {
             return ProfileOverrideResult(yaml: yaml, diagnostics: [], customGroupMembers: [:], hiddenNodes: [])
         }
         var diagnostics = plan.diagnostics

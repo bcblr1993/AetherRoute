@@ -1694,7 +1694,7 @@ private struct ManagedProfileRow: View {
                 Button(action: editSubscriptionURL) {
                     Label(AppLocalization.string("Edit Subscription URL…"), systemImage: "link")
                 }
-                .disabled(!canModify)
+                .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine || tunnel.isUpdatingProfiles)
             }
             if let subscriptionURL = managed.profile.subscription?.url {
                 Button {
@@ -1715,12 +1715,12 @@ private struct ManagedProfileRow: View {
                 }
             }
             Button(action: viewYAMLPreview) {
-                Label(AppLocalization.string("View Runtime YAML & Override Diff…"), systemImage: "doc.text.magnifyingglass")
+                Label(AppLocalization.string("Edit YAML, Mixin & History…"), systemImage: "doc.text.magnifyingglass")
             }
             Button(action: rename) {
                 Label(AppLocalization.string("Rename…"), systemImage: "pencil")
             }
-            .disabled(!canModify)
+            .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine || tunnel.isUpdatingProfiles)
             if managed.mergedSpec != nil {
                 Button {
                     Task { await tunnel.rebuildMergedProfile(id: managed.id) }
@@ -1773,7 +1773,7 @@ private struct ManagedProfileRow: View {
                 Button(action: editSubscriptionURL) {
                     Label(AppLocalization.string("Edit Subscription URL…"), systemImage: "link")
                 }
-                .disabled(!canModify)
+                .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine || tunnel.isUpdatingProfiles)
                 .accessibilityIdentifier("edit-subscription-url-\(managed.id.uuidString)")
             }
 
@@ -1801,14 +1801,14 @@ private struct ManagedProfileRow: View {
             }
 
             Button(action: viewYAMLPreview) {
-                Label(AppLocalization.string("View Runtime YAML & Override Diff…"), systemImage: "doc.text.magnifyingglass")
+                Label(AppLocalization.string("Edit YAML, Mixin & History…"), systemImage: "doc.text.magnifyingglass")
             }
             .accessibilityIdentifier("view-yaml-preview-\(managed.id.uuidString)")
 
             Button(action: rename) {
                 Label(AppLocalization.string("Rename…"), systemImage: "pencil")
             }
-            .disabled(!canModify)
+            .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine || tunnel.isUpdatingProfiles)
 
             if managed.mergedSpec != nil {
                 Button {
@@ -2270,7 +2270,7 @@ private struct EditSubscriptionURLSheet: View {
     }
 
     private var canModify: Bool {
-        tunnel.canModifyProfile(id: managed.id)
+        !tunnel.isTransitioning && !tunnel.isSwitchingNetworkEngine && !tunnel.isUpdatingProfiles
     }
 
     var body: some View {
@@ -2458,9 +2458,16 @@ private struct EditSubscriptionURLSheet: View {
                 let fetchedReport: SubscriptionPayloadReport?
                 switch update {
                 case let .updated(data, metadata, report):
-                    try ProfileImportValidator.validate(data: data)
-                    guard let yaml = String(data: data, encoding: .utf8) else {
+                    let sanitized = try ProfileImportValidator.validateAndSanitize(data: data)
+                    guard let yaml = String(data: sanitized.data, encoding: .utf8) else {
                         throw ProfileImportError.notUTF8
+                    }
+                    if currentProfile.yaml != yaml {
+                        _ = try? ProfileSnapshotStore.applicationGroup().recordSnapshot(
+                            for: managed.id,
+                            yaml: currentProfile.yaml,
+                            reason: .subscriptionRefresh
+                        )
                     }
                     updated = ActiveProfile(
                         name: currentProfile.name,
@@ -2501,7 +2508,7 @@ private struct EditSubscriptionURLSheet: View {
                 let activeIsDependentMerge = tunnel.activeProfileID.flatMap { activeID in
                     tunnel.profiles.first(where: { $0.id == activeID })?.mergedSpec?.sourceProfileIDs.contains(managed.id)
                 } ?? false
-                if activeIsDependentMerge, tunnel.state == .connected {
+                if (managed.id == tunnel.activeProfileID || activeIsDependentMerge), tunnel.state == .connected {
                     let currentRoutingMode = tunnel.sessionRoutingMode ?? tunnel.routingMode
                     let preparedReload = try await tunnel.prepareReloadProfilePayload(
                         requestedMode: currentRoutingMode

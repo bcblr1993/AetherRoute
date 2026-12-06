@@ -10,6 +10,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     case connections
     case rules
     case dns
+    case logs
 
     var id: Self { self }
 
@@ -21,6 +22,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .connections: AppLocalization.string("Connections")
         case .rules: AppLocalization.string("Rules")
         case .dns: AppLocalization.string("DNS")
+        case .logs: AppLocalization.string("Logs")
         }
     }
 
@@ -32,6 +34,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .connections: AppLocalization.string("Review the current session and available telemetry.")
         case .rules: AppLocalization.string("Inspect ordered routing decisions and targets.")
         case .dns: AppLocalization.string("How domain names are turned into addresses.")
+        case .logs: AppLocalization.string("Stream live application and proxy engine logs.")
         }
     }
 
@@ -43,6 +46,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .connections: "arrow.left.arrow.right"
         case .rules: "list.bullet"
         case .dns: "server.rack"
+        case .logs: "text.alignleft"
         }
     }
 
@@ -55,6 +59,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .connections: .green
         case .rules: .purple
         case .dns: .teal
+        case .logs: .cyan
         }
     }
 
@@ -66,6 +71,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .connections: "4"
         case .rules: "5"
         case .dns: "6"
+        case .logs: "7"
         }
     }
 }
@@ -112,6 +118,7 @@ extension NetworkEngineMode {
 #if AETHERROUTE_INDEPENDENT
         case .tun: AppLocalization.string("Virtual interface takes all traffic")
 #endif
+        case .systemProxy: AppLocalization.string("Local proxy only, no System Extension")
         }
     }
 }
@@ -139,6 +146,7 @@ final class DNSPageDraftState: ObservableObject {
     @Published var simTraceResult: RouteTraceResult?
     @Published var simValidationError: String?
     @Published var recentQueryFilter: DNSRecentQueryFilter = .all
+    @Published var pendingRuleTesterContextNonce: UUID? = nil
 
     func resetForProfileChange() {
         lookupReport = nil
@@ -171,13 +179,18 @@ final class ConnectionsPageDraftState: ObservableObject {
     @Published var showsRecentlyClosed = false
     @Published var appFilter: ConnectionsAppFilter?
     @Published var dimensionFilter: ConnectionsDimensionFilter?
+    @Published var transportFilter: NetworkTelemetryTransport? = nil
+    @Published var ruleFilter: String? = nil
     @Published var selectedConnectionID: ConnectionTableItem.ID?
+    @Published var selectedConnectionIDs: Set<ConnectionTableItem.ID> = []
     @Published var selectedAppKey: ConnectionAppRow.ID?
     @Published var selectedDimensionKey: ConnectionTrafficEntry.ID?
 
     func resetForDisconnect() {
         pausedConnections = nil
         pausedAt = nil
+        selectedConnectionIDs.removeAll()
+        ruleFilter = nil
         showsRecentlyClosed = false
         recentlyClosedFrozenAt = nil
         groupsByApp = false
@@ -839,6 +852,10 @@ struct ContentView: View {
                             .transition(pageTransition)
                     case .dns:
                         DNSView()
+                            .id(language.preference)
+                            .transition(pageTransition)
+                    case .logs:
+                        LiveLogsPageView()
                             .id(language.preference)
                             .transition(pageTransition)
                     }

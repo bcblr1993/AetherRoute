@@ -322,7 +322,8 @@ extension TunnelManager {
         _ kind: RoutingResourceKind,
         from url: URL
     ) async {
-        guard ensurePrivacyConsent(), canModifyProfiles,
+        guard ensurePrivacyConsent(),
+              !isTransitioning, !isSwitchingNetworkEngine,
               !isUpdatingRoutingResources else { return }
         guard !isUIReviewMode else {
             routingResourceMessage = AppLocalization.string(
@@ -358,6 +359,20 @@ extension TunnelManager {
                     kind: kind
                 )
             }.value
+            if state == .connected {
+                let currentRoutingMode = sessionRoutingMode ?? routingMode
+                if let preparedReload = try? await prepareReloadProfilePayload(
+                    requestedMode: currentRoutingMode
+                ) {
+                    let client = makeProxySelectionProviderClient()
+                    try? await reloadActiveProfileStagingResources(
+                        preparedReload,
+                        via: client,
+                        strategy: .fullRestart
+                    )
+                    await finalizeLiveProfileReload(client: client, resetReadiness: false)
+                }
+            }
             routingResourceMessage = AppLocalization.format(
                 "%@ was imported and verified.",
                 kind.fileName

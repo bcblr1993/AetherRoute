@@ -1272,7 +1272,8 @@ struct ChainedProxySheet: View {
             case let .dialerProxyMissing(chainedProxy, _),
                  let .targetNodeMissing(chainedProxy, _):
                 return chainedProxy == trimmed
-            case .parentGroupMissing, .noMatchingNodes, .groupNotEditable, .unsupportedProfileLayout:
+            case .parentGroupMissing, .noMatchingNodes, .groupNotEditable, .unsupportedProfileLayout,
+                 .invalidYAMLMixin, .jsScriptFailed, .jsScriptTimedOut, .overrideOutputRejected:
                 return false
             }
         }

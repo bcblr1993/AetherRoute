@@ -775,6 +775,7 @@ extension TunnelManager {
             requestedConnectionLimit: requestedConnectionLimit,
             at: now
         )
+        RuleHitCountStore.shared.ingest(connections: snapshot.connections, at: now)
         if !isUIReviewMode {
             dataPlaneTrafficHealthTracker.recordSample(
                 uploadTotal: snapshot.uploadTotal,
