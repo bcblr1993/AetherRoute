@@ -5,13 +5,15 @@ final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchec
     private weak var tunnel: TunnelManager?
     private let connectionLock = NSLock()
     private var connectionsByID: [String: ConnectionTelemetry] = [:]
+    private let logSequencerLock = NSLock()
+    private var logSequencer = ExternalControllerLogSequencer(maxRetained: 256)
 
     init(tunnel: TunnelManager) {
         self.tunnel = tunnel
     }
 
     func controllerVersion() async -> ExternalControllerVersionPayload {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.0"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.5.3"
         return ExternalControllerVersionPayload(version: version, meta: true, premium: false)
     }
 
@@ -53,15 +55,61 @@ final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchec
     }
 
     func patchControllerConfigs(_ patch: ExternalControllerConfigPatch) async throws {
+        let target = await MainActor.run { tunnel }
         if let rawMode = patch.mode {
             guard let mode = RoutingMode(rawValue: rawMode.lowercased()) else {
                 throw ExternalControllerRouteError.badRequest("Unsupported routing mode: \(rawMode)")
             }
-            let target = await MainActor.run { tunnel }
             if let target {
                 await target.setRoutingMode(mode)
             }
         }
+        if let rawLogLevel = patch.logLevel {
+            let mappedLevel: DiagnosticLogLevel
+            switch rawLogLevel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "silent", "off":
+                mappedLevel = .off
+            case "info", "warning", "warn", "error", "standard":
+                mappedLevel = .standard
+            case "debug", "verbose":
+                mappedLevel = .verbose
+            default:
+                throw ExternalControllerRouteError.badRequest("Unsupported log-level: \(rawLogLevel)")
+            }
+            if let target {
+                await MainActor.run {
+                    target.setDiagnosticLogLevel(mappedLevel)
+                }
+            }
+        }
+        if let allowLan = patch.allowLan {
+            if let target {
+                await target.setAllowLAN(allowLan, reconnectTUNIfNeeded: true)
+            }
+        }
+    }
+
+    func connectTunnel() async throws {
+        let target = await MainActor.run { tunnel }
+        guard let target else {
+            throw ExternalControllerRouteError.internalError("Tunnel unavailable")
+        }
+        let canConnect: Bool = await MainActor.run {
+            if target.isEnabled { return true }
+            return target.canPerformPrimaryAction
+        }
+        guard canConnect else {
+            throw ExternalControllerRouteError.badRequest("Cannot connect: no active profile or tunnel is unavailable")
+        }
+        await target.setEnabled(true)
+    }
+
+    func disconnectTunnel() async throws {
+        let target = await MainActor.run { tunnel }
+        guard let target else {
+            throw ExternalControllerRouteError.internalError("Tunnel unavailable")
+        }
+        await target.setEnabled(false)
     }
 
     func controllerProxies() async -> [String: ExternalControllerProxyInfo] {
@@ -157,8 +205,16 @@ final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchec
     }
 
     func measureProxyDelay(name: String, url: String, timeoutMs: Int) async throws -> UInt32 {
-        _ = url
-        _ = timeoutMs
+        let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsedURL = URL(string: trimmedURL),
+              let scheme = parsedURL.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = parsedURL.host,
+              !host.isEmpty else {
+            throw ExternalControllerRouteError.badRequest("Invalid delay test URL")
+        }
+        let clampedTimeoutMs = UInt32(min(max(timeoutMs, 100), 30_000))
+
         let tunnelRef: TunnelManager? = await MainActor.run { tunnel }
         guard let tunnel = tunnelRef else {
             throw ExternalControllerRouteError.internalError("Tunnel unavailable")
@@ -184,7 +240,12 @@ final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchec
             throw ExternalControllerRouteError.notFound("Proxy not found: \(name)")
         }
 
-        await tunnel.testSingleProxyLatency(group: target.group, member: target.member)
+        await tunnel.testSingleProxyLatency(
+            group: target.group,
+            member: target.member,
+            url: trimmedURL,
+            timeoutMilliseconds: clampedTimeoutMs
+        )
 
         let measured: UInt32? = await MainActor.run {
             tunnel.proxyLatencies[target.group]?.resultsByMember[target.member]?.delayMilliseconds
@@ -306,21 +367,13 @@ final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchec
     func controllerRecentLogs() async -> [ExternalControllerLogSample] {
         let raw = DiagnosticLogCenter.current.recentLog(maximumBytes: 16_384)
         guard !raw.isEmpty else { return [] }
-        return raw
+        let lines = raw
             .split(separator: "\n", omittingEmptySubsequences: true)
             .suffix(64)
-            .map { line in
-                let text = String(line)
-                let lowered = text.lowercased()
-                let level: String = if lowered.contains("error") || lowered.contains("fail") {
-                    "error"
-                } else if lowered.contains("warn") {
-                    "warning"
-                } else {
-                    "info"
-                }
-                return ExternalControllerLogSample(type: level, payload: text)
-            }
+            .map(String.init)
+        return logSequencerLock.withLock {
+            logSequencer.ingest(lines: lines)
+        }
     }
 
     private static func connectionIdentifier(for conn: ConnectionTelemetry, disambiguator: Int) -> String {

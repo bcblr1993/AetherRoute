@@ -1,6 +1,6 @@
 import Foundation
 
-private let cliVersion = "3.3.0"
+private let cliVersion = "3.5.3"
 
 private enum CLIError: Error, CustomStringConvertible {
     case usage(String)
@@ -36,6 +36,7 @@ private struct GlobalOptions {
     var host: String
     var port: Int
     var secret: String
+    var controlToken: String
     var jsonOutput: Bool
     var useURLScheme: Bool
     var showHelp: Bool
@@ -185,25 +186,26 @@ private func printHelp() {
       aetherroute [OPTIONS] <COMMAND> [ARGS]
 
     OPTIONS:
-      --host <host>        Controller host (default: AETHERROUTE_CONTROLLER_HOST or 127.0.0.1)
-      --port <port>        Controller port (default: AETHERROUTE_CONTROLLER_PORT or 9090)
-      --secret <token>     Controller Bearer secret (default: AETHERROUTE_CONTROLLER_SECRET)
-      --json               Emit machine-readable JSON output
-      --url-scheme         Use aetherroute:// URL scheme for supported control actions
-      -h, --help           Show this help message
-      -v, --version        Show CLI version
+      --host <host>            Controller host (default: AETHERROUTE_CONTROLLER_HOST or 127.0.0.1)
+      --port <port>            Controller port (default: AETHERROUTE_CONTROLLER_PORT or 9090)
+      --secret <token>         Controller Bearer secret (default: AETHERROUTE_CONTROLLER_SECRET)
+      --control-token <token>  URL-scheme control token (default: AETHERROUTE_CONTROL_TOKEN, used only with --url-scheme)
+      --json                   Emit machine-readable JSON output
+      --url-scheme             Use aetherroute:// URL scheme for supported control actions
+      -h, --help               Show this help message
+      -v, --version            Show CLI version
 
     COMMANDS:
       status                               Show controller version, mode, engine, and ports
       proxies                              List proxy groups, current selections, and nodes
       select <group> <node>                Select a proxy node inside a proxy group
-      mode <rule|global|direct>            Switch routing mode (supports --url-scheme fallback)
+      mode <rule|global|direct>            Switch routing mode (supports --url-scheme)
       latency <group> [--url <url>] [--timeout <ms>]
                                            Measure proxy or group latency
       connections                          List active connections and traffic totals
       close-all                            Close all active connections
-      connect                              Connect via aetherroute:// URL scheme
-      disconnect                           Disconnect via aetherroute:// URL scheme
+      connect                              Connect via External Controller (or --url-scheme)
+      disconnect                           Disconnect via External Controller (or --url-scheme)
     """
     print(text)
 }
@@ -221,11 +223,13 @@ private func parseArguments(_ args: [String]) throws -> (GlobalOptions, Command?
         defaultPort = 9090
     }
     let defaultSecret = env["AETHERROUTE_CONTROLLER_SECRET"] ?? ""
+    let defaultControlToken = env["AETHERROUTE_CONTROL_TOKEN"] ?? ""
 
     var options = GlobalOptions(
         host: defaultHost,
         port: defaultPort,
         secret: defaultSecret,
+        controlToken: defaultControlToken,
         jsonOutput: false,
         useURLScheme: false,
         showHelp: false,
@@ -268,6 +272,12 @@ private func parseArguments(_ args: [String]) throws -> (GlobalOptions, Command?
                 throw CLIError.usage("Missing value for --secret")
             }
             options.secret = args[index]
+        case "--control-token":
+            index += 1
+            guard index < args.count else {
+                throw CLIError.usage("Missing value for --control-token")
+            }
+            options.controlToken = args[index]
         case "--url":
             index += 1
             guard index < args.count, !args[index].isEmpty else {
@@ -447,14 +457,14 @@ private struct ControllerClient {
 private func openControlURLScheme(
     action: String,
     queryItems: [URLQueryItem] = [],
-    secret: String
-) throws -> URL {
+    controlToken: String
+) throws -> String {
     var components = URLComponents()
     components.scheme = "aetherroute"
     components.host = action
     var items = queryItems
-    if !secret.isEmpty {
-        items.append(URLQueryItem(name: "token", value: secret))
+    if !controlToken.isEmpty {
+        items.append(URLQueryItem(name: "token", value: controlToken))
     }
     if !items.isEmpty {
         components.queryItems = items
@@ -462,6 +472,18 @@ private func openControlURLScheme(
     guard let url = components.url else {
         throw CLIError.urlScheme("Failed to construct control URL for action '\(action)'")
     }
+
+    var redactedComponents = URLComponents()
+    redactedComponents.scheme = "aetherroute"
+    redactedComponents.host = action
+    var redactedItems = queryItems
+    if !controlToken.isEmpty {
+        redactedItems.append(URLQueryItem(name: "token", value: "<redacted>"))
+    }
+    if !redactedItems.isEmpty {
+        redactedComponents.queryItems = redactedItems
+    }
+    let redactedDisplay = redactedComponents.url?.absoluteString ?? "aetherroute://\(action)"
 
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -472,19 +494,20 @@ private func openControlURLScheme(
         try process.run()
         process.waitUntilExit()
     } catch {
-        throw CLIError.urlScheme("Failed to invoke /usr/bin/open for \(url.absoluteString): \(error.localizedDescription)")
+        throw CLIError.urlScheme("Failed to invoke /usr/bin/open for \(redactedDisplay): \(error.localizedDescription)")
     }
     guard process.terminationStatus == 0 else {
         let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
         let errText = String(data: errData, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let sanitizedErr = controlToken.isEmpty ? errText : errText.replacingOccurrences(of: controlToken, with: "<redacted>")
         throw CLIError.urlScheme(
-            errText.isEmpty
-                ? "Failed to open \(url.absoluteString) (exit \(process.terminationStatus))"
-                : errText
+            sanitizedErr.isEmpty
+                ? "Failed to open \(redactedDisplay) (exit \(process.terminationStatus))"
+                : sanitizedErr
         )
     }
-    return url
+    return redactedDisplay
 }
 
 private func printJSON<T: Encodable>(_ value: T) throws {
@@ -586,40 +609,23 @@ private func executeCommand(_ command: Command, options: GlobalOptions) async th
             let opened = try openControlURLScheme(
                 action: "set-mode",
                 queryItems: [URLQueryItem(name: "mode", value: targetMode)],
-                secret: options.secret
+                controlToken: options.controlToken
             )
             if options.jsonOutput {
-                try printJSON(ModeActionPayload(ok: true, mode: targetMode, transport: opened.absoluteString))
+                try printJSON(ModeActionPayload(ok: true, mode: targetMode, transport: opened))
             } else {
-                print("Requested routing mode '\(targetMode)' via \(opened.absoluteString).")
+                print("Requested routing mode '\(targetMode)' via \(opened).")
             }
             return
         }
 
         struct ModePatchBody: Encodable { let mode: String }
         let body = try JSONEncoder().encode(ModePatchBody(mode: targetMode))
-        do {
-            _ = try await client.request(method: "PATCH", pathSegments: ["configs"], body: body)
-            if options.jsonOutput {
-                try printJSON(ModeActionPayload(ok: true, mode: targetMode, transport: "controller"))
-            } else {
-                print("Routing mode set to '\(targetMode)'.")
-            }
-        } catch let error as CLIError {
-            if case let .network(_, isUnavailable) = error, isUnavailable {
-                let opened = try openControlURLScheme(
-                    action: "set-mode",
-                    queryItems: [URLQueryItem(name: "mode", value: targetMode)],
-                    secret: options.secret
-                )
-                if options.jsonOutput {
-                    try printJSON(ModeActionPayload(ok: true, mode: targetMode, transport: opened.absoluteString))
-                } else {
-                    print("Controller unavailable; requested routing mode '\(targetMode)' via \(opened.absoluteString).")
-                }
-            } else {
-                throw error
-            }
+        _ = try await client.request(method: "PATCH", pathSegments: ["configs"], body: body)
+        if options.jsonOutput {
+            try printJSON(ModeActionPayload(ok: true, mode: targetMode, transport: "controller"))
+        } else {
+            print("Routing mode set to '\(targetMode)'.")
         }
 
     case let .latency(group, url, timeoutMs):
@@ -665,19 +671,37 @@ private func executeCommand(_ command: Command, options: GlobalOptions) async th
         }
 
     case .connect:
-        let opened = try openControlURLScheme(action: "connect", secret: options.secret)
+        if options.useURLScheme {
+            let opened = try openControlURLScheme(action: "connect", controlToken: options.controlToken)
+            if options.jsonOutput {
+                try printJSON(OKActionPayload(ok: true, action: "connect", detail: opened))
+            } else {
+                print("Sent connect request via \(opened).")
+            }
+            return
+        }
+        _ = try await client.request(method: "POST", pathSegments: ["aether", "connect"])
         if options.jsonOutput {
-            try printJSON(OKActionPayload(ok: true, action: "connect", detail: opened.absoluteString))
+            try printJSON(OKActionPayload(ok: true, action: "connect", detail: "controller"))
         } else {
-            print("Sent connect request via \(opened.absoluteString).")
+            print("Sent connect request via controller.")
         }
 
     case .disconnect:
-        let opened = try openControlURLScheme(action: "disconnect", secret: options.secret)
+        if options.useURLScheme {
+            let opened = try openControlURLScheme(action: "disconnect", controlToken: options.controlToken)
+            if options.jsonOutput {
+                try printJSON(OKActionPayload(ok: true, action: "disconnect", detail: opened))
+            } else {
+                print("Sent disconnect request via \(opened).")
+            }
+            return
+        }
+        _ = try await client.request(method: "POST", pathSegments: ["aether", "disconnect"])
         if options.jsonOutput {
-            try printJSON(OKActionPayload(ok: true, action: "disconnect", detail: opened.absoluteString))
+            try printJSON(OKActionPayload(ok: true, action: "disconnect", detail: "controller"))
         } else {
-            print("Sent disconnect request via \(opened.absoluteString).")
+            print("Sent disconnect request via controller.")
         }
     }
 }

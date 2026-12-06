@@ -439,11 +439,12 @@ extension TunnelManager {
     private static func probeVerifiedMemberLatency(
         member: String,
         client: ProxySelectionProviderClient,
+        url: String = TunnelManager.defaultLatencyTestURL,
         timeoutMilliseconds: UInt32 = TunnelManager.effectiveUILatencyTimeoutMilliseconds
     ) async throws -> ProxyLatencyMeasurement {
         try await client.displayLatency(
             member: member,
-            url: Self.defaultLatencyTestURL,
+            url: url,
             timeoutMilliseconds: timeoutMilliseconds,
             unifiedDelay: LatencyTestPreferences.isUnifiedDelayEnabled
         )
@@ -738,12 +739,15 @@ extension TunnelManager {
         member memberName: String,
         runToken: LatencyRunToken?,
         recordTimeoutOnFailure: Bool,
-        isolateToGroupOnActiveSweep: Bool
+        isolateToGroupOnActiveSweep: Bool,
+        probeURL: String? = nil,
+        timeoutMilliseconds overrideTimeout: UInt32? = nil
     ) async -> VerifiedLatencyOutcome {
         guard state == .connected, !isUIReviewMode else {
             return .failed(TunnelManagerError.providerSessionUnavailable)
         }
-        let timeoutMilliseconds = Self.effectiveUILatencyTimeoutMilliseconds
+        let timeoutMilliseconds = overrideTimeout ?? Self.effectiveUILatencyTimeoutMilliseconds
+        let targetURL = probeURL ?? Self.defaultLatencyTestURL
         let client = makeLatencyProbeProviderClient(
             timeoutMilliseconds: timeoutMilliseconds
         )
@@ -751,6 +755,7 @@ extension TunnelManager {
             let measurement = try await Self.probeVerifiedMemberLatency(
                 member: memberName,
                 client: client,
+                url: targetURL,
                 timeoutMilliseconds: timeoutMilliseconds
             )
             if case .timedOut = measurement, !recordTimeoutOnFailure {
@@ -843,7 +848,12 @@ extension TunnelManager {
         return (leaves, selections)
     }
 
-    func testSingleProxyLatency(group groupName: String, member memberName: String) async {
+    func testSingleProxyLatency(
+        group groupName: String,
+        member memberName: String,
+        url: String? = nil,
+        timeoutMilliseconds: UInt32? = nil
+    ) async {
         let memberKey = "\(groupName):\(memberName)"
         guard !InitialProxySelectionPolicy.isSubscriptionMetadata(memberName),
               hasLatencyTestableGroup(named: groupName, containing: memberName),
@@ -921,7 +931,9 @@ extension TunnelManager {
                     member: memberName,
                     runToken: runToken,
                     recordTimeoutOnFailure: true,
-                    isolateToGroupOnActiveSweep: true
+                    isolateToGroupOnActiveSweep: true,
+                    probeURL: url,
+                    timeoutMilliseconds: timeoutMilliseconds
                 ) {
                 case .completed:
                     guard isCurrentSingleProbe() else { return }

@@ -80,4 +80,53 @@ extension String {
         }
         return result
     }
+
+    /// Sanitizes Rust core / provider error messages before writing them to `os_log`
+    /// with `privacy: .public`, stripping URL credentials/queries, proxy share URIs,
+    /// bearer tokens, and inline secret/password key-value pairs.
+    public var sanitizedForPublicDiagnosticLog: String {
+        var result = self.sanitizedMessageWithRedactedURLs()
+
+        // Redact proxy URI schemes (ss://, ssr://, vmess://, vless://, trojan://, hysteria2://, hy2://, tuic://, socks5://, socks://)
+        if let proxyURIRegex = try? NSRegularExpression(
+            pattern: #"(?i)\b(?:ss|ssr|vmess|vless|trojan|hysteria2|hy2|tuic|socks5h?|https?)://[^\s"'<>]+"#
+        ) {
+            let fullRange = NSRange(result.startIndex..<result.endIndex, in: result)
+            let matches = proxyURIRegex.matches(in: result, options: [], range: fullRange)
+            for match in matches.reversed() {
+                guard let range = Range(match.range, in: result) else { continue }
+                let rawToken = String(result[range])
+                if let url = URL(string: rawToken),
+                   let scheme = url.scheme?.lowercased() {
+                    if scheme == "http" || scheme == "https" {
+                        result.replaceSubrange(range, with: url.sanitizedOriginAndPath)
+                    } else {
+                        let hostPart = url.host ?? "<redacted>"
+                        result.replaceSubrange(range, with: "\(scheme)://<redacted>@\(hostPart)")
+                    }
+                } else if let schemeEnd = rawToken.range(of: "://") {
+                    let scheme = rawToken[..<schemeEnd.lowerBound]
+                    result.replaceSubrange(range, with: "\(scheme)://<redacted>")
+                }
+            }
+        }
+
+        // Redact Authorization: Bearer / Basic credentials
+        if let authRegex = try? NSRegularExpression(
+            pattern: #"(?i)(authorization\s*[:=]\s*(?:bearer|basic)\s+)[^\s,;\"']+"#
+        ) {
+            let fullRange = NSRange(result.startIndex..<result.endIndex, in: result)
+            result = authRegex.stringByReplacingMatches(in: result, options: [], range: fullRange, withTemplate: "$1<redacted>")
+        }
+
+        // Redact sensitive key=value or key: value fields (password, secret, token, uuid, auth, pbk, sid, api_key)
+        if let kvRegex = try? NSRegularExpression(
+            pattern: #"(?i)(\b(?:password|passwd|pwd|secret|token|uuid|auth|pbk|public[-_]?key|private[-_]?key|api[-_]?key|credential)\s*[:=]\s*["']?)[^\s,;\"'&}]+"#
+        ) {
+            let fullRange = NSRange(result.startIndex..<result.endIndex, in: result)
+            result = kvRegex.stringByReplacingMatches(in: result, options: [], range: fullRange, withTemplate: "$1<redacted>")
+        }
+
+        return result
+    }
 }

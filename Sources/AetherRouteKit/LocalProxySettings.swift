@@ -1,4 +1,6 @@
+import Darwin
 import Foundation
+import Security
 
 public struct LocalProxySettings: Codable, Equatable, Sendable {
     public static let currentVersion = 1
@@ -21,6 +23,10 @@ public struct LocalProxySettings: Codable, Equatable, Sendable {
     public var allowLAN: Bool
     public var setAsSystemProxy: Bool
     public var systemProxyBypassDomains: [String]
+    public var lanAuthenticationEnabled: Bool
+    public var lanAuthenticationUsername: String
+    public var lanAllowedClientCIDRs: [String]
+    public var blockLANPrivateTargets: Bool
 
     public init(
         version: Int = Self.currentVersion,
@@ -29,7 +35,11 @@ public struct LocalProxySettings: Codable, Equatable, Sendable {
         socksPort: Int = 7_891,
         allowLAN: Bool = false,
         setAsSystemProxy: Bool = false,
-        systemProxyBypassDomains: [String] = Self.defaultSystemProxyBypassDomains
+        systemProxyBypassDomains: [String] = Self.defaultSystemProxyBypassDomains,
+        lanAuthenticationEnabled: Bool = false,
+        lanAuthenticationUsername: String = "",
+        lanAllowedClientCIDRs: [String] = [],
+        blockLANPrivateTargets: Bool = true
     ) {
         self.version = version
         self.isEnabled = isEnabled
@@ -38,6 +48,10 @@ public struct LocalProxySettings: Codable, Equatable, Sendable {
         self.allowLAN = allowLAN
         self.setAsSystemProxy = setAsSystemProxy
         self.systemProxyBypassDomains = systemProxyBypassDomains
+        self.lanAuthenticationEnabled = lanAuthenticationEnabled
+        self.lanAuthenticationUsername = lanAuthenticationUsername
+        self.lanAllowedClientCIDRs = lanAllowedClientCIDRs
+        self.blockLANPrivateTargets = blockLANPrivateTargets
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -48,6 +62,10 @@ public struct LocalProxySettings: Codable, Equatable, Sendable {
         case allowLAN
         case setAsSystemProxy
         case systemProxyBypassDomains
+        case lanAuthenticationEnabled
+        case lanAuthenticationUsername
+        case lanAllowedClientCIDRs
+        case blockLANPrivateTargets
     }
 
     public init(from decoder: Decoder) throws {
@@ -62,6 +80,10 @@ public struct LocalProxySettings: Codable, Equatable, Sendable {
             [String].self,
             forKey: .systemProxyBypassDomains
         ) ?? Self.defaultSystemProxyBypassDomains
+        self.lanAuthenticationEnabled = try container.decodeIfPresent(Bool.self, forKey: .lanAuthenticationEnabled) ?? false
+        self.lanAuthenticationUsername = try container.decodeIfPresent(String.self, forKey: .lanAuthenticationUsername) ?? ""
+        self.lanAllowedClientCIDRs = try container.decodeIfPresent([String].self, forKey: .lanAllowedClientCIDRs) ?? []
+        self.blockLANPrivateTargets = try container.decodeIfPresent(Bool.self, forKey: .blockLANPrivateTargets) ?? true
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -73,6 +95,10 @@ public struct LocalProxySettings: Codable, Equatable, Sendable {
         try container.encode(allowLAN, forKey: .allowLAN)
         try container.encode(setAsSystemProxy, forKey: .setAsSystemProxy)
         try container.encode(systemProxyBypassDomains, forKey: .systemProxyBypassDomains)
+        try container.encode(lanAuthenticationEnabled, forKey: .lanAuthenticationEnabled)
+        try container.encode(lanAuthenticationUsername, forKey: .lanAuthenticationUsername)
+        try container.encode(lanAllowedClientCIDRs, forKey: .lanAllowedClientCIDRs)
+        try container.encode(blockLANPrivateTargets, forKey: .blockLANPrivateTargets)
     }
 
     public func validated() throws -> Self {
@@ -105,8 +131,30 @@ public struct LocalProxySettings: Codable, Equatable, Sendable {
                 normalizedBypass.append(trimmed)
             }
         }
+        let trimmedUsername = lanAuthenticationUsername.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedUsername.isEmpty {
+            if trimmedUsername.contains(":")
+                || trimmedUsername.utf8.count > 255
+                || trimmedUsername.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) {
+                throw LocalProxySettingsError.invalidLANAuthUsername(lanAuthenticationUsername)
+            }
+        }
+        var normalizedCIDRs: [String] = []
+        var seenCIDRs = Set<String>()
+        for rawCIDR in lanAllowedClientCIDRs {
+            let trimmed = rawCIDR.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { continue }
+            guard let parsed = LANClientCIDRMatcher.parseCIDR(trimmed) else {
+                throw LocalProxySettingsError.invalidAllowedCIDR(rawCIDR)
+            }
+            if seenCIDRs.insert(parsed.canonicalText).inserted {
+                normalizedCIDRs.append(parsed.canonicalText)
+            }
+        }
         var copy = self
         copy.systemProxyBypassDomains = normalizedBypass
+        copy.lanAuthenticationUsername = trimmedUsername
+        copy.lanAllowedClientCIDRs = normalizedCIDRs
         return copy
     }
 
@@ -169,6 +217,8 @@ public enum LocalProxySettingsError: LocalizedError, Equatable, Sendable {
     case invalidSOCKSPort(Int)
     case duplicatePorts(Int)
     case invalidBypassDomain(String)
+    case invalidLANAuthUsername(String)
+    case invalidAllowedCIDR(String)
     case disabled
 
     public var errorDescription: String? {
@@ -183,8 +233,255 @@ public enum LocalProxySettingsError: LocalizedError, Equatable, Sendable {
             "HTTP and SOCKS5 proxy ports cannot both use \(port)."
         case let .invalidBypassDomain(domain):
             "Invalid system proxy bypass domain: \(domain)"
+        case let .invalidLANAuthUsername(username):
+            "Invalid LAN proxy username: \(username)"
+        case let .invalidAllowedCIDR(cidr):
+            "Invalid allowed LAN client IP or CIDR: \(cidr)"
         case .disabled:
             "Enable the local proxy before copying its shell environment."
+        }
+    }
+}
+
+/// Parses and matches client source IP addresses against IPv4/IPv6 CIDR rules.
+public enum LANClientCIDRMatcher: Sendable {
+    public struct CIDRRule: Equatable, Sendable {
+        public let isIPv6: Bool
+        public let addressBytes: [UInt8]
+        public let prefixLength: Int
+        public let canonicalText: String
+
+        public func matches(addressBytes candidate: [UInt8], isIPv6 candidateIsIPv6: Bool) -> Bool {
+            // Normalize IPv4-mapped IPv6 (::ffff:a.b.c.d) against IPv4 CIDR rules
+            if !isIPv6 && candidateIsIPv6,
+               candidate.count == 16,
+               candidate[0..<10].allSatisfy({ $0 == 0 }),
+               candidate[10] == 0xff,
+               candidate[11] == 0xff {
+                return matches(addressBytes: Array(candidate[12..<16]), isIPv6: false)
+            }
+            guard isIPv6 == candidateIsIPv6,
+                  addressBytes.count == candidate.count else {
+                return false
+            }
+            let fullBytes = prefixLength / 8
+            let remainingBits = prefixLength % 8
+            for index in 0..<fullBytes {
+                if addressBytes[index] != candidate[index] {
+                    return false
+                }
+            }
+            if remainingBits > 0 {
+                let mask = UInt8(truncatingIfNeeded: 0xFF << (8 - remainingBits))
+                if (addressBytes[fullBytes] & mask) != (candidate[fullBytes] & mask) {
+                    return false
+                }
+            }
+            return true
+        }
+    }
+
+    public static let defaultAllowedPrivateCIDRs: [String] = [
+        "127.0.0.0/8",
+        "::1/128",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "fe80::/10",
+        "fc00::/7",
+    ]
+
+    private static let loopbackRules: [CIDRRule] = [
+        parseCIDR("127.0.0.0/8")!,
+        parseCIDR("::1/128")!,
+    ]
+
+    private static let defaultPrivateRules: [CIDRRule] = defaultAllowedPrivateCIDRs.compactMap(parseCIDR)
+
+    public static func parseAddress(_ raw: String) -> (bytes: [UInt8], isIPv6: Bool)? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("["), trimmed.hasSuffix("]"), trimmed.count >= 2 {
+            trimmed = String(trimmed.dropFirst().dropLast())
+        }
+        if let zoneIndex = trimmed.firstIndex(of: "%") {
+            trimmed = String(trimmed[..<zoneIndex])
+        }
+        guard !trimmed.isEmpty else { return nil }
+
+        var addr4 = in_addr()
+        if trimmed.withCString({ Darwin.inet_pton(AF_INET, $0, &addr4) }) == 1 {
+            let bytes = withUnsafeBytes(of: &addr4) { Array($0) }
+            return (bytes, false)
+        }
+        var addr6 = in6_addr()
+        if trimmed.withCString({ Darwin.inet_pton(AF_INET6, $0, &addr6) }) == 1 {
+            let bytes = withUnsafeBytes(of: &addr6) { Array($0) }
+            return (bytes, true)
+        }
+        return nil
+    }
+
+    public static func parseCIDR(_ raw: String) -> CIDRRule? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let parts = trimmed.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count == 1 || parts.count == 2 else { return nil }
+        guard let (bytes, isIPv6) = parseAddress(String(parts[0])) else { return nil }
+        let maxPrefix = isIPv6 ? 128 : 32
+        let prefix: Int
+        if parts.count == 2 {
+            guard let parsedPrefix = Int(parts[1]), (0...maxPrefix).contains(parsedPrefix) else {
+                return nil
+            }
+            prefix = parsedPrefix
+        } else {
+            prefix = maxPrefix
+        }
+
+        // Format canonical IP text
+        let canonicalIP: String
+        if isIPv6 {
+            var addr6 = in6_addr()
+            _ = withUnsafeMutableBytes(of: &addr6) { dst in
+                bytes.copyBytes(to: dst)
+            }
+            var buf = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+            canonicalIP = Darwin.inet_ntop(AF_INET6, &addr6, &buf, socklen_t(INET6_ADDRSTRLEN))
+                .map { String(cString: $0).lowercased() } ?? String(parts[0]).lowercased()
+        } else {
+            canonicalIP = bytes.map(String.init).joined(separator: ".")
+        }
+        let canonicalText = parts.count == 2 ? "\(canonicalIP)/\(prefix)" : canonicalIP
+        return CIDRRule(
+            isIPv6: isIPv6,
+            addressBytes: bytes,
+            prefixLength: prefix,
+            canonicalText: canonicalText
+        )
+    }
+
+    /// Evaluates whether a client peer IP is allowed to use the LAN proxy.
+    /// Loopback clients are always permitted. When `configuredCIDRs` is empty,
+    /// RFC1918 private LAN and IPv6 link-local/ULA ranges are allowed by default.
+    /// When `configuredCIDRs` is non-empty, only loopback and listed CIDRs match.
+    public static func isClientAllowed(_ rawAddress: String, configuredCIDRs: [String]) -> Bool {
+        guard let (bytes, isIPv6) = parseAddress(rawAddress) else {
+            return false
+        }
+        if loopbackRules.contains(where: { $0.matches(addressBytes: bytes, isIPv6: isIPv6) }) {
+            return true
+        }
+        let activeRules: [CIDRRule]
+        if configuredCIDRs.isEmpty {
+            activeRules = defaultPrivateRules
+        } else {
+            activeRules = configuredCIDRs.compactMap(parseCIDR)
+            if activeRules.isEmpty {
+                return false
+            }
+        }
+        return activeRules.contains { $0.matches(addressBytes: bytes, isIPv6: isIPv6) }
+    }
+}
+
+/// Keychain-backed password storage for optional LAN Proxy authentication (local-only, never iCloud synced).
+public final class LANProxyCredentialStore: @unchecked Sendable {
+    public static let service = "com.aetherroute.desktop.lan-proxy"
+    public static let account = "lan-proxy-password"
+
+    public typealias KeychainRead = @Sendable ([String: Any]) throws -> Data?
+    public typealias KeychainWrite = @Sendable ([String: Any], Data) throws -> Void
+    public typealias KeychainDelete = @Sendable ([String: Any]) throws -> Void
+
+    private let read: KeychainRead
+    private let write: KeychainWrite
+    private let delete: KeychainDelete
+
+    public init(
+        read: @escaping KeychainRead = LANProxyCredentialStore.defaultRead,
+        write: @escaping KeychainWrite = LANProxyCredentialStore.defaultWrite,
+        delete: @escaping KeychainDelete = LANProxyCredentialStore.defaultDelete
+    ) {
+        self.read = read
+        self.write = write
+        self.delete = delete
+    }
+
+    private func baseQuery() -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.service,
+            kSecAttrAccount as String: Self.account,
+            kSecUseDataProtectionKeychain as String: true,
+            kSecAttrSynchronizable as String: false,
+        ]
+    }
+
+    public func loadPassword() -> String? {
+        guard let data = try? read(baseQuery()),
+              let password = String(data: data, encoding: .utf8),
+              !password.isEmpty else {
+            return nil
+        }
+        return password
+    }
+
+    public func savePassword(_ password: String) throws {
+        if password.isEmpty {
+            try clearPassword()
+            return
+        }
+        guard password.utf8.count <= 255 else {
+            throw NSError(
+                domain: "AetherRoute.LANProxyCredentialStore",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "LAN proxy password must be 255 bytes or fewer."]
+            )
+        }
+        try write(baseQuery(), Data(password.utf8))
+    }
+
+    public func clearPassword() throws {
+        try delete(baseQuery())
+    }
+
+    public static func defaultRead(_ query: [String: Any]) throws -> Data? {
+        var lookup = query
+        lookup[kSecReturnData as String] = true
+        lookup[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(lookup as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            return nil
+        }
+        guard status == errSecSuccess else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+        return result as? Data
+    }
+
+    public static func defaultWrite(_ query: [String: Any], _ data: Data) throws {
+        let attributes: [String: Any] = [kSecValueData as String: data]
+        let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return
+        }
+        if updateStatus != errSecItemNotFound {
+            _ = SecItemDelete(query as CFDictionary)
+        }
+        var addQuery = query
+        addQuery[kSecValueData as String] = data
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+        guard addStatus == errSecSuccess else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(addStatus))
+        }
+    }
+
+    public static func defaultDelete(_ query: [String: Any]) throws {
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
         }
     }
 }

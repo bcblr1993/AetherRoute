@@ -25,7 +25,8 @@ printf '%s' "$HELP_OUT" | grep -Fq "select <group> <node>"
 printf '%s' "$HELP_OUT" | grep -Fq "close-all"
 
 VERSION_OUT=$("$BIN" --version)
-printf '%s' "$VERSION_OUT" | grep -Fq "aetherroute 3.3.0"
+printf '%s' "$VERSION_OUT" | grep -Fq "aetherroute 3.5.3"
+printf '%s' "$HELP_OUT" | grep -Fq -- "--control-token"
 
 # 2. Spin up ephemeral loopback Clash HTTP mock server
 PORT_FILE="$TEMP_DIR/port"
@@ -119,7 +120,17 @@ class MockClashHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if method == "GET" and path == "/version":
-            self._send_json(200, {"version": "3.3.0", "meta": True, "premium": False})
+            self._send_json(200, {"version": "3.5.3", "meta": True, "premium": False})
+            return
+
+        if method == "POST" and path == "/aether/connect":
+            STATE["connected"] = True
+            self._send_empty(204)
+            return
+
+        if method == "POST" and path == "/aether/disconnect":
+            STATE["connected"] = False
+            self._send_empty(204)
             return
 
         if method == "GET" and path == "/configs":
@@ -209,6 +220,9 @@ class MockClashHandler(http.server.BaseHTTPRequestHandler):
     def do_PATCH(self):
         self._handle("PATCH")
 
+    def do_POST(self):
+        self._handle("POST")
+
     def do_DELETE(self):
         self._handle("DELETE")
 
@@ -234,7 +248,7 @@ STATUS_JSON=$("$BIN" --host 127.0.0.1 --port "$PORT" --secret "$SECRET" --json s
 printf '%s' "$STATUS_JSON" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-assert d["version"]["version"] == "3.3.0"
+assert d["version"]["version"] == "3.5.3"
 assert d["configs"]["mode"] == "rule"
 assert d["configs"]["port"] == 7890
 assert d["configs"]["tun"]["enable"] is True
@@ -293,6 +307,24 @@ d = json.load(sys.stdin)
 assert d["connections"] == []
 '
 
+# 8b. Test connect and disconnect go over authenticated HTTP controller endpoints (not aetherroute:// URL scheme)
+CONNECT_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json connect)
+printf '%s' "$CONNECT_JSON" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["ok"] is True
+assert d["action"] == "connect"
+assert d["detail"] == "controller"
+'
+DISCONNECT_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json disconnect)
+printf '%s' "$DISCONNECT_JSON" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["ok"] is True
+assert d["action"] == "disconnect"
+assert d["detail"] == "controller"
+'
+
 # 9. Verify env defaults (AETHERROUTE_CONTROLLER_PORT / AETHERROUTE_CONTROLLER_SECRET)
 ENV_STATUS=$(AETHERROUTE_CONTROLLER_PORT="$PORT" AETHERROUTE_CONTROLLER_SECRET="$SECRET" "$BIN" --json status)
 printf '%s' "$ENV_STATUS" | python3 -c '
@@ -311,6 +343,10 @@ assert all(r["auth"] == f"Bearer {secret}" for r in rows), rows
 latency_rows = [r for r in rows if r["path"] == "/proxies/Proxy/delay"]
 assert latency_rows[0]["query"]["url"] == ["https://example.com/204"]
 assert latency_rows[0]["query"]["timeout"] == ["2500"]
+connect_rows = [r for r in rows if r["method"] == "POST" and r["path"] == "/aether/connect"]
+disconnect_rows = [r for r in rows if r["method"] == "POST" and r["path"] == "/aether/disconnect"]
+assert len(connect_rows) == 1, rows
+assert len(disconnect_rows) == 1, rows
 PY
 
 # Bad secret -> exit 1

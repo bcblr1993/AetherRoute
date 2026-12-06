@@ -86,6 +86,12 @@ final class AppUninstallerTests: XCTestCase {
         // delete it on the user's other devices too.
         XCTAssertFalse(AppUninstaller.localKeychainServices.contains(ProfileCloudSyncManager.cloudSyncService))
         XCTAssertTrue(AppUninstaller.localKeychainServices.contains(DataProtectionProfileKeyStore.defaultService))
+        XCTAssertTrue(AppUninstaller.localKeychainServices.contains(DataProtectionProfileKeyStore.fakeIPCacheService))
+        XCTAssertTrue(AppUninstaller.localKeychainServices.contains("com.aetherroute.desktop.mitm"))
+        XCTAssertTrue(AppUninstaller.localKeychainServices.contains("com.aetherroute.desktop.external-controller"))
+        XCTAssertTrue(AppUninstaller.localKeychainServices.contains("com.aetherroute.independent-distribution"))
+        XCTAssertTrue(AppUninstaller.localKeychainServices.contains(LANProxyCredentialStore.service))
+        XCTAssertTrue(AppUninstaller.localKeychainServices.contains(ControlURLSchemeTokenStore.defaultService))
     }
 
     func testSandboxedAppIsHandedToTheUserAfterTheNetworkIsClean() async {

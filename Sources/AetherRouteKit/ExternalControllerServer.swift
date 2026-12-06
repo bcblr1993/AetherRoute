@@ -275,12 +275,81 @@ public struct ExternalControllerMemorySample: Codable, Equatable, Sendable {
 }
 
 public struct ExternalControllerLogSample: Codable, Equatable, Sendable {
+    public let seq: UInt64
     public let type: String
     public let payload: String
 
-    public init(type: String, payload: String) {
+    public init(seq: UInt64 = 0, type: String, payload: String) {
+        self.seq = seq
         self.type = type
         self.payload = payload
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case payload
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.seq = 0
+        self.type = try container.decode(String.self, forKey: .type)
+        self.payload = try container.decode(String.self, forKey: .payload)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(type, forKey: .type)
+        try container.encode(payload, forKey: .payload)
+    }
+}
+
+/// Assigns strictly monotonic sequence numbers (`seq: UInt64`) to a rolling window of raw log lines
+/// so `/logs` WebSocket streams never stall once the log tail reaches its line cap.
+public struct ExternalControllerLogSequencer: Sendable {
+    private let maxRetained: Int
+    private var previousLines: [String] = []
+    private var retained: [ExternalControllerLogSample] = []
+    private var nextSeq: UInt64 = 1
+
+    public init(maxRetained: Int = 256) {
+        self.maxRetained = max(1, maxRetained)
+    }
+
+    public mutating func ingest(lines: [String]) -> [ExternalControllerLogSample] {
+        guard !lines.isEmpty else { return retained }
+        let overlap = Self.longestSuffixPrefixOverlap(previous: previousLines, current: lines)
+        let newLines = lines.dropFirst(overlap)
+        for text in newLines {
+            let lowered = text.lowercased()
+            let level: String = if lowered.contains("error") || lowered.contains("fail") {
+                "error"
+            } else if lowered.contains("warn") {
+                "warning"
+            } else {
+                "info"
+            }
+            retained.append(ExternalControllerLogSample(seq: nextSeq, type: level, payload: text))
+            nextSeq &+= 1
+        }
+        if retained.count > maxRetained {
+            retained.removeFirst(retained.count - maxRetained)
+        }
+        previousLines = lines
+        return retained
+    }
+
+    private static func longestSuffixPrefixOverlap(previous: [String], current: [String]) -> Int {
+        let maxPossible = min(previous.count, current.count)
+        guard maxPossible > 0 else { return 0 }
+        for k in stride(from: maxPossible, through: 1, by: -1) {
+            let prevSlice = previous[(previous.count - k)..<previous.count]
+            let currSlice = current[0..<k]
+            if prevSlice.elementsEqual(currSlice) {
+                return k
+            }
+        }
+        return 0
     }
 }
 
@@ -298,6 +367,18 @@ public protocol ExternalControllerDelegate: AnyObject, Sendable {
     func controllerTrafficSample() async -> ExternalControllerTrafficSample
     func controllerMemorySample() async -> ExternalControllerMemorySample
     func controllerRecentLogs() async -> [ExternalControllerLogSample]
+    func connectTunnel() async throws
+    func disconnectTunnel() async throws
+}
+
+public extension ExternalControllerDelegate {
+    func connectTunnel() async throws {
+        throw ExternalControllerRouteError.notFound("Connect endpoint not supported")
+    }
+
+    func disconnectTunnel() async throws {
+        throw ExternalControllerRouteError.notFound("Disconnect endpoint not supported")
+    }
 }
 
 public final class ExternalControllerServer: @unchecked Sendable {
@@ -323,6 +404,14 @@ public final class ExternalControllerServer: @unchecked Sendable {
     private static let websocketGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
     private static let maxHTTPHeaderBytes = 32 * 1024
     private static let maxHTTPBodyBytes = 1024 * 1024
+    public static let defaultMaxConcurrentConnections = 64
+    public static let defaultRequestReadTimeout: TimeInterval = 10.0
+    public static let defaultAllowedOrigins: Set<String> = [
+        "https://metacubexd.pages.dev",
+        "https://board.zash.run.place",
+        "https://yacd.metacubexd.pages.dev",
+        "https://yacd.haishan.me",
+    ]
     private static let encoder: JSONEncoder = {
         let enc = JSONEncoder()
         return enc
@@ -331,6 +420,9 @@ public final class ExternalControllerServer: @unchecked Sendable {
     private let secretLock = NSLock()
     private var secret: String
     private weak var delegate: (any ExternalControllerDelegate)?
+    private let maxConcurrentConnections: Int
+    private let requestReadTimeout: TimeInterval
+    private let allowedOrigins: Set<String>
     private let queue = DispatchQueue(
         label: "com.aetherroute.external-controller.server",
         qos: .userInitiated
@@ -340,10 +432,20 @@ public final class ExternalControllerServer: @unchecked Sendable {
     private var boundPort: UInt16 = 0
     private var activeConnections: [ObjectIdentifier: NWConnection] = [:]
     private var streamTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private var readTimeouts: [ObjectIdentifier: DispatchWorkItem] = [:]
 
-    public init(secret: String, delegate: any ExternalControllerDelegate) {
+    public init(
+        secret: String,
+        delegate: any ExternalControllerDelegate,
+        maxConcurrentConnections: Int = ExternalControllerServer.defaultMaxConcurrentConnections,
+        requestReadTimeout: TimeInterval = ExternalControllerServer.defaultRequestReadTimeout,
+        allowedOrigins: Set<String> = ExternalControllerServer.defaultAllowedOrigins
+    ) {
         self.secret = secret
         self.delegate = delegate
+        self.maxConcurrentConnections = max(1, maxConcurrentConnections)
+        self.requestReadTimeout = max(0.1, requestReadTimeout)
+        self.allowedOrigins = Set(allowedOrigins.map { $0.lowercased() })
     }
 
     public var currentPort: UInt16 {
@@ -430,7 +532,7 @@ public final class ExternalControllerServer: @unchecked Sendable {
     }
 
     public func stop() {
-        let (oldListener, conns, tasks) = stateLock.withLock {
+        let (oldListener, conns, tasks, timeouts) = stateLock.withLock {
             let l = self.listener
             self.listener = nil
             self.boundPort = 0
@@ -438,9 +540,12 @@ public final class ExternalControllerServer: @unchecked Sendable {
             self.activeConnections.removeAll()
             let t = Array(self.streamTasks.values)
             self.streamTasks.removeAll()
-            return (l, c, t)
+            let r = Array(self.readTimeouts.values)
+            self.readTimeouts.removeAll()
+            return (l, c, t, r)
         }
         oldListener?.cancel()
+        for timeout in timeouts { timeout.cancel() }
         for task in tasks { task.cancel() }
         for conn in conns { conn.cancel() }
     }
@@ -451,8 +556,17 @@ public final class ExternalControllerServer: @unchecked Sendable {
 
     private func accept(_ connection: NWConnection) {
         let id = ObjectIdentifier(connection)
-        stateLock.withLock {
+        let accepted: Bool = stateLock.withLock {
+            guard activeConnections.count < maxConcurrentConnections else {
+                return false
+            }
             activeConnections[id] = connection
+            return true
+        }
+        guard accepted else {
+            Self.logger.warning("ExternalController connection limit reached (\(self.maxConcurrentConnections))")
+            connection.cancel()
+            return
         }
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
@@ -463,18 +577,50 @@ public final class ExternalControllerServer: @unchecked Sendable {
             }
         }
         connection.start(queue: queue)
-        readHTTPRequest(connection: connection, buffer: Data())
+        armReadTimeout(for: connection, id: id)
+        readHTTPRequest(connection: connection, id: id, buffer: Data())
+    }
+
+    private func armReadTimeout(for connection: NWConnection, id: ObjectIdentifier) {
+        let workItem = DispatchWorkItem { [weak self, weak connection] in
+            guard let self, let connection else { return }
+            let stillPending = self.stateLock.withLock {
+                self.readTimeouts.removeValue(forKey: id) != nil
+            }
+            guard stillPending else { return }
+            Self.logger.warning("ExternalController closing slow/stalled HTTP client (read timeout)")
+            self.sendHTTPResponseAndClose(
+                connection: connection,
+                status: 408,
+                reason: "Request Timeout",
+                allowedOrigin: nil,
+                body: Data("{\"message\":\"Request read timeout\"}".utf8)
+            )
+        }
+        let previous = stateLock.withLock { () -> DispatchWorkItem? in
+            let prev = readTimeouts[id]
+            readTimeouts[id] = workItem
+            return prev
+        }
+        previous?.cancel()
+        queue.asyncAfter(deadline: .now() + requestReadTimeout, execute: workItem)
+    }
+
+    private func disarmReadTimeout(id: ObjectIdentifier) {
+        let item = stateLock.withLock { readTimeouts.removeValue(forKey: id) }
+        item?.cancel()
     }
 
     private func cleanupConnection(id: ObjectIdentifier) {
-        let task = stateLock.withLock { () -> Task<Void, Never>? in
+        let (task, timeout) = stateLock.withLock { () -> (Task<Void, Never>?, DispatchWorkItem?) in
             activeConnections.removeValue(forKey: id)
-            return streamTasks.removeValue(forKey: id)
+            return (streamTasks.removeValue(forKey: id), readTimeouts.removeValue(forKey: id))
         }
+        timeout?.cancel()
         task?.cancel()
     }
 
-    private func readHTTPRequest(connection: NWConnection, buffer: Data) {
+    private func readHTTPRequest(connection: NWConnection, id: ObjectIdentifier, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             if let error {
@@ -487,33 +633,38 @@ public final class ExternalControllerServer: @unchecked Sendable {
                 accumulated.append(data)
             }
             if accumulated.count > Self.maxHTTPHeaderBytes + Self.maxHTTPBodyBytes {
-                self.sendHTTPResponseAndClose(connection: connection, status: 413, reason: "Payload Too Large", body: Data("{\"message\":\"Payload too large\"}".utf8))
+                self.disarmReadTimeout(id: id)
+                self.sendHTTPResponseAndClose(connection: connection, status: 413, reason: "Payload Too Large", allowedOrigin: nil, body: Data("{\"message\":\"Payload too large\"}".utf8))
                 return
             }
             if let headerSeparator = accumulated.range(of: Data("\r\n\r\n".utf8)) {
                 let headerData = accumulated[..<headerSeparator.lowerBound]
                 guard let headerText = String(data: headerData, encoding: .utf8),
                       let contentLength = Self.parseContentLength(in: headerText) else {
-                    self.sendHTTPResponseAndClose(connection: connection, status: 400, reason: "Bad Request", body: Data("{\"message\":\"Malformed HTTP request\"}".utf8))
+                    self.disarmReadTimeout(id: id)
+                    self.sendHTTPResponseAndClose(connection: connection, status: 400, reason: "Bad Request", allowedOrigin: nil, body: Data("{\"message\":\"Malformed HTTP request\"}".utf8))
                     return
                 }
                 guard contentLength <= Self.maxHTTPBodyBytes else {
-                    self.sendHTTPResponseAndClose(connection: connection, status: 413, reason: "Payload Too Large", body: Data("{\"message\":\"Payload too large\"}".utf8))
+                    self.disarmReadTimeout(id: id)
+                    self.sendHTTPResponseAndClose(connection: connection, status: 413, reason: "Payload Too Large", allowedOrigin: nil, body: Data("{\"message\":\"Payload too large\"}".utf8))
                     return
                 }
                 let bodyStart = headerSeparator.upperBound
                 let currentBodyLength = accumulated.count - bodyStart
                 if currentBodyLength < contentLength {
                     if isComplete {
+                        self.disarmReadTimeout(id: id)
                         connection.cancel()
                         return
                     }
-                    self.readHTTPRequest(connection: connection, buffer: accumulated)
+                    self.readHTTPRequest(connection: connection, id: id, buffer: accumulated)
                     return
                 }
+                self.disarmReadTimeout(id: id)
                 let body = accumulated[bodyStart..<(bodyStart + contentLength)]
                 guard let parsed = Self.parseHTTPHeader(headerText: headerText, body: Data(body)) else {
-                    self.sendHTTPResponseAndClose(connection: connection, status: 400, reason: "Bad Request", body: Data("{\"message\":\"Malformed HTTP header\"}".utf8))
+                    self.sendHTTPResponseAndClose(connection: connection, status: 400, reason: "Bad Request", allowedOrigin: nil, body: Data("{\"message\":\"Malformed HTTP header\"}".utf8))
                     return
                 }
                 Task { [weak self] in
@@ -523,81 +674,120 @@ public final class ExternalControllerServer: @unchecked Sendable {
             }
 
             if accumulated.count > Self.maxHTTPHeaderBytes {
-                self.sendHTTPResponseAndClose(connection: connection, status: 431, reason: "Request Header Fields Too Large", body: Data("{\"message\":\"Headers too large\"}".utf8))
+                self.disarmReadTimeout(id: id)
+                self.sendHTTPResponseAndClose(connection: connection, status: 431, reason: "Request Header Fields Too Large", allowedOrigin: nil, body: Data("{\"message\":\"Headers too large\"}".utf8))
                 return
             }
             if isComplete {
+                self.disarmReadTimeout(id: id)
                 connection.cancel()
                 return
             }
-            self.readHTTPRequest(connection: connection, buffer: accumulated)
+            self.readHTTPRequest(connection: connection, id: id, buffer: accumulated)
         }
     }
 
     private func handleParsedRequest(_ request: ParsedRequest, on connection: NWConnection) async {
-        // 1. CORS preflight always allowed without credentials
+        // 0. Host header validation to prevent DNS Rebinding attacks
+        if let hostHeader = request.headers["host"], !Self.isLoopbackHostHeader(hostHeader) {
+            sendJSONError(connection: connection, status: 403, reason: "Forbidden", allowedOrigin: nil, message: "Forbidden Host header")
+            return
+        }
+
+        // 0b. Strict CORS Origin evaluation
+        let rawOrigin = request.headers["origin"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowedOrigin: String?
+        if let rawOrigin, !rawOrigin.isEmpty {
+            if isAllowedOrigin(rawOrigin) {
+                allowedOrigin = rawOrigin
+            } else {
+                allowedOrigin = nil
+                let isWriteOrUpgrade = request.method == "OPTIONS"
+                    || request.method == "POST"
+                    || request.method == "PUT"
+                    || request.method == "PATCH"
+                    || request.method == "DELETE"
+                    || (request.headers["upgrade"]?.lowercased() == "websocket")
+                if isWriteOrUpgrade {
+                    sendJSONError(connection: connection, status: 403, reason: "Forbidden", allowedOrigin: nil, message: "Origin not allowed")
+                    return
+                }
+            }
+        } else {
+            allowedOrigin = nil
+        }
+
+        // 1. CORS preflight allowed without credentials only for trusted origins (or no Origin)
         if request.method == "OPTIONS" {
-            sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", body: Data())
+            sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
             return
         }
 
         // 2. Bearer / ?token= authentication (constant-time comparison)
         guard isAuthorized(request) else {
-            sendJSONError(connection: connection, status: 401, reason: "Unauthorized", message: "Unauthorized")
+            sendJSONError(connection: connection, status: 401, reason: "Unauthorized", allowedOrigin: allowedOrigin, message: "Unauthorized")
             return
         }
 
         // 3. RFC 6455 WebSocket upgrade if requested
         if let upgrade = request.headers["upgrade"], upgrade.lowercased() == "websocket" {
-            await handleWebSocketUpgrade(request, on: connection)
+            await handleWebSocketUpgrade(request, allowedOrigin: allowedOrigin, on: connection)
             return
         }
 
-        // 4. Clash REST v1 routing
+        // 4. Clash REST v1 + AetherRoute local control routing
         guard let delegate else {
-            sendJSONError(connection: connection, status: 503, reason: "Service Unavailable", message: "Controller unavailable")
+            sendJSONError(connection: connection, status: 503, reason: "Service Unavailable", allowedOrigin: allowedOrigin, message: "Controller unavailable")
             return
         }
 
         do {
             switch (request.method, request.path) {
             case ("GET", "/"):
-                sendJSONData(connection: connection, status: 200, reason: "OK", data: Data("{\"hello\":\"clash\"}".utf8))
+                sendJSONData(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, data: Data("{\"hello\":\"clash\"}".utf8))
 
             case ("GET", "/version"):
                 let payload = await delegate.controllerVersion()
-                try sendEncodable(connection: connection, status: 200, reason: "OK", value: payload)
+                try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: payload)
 
             case ("GET", "/configs"):
                 let payload = await delegate.controllerConfigs()
-                try sendEncodable(connection: connection, status: 200, reason: "OK", value: payload)
+                try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: payload)
 
             case ("PATCH", "/configs"), ("PUT", "/configs"):
                 let patch = try JSONDecoder().decode(ExternalControllerConfigPatch.self, from: request.body)
                 try await delegate.patchControllerConfigs(patch)
-                sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", body: Data())
+                sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
+
+            case ("POST", "/aether/connect"):
+                try await delegate.connectTunnel()
+                sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
+
+            case ("POST", "/aether/disconnect"):
+                try await delegate.disconnectTunnel()
+                sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
 
             case ("GET", "/proxies"):
                 let proxies = await delegate.controllerProxies()
                 struct ProxiesEnvelope: Encodable {
                     let proxies: [String: ExternalControllerProxyInfo]
                 }
-                try sendEncodable(connection: connection, status: 200, reason: "OK", value: ProxiesEnvelope(proxies: proxies))
+                try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: ProxiesEnvelope(proxies: proxies))
 
             case ("GET", "/rules"):
                 let rules = await delegate.controllerRules()
                 struct RulesEnvelope: Encodable {
                     let rules: [ExternalControllerRuleInfo]
                 }
-                try sendEncodable(connection: connection, status: 200, reason: "OK", value: RulesEnvelope(rules: rules))
+                try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: RulesEnvelope(rules: rules))
 
             case ("GET", "/connections"):
                 let snapshot = await delegate.controllerConnectionsSnapshot()
-                try sendEncodable(connection: connection, status: 200, reason: "OK", value: snapshot)
+                try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: snapshot)
 
             case ("DELETE", "/connections"):
                 try await delegate.closeAllConnections()
-                sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", body: Data())
+                sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
 
             default:
                 if request.path.hasPrefix("/proxies/") {
@@ -609,54 +799,54 @@ public final class ExternalControllerServer: @unchecked Sendable {
                         let timeout = Int(request.query["timeout"] ?? "") ?? 5_000
                         let delay = try await delegate.measureProxyDelay(name: name, url: targetURL, timeoutMs: timeout)
                         struct DelayPayload: Encodable { let delay: UInt32 }
-                        try sendEncodable(connection: connection, status: 200, reason: "OK", value: DelayPayload(delay: delay))
+                        try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: DelayPayload(delay: delay))
                         return
                     }
                     let name = remainder.removingPercentEncoding ?? remainder
                     if request.method == "GET", !name.contains("/") {
                         let proxies = await delegate.controllerProxies()
                         guard let info = proxies[name] else {
-                            sendJSONError(connection: connection, status: 404, reason: "Not Found", message: "Proxy not found")
+                            sendJSONError(connection: connection, status: 404, reason: "Not Found", allowedOrigin: allowedOrigin, message: "Proxy not found")
                             return
                         }
-                        try sendEncodable(connection: connection, status: 200, reason: "OK", value: info)
+                        try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: info)
                         return
                     }
                     if request.method == "PUT", !name.contains("/") {
                         struct SelectBody: Decodable { let name: String }
                         let body = try JSONDecoder().decode(SelectBody.self, from: request.body)
                         try await delegate.selectProxy(group: name, name: body.name)
-                        sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", body: Data())
+                        sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
                         return
                     }
                 } else if request.method == "DELETE", request.path.hasPrefix("/connections/") {
                     let rawID = String(request.path.dropFirst("/connections/".count))
                     let connID = rawID.removingPercentEncoding ?? rawID
                     try await delegate.closeConnection(id: connID)
-                    sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", body: Data())
+                    sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
                     return
                 }
-                sendJSONError(connection: connection, status: 404, reason: "Not Found", message: "Not found")
+                sendJSONError(connection: connection, status: 404, reason: "Not Found", allowedOrigin: allowedOrigin, message: "Not found")
             }
         } catch let routeError as ExternalControllerRouteError {
             switch routeError {
             case let .notFound(msg):
-                sendJSONError(connection: connection, status: 404, reason: "Not Found", message: msg)
+                sendJSONError(connection: connection, status: 404, reason: "Not Found", allowedOrigin: allowedOrigin, message: msg)
             case let .badRequest(msg):
-                sendJSONError(connection: connection, status: 400, reason: "Bad Request", message: msg)
+                sendJSONError(connection: connection, status: 400, reason: "Bad Request", allowedOrigin: allowedOrigin, message: msg)
             case let .gatewayTimeout(msg):
-                sendJSONError(connection: connection, status: 504, reason: "Gateway Timeout", message: msg)
+                sendJSONError(connection: connection, status: 504, reason: "Gateway Timeout", allowedOrigin: allowedOrigin, message: msg)
             case let .internalError(msg):
-                sendJSONError(connection: connection, status: 500, reason: "Internal Server Error", message: msg)
+                sendJSONError(connection: connection, status: 500, reason: "Internal Server Error", allowedOrigin: allowedOrigin, message: msg)
             }
         } catch is DecodingError {
-            sendJSONError(connection: connection, status: 400, reason: "Bad Request", message: "Invalid JSON request body")
+            sendJSONError(connection: connection, status: 400, reason: "Bad Request", allowedOrigin: allowedOrigin, message: "Invalid JSON request body")
         } catch {
-            sendJSONError(connection: connection, status: 500, reason: "Internal Server Error", message: error.localizedDescription)
+            sendJSONError(connection: connection, status: 500, reason: "Internal Server Error", allowedOrigin: allowedOrigin, message: error.localizedDescription)
         }
     }
 
-    private func handleWebSocketUpgrade(_ request: ParsedRequest, on connection: NWConnection) async {
+    private func handleWebSocketUpgrade(_ request: ParsedRequest, allowedOrigin: String?, on connection: NWConnection) async {
         let kind: WebSocketStreamKind
         switch request.path {
         case "/traffic": kind = .traffic
@@ -664,25 +854,30 @@ public final class ExternalControllerServer: @unchecked Sendable {
         case "/connections": kind = .connections
         case "/logs": kind = .logs
         default:
-            sendJSONError(connection: connection, status: 404, reason: "Not Found", message: "Unknown WebSocket stream")
+            sendJSONError(connection: connection, status: 404, reason: "Not Found", allowedOrigin: allowedOrigin, message: "Unknown WebSocket stream")
             return
         }
 
         guard let wsKey = request.headers["sec-websocket-key"], !wsKey.isEmpty else {
-            sendJSONError(connection: connection, status: 400, reason: "Bad Request", message: "Missing Sec-WebSocket-Key")
+            sendJSONError(connection: connection, status: 400, reason: "Bad Request", allowedOrigin: allowedOrigin, message: "Missing Sec-WebSocket-Key")
             return
         }
 
         let acceptDigest = Insecure.SHA1.hash(data: Data((wsKey + Self.websocketGUID).utf8))
         let acceptValue = Data(acceptDigest).base64EncodedString()
-        let responseHeaders = [
+        var headers = [
             "HTTP/1.1 101 Switching Protocols",
             "Upgrade: websocket",
             "Connection: Upgrade",
             "Sec-WebSocket-Accept: \(acceptValue)",
-            "Access-Control-Allow-Origin: *",
-            "\r\n",
-        ].joined(separator: "\r\n")
+        ]
+        if let allowedOrigin {
+            headers.append("Access-Control-Allow-Origin: \(allowedOrigin)")
+            headers.append("Vary: Origin")
+        }
+        headers.append("")
+        headers.append("")
+        let responseHeaders = headers.joined(separator: "\r\n")
 
         connection.send(content: Data(responseHeaders.utf8), completion: .contentProcessed { [weak self] error in
             guard let self, error == nil else {
@@ -697,7 +892,9 @@ public final class ExternalControllerServer: @unchecked Sendable {
     private func startWebSocketPump(kind: WebSocketStreamKind, on connection: NWConnection) {
         let id = ObjectIdentifier(connection)
         let task = Task { [weak self] in
-            var lastLogCursor = 0
+            var lastDeliveredSeq: UInt64 = 0
+            var sentPlaceholder = false
+            var fallbackSequencer = ExternalControllerLogSequencer(maxRetained: 256)
             while !Task.isCancelled {
                 guard let self, let delegate = self.delegate else { break }
                 do {
@@ -715,22 +912,29 @@ public final class ExternalControllerServer: @unchecked Sendable {
                         let payload = try Self.encoder.encode(snapshot)
                         try await self.sendWebSocketTextFrame(payload, on: connection)
                     case .logs:
-                        let entries = await delegate.controllerRecentLogs()
-                        if lastLogCursor == 0 && entries.isEmpty {
-                            let placeholder = ExternalControllerLogSample(type: "info", payload: "Connected to AetherRoute log stream")
-                            let payload = try Self.encoder.encode(placeholder)
-                            try await self.sendWebSocketTextFrame(payload, on: connection)
-                            lastLogCursor = 1
-                        } else if entries.count > lastLogCursor {
-                            for entry in entries[lastLogCursor...] {
+                        let rawEntries = await delegate.controllerRecentLogs()
+                        if rawEntries.isEmpty {
+                            if !sentPlaceholder && lastDeliveredSeq == 0 {
+                                let placeholder = ExternalControllerLogSample(type: "info", payload: "Connected to AetherRoute log stream")
+                                let payload = try Self.encoder.encode(placeholder)
+                                try await self.sendWebSocketTextFrame(payload, on: connection)
+                                sentPlaceholder = true
+                            }
+                        } else {
+                            let sequencedEntries: [ExternalControllerLogSample]
+                            if rawEntries.contains(where: { $0.seq > 0 }) {
+                                sequencedEntries = rawEntries
+                            } else {
+                                sequencedEntries = fallbackSequencer.ingest(lines: rawEntries.map(\.payload))
+                            }
+                            let pending = sequencedEntries
+                                .filter { $0.seq > lastDeliveredSeq }
+                                .sorted { $0.seq < $1.seq }
+                            for entry in pending {
                                 let payload = try Self.encoder.encode(entry)
                                 try await self.sendWebSocketTextFrame(payload, on: connection)
+                                lastDeliveredSeq = entry.seq
                             }
-                            lastLogCursor = entries.count
-                        } else if lastLogCursor == 0, let first = entries.last {
-                            let payload = try Self.encoder.encode(first)
-                            try await self.sendWebSocketTextFrame(payload, on: connection)
-                            lastLogCursor = entries.count
                         }
                     }
                     try await Task.sleep(for: .seconds(1))
@@ -824,28 +1028,85 @@ public final class ExternalControllerServer: @unchecked Sendable {
         return false
     }
 
+    private func isAllowedOrigin(_ origin: String) -> Bool {
+        let lowered = origin.lowercased()
+        if allowedOrigins.contains(lowered) {
+            return true
+        }
+        guard let components = URLComponents(string: lowered),
+              let scheme = components.scheme,
+              (scheme == "http" || scheme == "https"),
+              let host = components.host else {
+            return false
+        }
+        return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
+    }
+
+    private static func isLoopbackHostHeader(_ rawHost: String) -> Bool {
+        let trimmed = rawHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty,
+              !trimmed.contains("/"),
+              !trimmed.contains("@"),
+              !trimmed.contains(where: \.isWhitespace) else {
+            return false
+        }
+        if trimmed.hasPrefix("[") {
+            guard let closeIdx = trimmed.firstIndex(of: "]") else { return false }
+            let hostPart = String(trimmed[trimmed.index(after: trimmed.startIndex)..<closeIdx])
+            let remainder = trimmed[trimmed.index(after: closeIdx)...]
+            if !remainder.isEmpty {
+                guard remainder.hasPrefix(":"),
+                      let port = Int(remainder.dropFirst()),
+                      (1...65_535).contains(port) else { return false }
+            }
+            return hostPart == "::1"
+        }
+        let parts = trimmed.split(separator: ":", omittingEmptySubsequences: false)
+        if parts.count == 2 {
+            guard let port = Int(parts[1]), (1...65_535).contains(port) else { return false }
+            return parts[0] == "127.0.0.1" || parts[0] == "localhost"
+        } else if parts.count == 1 {
+            return parts[0] == "127.0.0.1" || parts[0] == "localhost"
+        }
+        return false
+    }
+
     private func sendEncodable<T: Encodable>(
         connection: NWConnection,
         status: Int,
         reason: String,
+        allowedOrigin: String?,
         value: T
     ) throws {
         let data = try Self.encoder.encode(value)
-        sendJSONData(connection: connection, status: status, reason: reason, data: data)
+        sendJSONData(connection: connection, status: status, reason: reason, allowedOrigin: allowedOrigin, data: data)
     }
 
-    private func sendJSONError(connection: NWConnection, status: Int, reason: String, message: String) {
+    private func sendJSONError(
+        connection: NWConnection,
+        status: Int,
+        reason: String,
+        allowedOrigin: String?,
+        message: String
+    ) {
         struct ErrorEnvelope: Encodable { let message: String }
         let data = (try? Self.encoder.encode(ErrorEnvelope(message: message)))
             ?? Data("{\"message\":\"Error\"}".utf8)
-        sendJSONData(connection: connection, status: status, reason: reason, data: data)
+        sendJSONData(connection: connection, status: status, reason: reason, allowedOrigin: allowedOrigin, data: data)
     }
 
-    private func sendJSONData(connection: NWConnection, status: Int, reason: String, data: Data) {
+    private func sendJSONData(
+        connection: NWConnection,
+        status: Int,
+        reason: String,
+        allowedOrigin: String?,
+        data: Data
+    ) {
         sendHTTPResponseAndClose(
             connection: connection,
             status: status,
             reason: reason,
+            allowedOrigin: allowedOrigin,
             contentType: "application/json; charset=utf-8",
             body: data
         )
@@ -855,6 +1116,7 @@ public final class ExternalControllerServer: @unchecked Sendable {
         connection: NWConnection,
         status: Int,
         reason: String,
+        allowedOrigin: String?,
         contentType: String? = nil,
         body: Data
     ) {
@@ -862,12 +1124,15 @@ public final class ExternalControllerServer: @unchecked Sendable {
             "HTTP/1.1 \(status) \(reason)",
             "Connection: close",
             "Content-Length: \(body.count)",
-            "Access-Control-Allow-Origin: *",
-            "Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS",
-            "Access-Control-Allow-Headers: Authorization, Content-Type, X-Requested-With",
-            "Access-Control-Allow-Private-Network: true",
-            "Access-Control-Max-Age: 86400",
         ]
+        if let allowedOrigin {
+            lines.append("Access-Control-Allow-Origin: \(allowedOrigin)")
+            lines.append("Vary: Origin")
+            lines.append("Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS")
+            lines.append("Access-Control-Allow-Headers: Authorization, Content-Type, X-Requested-With")
+            lines.append("Access-Control-Allow-Private-Network: true")
+            lines.append("Access-Control-Max-Age: 86400")
+        }
         if let contentType {
             lines.append("Content-Type: \(contentType)")
         }

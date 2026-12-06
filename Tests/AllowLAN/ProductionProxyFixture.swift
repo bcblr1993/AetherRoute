@@ -10,6 +10,18 @@ final class ProductionProxyFixture: @unchecked Sendable {
 
     static func run() async {
         let fixture = ProductionProxyFixture()
+        let configuredAuth: LANProxyAuthentication? = {
+            guard let authIndex = CommandLine.arguments.firstIndex(of: "--auth"),
+                  authIndex + 1 < CommandLine.arguments.count else {
+                return nil
+            }
+            let pair = CommandLine.arguments[authIndex + 1]
+            guard let colon = pair.firstIndex(of: ":") else { return nil }
+            return LANProxyAuthentication(
+                username: String(pair[..<colon]),
+                password: String(pair[pair.index(after: colon)...])
+            )
+        }()
         do {
             let parameters = NWParameters.tcp
             parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -29,6 +41,7 @@ final class ProductionProxyFixture: @unchecked Sendable {
                     // Short enough to observe, long enough to tell apart from
                     // an immediate close.
                     halfCloseTimeout: 2, terminalStateGrace: 1, idleTimeout: 2,
+                    authentication: configuredAuth,
                     onTerminated: { session in
                         fixture.sessions.remove(session)
                         FileHandle.standardOutput.write(Data("closed \(clientPort)\n".utf8))

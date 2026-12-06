@@ -54,6 +54,7 @@ struct MITMHTTPWorkbenchSheet: View {
     @State private var searchText = ""
     @State private var isPaused = false
     @State private var isRefreshing = false
+    @State private var includeSensitiveHeadersInExport = false
     @State private var detailTab: DetailTab = .request
 
     @State private var statusMessage: String?
@@ -169,6 +170,14 @@ struct MITMHTTPWorkbenchSheet: View {
                     prompt: AppLocalization.string("Filter by host, path, method, or status"),
                     accessibilityIdentifier: "mitm-workbench-search"
                 )
+
+                Toggle(
+                    AppLocalization.string("Include sensitive headers in export"),
+                    isOn: $includeSensitiveHeadersInExport
+                )
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+                .accessibilityIdentifier("mitm-workbench-include-sensitive-headers")
 
                 Text(
                     AppLocalization.format(
@@ -735,7 +744,10 @@ struct MITMHTTPWorkbenchSheet: View {
 
     private func copyAsCURL(_ entry: MITMHTTPCaptureEntry) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(entry.cURLCommand(), forType: .string)
+        NSPasteboard.general.setString(
+            entry.cURLCommand(redactSensitiveHeaders: !includeSensitiveHeadersInExport),
+            forType: .string
+        )
         if entry.hasTruncatedRequestBody {
             statusMessage = AppLocalization.string(
                 "Copied cURL command. Note: request body preview was truncated at 4,096 bytes."
@@ -764,7 +776,10 @@ struct MITMHTTPWorkbenchSheet: View {
         guard response == .OK, let destinationURL = panel.url else { return }
 
         do {
-            let harData = try MITMHAREncoder.encode(entries: entriesToExport)
+            let harData = try MITMHAREncoder.encode(
+                entries: entriesToExport,
+                redactSensitiveHeaders: !includeSensitiveHeadersInExport
+            )
             try harData.write(to: destinationURL, options: .atomic)
             statusMessage = AppLocalization.format(
                 "Exported %lld captures to HAR 1.2.",

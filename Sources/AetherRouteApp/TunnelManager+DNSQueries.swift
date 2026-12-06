@@ -109,9 +109,9 @@ extension TunnelManager {
         return dnsQueriesViewModel.reverseLookup(fakeIP: fakeIP)
     }
 
-    /// Clears the in-app DNS query log and Fake-IP reverse lookup table while
-    /// suppressing already-active flows from bouncing back into the cleared log.
-    /// The extension's internal DNS resolver cache resets on reconnect.
+    /// Clears the in-app DNS query log and Fake-IP reverse lookup table, and when
+    /// connected to Packet Tunnel flushes the running Rust core's DNS LRU cache,
+    /// reverse-lookup cache, and Fake-IP mappings via provider IPC.
     @discardableResult
     func clearDNSCache() async -> String {
         let viewModel = dnsQueriesViewModel
@@ -121,11 +121,14 @@ extension TunnelManager {
         let preClearConnections = telemetryViewModel.snapshot.connections
         let status: String
         if state == .connected && !isUIReviewMode {
-            let successMessage = AppLocalization.string(
+            let localOnlyMessage = AppLocalization.string(
                 "Cleared local DNS log and Fake-IP lookup history; extension DNS cache resets on reconnect."
             )
+            let kernelFlushedMessage = AppLocalization.string(
+                "Cleared local DNS log, kernel DNS cache, and Fake-IP mappings."
+            )
             viewModel.clearAll(
-                statusMessage: successMessage,
+                statusMessage: localOnlyMessage,
                 isError: false,
                 suppressingConnections: preClearConnections
             )
@@ -135,6 +138,13 @@ extension TunnelManager {
                         throw TunnelManagerError.providerSessionUnavailable
                     }
                     return try await self.sendProviderMessage(data)
+                }
+                var flushedKernelCache = false
+                do {
+                    try await client.flushDNSCache()
+                    flushedKernelCache = true
+                } catch ProxySelectionProviderClientError.providerFailure(.rejected) {
+                    flushedKernelCache = false
                 }
                 let requestedLimit = effectiveTelemetryConnectionLimit
                 let wireLimit = min(
@@ -149,6 +159,7 @@ extension TunnelManager {
                     snapshot: rawSnapshot,
                     at: now
                 )
+                let successMessage = flushedKernelCache ? kernelFlushedMessage : localOnlyMessage
                 viewModel.clearAll(
                     statusMessage: successMessage,
                     isError: false,

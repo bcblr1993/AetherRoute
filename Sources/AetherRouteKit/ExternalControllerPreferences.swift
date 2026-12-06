@@ -380,3 +380,154 @@ public enum ExternalControllerURLBuilder {
         return URL(string: "\(base)?hostname=127.0.0.1&port=\(port)&secret=\(encodedSecret)")
     }
 }
+
+/// Keychain-backed store for the local `aetherroute://` control URL scheme token,
+/// supporting transparent migration from legacy plaintext `UserDefaults` storage.
+public final class ControlURLSchemeTokenStore: @unchecked Sendable {
+    public static let defaultService = "com.aetherroute.desktop.control-url-token"
+    public static let defaultAccount = "control-url-token.v1"
+
+    private let service: String
+    private let account: String
+    private let read: ([String: Any]) throws -> Data?
+    private let write: ([String: Any], Data) throws -> Void
+    private let delete: ([String: Any]) throws -> Void
+    private let lock = NSLock()
+
+    public init(
+        service: String = ControlURLSchemeTokenStore.defaultService,
+        account: String = ControlURLSchemeTokenStore.defaultAccount,
+        read: (([String: Any]) throws -> Data?)? = nil,
+        write: (([String: Any], Data) throws -> Void)? = nil,
+        delete: (([String: Any]) throws -> Void)? = nil
+    ) {
+        self.service = service
+        self.account = account
+        self.read = read ?? Self.defaultRead
+        self.write = write ?? Self.defaultWrite
+        self.delete = delete ?? Self.defaultDelete
+    }
+
+    public static func isValidToken(_ token: String) -> Bool {
+        token.count >= 32 && token.allSatisfy(\.isHexDigit)
+    }
+
+    public static func generateToken() -> String {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status != errSecSuccess {
+            var rng = SystemRandomNumberGenerator()
+            for idx in bytes.indices {
+                bytes[idx] = UInt8.random(in: .min ... .max, using: &rng)
+            }
+        }
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    public func loadOrCreateToken(
+        migratingFrom defaults: UserDefaults? = nil,
+        legacyKey: String = "AetherRoute.ControlURLSchemeToken"
+    ) throws -> String {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let query = baseQuery()
+        if let existing = try read(query),
+           let decoded = String(data: existing, encoding: .utf8),
+           Self.isValidToken(decoded) {
+            defaults?.removeObject(forKey: legacyKey)
+            return decoded
+        }
+
+        if let defaults,
+           let legacy = defaults.string(forKey: legacyKey),
+           Self.isValidToken(legacy) {
+            try write(query, Data(legacy.utf8))
+            defaults.removeObject(forKey: legacyKey)
+            return legacy
+        }
+
+        let generated = Self.generateToken()
+        try write(query, Data(generated.utf8))
+        defaults?.removeObject(forKey: legacyKey)
+        return generated
+    }
+
+    public func regenerateToken(
+        clearingLegacyDefaults defaults: UserDefaults? = nil,
+        legacyKey: String = "AetherRoute.ControlURLSchemeToken"
+    ) throws -> String {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let generated = Self.generateToken()
+        try write(baseQuery(), Data(generated.utf8))
+        defaults?.removeObject(forKey: legacyKey)
+        return generated
+    }
+
+    public func clearToken() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try delete(baseQuery())
+    }
+
+    private func baseQuery() -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecUseDataProtectionKeychain as String: true,
+            kSecAttrSynchronizable as String: kCFBooleanFalse as Any,
+        ]
+        if let accessGroup = try? AppConstants.keychainAccessGroup() {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+        return query
+    }
+
+    private static func defaultRead(_ baseQuery: [String: Any]) throws -> Data? {
+        var query = baseQuery
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        switch status {
+        case errSecSuccess:
+            return result as? Data
+        case errSecItemNotFound:
+            return nil
+        default:
+            throw ExternalControllerSecretStoreError.keychainFailure(status)
+        }
+    }
+
+    private static func defaultWrite(_ baseQuery: [String: Any], data: Data) throws {
+        let updateStatus = SecItemUpdate(
+            baseQuery as CFDictionary,
+            [kSecValueData as String: data] as CFDictionary
+        )
+        switch updateStatus {
+        case errSecSuccess:
+            return
+        case errSecItemNotFound:
+            var attributes = baseQuery
+            attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            attributes[kSecAttrSynchronizable as String] = kCFBooleanFalse as Any
+            attributes[kSecValueData as String] = data
+            let addStatus = SecItemAdd(attributes as CFDictionary, nil)
+            guard addStatus == errSecSuccess else {
+                throw ExternalControllerSecretStoreError.keychainFailure(addStatus)
+            }
+        default:
+            throw ExternalControllerSecretStoreError.keychainFailure(updateStatus)
+        }
+    }
+
+    private static func defaultDelete(_ baseQuery: [String: Any]) throws {
+        let status = SecItemDelete(baseQuery as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw ExternalControllerSecretStoreError.keychainFailure(status)
+        }
+    }
+}

@@ -404,5 +404,105 @@ class ProductionProxyTests(unittest.TestCase):
             pass  # Rejected without draining the oversized header.
 
 
+class AuthenticatedProductionProxyTests(unittest.TestCase):
+    @staticmethod
+    def receive_until(sock, marker):
+        buf = bytearray()
+        while marker not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                raise AssertionError(f"unexpected EOF waiting for {marker!r}: {bytes(buf)!r}")
+            buf.extend(chunk)
+        return bytes(buf)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.proc = subprocess.Popen(
+            [BINARY, "--serve", "--auth", "alice:s3cr3t!"],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        port_line = cls.proc.stdout.readline().strip()
+        if not port_line:
+            cls.proc.kill()
+            raise RuntimeError("authenticated proxy fixture failed to start")
+        cls.proxy_port = int(port_line)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        try:
+            cls.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            cls.proc.kill()
+            cls.proc.wait()
+
+    def client(self):
+        sock = socket.create_connection(("127.0.0.1", self.proxy_port), timeout=5)
+        sock.settimeout(5)
+        self.addCleanup(sock.close)
+        return sock
+
+    def test_http_requires_basic_auth_and_strips_header(self):
+        import base64
+        with target() as port:
+            # 1. No auth -> 407
+            sock = self.client()
+            sock.sendall(f"CONNECT 127.0.0.1:{port} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+            resp = self.receive_until(sock, b"\r\n\r\n")
+            self.assertTrue(resp.startswith(b"HTTP/1.1 407 "))
+            self.assertIn(b"Proxy-Authenticate: Basic", resp)
+
+            # 2. Wrong auth -> 407
+            bad_tok = base64.b64encode(b"alice:wrong").decode()
+            sock2 = self.client()
+            sock2.sendall(f"GET http://127.0.0.1:{port}/ok HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nProxy-Authorization: Basic {bad_tok}\r\n\r\n".encode())
+            resp2 = self.receive_until(sock2, b"\r\n\r\n")
+            self.assertTrue(resp2.startswith(b"HTTP/1.1 407 "))
+
+            # 3. Valid auth on HTTP forward -> forwarded without Proxy-Authorization
+            good_tok = base64.b64encode(b"alice:s3cr3t!").decode()
+            sock3 = self.client()
+            sock3.sendall(f"GET http://127.0.0.1:{port}/ok HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nProxy-Authorization: Basic {good_tok}\r\n\r\n".encode())
+            expected = f"GET /ok HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n".encode()
+            received = receive_exact(sock3, len(expected))
+            self.assertEqual(received, expected)
+            self.assertNotIn(b"Proxy-Authorization", received)
+
+            # 4. Valid auth on HTTP CONNECT -> 200 and tunnel relays
+            sock4 = self.client()
+            sock4.sendall(f"CONNECT 127.0.0.1:{port} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nProxy-Authorization: Basic {good_tok}\r\n\r\n".encode())
+            self.assertTrue(self.receive_until(sock4, b"\r\n\r\n").startswith(b"HTTP/1.1 200 "))
+            sock4.sendall(b"HELLO")
+            self.assertEqual(receive_exact(sock4, 5), b"HELLO")
+
+    def test_socks5_rfc1929_username_password_auth(self):
+        with target() as port:
+            # 1. Offering only NO AUTH (0x00) -> rejected (0xFF)
+            sock1 = self.client()
+            sock1.sendall(b"\x05\x01\x00")
+            self.assertEqual(receive_exact(sock1, 2), b"\x05\xff")
+            self.assertEqual(sock1.recv(1), b"")
+
+            # 2. Wrong password -> 0x01 0x01 rejected
+            sock2 = self.client()
+            sock2.sendall(b"\x05\x02\x00\x02")
+            self.assertEqual(receive_exact(sock2, 2), b"\x05\x02")
+            sock2.sendall(b"\x01\x05alice\x05wrong")
+            self.assertEqual(receive_exact(sock2, 2), b"\x01\x01")
+            self.assertEqual(sock2.recv(1), b"")
+
+            # 3. Valid RFC 1929 credentials -> 0x01 0x00 and tunnel works
+            sock3 = self.client()
+            sock3.sendall(b"\x05\x02\x00\x02")
+            self.assertEqual(receive_exact(sock3, 2), b"\x05\x02")
+            sock3.sendall(b"\x01\x05alice\x07s3cr3t!")
+            self.assertEqual(receive_exact(sock3, 2), b"\x01\x00")
+            sock3.sendall(b"\x05\x01\x00\x01\x7f\x00\x00\x01" + struct.pack("!H", port))
+            self.assertEqual(receive_exact(sock3, 10)[1], 0)
+            sock3.sendall(b"AUTHOK")
+            self.assertEqual(receive_exact(sock3, 6), b"AUTHOK")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

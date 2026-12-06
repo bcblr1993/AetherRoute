@@ -1,11 +1,11 @@
 {
   "artifacts": {
-    "flowCoreSHA256": "ef872111ae219a1135cc5e7cf1a339b1e2f33b24bb3d27c09164ebe32baa4ec8",
-    "headerSHA256": "68214cc95e8818038ecfaa981d1e5ad24625526ad87a0ac2959dd7d3635ca035",
-    "interopTestBinarySHA256": "a416dbbdc28b2be0b09a1fd791db723650e51b81c39524cc7b35ad02b8ce51fd",
-    "packetFlowCoreSHA256": "db12ea1e87dcc71a025167776b0771748605bcbe56fb0d18d546a5f002552264"
+    "flowCoreSHA256": "cfc64450d420319e68b65a0b7b026f22d7fe304cec2d92f0866cc5086d779ebd",
+    "headerSHA256": "dd26ed9246443da3fa4344d158a22f0fa59b101b7de4086d36dc7d69d3e51a44",
+    "interopTestBinarySHA256": "3f27aa584593d5b9ecd5ff1f2898fb6cedef23a91d14f344d51b38dea39f0a8d",
+    "packetFlowCoreSHA256": "5c8cde63cbefd0b14c2c7f597f25b2bbe6ce389208b9392e57e7adab64217f9a"
   },
-  "coreCommit": "a42eefa6ccce39831df617b440ec8e2a21340e7b",
+  "coreCommit": "29b1a5879f19799860e76b0820988c39ae1749c0",
   "coreFeatures": [
     "aether-tuic",
     "shadowquic",
@@ -72,14 +72,14 @@
   "schemaVersion": 1,
   "sourceFiles": {
     "coreManifestSHA256": "c93e33b128b9a38fa8fbe5a7dc4c63a1cff8720881e57524c59d1027bc23071b",
-    "directSourceSHA256": "b3114f4181bcc30e700521ac752136d7318d42a3106a9179660c090a7b80f6fd",
-    "dispatcherSHA256": "5b226284bf11182468dfa66ad2bdd4a832b94f7ec51be29eddd7a27193a501f6",
+    "directSourceSHA256": "281c04d2570b12f0e1f08c47ef1dca1afc4ae4094d7bb761b90403427d8f7fe9",
+    "dispatcherSHA256": "510e40eccd140537691752f90c2a874337c8ec51ce98e45cd58702024f79e1fb",
     "embeddedFlowSourceSHA256": "a6806ac5a6f1808101c77de5eea83b96b52b4e700c47169e3bc08aa8abb1eea8",
     "ffiManifestSHA256": "4806bf2f52377b82cf9d034ad4eb9da6d09ccddc6b73795a48478dedffeaac98",
-    "ffiSourceSHA256": "917cfabd8f830f48140e6626d4656f29160701c148655af6666936ec0f77abbb",
+    "ffiSourceSHA256": "c228db9ee6a54bae5ae80bd83fedd5e84be42c0a6e25207abb9998a7a7071eee",
     "flowFFISourceSHA256": "f29bf40cdd5a92400c5f27594753f749c247d8f00aa1130000074256f77217f9",
     "interopTestsSHA256": "1a12f1e1aa010030e7dec473628a0dbe92131b03e63302be0ce94304e3c0a69b",
-    "outboundManagerSHA256": "3a66c7972411800cc58e201a898aceeb19e62311da73a0fe1d90a7aad21fbb17",
+    "outboundManagerSHA256": "48c1057e3e6effa91d27542245e7a45bd3a2f6ed27d51dfe55b466a257f423b8",
     "proxyManagerSHA256": "b9a97f7e0400f690897ae5323deeab9073526443f1653f73cf5ead427dbee839",
     "selectorSourceSHA256": "165b8e1e7a0b492a45b96f9e204e8aa1122a110e10042abde2a63b3c0cb9dbcb"
   }

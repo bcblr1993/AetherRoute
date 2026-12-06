@@ -150,6 +150,54 @@ final class BypassPolicyTests: XCTestCase {
         )
     }
 
+    func testApplyingPacketTunnelDomainBypassInjectsIntoFlowStyleFakeIPFilter() throws {
+        let policy = try BypassPolicy(rules: [
+            try BypassRule.parse("corp.internal"),
+            try BypassRule.parse("dev.local"),
+        ]).validated()
+
+        let flowYAML = """
+        dns:
+          enable: true
+          enhanced-mode: fake-ip
+          fake-ip-filter: ['+.lan', "*.localhost"] # existing filter
+        rules:
+          - MATCH,PROXY
+        """
+        let injected = policy.applyingPacketTunnelDomainBypass(to: flowYAML)
+        XCTAssertTrue(injected.contains("'+.corp.internal'"), "Must inject +.corp.internal into flow-style fake-ip-filter:\n\(injected)")
+        XCTAssertTrue(injected.contains("'+.dev.local'"), "Must inject +.dev.local into flow-style fake-ip-filter:\n\(injected)")
+        XCTAssertTrue(injected.contains("'+.lan'"))
+        XCTAssertTrue(injected.contains("DOMAIN-SUFFIX,corp.internal,DIRECT"))
+
+        // Idempotent second pass does not duplicate entries
+        let secondPass = policy.applyingPacketTunnelDomainBypass(to: injected)
+        XCTAssertEqual(secondPass, injected)
+
+        // Also works with empty flow-style fake-ip-filter: []
+        let emptyFlowYAML = """
+        dns:
+          enable: true
+          fake-ip-filter: []
+        rules:
+          - MATCH,PROXY
+        """
+        let injectedEmpty = policy.applyingPacketTunnelDomainBypass(to: emptyFlowYAML)
+        XCTAssertTrue(injectedEmpty.contains("'+.corp.internal'"))
+        XCTAssertTrue(injectedEmpty.contains("'+.dev.local'"))
+    }
+
+    func testSanitizedForPublicDiagnosticLogRedactsURLsAndCredentials() {
+        let raw = "core error connecting to https://user:topsecret@sub.example.com/api?token=abc123&foo=1 and vless://11111111-2222-3333-4444-555555555555@edge.example.com:443?pbk=xyz password=myPass123 Authorization: Bearer eyJhbGciOi"
+        let sanitized = raw.sanitizedForPublicDiagnosticLog
+        XCTAssertFalse(sanitized.contains("topsecret"), sanitized)
+        XCTAssertFalse(sanitized.contains("abc123"), sanitized)
+        XCTAssertFalse(sanitized.contains("11111111-2222-3333-4444-555555555555"), sanitized)
+        XCTAssertFalse(sanitized.contains("myPass123"), sanitized)
+        XCTAssertFalse(sanitized.contains("eyJhbGciOi"), sanitized)
+        XCTAssertTrue(sanitized.contains("core error connecting to"), sanitized)
+    }
+
     private func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent(
             "BypassPolicyTests-\(UUID().uuidString)",

@@ -903,6 +903,7 @@ public actor RuleProviderEngine {
         case .stagedProfile: stagedCacheFileURL(for: current.id)
         }
         try data.write(to: cacheFile, options: [.atomic])
+        Self.hardenLocalFile(cacheFile, fileManager: fileManager)
 
         // Stage full snapshot (raw binary .mrs or un-truncated .yaml/.txt) for TUN & Transparent Proxy
         let stagedName = Self.sanitizedProviderFileName(name: current.name, format: current.format)
@@ -962,7 +963,7 @@ public actor RuleProviderEngine {
                 continue
             }
             try data.write(to: fileURL, options: [.atomic])
-            try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+            Self.hardenLocalFile(fileURL, fileManager: fileManager)
         }
         return fileURLs[0]
     }
@@ -1274,7 +1275,9 @@ public actor RuleProviderEngine {
     private func saveUUIDSet(_ set: Set<UUID>, to url: URL) {
         let sorted = set.map(\.uuidString).sorted()
         if let encoded = try? JSONEncoder().encode(sorted) {
-            try? encoded.write(to: url, options: [.atomic])
+            if (try? encoded.write(to: url, options: [.atomic])) != nil {
+                Self.hardenLocalFile(url, fileManager: fileManager)
+            }
         }
     }
 
@@ -1366,7 +1369,9 @@ public actor RuleProviderEngine {
 
             let targetStagedCache = directoryURL.appendingPathComponent("\(targetID.uuidString).staged.dat")
             if let legacyData, !fileManager.fileExists(atPath: targetStagedCache.path) {
-                try? legacyData.write(to: targetStagedCache, options: [.atomic])
+                if (try? legacyData.write(to: targetStagedCache, options: [.atomic])) != nil {
+                    Self.hardenLocalFile(targetStagedCache, fileManager: fileManager)
+                }
             }
             if fileManager.fileExists(atPath: legacyCacheFile.path) {
                 try? fileManager.removeItem(at: legacyCacheFile)
@@ -1374,19 +1379,25 @@ public actor RuleProviderEngine {
         }
 
         if providersChanged {
-            if let encoded = try? JSONEncoder().encode(Array(providers.values)) {
-                try? encoded.write(to: directoryURL.appendingPathComponent("providers.json"), options: [.atomic])
+            let url = directoryURL.appendingPathComponent("providers.json")
+            if let encoded = try? JSONEncoder().encode(Array(providers.values)),
+               (try? encoded.write(to: url, options: [.atomic])) != nil {
+                Self.hardenLocalFile(url, fileManager: fileManager)
             }
         }
         if stagedChanged {
-            if let encoded = try? JSONEncoder().encode(Array(stagedProfileProviders.values)) {
-                try? encoded.write(to: directoryURL.appendingPathComponent("staged-profile-providers.json"), options: [.atomic])
+            let url = directoryURL.appendingPathComponent("staged-profile-providers.json")
+            if let encoded = try? JSONEncoder().encode(Array(stagedProfileProviders.values)),
+               (try? encoded.write(to: url, options: [.atomic])) != nil {
+                Self.hardenLocalFile(url, fileManager: fileManager)
             }
         }
         if migratedIDsChanged {
+            let url = directoryURL.appendingPathComponent(migratedLegacyProviderIDsFilename)
             let sorted = migratedLegacyProviderIDs.map(\.uuidString).sorted()
-            if let encoded = try? JSONEncoder().encode(sorted) {
-                try? encoded.write(to: directoryURL.appendingPathComponent(migratedLegacyProviderIDsFilename), options: [.atomic])
+            if let encoded = try? JSONEncoder().encode(sorted),
+               (try? encoded.write(to: url, options: [.atomic])) != nil {
+                Self.hardenLocalFile(url, fileManager: fileManager)
             }
         }
 
@@ -1466,15 +1477,27 @@ public actor RuleProviderEngine {
     private func saveProvidersMetadata() {
         let list = Array(providers.values)
         if let encoded = try? JSONEncoder().encode(list) {
-            try? encoded.write(to: metadataURL, options: [.atomic])
+            if (try? encoded.write(to: metadataURL, options: [.atomic])) != nil {
+                Self.hardenLocalFile(metadataURL, fileManager: fileManager)
+            }
         }
     }
 
     private func saveStagedProvidersMetadata() {
         let list = Array(stagedProfileProviders.values)
         if let encoded = try? JSONEncoder().encode(list) {
-            try? encoded.write(to: stagedMetadataURL, options: [.atomic])
+            if (try? encoded.write(to: stagedMetadataURL, options: [.atomic])) != nil {
+                Self.hardenLocalFile(stagedMetadataURL, fileManager: fileManager)
+            }
         }
+    }
+
+    private static func hardenLocalFile(_ url: URL, fileManager: FileManager) {
+        try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        var mutableURL = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? mutableURL.setResourceValues(values)
     }
 
     // MARK: - Cloud Sync

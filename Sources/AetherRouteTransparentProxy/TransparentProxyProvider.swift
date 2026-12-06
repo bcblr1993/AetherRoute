@@ -69,6 +69,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
         let snapshot: ProviderLaunchSnapshot
         var selections: [String: String]
         var routingMode: RoutingMode
+        var mitmConfigData: Data? = nil
     }
     private let recipeLock = NSLock()
     private var runtimeRecipe: RuntimeRecipe?
@@ -570,6 +571,9 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
         )
         let swapped = result.wait(seconds: Self.rebuildWaitSeconds)
         if swapped {
+            if let mitmConfigData = recipe.mitmConfigData {
+                _ = try? runtimeController.setMITMConfig(mitmConfigData)
+            }
             Self.runtimeLog.aggregate("stage=networkRecovery rebuild swapped reason=\(reason)")
         } else {
             Self.runtimeLog.failure("stage=networkRecovery rebuild failed reason=\(reason)")
@@ -909,10 +913,15 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                 case let .setMITMConfig(configData):
                     try {
                         try self.runtimeController.setMITMConfig(configData)
+                        self.recipeLock.withLock {
+                            self.runtimeRecipe?.mitmConfigData = configData
+                        }
                         return .mitmConfigApplied
                     }()
                 case .httpCaptures:
                     .httpCaptures(try self.runtimeController.httpCapturesJSON())
+                case .flushDNSCache:
+                    .failure(.rejected)
                 case .reloadProfile, .hotReloadRules:
                     // Answered by the early branches above; never crash the
                     // extension (and the user's network) if that changes.
@@ -1258,7 +1267,8 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                     let newRecipe = RuntimeRecipe(
                         snapshot: snapshot,
                         selections: snapshot.proxySelections,
-                        routingMode: snapshot.routingMode
+                        routingMode: snapshot.routingMode,
+                        mitmConfigData: previousRecipe?.mitmConfigData
                     )
                     let sameSettings = previousInputs.map {
                         $0.bypassPlan == nextInputs.bypassPlan && $0.exclusions == nextInputs.exclusions
@@ -1393,7 +1403,8 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                     let newRecipe = RuntimeRecipe(
                         snapshot: snapshot,
                         selections: snapshot.proxySelections,
-                        routingMode: snapshot.routingMode
+                        routingMode: snapshot.routingMode,
+                        mitmConfigData: previousRecipe?.mitmConfigData
                     )
                     let identityGuard = self.identityGuard
                     let diagnostics = self.diagnostics
@@ -1457,9 +1468,16 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                                     )
                                     return
                                 }
+                                let mitmToRestore = self.recipeLock.withLock {
+                                    self.runtimeRecipe?.mitmConfigData ?? previousRecipe?.mitmConfigData
+                                }
+                                if let mitmToRestore {
+                                    _ = try? self.runtimeController.setMITMConfig(mitmToRestore)
+                                }
                                 self.recipeLock.withLock {
                                     if !self.uplinkLock.withLock({ self.providerStopping }) {
                                         self.runtimeRecipe = newRecipe
+                                        self.runtimeRecipe?.mitmConfigData = mitmToRestore
                                     }
                                 }
                                 completion(.profileReloaded)
@@ -1533,6 +1551,9 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                         return
                     }
                     if let self {
+                        if let previousMITM = previousRecipe.mitmConfigData {
+                            _ = try? self.runtimeController.setMITMConfig(previousMITM)
+                        }
                         self.recipeLock.withLock {
                             self.runtimeRecipe = previousRecipe
                         }
@@ -1881,6 +1902,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
         case .installedRoutingResourceDigests: "installedRoutingResourceDigests"
         case .setMITMConfig: "setMITMConfig"
         case .httpCaptures: "httpCaptures"
+        case .flushDNSCache: "flushDNSCache"
         }
     }
 

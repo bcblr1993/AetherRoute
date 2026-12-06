@@ -79,6 +79,8 @@ public enum ProxySelectionProviderRequest: Sendable, Equatable {
     case setMITMConfig(Data)
     /// Queries recent decrypted MITM HTTP captures as UTF-8 JSON.
     case httpCaptures
+    /// Flushes the running provider's DNS LRU cache, reverse-lookup cache, and Fake-IP mappings.
+    case flushDNSCache
 }
 
 public enum ProxySelectionProviderFailure: UInt8, Sendable, Equatable {
@@ -107,6 +109,7 @@ public enum ProxySelectionProviderResponse: Sendable, Equatable {
     case routingResourceDigests([RoutingResourceKind: String])
     case mitmConfigApplied
     case httpCaptures(Data)
+    case dnsCacheFlushed
     case failure(ProxySelectionProviderFailure)
 }
 
@@ -366,6 +369,11 @@ public enum ProxySelectionProviderMessageCodec {
             group = Data()
             member = Data()
             reserved = [0, 0, 0]
+        case .flushDNSCache:
+            operation = 19
+            group = Data()
+            member = Data()
+            reserved = [0, 0, 0]
         }
 
         var output = Data(requestMagic)
@@ -599,6 +607,15 @@ public enum ProxySelectionProviderMessageCodec {
                 memberLength == 0
             else { throw ProxySelectionProviderMessageError.malformed }
             return .httpCaptures
+        case 19:
+            guard
+                bytes[5] == 0,
+                bytes[6] == 0,
+                bytes[7] == 0,
+                groupLength == 0,
+                memberLength == 0
+            else { throw ProxySelectionProviderMessageError.malformed }
+            return .flushDNSCache
         default:
             throw ProxySelectionProviderMessageError.malformed
         }
@@ -797,6 +814,13 @@ public enum ProxySelectionProviderMessageCodec {
             appendUInt32(UInt32(payload.count), to: &output)
             output.append(payload)
             return output
+        case .dnsCacheFlushed:
+            var output = Data(responseMagic)
+            output.append(17)
+            output.append(contentsOf: [0, 0, 0])
+            appendUInt32(noSelection, to: &output)
+            appendUInt32(0, to: &output)
+            return output
         }
     }
 
@@ -864,7 +888,7 @@ public enum ProxySelectionProviderMessageCodec {
                 data.count == responseHeaderBytes,
                 routingMode(code: bytes[5]) != nil
             else { throw ProxySelectionProviderMessageError.malformed }
-        case 7, 8, 11, 13, 15:
+        case 7, 8, 11, 13, 15, 17:
             guard
                 bytes[5] == 0,
                 selectedIndex == noSelection,
@@ -896,6 +920,9 @@ public enum ProxySelectionProviderMessageCodec {
         }
 
         var offset = responseHeaderBytes
+        if bytes[4] == 17 {
+            return .dnsCacheFlushed
+        }
         if bytes[4] == 16 {
             return .httpCaptures(Data(bytes[responseHeaderBytes...]))
         }

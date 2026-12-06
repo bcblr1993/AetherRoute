@@ -411,4 +411,33 @@ final class ProxySelectionProviderMessageTests: XCTestCase {
         let capResp = try ProxySelectionProviderMessageCodec.encode(response: .httpCaptures(capData))
         XCTAssertEqual(try ProxySelectionProviderMessageCodec.decodeResponse(capResp), .httpCaptures(capData))
     }
+
+    func testFlushDNSCacheMessageRoundTripAndClient() async throws {
+        let reqData = try ProxySelectionProviderMessageCodec.encode(request: .flushDNSCache)
+        XCTAssertEqual(ProviderMessageClass.of(messageData: reqData), .control)
+        XCTAssertEqual(try ProxySelectionProviderMessageCodec.decodeRequest(reqData), .flushDNSCache)
+
+        var badReserved = reqData
+        badReserved[5] = 1
+        XCTAssertThrowsError(try ProxySelectionProviderMessageCodec.decodeRequest(badReserved))
+
+        let respData = try ProxySelectionProviderMessageCodec.encode(response: .dnsCacheFlushed)
+        XCTAssertEqual(try ProxySelectionProviderMessageCodec.decodeResponse(respData), .dnsCacheFlushed)
+
+        let okClient = ProxySelectionProviderClient { rawRequest in
+            XCTAssertEqual(try ProxySelectionProviderMessageCodec.decodeRequest(rawRequest), .flushDNSCache)
+            return try ProxySelectionProviderMessageCodec.encode(response: .dnsCacheFlushed)
+        }
+        try await okClient.flushDNSCache()
+
+        let rejectedClient = ProxySelectionProviderClient { _ in
+            try ProxySelectionProviderMessageCodec.encode(response: .failure(.rejected))
+        }
+        do {
+            try await rejectedClient.flushDNSCache()
+            XCTFail("Expected providerFailure(.rejected)")
+        } catch ProxySelectionProviderClientError.providerFailure(.rejected) {
+            // expected
+        }
+    }
 }

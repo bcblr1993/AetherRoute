@@ -459,7 +459,9 @@ public actor ProxyProviderEngine {
             expectedURL: initial.url
         )
 
-        try data.write(to: cacheFileURL(for: id), options: [.atomic])
+        let cacheURL = cacheFileURL(for: id)
+        try data.write(to: cacheURL, options: [.atomic])
+        Self.hardenLocalFile(cacheURL, fileManager: fileManager)
 
         let fileName = Self.sanitizedProviderFileName(name: current.name)
         _ = try RuleProviderEngine.stageFileData(
@@ -594,7 +596,17 @@ public actor ProxyProviderEngine {
     private func saveMetadata() {
         let list = allProviders()
         if let encoded = try? JSONEncoder().encode(list) {
-            try? encoded.write(to: metadataURL, options: [.atomic])
+            if (try? encoded.write(to: metadataURL, options: [.atomic])) != nil {
+                Self.hardenLocalFile(metadataURL, fileManager: fileManager)
+            }
         }
+    }
+
+    private static func hardenLocalFile(_ url: URL, fileManager: FileManager) {
+        try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        var mutableURL = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? mutableURL.setResourceValues(values)
     }
 }

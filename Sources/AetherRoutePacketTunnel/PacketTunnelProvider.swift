@@ -80,6 +80,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private struct TunnelRecipe: Sendable {
         var configuration: TunnelConfiguration
         var snapshot: ProviderLaunchSnapshot
+        var mitmConfigData: Data? = nil
     }
 
     private let uplinkLock = NSLock()
@@ -227,7 +228,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 }
                 if let coreError {
                     Self.runtimeLogger.error(
-                        "stage=startCore failed error=\(String(reflecting: coreError), privacy: .public)"
+                        "stage=startCore failed error=\(String(reflecting: coreError).sanitizedForPublicDiagnosticLog, privacy: .public)"
                     )
                     let nsError = coreError as NSError
                     Self.diagnosticLog.failure(
@@ -285,7 +286,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             completeExternalBootstrapMissingPayload(completion)
         } catch {
             Self.runtimeLogger.error(
-                "stage=startTunnel failed error=\(String(reflecting: error), privacy: .public)"
+                "stage=startTunnel failed error=\(String(reflecting: error).sanitizedForPublicDiagnosticLog, privacy: .public)"
             )
             let nsError = error as NSError
             Self.diagnosticLog.failure(
@@ -463,10 +464,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 case let .setMITMConfig(configData):
                     try {
                         try currentCore().setMITMConfig(configData)
+                        recipeLock.withLock {
+                            activeRecipe?.mitmConfigData = configData
+                        }
                         return .mitmConfigApplied
                     }()
                 case .httpCaptures:
                     .httpCaptures(try currentCore().httpCapturesJSON())
+                case .flushDNSCache:
+                    try {
+                        try currentCore().flushDNSCache()
+                        return .dnsCacheFlushed
+                    }()
                 case .reloadProfile, .hotReloadRules:
                     // Answered by the early branches above; never crash the
                     // extension (and the user's network) if that changes.
@@ -656,7 +665,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private func handleCoreUnexpectedExit(_ error: Error) {
         guard !uplinkLock.withLock({ providerStopping }) else { return }
         Self.runtimeLogger.error(
-            "stage=coreUnexpectedExit scheduling recovery error=\(String(reflecting: error), privacy: .public)"
+            "stage=coreUnexpectedExit scheduling recovery error=\(String(reflecting: error).sanitizedForPublicDiagnosticLog, privacy: .public)"
         )
         let nsError = error as NSError
         Self.diagnosticLog.failure(
@@ -696,7 +705,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             }
         } catch {
             Self.runtimeLogger.error(
-                "stage=networkRecovery rebuildCore startThrew error=\(String(reflecting: error), privacy: .public)"
+                "stage=networkRecovery rebuildCore startThrew error=\(String(reflecting: error).sanitizedForPublicDiagnosticLog, privacy: .public)"
             )
             replacement.stop {}
             return false
@@ -709,6 +718,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             )
             replacement.stop {}
             return false
+        }
+        if let mitmConfigData = recipe.mitmConfigData {
+            do {
+                try replacement.setMITMConfig(mitmConfigData)
+            } catch {
+                Self.runtimeLogger.error(
+                    "stage=networkRecovery restoreMITM failed error=\(String(reflecting: error).sanitizedForPublicDiagnosticLog, privacy: .public)"
+                )
+            }
         }
         Self.runtimeLogger.info(
             "stage=networkRecovery rebuildCore succeeded reason=\(reason, privacy: .public)"
@@ -878,7 +896,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             ) {
                 activeRecipe = TunnelRecipe(
                     configuration: recipe.configuration,
-                    snapshot: updatedSnapshot
+                    snapshot: updatedSnapshot,
+                    mitmConfigData: recipe.mitmConfigData
                 )
             }
         }
@@ -978,6 +997,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let configuration: TunnelConfiguration
         let settingsPlan: PacketTunnelNetworkSettingsPlan
         let previousRecipe: TunnelRecipe?
+        let mitmConfigData: Data?
     }
 
     private func prepareReloadState(
@@ -988,6 +1008,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             (self.launchFakeIPCacheKey, self.launchDiagnosticLogLevel)
         }
         let previousRecipe = self.recipeLock.withLock { self.activeRecipe }
+        let preservedListeners = previousRecipe?.snapshot.controlledListeners
+            ?? previousRecipe?.configuration.controlledListeners
         let snapshot: ProviderLaunchSnapshot
         if !payloadData.isEmpty {
             let reloadPayload = try ReloadProfilePayloadCodec.decode(payloadData)
@@ -1011,7 +1033,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 proxySelections: reloadPayload.proxySelections,
                 routingResources: resources,
                 fakeIPCacheKey: fakeIPCacheKey,
-                diagnosticLogLevel: effectiveDiagnosticLevel
+                diagnosticLogLevel: effectiveDiagnosticLevel,
+                controlledListeners: preservedListeners
             )
         } else {
             let activeProfile = try store.loadValidated()
@@ -1037,7 +1060,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 proxySelections: persistedSelections,
                 routingResources: resources,
                 fakeIPCacheKey: fakeIPCacheKey,
-                diagnosticLogLevel: diagnosticLogLevel
+                diagnosticLogLevel: diagnosticLogLevel,
+                controlledListeners: preservedListeners
             )
         }
 
@@ -1052,7 +1076,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let configuration = try TunnelConfiguration(
             mode: routingMode,
             enableIPv6: enableIPv6,
-            localProxy: localProxy
+            localProxy: localProxy,
+            controlledListeners: snapshot.controlledListeners ?? previousRecipe?.configuration.controlledListeners ?? []
         ).validated()
         let bypassPlan = try BypassNetworkSettingsPlan(
             policy: snapshot.bypassPolicy
@@ -1065,7 +1090,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             snapshot: snapshot,
             configuration: configuration,
             settingsPlan: settingsPlan,
-            previousRecipe: previousRecipe
+            previousRecipe: previousRecipe,
+            mitmConfigData: previousRecipe?.mitmConfigData
         )
     }
 
@@ -1119,9 +1145,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     }
                     let commitRecipe: @Sendable () -> Void = {
                         self.recipeLock.withLock {
+                            let latestMITM = self.activeRecipe?.mitmConfigData ?? prepared.mitmConfigData
                             self.activeRecipe = TunnelRecipe(
                                 configuration: prepared.configuration,
-                                snapshot: prepared.snapshot
+                                snapshot: prepared.snapshot,
+                                mitmConfigData: latestMITM
                             )
                         }
                         self.uplinkLock.withLock {
@@ -1269,7 +1297,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                         }
                         if let coreError {
                             Self.runtimeLogger.error(
-                                "stage=handleReloadProfile coreStartFailed error=\(String(reflecting: coreError), privacy: .public)"
+                                "stage=handleReloadProfile coreStartFailed error=\(String(reflecting: coreError).sanitizedForPublicDiagnosticLog, privacy: .public)"
                             )
                             let nsError = coreError as NSError
                             Self.diagnosticLog.failure(
@@ -1328,10 +1356,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                                 }
                                 return
                             }
+                            let mitmToRestore = self.recipeLock.withLock {
+                                self.activeRecipe?.mitmConfigData ?? prepared.mitmConfigData
+                            }
+                            if let mitmToRestore {
+                                do {
+                                    try newCore.setMITMConfig(mitmToRestore)
+                                } catch {
+                                    Self.runtimeLogger.error(
+                                        "stage=handleReloadProfile restoreMITM failed error=\(String(reflecting: error).sanitizedForPublicDiagnosticLog, privacy: .public)"
+                                    )
+                                }
+                            }
                             self.recipeLock.withLock {
                                 self.activeRecipe = TunnelRecipe(
                                     configuration: configuration,
-                                    snapshot: snapshot
+                                    snapshot: snapshot,
+                                    mitmConfigData: mitmToRestore
                                 )
                             }
                             self.uplinkLock.withLock {
@@ -1344,7 +1385,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     }
                 } catch {
                     Self.runtimeLogger.error(
-                        "stage=handleReloadProfile newCoreStartException error=\(String(reflecting: error), privacy: .public)"
+                        "stage=handleReloadProfile newCoreStartException error=\(String(reflecting: error).sanitizedForPublicDiagnosticLog, privacy: .public)"
                     )
                     self.diagnostics.record(.startupFailure)
                     if Self.isUnrecoverableLifecycleError(error) {
@@ -1405,7 +1446,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 }
                 if let rollbackError {
                     Self.runtimeLogger.error(
-                        "stage=handleReloadProfile rollbackCoreStartFailed error=\(String(reflecting: rollbackError), privacy: .public)"
+                        "stage=handleReloadProfile rollbackCoreStartFailed error=\(String(reflecting: rollbackError).sanitizedForPublicDiagnosticLog, privacy: .public)"
                     )
                     completion(.failure(.internalFailure))
                     self.cancelTunnelWithError(rollbackError)
@@ -1445,6 +1486,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                             self?.cancelTunnelWithError(rollbackSettingsError)
                         }
                         return
+                    }
+                    if let previousMITM = previousRecipe.mitmConfigData {
+                        _ = try? rollbackCore.setMITMConfig(previousMITM)
                     }
                     self.recipeLock.withLock {
                         self.activeRecipe = previousRecipe

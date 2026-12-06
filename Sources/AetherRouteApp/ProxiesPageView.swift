@@ -1868,7 +1868,7 @@ private struct ActiveProxyGroupView: View {
         } description: {
             Text(
                 filtersAIAvailableOnly
-                    ? AppLocalization.string("Try clearing filters or running an AI availability check from Settings.")
+                    ? AppLocalization.string("Try clearing filters or running an AI availability check from Overview.")
                     : AppLocalization.string("No nodes in this group match your current search or filters.")
             )
         } actions: {

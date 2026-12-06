@@ -161,7 +161,7 @@ final class ExternalControllerTests: XCTestCase {
         )
         XCTAssertEqual(wrong.status, 401)
 
-        // 2. OPTIONS CORS preflight succeeds without auth headers
+        // 2. OPTIONS CORS preflight succeeds for trusted origin without auth headers (exact origin echoed, never *)
         let cors = try await request(
             session: session,
             method: "OPTIONS",
@@ -169,8 +169,31 @@ final class ExternalControllerTests: XCTestCase {
             headers: ["Origin": "https://metacubexd.pages.dev"]
         )
         XCTAssertEqual(cors.status, 204)
-        XCTAssertEqual(cors.headers["access-control-allow-origin"], "*")
+        XCTAssertEqual(cors.headers["access-control-allow-origin"], "https://metacubexd.pages.dev")
         XCTAssertTrue((cors.headers["access-control-allow-headers"] ?? "").contains("Authorization"))
+
+        // 2b. Untrusted Origin is rejected on preflight and state-changing requests
+        let badCors = try await request(
+            session: session,
+            method: "OPTIONS",
+            url: "\(base)/proxies",
+            headers: ["Origin": "https://evil.example.com"]
+        )
+        XCTAssertEqual(badCors.status, 403)
+        XCTAssertNil(badCors.headers["access-control-allow-origin"])
+
+        let badOriginWrite = try await request(
+            session: session,
+            method: "PATCH",
+            url: "\(base)/configs",
+            headers: [
+                "Authorization": "Bearer SuperSecretToken32Chars1234567890",
+                "Origin": "https://evil.example.com",
+                "Content-Type": "application/json",
+            ],
+            body: Data("{\"mode\":\"direct\"}".utf8)
+        )
+        XCTAssertEqual(badOriginWrite.status, 403)
 
         // 3. GET / & /version & /configs & PATCH /configs
         let rootRes = try await request(
@@ -280,6 +303,28 @@ final class ExternalControllerTests: XCTestCase {
         XCTAssertEqual(delAllRes.status, 204)
         XCTAssertTrue(box.closedAll)
 
+        // 4b. POST /aether/connect & POST /aether/disconnect
+        let connectUnauth = try await request(session: session, method: "POST", url: "\(base)/aether/connect")
+        XCTAssertEqual(connectUnauth.status, 401)
+
+        let connectRes = try await request(
+            session: session,
+            method: "POST",
+            url: "\(base)/aether/connect",
+            headers: ["Authorization": "Bearer SuperSecretToken32Chars1234567890"]
+        )
+        XCTAssertEqual(connectRes.status, 204)
+        XCTAssertEqual(box.lock.withLock { box.connectCalls }, 1)
+
+        let disconnectRes = try await request(
+            session: session,
+            method: "POST",
+            url: "\(base)/aether/disconnect",
+            headers: ["Authorization": "Bearer SuperSecretToken32Chars1234567890"]
+        )
+        XCTAssertEqual(disconnectRes.status, 204)
+        XCTAssertEqual(box.lock.withLock { box.disconnectCalls }, 1)
+
         // 5. RFC 6455 WebSocket streams on /traffic, /memory, /connections, /logs
         for path in ["/traffic", "/memory", "/connections", "/logs"] {
             let wsURL = URL(string: "ws://127.0.0.1:\(port)\(path)?token=SuperSecretToken32Chars1234567890")!
@@ -300,6 +345,165 @@ final class ExternalControllerTests: XCTestCase {
             }
             task.cancel(with: .normalClosure, reason: nil)
         }
+    }
+
+    func testHostHeaderDNSRebindingRejectedAndSlowlorisTimeoutEnforced() async throws {
+        let box = SendableStateBox()
+        let delegate = TestExternalControllerDelegate(box: box)
+        let server = ExternalControllerServer(
+            secret: "SuperSecretToken32Chars1234567890",
+            delegate: delegate,
+            maxConcurrentConnections: 4,
+            requestReadTimeout: 0.4
+        )
+        let port = try await server.start(port: 0)
+        defer { server.stop() }
+
+        // 1. Forged Host header (DNS Rebinding) must return 403
+        let rawResp = try Self.sendRawLoopbackTCP(
+            port: port,
+            payload: Data("GET /version HTTP/1.1\r\nHost: evil.example.com:\(port)\r\nAuthorization: Bearer SuperSecretToken32Chars1234567890\r\n\r\n".utf8)
+        )
+        XCTAssertTrue(rawResp.hasPrefix("HTTP/1.1 403 "), "Expected 403 for forged Host, got: \(rawResp)")
+
+        // 2. Subdomain spoofing Host header must also return 403
+        let rawResp2 = try Self.sendRawLoopbackTCP(
+            port: port,
+            payload: Data("GET /version HTTP/1.1\r\nHost: 127.0.0.1.evil.com:\(port)\r\nAuthorization: Bearer SuperSecretToken32Chars1234567890\r\n\r\n".utf8)
+        )
+        XCTAssertTrue(rawResp2.hasPrefix("HTTP/1.1 403 "), "Expected 403 for spoofed Host, got: \(rawResp2)")
+
+        // 3. Slowloris partial header without terminator times out and closes promptly
+        let start = Date()
+        let slowResp = try Self.sendRawLoopbackTCP(
+            port: port,
+            payload: Data("GET /version HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n".utf8),
+            timeoutSeconds: 3.0
+        )
+        let elapsed = Date().timeIntervalSince(start)
+        XCTAssertLessThan(elapsed, 2.5, "Slowloris connection should be closed promptly")
+        XCTAssertTrue(slowResp.isEmpty || slowResp.hasPrefix("HTTP/1.1 408 "))
+    }
+
+    func testWebSocketLogsUsesMonotonicSequenceAndNeverFreezesPast64Entries() async throws {
+        // 1. Unit test sequencer across a sliding 64-line window
+        var sequencer = ExternalControllerLogSequencer(maxRetained: 64)
+        let initial64 = (1...64).map { "line-\($0)" }
+        let firstBatch = sequencer.ingest(lines: initial64)
+        XCTAssertEqual(firstBatch.count, 64)
+        XCTAssertEqual(firstBatch.last?.seq, 64)
+
+        let shifted65 = (2...65).map { "line-\($0)" }
+        let secondBatch = sequencer.ingest(lines: shifted65)
+        XCTAssertEqual(secondBatch.count, 64)
+        XCTAssertEqual(secondBatch.last?.seq, 65)
+        XCTAssertEqual(secondBatch.last?.payload, "line-65")
+
+        // 2. Live WS /logs stream pushes entry #65 even though delegate always returns 64 items
+        let box = SendableStateBox()
+        box.lock.withLock {
+            box.slidingLogBase = 1
+        }
+        let delegate = TestExternalControllerDelegate(box: box)
+        let server = ExternalControllerServer(secret: "SuperSecretToken32Chars1234567890", delegate: delegate)
+        let port = try await server.start(port: 0)
+        defer { server.stop() }
+
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let wsURL = URL(string: "ws://127.0.0.1:\(port)/logs?token=SuperSecretToken32Chars1234567890")!
+        let task = session.webSocketTask(with: wsURL)
+        task.resume()
+        defer { task.cancel(with: .normalClosure, reason: nil) }
+
+        // Drain initial 64 entries
+        var receivedPayloads: [String] = []
+        for _ in 0..<64 {
+            if case let .string(text) = try await task.receive() {
+                receivedPayloads.append(text)
+            }
+        }
+        XCTAssertEqual(receivedPayloads.count, 64)
+
+        // Advance sliding window (still 64 items total, seq 2..65)
+        box.lock.withLock { box.slidingLogBase = 2 }
+        if case let .string(nextText) = try await task.receive() {
+            XCTAssertTrue(nextText.contains("log-seq-65"), "Expected new entry 65 past 64-line cap, got: \(nextText)")
+        } else {
+            XCTFail("Expected text frame for entry 65")
+        }
+    }
+
+    func testControlURLSchemeTokenStoreMigratesFromUserDefaultsToKeychain() throws {
+        let suiteName = "AetherRoute.ControlTokenMigrationTest.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let legacyKey = "AetherRoute.ControlURLSchemeToken"
+        let legacyToken = "0123456789abcdef0123456789abcdef"
+        defaults.set(legacyToken, forKey: legacyKey)
+
+        final class QueryBox: @unchecked Sendable {
+            var stored: Data?
+            var lastWriteQuery: [String: Any]?
+        }
+        let qbox = QueryBox()
+        let store = ControlURLSchemeTokenStore(
+            read: { _ in qbox.stored },
+            write: { query, data in
+                qbox.lastWriteQuery = query
+                qbox.stored = data
+            },
+            delete: { _ in qbox.stored = nil }
+        )
+
+        let migrated = try store.loadOrCreateToken(migratingFrom: defaults, legacyKey: legacyKey)
+        XCTAssertEqual(migrated, legacyToken)
+        XCTAssertNil(defaults.string(forKey: legacyKey), "Legacy plaintext UserDefaults token must be deleted after migration")
+        XCTAssertEqual(qbox.stored, Data(legacyToken.utf8))
+        XCTAssertEqual(qbox.lastWriteQuery?[kSecUseDataProtectionKeychain as String] as? Bool, true)
+        XCTAssertEqual(qbox.lastWriteQuery?[kSecAttrSynchronizable as String] as? Bool, false)
+
+        let regenerated = try store.regenerateToken(clearingLegacyDefaults: defaults, legacyKey: legacyKey)
+        XCTAssertNotEqual(regenerated, legacyToken)
+        XCTAssertEqual(regenerated.count, 32)
+        XCTAssertNil(defaults.string(forKey: legacyKey))
+    }
+
+    private static func sendRawLoopbackTCP(port: UInt16, payload: Data, timeoutSeconds: Double = 3.0) throws -> String {
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        defer { Darwin.close(fd) }
+
+        var tv = timeval(tv_sec: Int(timeoutSeconds), tv_usec: Int32((timeoutSeconds - floor(timeoutSeconds)) * 1_000_000))
+        _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        _ = setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = port.bigEndian
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+
+        let connectRC = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard connectRC == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+
+        _ = payload.withUnsafeBytes { raw in
+            Darwin.send(fd, raw.baseAddress, raw.count, 0)
+        }
+
+        var response = Data()
+        var buf = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let n = Darwin.recv(fd, &buf, buf.count, 0)
+            if n <= 0 { break }
+            response.append(buf, count: n)
+        }
+        return String(data: response, encoding: .utf8) ?? ""
     }
 
     private struct HTTPResponse {
@@ -339,6 +543,9 @@ final class ExternalControllerTests: XCTestCase {
         var selected = "Node-A"
         var closedIDs: [String] = []
         var closedAll = false
+        var connectCalls = 0
+        var disconnectCalls = 0
+        var slidingLogBase: UInt64 = 0
 
         var snapshotMode: String { lock.withLock { mode } }
         var selectedProxy: String { lock.withLock { selected } }
@@ -457,7 +664,21 @@ final class ExternalControllerTests: XCTestCase {
         }
 
         func controllerRecentLogs() -> [ExternalControllerLogSample] {
-            [ExternalControllerLogSample(type: "info", payload: "External controller active")]
+            let base = box.lock.withLock { box.slidingLogBase }
+            if base > 0 {
+                return (base..<(base + 64)).map { seq in
+                    ExternalControllerLogSample(seq: seq, type: "info", payload: "log-seq-\(seq)")
+                }
+            }
+            return [ExternalControllerLogSample(seq: 1, type: "info", payload: "External controller active")]
+        }
+
+        func connectTunnel() async throws {
+            box.lock.withLock { box.connectCalls += 1 }
+        }
+
+        func disconnectTunnel() async throws {
+            box.lock.withLock { box.disconnectCalls += 1 }
         }
     }
 }

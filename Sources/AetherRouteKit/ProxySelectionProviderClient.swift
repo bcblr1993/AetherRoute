@@ -201,6 +201,17 @@ public struct ProxySelectionProviderClient: Sendable {
         }
     }
 
+    public func flushDNSCache() async throws {
+        switch try await send(.flushDNSCache) {
+        case .dnsCacheFlushed:
+            return
+        case let .failure(failure):
+            throw ProxySelectionProviderClientError.providerFailure(failure)
+        default:
+            throw ProxySelectionProviderClientError.unexpectedResponse
+        }
+    }
+
     /// Queries SHA-256 digests of usable routing databases currently installed in the running extension.
     public func installedRoutingResourceDigests() async throws -> [RoutingResourceKind: String] {
         switch try await send(.installedRoutingResourceDigests) {

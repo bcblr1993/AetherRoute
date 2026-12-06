@@ -6,12 +6,12 @@
         <description>Most recent updates for AetherRoute</description>
         <language>en</language>
         <item>
-            <title>Version 3.5.2 (Build 2026120302)</title>
-            <pubDate>Thu, 03 Dec 2026 21:29:01 +0800</pubDate>
-            <sparkle:version>2026120302</sparkle:version>
-            <sparkle:shortVersionString>3.5.2</sparkle:shortVersionString>
+            <title>Version 3.5.3 (Build 2026120401)</title>
+            <pubDate>Sun, 06 Dec 2026 09:20:31 +0800</pubDate>
+            <sparkle:version>2026120401</sparkle:version>
+            <sparkle:shortVersionString>3.5.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.5.2/</sparkle:fullReleaseNotesLink>
+            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.5.3/</sparkle:fullReleaseNotesLink>
             <description xml:lang="en"><![CDATA[
 <style>
   :root {
@@ -120,34 +120,42 @@
 </style>
 
 <div class="release-header">
-  <span class="release-title">AetherRoute 3.5.2 更新要点</span>
-  <span class="release-badge">Build 2026120302 · 正式发布</span>
+  <span class="release-title">AetherRoute 3.5.3 更新要点</span>
+  <span class="release-badge">Build 2026120401 · 正式发布</span>
 </div>
-<p class="summary">全面重塑「代理」与「配置」双核心页面视觉秩序与工具栏交互精度：代理页新增一体化内嵌策略组停靠栏、分段式辅助工具栏、悬浮切换配置文件弹窗与清晰的子组下钻层级；配置页改用轻盈线性图标、标题栏内联搜索与独立圆角卡片，信息扫读更轻快直观。</p>
+<p class="summary">Phase 1 全栈安全、内核协议与跨端同步重磅更新：全新 CloudKit 私有数据库加密云同步突破 980 KiB 限制；打通内核真实 DNS 与 Fake-IP 缓存清空；全面加固局域网代理、CLI 与 External Controller 安全边界，并系统修复 Rust 内核内置策略、load-balance、WireGuard、DoH/DoQ/DoH3、MITM 与 Smart 组缺陷。</p>
+<div class="section">
+  <span class="section-tag tag-feature">新增功能</span>
+  <ul>
+    <li><strong>跨端 CloudKit 私有数据库加密云同步</strong>：新增 <code>CloudKitSyncTransport</code>（支持超过 256 KiB 自动转 <code>CKAsset</code> 上传与 <code>AES-256-GCM</code> AAD 绑定），突破原 iCloud KVS 980 KiB 容量限制，支持旧数据自动迁移、多端冲突合并及无权限时安全回退 KVS。</li>
+    <li><strong>真实内核 DNS + Fake-IP 缓存清空</strong>：Rust 内核新增 <code>clash_packet_flush_dns_cache_v1</code> 并在 Packet Tunnel 全链路接入「清除 DNS 缓存」，一键清空内核 DNS LRU、反向查找缓存与 Fake-IP 映射及本地查询记录。</li>
+    <li><strong>局域网共享代理认证与访问控制</strong>：新增常量时间 HTTP Basic（<code>407</code>）与 SOCKS5 RFC 1929 认证（凭据存本地 Keychain）、源 IP/CIDR 白名单，默认阻断本机全网卡端口探测与跨网段内网横向 SSRF。</li>
+  </ul>
+</div>
 <div class="section">
   <span class="section-tag tag-improve">体验优化</span>
   <ul>
-    <li><strong>代理页策略组停靠栏与分段式工具栏重构</strong>：将策略组标签与新建分组 <code>+</code> 按钮统一收拢至圆角内嵌停靠轨道（<code>AetherScrollableDockLayout</code>），选中组改用轻量状态圆点与立体卡片表面区分；将批量选择、排序、视图切换与定位当前节点整合进统一分段胶囊，并将「测试延迟」升级为主强调按钮。</li>
-    <li><strong>工具栏「配置切换器」原生悬浮弹窗</strong>：将代理页顶部 <code>ProfileSwitcherMenu</code> 由系统菜单升级为原生悬浮 <code>Popover</code>，直接展示各订阅剩余流量额度、节点数与来源，并在底部并排提供「管理配置…」与一键「全部更新」操作。</li>
-    <li><strong>策略组子卡片层级与内置出站说明优化</strong>：子策略组卡片移除右上角对勾避免与 <code>&gt;</code> 碰撞，改用前置强调圆点搭配独立胶囊下钻入口，并为内置 <code>DIRECT</code> / <code>REJECT</code> 卡片补充「本地网络直连」与「拦截匹配流量」清晰副标题。</li>
-    <li><strong>配置页独立卡片化与克制图标体系</strong>：全局将高饱和底色图标升级为轻盈 <code>AetherSubtleRowIcon</code>，将搜索框内联至「我的配置」标题栏右侧（<code>220pt</code>），每份配置呈独立圆角卡片展示，内联「当前」胶囊与出口摘要并单行居中对齐尾侧操作；空「外部规则与代理集合」收拢为紧凑单行提示条。</li>
+    <li><strong>Rust 内核协议与策略能力完善</strong>：注册内置 <code>REJECT-DROP</code>（静默丢弃）/ <code>PASS</code> / <code>COMPATIBLE</code> 策略并确保 <code>REJECT*</code> 严格 fail-closed；支持 WireGuard <code>reserved</code> 别名（数组与 Base64）及纯 IPv6 节点；保留 DoH/DoH3 自定义路径并使 DoQ/DoH3 完整遵循代理与接口路由；<code>proxy-providers</code> 单坏节点容错跳过且支持可选 <code>health-check</code>；Shadowsocks 补齐 <code>obfs-local</code> / <code>simple-obfs</code> / <code>shadowtls</code> 插件别名。</li>
+    <li><strong>CLI 与 External Controller 鉴权升级</strong>：<code>aetherroute</code> CLI 默认通过 External Controller <code>Authorization: Bearer</code> 控制连接与模式，不再将 Secret 拼入 URL Scheme；<code>controlURLSchemeToken</code> 迁移至本地 Data Protection Keychain。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-fix">问题修复</span>
   <ul>
-    <li><strong>修复工具栏配置弹窗与策略组停靠栏辅助功能树归属</strong>：为 <code>ProfileSwitcherMenu</code> 内联列表补充 <code>.accessibilityElement(children: .contain)</code> 避免父标识符覆盖子按钮，为策略组滚动容器补充「代理组」语义标签并移除选中标签冗余手势包装，确保 VoiceOver 与 macOS 辅助功能审计 100% 通过。</li>
+    <li><strong>修复 MITM 引擎与重载持久化缺陷</strong>：完整保留多值 <code>Set-Cookie</code>、响应/请求体 4 MiB 有界缓冲与超限流式透传、SSE 零缓冲转发、WebSocket 101 升级双向透传及 <code>gzip</code>/<code>deflate</code>/<code>br</code>/<code>zstd</code> 抓包预览解压；Packet Tunnel 与透明代理在重载/恢复/回滚时持久重推 MITM 配置，cURL 与 HAR 导出默认脱敏敏感请求头并防范命令注入。</li>
+    <li><strong>修复 load-balance、Smart 策略组与 External Controller 缺陷</strong>：修复 <code>load-balance</code> 健康过滤、<code>udp</code> 透传与空列表防除零 panic；移除 <code>Smart</code> 组嵌套 Runtime 阻塞并实现 <code>shutdown()</code>/<code>Drop</code> 确定性任务回收；修复 WS <code>/logs</code> 冻结、收紧 CORS 白名单与 <code>Host</code> 防 DNS Rebinding、加入并发与读超时防 Slowloris，并修复 <code>PATCH /configs</code> 与 <code>GET /proxies/:name/delay</code> 参数透传。</li>
+    <li><strong>修复 Wi-Fi 自动化授权、卸载器与日志脱敏</strong>：补齐 Wi-Fi SSID 自动化定位权限请求与 <code>NSLocationUsageDescription</code>；<code>AppUninstaller</code> 补齐全部 5 项本地 Keychain 服务清理；<code>BypassPolicy</code> 支持流式 YAML <code>fake-ip-filter: [...]</code>；公开诊断日志自动脱敏 URL 与凭据。</li>
   </ul>
 </div>
 <div class="footer-bar">
   <span>已通过 Apple 官方公证 · Ed25519 签名验证</span>
-  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.5.2/" target="_blank">查看网页完整更新日志 ↗</a>
+  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.5.3/" target="_blank">查看网页完整更新日志 ↗</a>
 </div>
             ]]></description>
             <enclosure
-                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.5.2/AetherRoute-3.5.2-build-2026120302-arm64.dmg"
-                sparkle:edSignature="k5pK4/e7ez9fgn3/XeHrSh2fWyMIcoXw7fH9MR4s3Q1ywPLLnrH3QKGjD0vck/m1RC+rAyhUGaZZchcd9QetCQ=="
-                length="36425357"
+                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.5.3/AetherRoute-3.5.3-build-2026120401-arm64.dmg"
+                sparkle:edSignature="0kHxSUnuCobs/nlGm9xTh1SWk+nABYfhiuBTnxPW8+OteTiARMNnKiI7IQXHm+WsvU4f9LaVJ0ipxnyNJZiYAg=="
+                length="36780656"
                 type="application/octet-stream" />
         </item>
     </channel>

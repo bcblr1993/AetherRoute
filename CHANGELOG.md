@@ -6,6 +6,59 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.5.3] - 2026-12-04
+
+### Added & Improved
+- **跨端 CloudKit 私有数据库加密云同步（突破 980 KiB KVS 限制）**：
+  - 新增 [CloudKitSyncTransport.swift](Sources/AetherRouteKit/CloudKitSyncTransport.swift)，与 iOS `v3.0.4` 完全对齐 `iCloud.com.aetherroute.shared`、`AetherSyncRecord`、`CKAsset`（>256 KiB 自动转资产上传）、`AES-256-GCM` 绑定 AAD（`version|purpose|recordName`）与 fail-closed `CloudKitEntitlementProbe`（无容器权限绝不实例化 `CKContainer`）；
+  - [ProfileCloudSyncManager.swift](Sources/AetherRouteKit/ProfileCloudSyncManager.swift) 支持 >1 MB 配置同步、从旧 iCloud KVS 自动迁移、跨端冲突合并，无权限时自动安全回退 KVS 并在 `CloudSyncDiagnosticsSnapshot` 报告 `activeTransport` 与诊断原因。
+- **真实内核 DNS + Fake-IP 缓存清空（FFI + IPC 全链路打通）**：
+  - Rust 内核新增 `clash_packet_flush_dns_cache_v1`（清空 DNS 响应 LRU、反向查找缓存与 Fake-IP 映射），通过 [clashrs.h](Core/Headers/clashrs.h)、[CoreBridge.swift](Sources/AetherRoutePacketTunnel/CoreBridge.swift)、[PacketTunnelProvider.swift](Sources/AetherRoutePacketTunnel/PacketTunnelProvider.swift)、[ProxySelectionProviderMessage.swift](Sources/AetherRouteKit/ProxySelectionProviderMessage.swift) 与 [TunnelManager+DNSQueries.swift](Sources/AetherRouteApp/TunnelManager+DNSQueries.swift) 全链路接入 macOS `clearDNSCache()`。
+- **LAN Proxy 安全加固与多端授权设置**：
+  - [LocalProxySettings.swift](Sources/AetherRouteKit/LocalProxySettings.swift) 与 [LANProxyServer.swift](Sources/AetherRouteApp/LANProxyServer.swift) 新增常量时间 HTTP Basic（`407 Proxy Authentication Required`）与 SOCKS5 `0x02` RFC 1929 认证（凭据存本地 Data Protection Keychain）、客户端源 IP/CIDR 白名单、本机全网卡端口拦截与默认跨网段 RFC1918/CGNAT/ULA 横向 SSRF 防护，并前置拦截裸 `\r`/`\n`/`\0` 防 HTTP 请求走私/头注入。
+- **Rust 核心协议与策略全面修复（`Core/Engine` 提交 `29b1a58`）**：
+  - 完整注册内置策略 `REJECT-DROP`（TCP 30s 静默黑洞 / UDP 静默丢弃）、`PASS`（顶层规则与 `SUB-RULE` 命中继续匹配）与 `COMPATIBLE`（回退 `DIRECT`），未知出站对 `REJECT*` 严格 fail-closed 永不回退 `DIRECT`；
+  - 修复 `load-balance` 策略组 `udp` 与 `strategy` 透传、接入 `ProxyManager` 健康过滤与空列表防除零 panic、一致哈希重试真正换桶；
+  - WireGuard 支持 `reserved` 别名（3 字节数组与 Base64 解码）与纯 IPv6 节点；
+  - DoH / DoH3 保留自定义 URL Path，DoQ / DoH3 通过 `ProxyQuinnUdpSocket` 完整尊重 `iface`、`proxy`、`fw_mark` 与 `rule_dispatch`；
+  - 修复 `Smart` 策略组异步初始化消除嵌套 Runtime 阻塞，30s 持久化循环绑定 `CancellationToken` 在 `shutdown()`/`Drop` 时确定性零泄漏释放；
+  - `proxy-providers` 单坏节点记录告警并容错跳过、支持可选 `health-check` 默认值，Shadowsocks 补齐 `obfs-local`/`simple-obfs`/`shadowtls` 插件别名；
+  - MITM 引擎修复多值 `Set-Cookie` 保留、4 MiB 有界体缓冲+超限流式透传、SSE 零缓冲转发、WebSocket 101 升级双向透传、`gzip`/`deflate`/`br`/`zstd` 有界解压抓包预览及移除 `ad.json` 硬编码限制。
+
+### Fixed
+- **CLI、Control URL Scheme 与 External Controller 安全及稳定性修复**：
+  - `ControlURLSchemeTokenStore` 将 `controlURLSchemeToken` 迁移至本地 Data Protection Keychain；`aetherroute` CLI 升级至 `3.5.3`，`connect`/`disconnect`/`mode` 默认走 External Controller `Authorization: Bearer` 鉴权（新增 `POST /aether/connect` & `POST /aether/disconnect`），`--url-scheme` 独立使用 `--control-token` 并脱敏日志；
+  - [ExternalControllerServer.swift](Sources/AetherRouteKit/ExternalControllerServer.swift) 与 [ExternalControllerCoordinator.swift](Sources/AetherRouteApp/ExternalControllerCoordinator.swift) 修复 WS `/logs` 永久冻结（单调序列号 `ExternalControllerLogSequencer`）、收紧 CORS 白名单、校验 `Host` 头防 DNS Rebinding、增加最大并发连接数（64）与读超时（10s -> 408）防 Slowloris，修复 `PATCH /configs` 生效 `log-level`/`allow-lan` 与 `GET /proxies/:name/delay` 透传 `url`/`timeout`。
+- **MITM 重载持久化、导出脱敏、卸载器与体验细节修复**：
+  - Packet Tunnel 与 Transparent Proxy 在重载/恢复/回滚时持久重推 `mitmConfigData`，并修复 `PacketTunnelProvider.prepareReloadState` 漏传 `controlledListeners`；
+  - cURL 导出校验 Method Token 并强制单引号转义防命令注入，cURL 与 HAR 默认脱敏 `Authorization`/`Cookie`/`X-API-Key` 等敏感头；
+  - `AppUninstaller` 补齐 5 个本地 Keychain 服务项清理；
+  - 补齐 Wi-Fi SSID 自动化 `CLLocationManager` 定位权限请求与 `NSLocationUsageDescription`，移除重复 `NSLocalNetworkUsageDescription`；DNS 选择器移除未实现的 `Redir-Host` 选项（保留旧配置只读兼容）；`BypassPolicy` 支持流式 YAML `fake-ip-filter: [...]` 幂等注入；`ProxyProviderEngine`/`RuleProviderEngine` 本地缓存强制 `0o600` 与排除备份；公开诊断日志自动脱敏 URL/节点 URI/凭据。
+
+### Verification & Qualification (Release Build `3.5.3` / `2026120401`)
+- **TDD 先红后绿与本地全量门禁**：
+  - Rust 内核（`Core/Engine` 提交 `29b1a58`）：8 组核心修复均先红后绿，`clash-lib` 单元测试 **`629 passed; 0 failed`**、`clash-ffi` 零警告通过，双静态库 `libclashrs.a`（`cfc64450...`）与 `libclashrs-direct.a`（`5c8cde63...`）通过全部 ABI 与许可审计（`458` components）；
+  - macOS 客户端与安全门禁：`AllowLAN`（22/22 真实 Socket + 模型测试）、`CLI`、`ExternalControllerTests`（9/9）、`Wave3MITMTests`（5/5）、`MITMTests`（4/4）、`AppUninstallerTests`（10/10）、`BypassPolicyTests`（10/10）、`RuleProviderEngineTests`（12/12）、`ProfileCloudSyncTests`（20/20）与 `ProxySelectionProviderMessageTests`（含 `.flushDNSCache` 往返与客户端测试）全绿；`verify_localizations.sh`（2464 direct literals / 2715 keys `en + zh-Hans`）、`verify_protocol_matrix.sh`（16 protocols / 34 interop cases / 10 independent tests）、`test_distribution_web.sh` 全部 PASS；
+  - `./scripts/test_fast_lane.sh`：**`15/15 PASS`**（`996s`，`outputs/fast-lane-20261204T092056Z`）；`./scripts/test.sh`：全量 PASS（exit 0）。
+- **12 协议互通、Chrome 指纹真实站点与 43 节点实验室真网对照**：
+  - 12 协议互通默认（`outputs/fast-lane-20261204T092056Z/interop`）与 Chrome 指纹（`outputs/interop-chrome-3.5.3-2026120401`）：均 **`11/11 suites PASS`**（各 `68 case passes, 34 certificate rejections`，测试二进制 SHA-256 `3f27aa584593d5b9ecd5ff1f2898fb6cedef23a91d14f344d51b38dea39f0a8d`）；
+  - Chrome ALPS + ECH Real-Site（`real_site_tests`）：**`2 passed; 0 failed`**（`3.18s`；9 站点 ALPS 握手全通 + `crypto.cloudflare.com` `tls=TLSv1.3, sni=encrypted, kex=X25519MLKEM768`）；
+  - 43 节点 `protocol_lab` Real-Network Diff on `vm:macos27`（`outputs/protocol-lab-diff-3.5.3-2026120401`）：`both_ok=40, mihomo_fail=1, both_fail=2, ours_missing=0, ours_fail=0, mihomo_missing=0`（`Findings: None`）。
+- **VM 6 维矩阵、Remote Arm64 与公证候选 DMG 运行时证据（`vm:macos27`）**：
+  - `vm-matrix`（`macos27` 6 维矩阵，`outputs/acceptance-3.5.3-2026120401-20261204-181539/vm-acceptance`）：`210` 项校验 **`160 PASS, 0 FAIL, 50 SKIP`**（6/6 组合全过，透明代理 5 项专项门禁全过）；
+  - `remote-arm64`（`macos27`, `fast`，`outputs/test-evidence/remote-arm64-20261204T105515Z-fast`）：PASS；
+  - 公证候选 DMG 运行时证据（`outputs/physical-runtime-3.5.3-2026120401`，App Notary `07245bbc-c897-47fd-af69-565a5085925d`，Candidate DMG Notary `6d1d473b-3d56-4bd4-8188-5e8fbddec425`）：
+    - TUN：50s 空闲复用 PASS、2 MiB 上传 `1.15s` PASS、3 轮 6 次网卡切换恢复 **`0s / 2s / 1s / 1s / 2s / 2s`**（限期 15s）PASS；
+    - Transparent Proxy：50s 空闲复用 PASS、2 MiB 上传 `1.29s` PASS、3 轮 6 次网卡切换恢复 **`2s / 1s / 2s / 2s / 2s / 2s`**（限期 15s）PASS。
+- **UI 卡顿与内存预算门禁（`vm:macos27`, 300s/profile, `outputs/perf-gate-3.5.3-2026120401-final/result.txt`）**：
+  - `showcase`（414 switches）：p50 `121.7 ms` / p95 `172.0 ms` / max `232.6 ms`（预算 p95 ≤ 180 ms / max ≤ 300 ms）；内存占用中位数 `86 MB` / 峰值 `106 MB` / 增长 `+4 MB`（vs `3.5.2`: 中位数 `87 MB` → `86 MB`）；
+  - `large`（414 switches）：p50 `122.9 ms` / p95 `174.4 ms` / max `191.5 ms`（预算 p95 ≤ 180 ms / max ≤ 300 ms）；内存占用中位数 `88 MB` / 峰值 `105 MB` / 增长 `+1 MB`（预算中位数 ≤ 90 MB / 峰值 ≤ 110 MB / 增长 ≤ 8 MB）。
+
+### Distribution
+- **DMG**: `AetherRoute-3.5.3-build-2026120401-arm64.dmg` (`36780656` bytes)
+- **SHA-256**: `bd88c1a5f3ad061f065b6344348358b3783ec63dde354d4df32c63e20d0aa23d`
+- **Sparkle Ed25519**: `0kHxSUnuCobs/nlGm9xTh1SWk+nABYfhiuBTnxPW8+OteTiARMNnKiI7IQXHm+WsvU4f9LaVJ0ipxnyNJZiYAg==`
+
 ## [3.5.2] - 2026-12-03
 
 ### Changed & Improved

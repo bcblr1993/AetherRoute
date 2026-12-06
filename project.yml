@@ -48,8 +48,8 @@ settings:
     INFOPLIST_KEY_AetherRouteTunnelBundleIdentifier: $(AETHERROUTE_TUNNEL_BUNDLE_ID)
     INFOPLIST_KEY_AetherRouteTransparentProxyBundleIdentifier: $(AETHERROUTE_TRANSPARENT_PROXY_BUNDLE_ID)
     INFOPLIST_KEY_AetherRouteProfileArchiveTypeIdentifier: $(AETHERROUTE_PROFILE_ARCHIVE_TYPE)
-    MARKETING_VERSION: "3.5.2"
-    CURRENT_PROJECT_VERSION: "2026120302"
+    MARKETING_VERSION: "3.5.3"
+    CURRENT_PROJECT_VERSION: "2026120401"
   configs:
     Release:
       CODE_SIGN_STYLE: Manual
@@ -279,6 +279,7 @@ targets:
         LSApplicationCategoryType: public.app-category.utilities
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         NSLocalNetworkUsageDescription: AetherRoute accesses the local network only when you route traffic to a proxy, DNS server, or destination on your local network.
+        NSLocationUsageDescription: AetherRoute requests Location Services access solely to read the current Wi-Fi SSID for user-configured Wi-Fi network automation rules.
         NSSystemExtensionUsageDescription: AetherRoute installs signed network extensions to provide transparent proxy and TUN routing.
         SUEnableInstallerLauncherService: true
         SUFeedURL: https://aethernative.com/apps/aetherroute/appcast.xml

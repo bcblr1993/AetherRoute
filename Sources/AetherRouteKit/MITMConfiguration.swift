@@ -340,12 +340,28 @@ public struct MITMHTTPCaptureEntry: Identifiable, Codable, Equatable, Sendable {
         hasTruncatedRequestBody || hasTruncatedResponseBody
     }
 
-    public func cURLCommand() -> String {
-        var parts: [String] = ["curl -X \(Self.sanitizeToken(method))", Self.shellSingleQuote(url)]
+    public static let sensitiveHeaderNames: Set<String> = [
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "set-cookie",
+        "x-api-key",
+        "api-key",
+        "x-auth-token",
+    ]
+
+    public static func isSensitiveHeader(_ name: String) -> Bool {
+        sensitiveHeaderNames.contains(name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
+
+    public func cURLCommand(redactSensitiveHeaders: Bool = true) -> String {
+        let safeMethod = Self.sanitizeMethodToken(method)
+        var parts: [String] = ["curl -X \(Self.shellSingleQuote(safeMethod))", Self.shellSingleQuote(url)]
         for key in requestHeaders.keys.sorted() {
-            guard let value = requestHeaders[key] else { continue }
+            guard let rawValue = requestHeaders[key] else { continue }
             let lower = key.lowercased()
             if lower == "content-length" || lower == "host" { continue }
+            let value = (redactSensitiveHeaders && Self.isSensitiveHeader(key)) ? "[REDACTED]" : rawValue
             parts.append("-H \(Self.shellSingleQuote("\(key): \(value)"))")
         }
         if !requestBodyPreview.isEmpty {
@@ -373,10 +389,24 @@ public struct MITMHTTPCaptureEntry: Identifiable, Codable, Equatable, Sendable {
         return Int(raw)
     }
 
-    private static func sanitizeToken(_ raw: String) -> String {
-        let filtered = raw.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F && $0 != "'" }
-        let s = String(String.UnicodeScalarView(filtered))
-        return s.isEmpty ? "GET" : s
+    /// Validates an HTTP method as a strict RFC 9110 `tchar` token; falls back to `"GET"`.
+    private static func sanitizeMethodToken(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.utf8.count <= 32 else { return "GET" }
+        let isValidHTTPToken = trimmed.unicodeScalars.allSatisfy { scalar in
+            let v = scalar.value
+            if (v >= 0x30 && v <= 0x39) || (v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A) {
+                return true
+            }
+            switch v {
+            case 0x21, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2A, 0x2B, 0x2D, 0x2E,
+                 0x5E, 0x5F, 0x60, 0x7C, 0x7E:
+                return true
+            default:
+                return false
+            }
+        }
+        return isValidHTTPToken ? trimmed : "GET"
     }
 
     private static func shellSingleQuote(_ value: String) -> String {
@@ -467,8 +497,9 @@ public enum MITMHAREncoder {
     public static func encode(
         entries: [MITMHTTPCaptureEntry],
         creatorName: String = "AetherRoute",
-        creatorVersion: String = "3.3",
-        prettyPrinted: Bool = true
+        creatorVersion: String = "3.5.3",
+        prettyPrinted: Bool = true,
+        redactSensitiveHeaders: Bool = true
     ) throws -> Data {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -479,8 +510,8 @@ public enum MITMHAREncoder {
             let queryItems = URLComponents(string: entry.url)?.queryItems ?? []
             let queryString = queryItems.map { NameValue(name: $0.name, value: $0.value ?? "") }
 
-            let reqHeaders = sortedHeaderPairs(entry.requestHeaders)
-            let respHeaders = sortedHeaderPairs(entry.responseHeaders)
+            let reqHeaders = sortedHeaderPairs(entry.requestHeaders, redactSensitiveHeaders: redactSensitiveHeaders)
+            let respHeaders = sortedHeaderPairs(entry.responseHeaders, redactSensitiveHeaders: redactSensitiveHeaders)
 
             let reqBodyBytes = MITMHTTPCaptureEntry.headerIntValue("content-length", in: entry.requestHeaders)
                 ?? entry.requestBodyPreview.utf8.count
@@ -561,9 +592,10 @@ public enum MITMHAREncoder {
         return try encoder.encode(document)
     }
 
-    private static func sortedHeaderPairs(_ headers: [String: String]) -> [NameValue] {
+    private static func sortedHeaderPairs(_ headers: [String: String], redactSensitiveHeaders: Bool) -> [NameValue] {
         headers.keys.sorted().compactMap { key in
-            guard let value = headers[key] else { return nil }
+            guard let rawValue = headers[key] else { return nil }
+            let value = (redactSensitiveHeaders && MITMHTTPCaptureEntry.isSensitiveHeader(key)) ? "[REDACTED]" : rawValue
             return NameValue(name: key, value: value)
         }
     }

@@ -50,6 +50,8 @@ public struct CloudSyncDiagnosticsSnapshot: Equatable, Sendable {
     public let currentDeviceName: String
     public let remoteArchive: CloudSyncArchiveSummary?
     public let localStorageDirectoryPath: String?
+    public let activeTransport: CloudSyncTransportKind
+    public let cloudKitDiagnosticReason: String?
 
     public init(
         isICloudAccountSignedIn: Bool,
@@ -57,7 +59,9 @@ public struct CloudSyncDiagnosticsSnapshot: Equatable, Sendable {
         pairingFingerprint: String?,
         currentDeviceName: String,
         remoteArchive: CloudSyncArchiveSummary?,
-        localStorageDirectoryPath: String?
+        localStorageDirectoryPath: String?,
+        activeTransport: CloudSyncTransportKind = .kvsFallback,
+        cloudKitDiagnosticReason: String? = nil
     ) {
         self.isICloudAccountSignedIn = isICloudAccountSignedIn
         self.isEncryptionKeyAvailable = isEncryptionKeyAvailable
@@ -65,6 +69,8 @@ public struct CloudSyncDiagnosticsSnapshot: Equatable, Sendable {
         self.currentDeviceName = currentDeviceName
         self.remoteArchive = remoteArchive
         self.localStorageDirectoryPath = localStorageDirectoryPath
+        self.activeTransport = activeTransport
+        self.cloudKitDiagnosticReason = cloudKitDiagnosticReason
     }
 }
 
@@ -226,6 +232,7 @@ public final class ProfileCloudSyncManager: ObservableObject {
     private let kvStore: any CloudKeyValueStoring
     private let keyStore: any ProfileKeyStoring
     private let injectedCatalogStore: ProfileCatalogStore?
+    private let cloudKitTransport: (any CloudKitSyncTransporting)?
     private let deviceID: String
     private var deviceName: String
     private let worker: CloudSyncWorker
@@ -273,11 +280,13 @@ public final class ProfileCloudSyncManager: ObservableObject {
         keyStore: (any ProfileKeyStoring)? = nil,
         catalogStore: ProfileCatalogStore? = nil,
         ruleProviderEngine: RuleProviderEngine? = nil,
+        cloudKitTransport: (any CloudKitSyncTransporting)? = CloudKitSyncTransport(),
         deviceIdentifier: String? = nil,
         deviceName: String? = nil
     ) {
         self.injectedCatalogStore = catalogStore
         self.kvStore = kvStore
+        self.cloudKitTransport = cloudKitTransport
         if let keyStore {
             self.keyStore = keyStore
         } else {
@@ -330,6 +339,7 @@ public final class ProfileCloudSyncManager: ObservableObject {
             keyStore: self.keyStore,
             injectedCatalogStore: catalogStore,
             ruleProviderEngine: resolvedRuleProviderEngine,
+            cloudKitTransport: self.cloudKitTransport,
             deviceID: self.deviceID,
             initialDeviceName: resolvedDeviceName,
             needsHostLookup: needsHostLookup
@@ -705,6 +715,7 @@ public final class ProfileCloudSyncManager: ObservableObject {
         Self.buildDiagnosticsSnapshot(
             kvStore: kvStore,
             keyStore: keyStore,
+            cloudKitTransport: cloudKitTransport,
             deviceID: deviceID,
             deviceName: deviceName,
             localStorageDirectoryPath: localStorageDirectoryURL()?.path,
@@ -798,6 +809,7 @@ public final class ProfileCloudSyncManager: ObservableObject {
     nonisolated static func buildDiagnosticsSnapshot(
         kvStore: any CloudKeyValueStoring,
         keyStore: any ProfileKeyStoring,
+        cloudKitTransport: (any CloudKitSyncTransporting)? = nil,
         deviceID: String,
         deviceName: String,
         localStorageDirectoryPath: String?,
@@ -806,6 +818,8 @@ public final class ProfileCloudSyncManager: ObservableObject {
         let isSignedIn = ubiquityIdentityAvailable ?? (FileManager.default.ubiquityIdentityToken != nil)
         let localKey = (try? keyStore.loadKey(keyID: Self.cloudSyncKeyID)).flatMap { $0.count == 32 ? $0 : nil }
         let fingerprint = localKey.flatMap { Self.keyFingerprint(for: $0) }
+        let transportKind: CloudSyncTransportKind = (cloudKitTransport?.isAvailable == true) ? .cloudKit : .kvsFallback
+        let ckReason: String? = (cloudKitTransport?.isAvailable == true) ? nil : cloudKitTransport?.unavailabilityReason
 
         var remoteSummary: CloudSyncArchiveSummary?
         if let remoteData = kvStore.data(forKey: CloudSyncPayload.storageKey),
@@ -840,7 +854,9 @@ public final class ProfileCloudSyncManager: ObservableObject {
             pairingFingerprint: fingerprint,
             currentDeviceName: deviceName,
             remoteArchive: remoteSummary,
-            localStorageDirectoryPath: localStorageDirectoryPath
+            localStorageDirectoryPath: localStorageDirectoryPath,
+            activeTransport: transportKind,
+            cloudKitDiagnosticReason: ckReason
         )
     }
 }
@@ -866,6 +882,7 @@ private actor CloudSyncWorker {
     private let keyStore: any ProfileKeyStoring
     private let injectedCatalogStore: ProfileCatalogStore?
     private let ruleProviderEngine: RuleProviderEngine
+    private let cloudKitTransport: (any CloudKitSyncTransporting)?
     private let deviceID: String
     private var deviceName: String
     private var needsHostLookup: Bool
@@ -876,6 +893,7 @@ private actor CloudSyncWorker {
         keyStore: any ProfileKeyStoring,
         injectedCatalogStore: ProfileCatalogStore?,
         ruleProviderEngine: RuleProviderEngine,
+        cloudKitTransport: (any CloudKitSyncTransporting)?,
         deviceID: String,
         initialDeviceName: String,
         needsHostLookup: Bool
@@ -884,9 +902,15 @@ private actor CloudSyncWorker {
         self.keyStore = keyStore
         self.injectedCatalogStore = injectedCatalogStore
         self.ruleProviderEngine = ruleProviderEngine
+        self.cloudKitTransport = cloudKitTransport
         self.deviceID = deviceID
         self.deviceName = initialDeviceName
         self.needsHostLookup = needsHostLookup
+    }
+
+    private var activeCloudKitTransport: (any CloudKitSyncTransporting)? {
+        guard let transport = cloudKitTransport, transport.isAvailable else { return nil }
+        return transport
     }
 
     func resolveDeviceNameIfNeeded() -> String {
@@ -915,6 +939,7 @@ private actor CloudSyncWorker {
         return ProfileCloudSyncManager.buildDiagnosticsSnapshot(
             kvStore: kvStore,
             keyStore: keyStore,
+            cloudKitTransport: cloudKitTransport,
             deviceID: deviceID,
             deviceName: currentName,
             localStorageDirectoryPath: storagePath,
@@ -923,6 +948,9 @@ private actor CloudSyncWorker {
     }
 
     private func ensureCloudAvailable() throws {
+        if activeCloudKitTransport != nil {
+            return
+        }
         if kvStore is NSUbiquitousKeyValueStore, FileManager.default.ubiquityIdentityToken == nil {
             throw CloudSyncError.cloudUnavailable
         }
@@ -937,6 +965,16 @@ private actor CloudSyncWorker {
         let catalogStore = try injectedCatalogStore ?? ProfileCatalogStore.applicationGroup()
         let localCatalog = (try? catalogStore.loadOrMigrate()) ?? ProfileCatalog()
         let localTombstones = catalogStore.loadDeletedProfiles()
+
+        if let ckTransport = activeCloudKitTransport {
+            return try await performCloudKitSync(
+                transport: ckTransport,
+                catalogStore: catalogStore,
+                localCatalog: localCatalog,
+                localTombstones: localTombstones,
+                lastSyncedAt: lastSyncedAt
+            )
+        }
 
         let (updatedProviders, updatedUserRules) = await syncRuleProvidersAndUserRules()
 
@@ -1035,6 +1073,9 @@ private actor CloudSyncWorker {
     func performForcePull() async throws -> SyncOutcome {
         try ensureCloudAvailable()
         _ = resolveDeviceNameIfNeeded()
+        if let ckTransport = activeCloudKitTransport {
+            return try await performCloudKitForcePull(transport: ckTransport)
+        }
         guard kvStore.synchronize() else {
             throw CloudSyncError.cloudUnavailable
         }
@@ -1082,6 +1123,9 @@ private actor CloudSyncWorker {
     func performForcePush() async throws -> SyncOutcome {
         try ensureCloudAvailable()
         _ = resolveDeviceNameIfNeeded()
+        if let ckTransport = activeCloudKitTransport {
+            return try await performCloudKitForcePush(transport: ckTransport)
+        }
         if !(await ruleProviderEngine.allProviders().isEmpty),
            let pushKey = (try? resolveEncryptionKeyForPush().key),
            let localRulePayload = await ruleProviderEngine.exportCloudSyncPayload(
@@ -1398,5 +1442,400 @@ private actor CloudSyncWorker {
             }
         }
         return false
+    }
+
+    // MARK: - CloudKit Private DB Transport Path (breaks 980 KB KVS limit via CKAsset)
+
+    private func performCloudKitSync(
+        transport: any CloudKitSyncTransporting,
+        catalogStore: ProfileCatalogStore,
+        localCatalog: ProfileCatalog,
+        localTombstones: [UUID: Date],
+        lastSyncedAt: Date?
+    ) async throws -> SyncOutcome {
+        let (updatedProviders, updatedUserRules) = await syncRuleProvidersAndUserRulesViaCloudKit(transport: transport)
+
+        if let remoteRecord = try await transport.fetchRecord(kind: .profileCatalog) {
+            let remotePayload = try decryptCloudKitCatalogRecord(remoteRecord)
+            let lastLocalMillis: UInt64 = if let lastSyncedAt, lastSyncedAt.timeIntervalSince1970 > 0 {
+                UInt64(lastSyncedAt.timeIntervalSince1970 * 1000)
+            } else {
+                0
+            }
+
+            if remoteRecord.deviceIdentifier == deviceID,
+               remotePayload.catalog.activeProfileID == localCatalog.activeProfileID,
+               remotePayload.catalog == localCatalog,
+               remotePayload.deletedProfiles == localTombstones {
+                return SyncOutcome(
+                    didSync: true,
+                    status: .pulledLatest(profileCount: localCatalog.profiles.count),
+                    newLastSyncedAt: Date(timeIntervalSince1970: Double(remoteRecord.updatedAtUnixMilliseconds) / 1000.0),
+                    updatedCatalog: nil,
+                    updatedProviders: updatedProviders,
+                    updatedUserRules: updatedUserRules
+                )
+            }
+
+            if (remoteRecord.updatedAtUnixMilliseconds > lastLocalMillis && remoteRecord.deviceIdentifier != deviceID)
+                || (localCatalog.profiles.isEmpty && remoteRecord.updatedAtUnixMilliseconds > 0)
+                || ((!localCatalog.profiles.isEmpty || !localTombstones.isEmpty) && remoteRecord.deviceIdentifier != deviceID) {
+                let reconciled = try catalogStore.reconcileCloudSync(
+                    remotePayload.catalog,
+                    tombstones: remotePayload.deletedProfiles
+                )
+                let mergedTombstones = catalogStore.loadDeletedProfiles()
+                let didChangeLocal = reconciled != localCatalog || mergedTombstones != localTombstones
+                let shouldPushBack = Self.remoteNeedsUpdate(
+                    appliedCatalog: reconciled,
+                    mergedTombstones: mergedTombstones,
+                    remoteCatalog: remotePayload.catalog,
+                    remoteTombstones: remotePayload.deletedProfiles
+                )
+                if shouldPushBack {
+                    try await pushCatalogToCloudKit(reconciled, tombstones: mergedTombstones, transport: transport)
+                    return SyncOutcome(
+                        didSync: true,
+                        status: .merged(profileCount: reconciled.profiles.count),
+                        newLastSyncedAt: Date(),
+                        updatedCatalog: didChangeLocal ? reconciled : nil,
+                        updatedProviders: updatedProviders,
+                        updatedUserRules: updatedUserRules
+                    )
+                }
+                return SyncOutcome(
+                    didSync: true,
+                    status: .pulledLatest(profileCount: reconciled.profiles.count),
+                    newLastSyncedAt: Date(timeIntervalSince1970: Double(remoteRecord.updatedAtUnixMilliseconds) / 1000.0),
+                    updatedCatalog: didChangeLocal ? reconciled : nil,
+                    updatedProviders: updatedProviders,
+                    updatedUserRules: updatedUserRules
+                )
+            }
+        } else if kvStore.synchronize(),
+                  let legacyData = kvStore.data(forKey: CloudSyncPayload.storageKey),
+                  let legacyPayload = try? JSONDecoder().decode(CloudSyncPayload.self, from: legacyData) {
+            // Automatic legacy KVS -> CloudKit migration
+            Self.logger.info("Migrating legacy KVS catalog archive into CloudKit Private DB...")
+            let (appliedCatalog, mergedTombstones, _) = try applyRemotePayload(legacyPayload, to: catalogStore)
+            let didChangeLocal = appliedCatalog != localCatalog || mergedTombstones != localTombstones
+            try await pushCatalogToCloudKit(appliedCatalog, tombstones: mergedTombstones, transport: transport)
+            return SyncOutcome(
+                didSync: true,
+                status: .merged(profileCount: appliedCatalog.profiles.count),
+                newLastSyncedAt: Date(),
+                updatedCatalog: didChangeLocal ? appliedCatalog : nil,
+                updatedProviders: updatedProviders,
+                updatedUserRules: updatedUserRules
+            )
+        }
+
+        if !localCatalog.profiles.isEmpty || !localTombstones.isEmpty {
+            do {
+                try await pushCatalogToCloudKit(localCatalog, tombstones: localTombstones, transport: transport)
+                return SyncOutcome(
+                    didSync: true,
+                    status: .uploaded(profileCount: localCatalog.profiles.count),
+                    newLastSyncedAt: Date(),
+                    updatedCatalog: nil,
+                    updatedProviders: updatedProviders,
+                    updatedUserRules: updatedUserRules
+                )
+            } catch {
+                throw SyncOperationFailure(operation: .upload, underlying: error)
+            }
+        }
+
+        return SyncOutcome(
+            didSync: false,
+            status: .noCloudData,
+            newLastSyncedAt: nil,
+            updatedCatalog: nil,
+            updatedProviders: updatedProviders,
+            updatedUserRules: updatedUserRules
+        )
+    }
+
+    private func performCloudKitForcePull(transport: any CloudKitSyncTransporting) async throws -> SyncOutcome {
+        let catalogStore = try injectedCatalogStore ?? ProfileCatalogStore.applicationGroup()
+        if let remoteRecord = try await transport.fetchRecord(kind: .profileCatalog) {
+            let remotePayload = try decryptCloudKitCatalogRecord(remoteRecord)
+            let applied = try catalogStore.reconcileCloudSync(
+                remotePayload.catalog,
+                tombstones: remotePayload.deletedProfiles
+            )
+            let (updatedProviders, updatedUserRules) = await syncRuleProvidersAndUserRulesViaCloudKit(transport: transport)
+            return SyncOutcome(
+                didSync: true,
+                status: .forcePulled(profileCount: applied.profiles.count),
+                newLastSyncedAt: Date(timeIntervalSince1970: Double(remoteRecord.updatedAtUnixMilliseconds) / 1000.0),
+                updatedCatalog: applied,
+                updatedProviders: updatedProviders,
+                updatedUserRules: updatedUserRules
+            )
+        }
+        // Fall back to legacy KVS archive if CloudKit does not yet have one, then migrate
+        if kvStore.synchronize(),
+           let legacyData = kvStore.data(forKey: CloudSyncPayload.storageKey),
+           let legacyPayload = try? JSONDecoder().decode(CloudSyncPayload.self, from: legacyData) {
+            let (applied, tombstones, _) = try applyRemotePayload(legacyPayload, to: catalogStore)
+            try? await pushCatalogToCloudKit(applied, tombstones: tombstones, transport: transport)
+            let (updatedProviders, updatedUserRules) = await syncRuleProvidersAndUserRulesViaCloudKit(transport: transport)
+            return SyncOutcome(
+                didSync: true,
+                status: .forcePulled(profileCount: applied.profiles.count),
+                newLastSyncedAt: Date(timeIntervalSince1970: Double(legacyPayload.updatedAtUnixMilliseconds) / 1000.0),
+                updatedCatalog: applied,
+                updatedProviders: updatedProviders,
+                updatedUserRules: updatedUserRules
+            )
+        }
+        return SyncOutcome(
+            didSync: false,
+            status: .noCloudArchive,
+            newLastSyncedAt: nil,
+            updatedCatalog: nil,
+            updatedProviders: nil,
+            updatedUserRules: nil
+        )
+    }
+
+    private func performCloudKitForcePush(transport: any CloudKitSyncTransporting) async throws -> SyncOutcome {
+        let catalogStore = try injectedCatalogStore ?? ProfileCatalogStore.applicationGroup()
+        let localCatalog = (try? catalogStore.loadOrMigrate()) ?? ProfileCatalog()
+        let localTombstones = catalogStore.loadDeletedProfiles()
+
+        await pushRuleProvidersAndUserRulesToCloudKit(transport: transport)
+
+        guard !localCatalog.profiles.isEmpty || !localTombstones.isEmpty else {
+            return SyncOutcome(
+                didSync: false,
+                status: .nothingToUpload,
+                newLastSyncedAt: nil,
+                updatedCatalog: nil,
+                updatedProviders: nil,
+                updatedUserRules: nil
+            )
+        }
+
+        try await pushCatalogToCloudKit(localCatalog, tombstones: localTombstones, transport: transport)
+        return SyncOutcome(
+            didSync: true,
+            status: .forcePushed(profileCount: localCatalog.profiles.count),
+            newLastSyncedAt: Date(),
+            updatedCatalog: nil,
+            updatedProviders: nil,
+            updatedUserRules: nil
+        )
+    }
+
+    private func pushCatalogToCloudKit(
+        _ catalog: ProfileCatalog,
+        tombstones: [UUID: Date],
+        transport: any CloudKitSyncTransporting
+    ) async throws {
+        let syncPayload = CloudSyncCatalogPayload(catalog: catalog, deletedProfiles: tombstones)
+        let catalogData = try ProfileCloudSyncManager.encodeCatalogPayloadData(syncPayload)
+        let (key, _) = try resolveEncryptionKeyForPush()
+        let record = try CloudKitEncryptedRecord.seal(
+            plaintext: catalogData,
+            kind: .profileCatalog,
+            deviceIdentifier: deviceID,
+            deviceName: resolveDeviceNameIfNeeded(),
+            key: key
+        )
+        try await transport.saveRecord(record)
+    }
+
+    private func decryptCloudKitCatalogRecord(_ record: CloudKitEncryptedRecord) throws -> CloudSyncCatalogPayload {
+        let localKey: Data?
+        do {
+            let loaded = try keyStore.loadKey(keyID: ProfileCloudSyncManager.cloudSyncKeyID)
+            localKey = loaded.count == 32 ? loaded : nil
+        } catch ProfileKeyStoreError.keyNotFound {
+            localKey = nil
+        } catch {
+            throw CloudSyncError.keychainUnavailable
+        }
+        guard let localKey else {
+            throw CloudSyncError.keychainUnavailable
+        }
+        let decrypted = try record.open(using: localKey, expectedKind: .profileCatalog)
+        guard let decoded = ProfileCloudSyncManager.decodeCatalogPayload(from: decrypted) else {
+            throw CloudSyncError.catalogCorrupted
+        }
+        return decoded
+    }
+
+    private func syncRuleProvidersAndUserRulesViaCloudKit(
+        transport: any CloudKitSyncTransporting
+    ) async -> ([RuleProviderMetadata]?, CloudSyncUserRulesSnapshot?) {
+        var updatedProviders: [RuleProviderMetadata]?
+        let localKey = (try? keyStore.loadKey(keyID: ProfileCloudSyncManager.cloudSyncKeyID))
+            .flatMap { $0.count == 32 ? $0 : nil }
+
+        // 1. Rule Providers via CloudKit (fallback/migrate from KVS if absent)
+        if let remoteCKProviders = try? await transport.fetchRecord(kind: .ruleProviders),
+           let localKey,
+           let plaintext = try? remoteCKProviders.open(using: localKey, expectedKind: .ruleProviders) {
+            let outcome = await ruleProviderEngine.mergeCloudSyncPayloadOutcome(plaintext, encryptionKey: nil, fallbackKey: nil)
+            if outcome.didChangeLocal {
+                updatedProviders = outcome.providers
+            }
+            if !outcome.matchesRemote {
+                await pushRuleProvidersToCloudKit(transport: transport, key: localKey)
+            }
+        } else {
+            if let legacyRuleData = kvStore.data(forKey: RuleProviderSyncPayload.storageKey) {
+                let outcome = await ruleProviderEngine.mergeCloudSyncPayloadOutcome(
+                    legacyRuleData,
+                    encryptionKey: localKey,
+                    fallbackKey: resolveAuthenticatedLegacyFallbackKey()
+                )
+                if outcome.didChangeLocal {
+                    updatedProviders = outcome.providers
+                }
+            }
+            if !(await ruleProviderEngine.allProviders().isEmpty),
+               let pushKey = localKey ?? (try? resolveEncryptionKeyForPush().key) {
+                await pushRuleProvidersToCloudKit(transport: transport, key: pushKey)
+            }
+        }
+
+        // 2. User Rules via CloudKit (fallback/migrate from KVS if absent)
+        var updatedUserRules: CloudSyncUserRulesSnapshot?
+        if let stores = resolveUserRuleStores() {
+            let localRules = (try? stores.customStore.load()) ?? []
+            let localBypass = (try? stores.bypassStore.load()) ?? .empty
+            let localRuleSync = stores.customStore.loadSyncMetadata()
+            let localBypassSync = stores.bypassStore.loadSyncMetadata()
+
+            if let remoteCKRules = try? await transport.fetchRecord(kind: .userRules),
+               let localKey,
+               let plaintext = try? remoteCKRules.open(using: localKey, expectedKind: .userRules),
+               let remoteSnapshot = try? JSONDecoder().decode(CloudSyncUserRulesSnapshot.self, from: plaintext) {
+                let customMerge = UserRuleSyncMerge.merge(
+                    local: localRules,
+                    localMetadata: localRuleSync,
+                    remote: remoteSnapshot.customRules,
+                    remoteMetadata: remoteSnapshot.customRuleSync ?? .empty,
+                    dedupKey: { "\($0.kind.rawValue)|\($0.value.lowercased())" },
+                    isValid: { CustomRuleValidator.validate(kind: $0.kind, value: $0.value, target: $0.target).isValid },
+                    limit: CustomRuleCollection.maximumRules
+                )
+                let bypassMerge = UserRuleSyncMerge.merge(
+                    local: localBypass.rules,
+                    localMetadata: localBypassSync,
+                    remote: remoteSnapshot.bypassPolicy.rules,
+                    remoteMetadata: remoteSnapshot.bypassSync ?? .empty,
+                    dedupKey: { "\($0.kind.rawValue)|\($0.value)" },
+                    isValid: { (try? BypassRule(id: $0.id, kind: $0.kind, value: $0.value)) != nil },
+                    limit: BypassPolicy.maximumRules
+                )
+                let mergedBypass = (try? BypassPolicy(rules: bypassMerge.rules).validated()) ?? localBypass
+                let merged = CloudSyncUserRulesSnapshot(
+                    customRules: customMerge.rules,
+                    bypassPolicy: mergedBypass,
+                    customRuleSync: customMerge.metadata,
+                    bypassSync: bypassMerge.metadata
+                )
+                let customChanged = merged.customRules != localRules || customMerge.metadata != localRuleSync
+                let bypassChanged = merged.bypassPolicy != localBypass || bypassMerge.metadata != localBypassSync
+                if customChanged {
+                    try? stores.customStore.saveSynchronized(merged.customRules, metadata: customMerge.metadata)
+                }
+                if bypassChanged {
+                    try? stores.bypassStore.saveSynchronized(merged.bypassPolicy, metadata: bypassMerge.metadata)
+                }
+                if customChanged || bypassChanged {
+                    updatedUserRules = merged
+                }
+                if merged.customRules != remoteSnapshot.customRules
+                    || merged.bypassPolicy != remoteSnapshot.bypassPolicy
+                    || merged.customRuleSync != (remoteSnapshot.customRuleSync ?? .empty)
+                    || merged.bypassSync != (remoteSnapshot.bypassSync ?? .empty) {
+                    await pushUserRulesToCloudKit(merged, transport: transport, key: localKey)
+                }
+            } else {
+                if let migrated = syncUserRulesSnapshot() {
+                    updatedUserRules = migrated
+                }
+                let finalRules = (try? stores.customStore.load()) ?? []
+                let finalBypass = (try? stores.bypassStore.load()) ?? .empty
+                let finalRuleSync = stores.customStore.loadSyncMetadata()
+                let finalBypassSync = stores.bypassStore.loadSyncMetadata()
+                if !finalRules.isEmpty || !finalBypass.rules.isEmpty
+                    || !finalRuleSync.deletedAt.isEmpty || !finalBypassSync.deletedAt.isEmpty,
+                   let pushKey = localKey ?? (try? resolveEncryptionKeyForPush().key) {
+                    let snapshot = CloudSyncUserRulesSnapshot(
+                        customRules: finalRules,
+                        bypassPolicy: finalBypass,
+                        customRuleSync: finalRuleSync,
+                        bypassSync: finalBypassSync
+                    )
+                    await pushUserRulesToCloudKit(snapshot, transport: transport, key: pushKey)
+                }
+            }
+        }
+
+        return (updatedProviders, updatedUserRules)
+    }
+
+    private func pushRuleProvidersAndUserRulesToCloudKit(transport: any CloudKitSyncTransporting) async {
+        guard let pushKey = try? resolveEncryptionKeyForPush().key else { return }
+        if !(await ruleProviderEngine.allProviders().isEmpty) {
+            await pushRuleProvidersToCloudKit(transport: transport, key: pushKey)
+        }
+        if let stores = resolveUserRuleStores() {
+            let localRules = (try? stores.customStore.load()) ?? []
+            let localBypass = (try? stores.bypassStore.load()) ?? .empty
+            let ruleSync = stores.customStore.loadSyncMetadata()
+            let bypassSync = stores.bypassStore.loadSyncMetadata()
+            if !localRules.isEmpty || !localBypass.rules.isEmpty
+                || !ruleSync.deletedAt.isEmpty || !bypassSync.deletedAt.isEmpty {
+                let snapshot = CloudSyncUserRulesSnapshot(
+                    customRules: localRules,
+                    bypassPolicy: localBypass,
+                    customRuleSync: ruleSync,
+                    bypassSync: bypassSync
+                )
+                await pushUserRulesToCloudKit(snapshot, transport: transport, key: pushKey)
+            }
+        }
+    }
+
+    private func pushRuleProvidersToCloudKit(transport: any CloudKitSyncTransporting, key: Data) async {
+        guard let plaintext = await ruleProviderEngine.exportCloudSyncPayload(
+            deviceIdentifier: deviceID,
+            encryptionKey: nil
+        ),
+        let record = try? CloudKitEncryptedRecord.seal(
+            plaintext: plaintext,
+            kind: .ruleProviders,
+            deviceIdentifier: deviceID,
+            deviceName: resolveDeviceNameIfNeeded(),
+            key: key
+        ) else {
+            return
+        }
+        try? await transport.saveRecord(record)
+    }
+
+    private func pushUserRulesToCloudKit(
+        _ snapshot: CloudSyncUserRulesSnapshot,
+        transport: any CloudKitSyncTransporting,
+        key: Data
+    ) async {
+        guard let plaintext = try? JSONEncoder().encode(snapshot),
+              let record = try? CloudKitEncryptedRecord.seal(
+                  plaintext: plaintext,
+                  kind: .userRules,
+                  deviceIdentifier: deviceID,
+                  deviceName: resolveDeviceNameIfNeeded(),
+                  key: key
+              ) else {
+            return
+        }
+        try? await transport.saveRecord(record)
     }
 }

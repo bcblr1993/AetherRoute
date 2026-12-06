@@ -671,8 +671,12 @@ private struct DNSContentView: View {
                 help: .dnsResolutionMode,
                 isChanged: policy.resolutionMode != .inherit
             ) {
+                let selectableModes: [DNSRuntimeResolutionMode] =
+                    policy.resolutionMode == .redirHost
+                        ? [.inherit, .normal, .fakeIP, .redirHost]
+                        : [.inherit, .normal, .fakeIP]
                 Picker(AppLocalization.string("Resolution mode"), selection: resolutionModeBinding) {
-                    ForEach(DNSRuntimeResolutionMode.allCases, id: \.self) { mode in
+                    ForEach(selectableModes, id: \.self) { mode in
                         Text(runtimeModeTitle(mode, profileMode: profileMode)).tag(mode)
                     }
                 }
@@ -878,7 +882,7 @@ private struct DNSContentView: View {
         case .inherit: followProfileTitle(modeTitle(profileMode))
         case .normal: AppLocalization.string("Normal")
         case .fakeIP: AppLocalization.string("Fake-IP")
-        case .redirHost: AppLocalization.string("Redir-host")
+        case .redirHost: AppLocalization.string("Redir-host (Unsupported)")
         }
     }
 
@@ -2299,7 +2303,7 @@ private struct DNSContentView: View {
         switch mode {
         case .normal: AppLocalization.string("Normal")
         case .fakeIP: AppLocalization.string("Fake-IP")
-        case .redirHost: AppLocalization.string("Redir-host")
+        case .redirHost: AppLocalization.string("Redir-host (Unsupported)")
         case .unsupported: AppLocalization.string("Core check")
         }
     }
@@ -2308,7 +2312,7 @@ private struct DNSContentView: View {
         switch mode {
         case .normal: AppLocalization.string("Returns upstream addresses without synthetic mapping.")
         case .fakeIP: AppLocalization.string("Maps names into a synthetic range for deterministic domain routing.")
-        case .redirHost: AppLocalization.string("Resolves real addresses while retaining enhanced host routing.")
+        case .redirHost: AppLocalization.string("Redir-host is not supported by the packet core; choose Fake-IP or Normal instead.")
         case .unsupported: AppLocalization.string("The profile uses a mode that requires protocol-core validation.")
         }
     }

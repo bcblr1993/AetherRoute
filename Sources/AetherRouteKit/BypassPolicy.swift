@@ -280,6 +280,18 @@ public struct BypassPolicy: Codable, Equatable, Sendable {
                     filterHeaderIdx = idx
                 } else if trimmed.hasPrefix("fake-ip-filter:"), trimmed.contains("[") {
                     filterFlowIdx = idx
+                    if let openBracket = trimmed.firstIndex(of: "["),
+                       let closeBracket = trimmed.lastIndex(of: "]"),
+                       openBracket < closeBracket {
+                        let inner = trimmed[trimmed.index(after: openBracket)..<closeBracket]
+                        for part in inner.split(separator: ",") {
+                            let token = part.trimmingCharacters(in: .whitespaces)
+                                .trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
+                            if !token.isEmpty {
+                                existingFilters.insert(token.lowercased())
+                            }
+                        }
+                    }
                 } else if filterHeaderIdx != nil, trimmed.hasPrefix("-") {
                     let raw = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
                         .trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
@@ -291,7 +303,18 @@ public struct BypassPolicy: Codable, Equatable, Sendable {
                 if let headerIdx = filterHeaderIdx {
                     let inserted = missingFilters.map { "    - '\($0)'" }
                     lines.insert(contentsOf: inserted, at: headerIdx + 1)
-                } else if filterFlowIdx == nil {
+                } else if let flowIdx = filterFlowIdx {
+                    let line = lines[flowIdx]
+                    if let openBracket = line.firstIndex(of: "["),
+                       let closeBracket = line.lastIndex(of: "]"),
+                       openBracket < closeBracket {
+                        let innerTrimmed = line[line.index(after: openBracket)..<closeBracket]
+                            .trimmingCharacters(in: .whitespaces)
+                        let additions = missingFilters.map { "'\($0)'" }.joined(separator: ", ")
+                        let updatedInner = innerTrimmed.isEmpty ? additions : "\(innerTrimmed), \(additions)"
+                        lines[flowIdx] = String(line[...openBracket]) + updatedInner + String(line[closeBracket...])
+                    }
+                } else {
                     var block = ["  fake-ip-filter:"]
                     block.append(contentsOf: missingFilters.map { "    - '\($0)'" })
                     lines.insert(contentsOf: block, at: dnsIndex + 1)

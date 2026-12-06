@@ -47,7 +47,7 @@ final class Wave3MITMTests: XCTestCase {
         XCTAssertFalse(truncatedRequestEntry.hasTruncatedResponseBody)
         XCTAssertTrue(truncatedRequestEntry.hasTruncatedBody)
         let curl = truncatedRequestEntry.cURLCommand()
-        XCTAssertTrue(curl.hasPrefix("curl -X POST "))
+        XCTAssertTrue(curl.hasPrefix("curl -X 'POST' "))
         XCTAssertTrue(curl.localizedCaseInsensitiveContains("truncated"))
 
         let contentLengthMismatchEntry = MITMHTTPCaptureEntry(
@@ -112,7 +112,7 @@ final class Wave3MITMTests: XCTestCase {
 
         let creator = try XCTUnwrap(log["creator"] as? [String: Any])
         XCTAssertEqual(creator["name"] as? String, "AetherRoute")
-        XCTAssertFalse((creator["version"] as? String ?? "").isEmpty)
+        XCTAssertEqual(creator["version"] as? String, "3.5.3")
 
         let harEntries = try XCTUnwrap(log["entries"] as? [[String: Any]])
         XCTAssertEqual(harEntries.count, 2)
@@ -150,6 +150,79 @@ final class Wave3MITMTests: XCTestCase {
         let second = harEntries[1]
         let secondRequest = try XCTUnwrap(second["request"] as? [String: Any])
         XCTAssertNil(secondRequest["postData"])
+    }
+
+    func testCURLMethodValidationEscapesAndPreventsShellInjection() {
+        let injected = MITMHTTPCaptureEntry(
+            id: 20,
+            timestampUnixMs: 1_795_400_005_000,
+            method: "POST; $(whoami) && rm -rf /",
+            url: "https://api.example.com/v1/test",
+            host: "api.example.com",
+            statusCode: 200,
+            durationMs: 10,
+            requestHeaders: [:],
+            responseHeaders: [:],
+            requestBodyPreview: "",
+            responseBodyPreview: ""
+        )
+        let cmd = injected.cURLCommand()
+        XCTAssertTrue(cmd.hasPrefix("curl -X 'GET' "), "Invalid HTTP method token must fall back to quoted 'GET', got: \(cmd)")
+        XCTAssertFalse(cmd.contains("whoami"))
+        XCTAssertFalse(cmd.contains("rm -rf"))
+    }
+
+    func testCURLAndHARRedactSensitiveHeadersByDefaultWithExplicitOptIn() throws {
+        let sensitiveEntry = MITMHTTPCaptureEntry(
+            id: 21,
+            timestampUnixMs: 1_795_400_006_000,
+            method: "GET",
+            url: "https://api.example.com/v1/me",
+            host: "api.example.com",
+            statusCode: 200,
+            durationMs: 18,
+            requestHeaders: [
+                "Authorization": "Bearer super-secret-jwt",
+                "Cookie": "sid=top-secret-cookie",
+                "X-API-Key": "sk-live-99999",
+                "Accept": "application/json",
+            ],
+            responseHeaders: [
+                "Set-Cookie": "session=resp-secret; HttpOnly",
+                "Content-Type": "application/json",
+            ],
+            requestBodyPreview: "",
+            responseBodyPreview: "{\"ok\":true}"
+        )
+
+        // Default cURL redacts sensitive headers
+        let redactedCURL = sensitiveEntry.cURLCommand()
+        XCTAssertFalse(redactedCURL.contains("super-secret-jwt"))
+        XCTAssertFalse(redactedCURL.contains("top-secret-cookie"))
+        XCTAssertFalse(redactedCURL.contains("sk-live-99999"))
+        XCTAssertTrue(redactedCURL.contains("[REDACTED]"))
+        XCTAssertTrue(redactedCURL.contains("Accept: application/json"))
+
+        // Opt-in cURL includes raw sensitive headers
+        let rawCURL = sensitiveEntry.cURLCommand(redactSensitiveHeaders: false)
+        XCTAssertTrue(rawCURL.contains("Bearer super-secret-jwt"))
+        XCTAssertTrue(rawCURL.contains("sid=top-secret-cookie"))
+        XCTAssertTrue(rawCURL.contains("sk-live-99999"))
+
+        // Default HAR redacts request and response sensitive headers
+        let redactedHAR = try MITMHAREncoder.encode(entries: [sensitiveEntry])
+        let redactedHARString = String(decoding: redactedHAR, as: UTF8.self)
+        XCTAssertFalse(redactedHARString.contains("super-secret-jwt"))
+        XCTAssertFalse(redactedHARString.contains("top-secret-cookie"))
+        XCTAssertFalse(redactedHARString.contains("sk-live-99999"))
+        XCTAssertFalse(redactedHARString.contains("resp-secret"))
+        XCTAssertTrue(redactedHARString.contains("[REDACTED]"))
+
+        // Opt-in HAR includes raw sensitive headers
+        let rawHAR = try MITMHAREncoder.encode(entries: [sensitiveEntry], redactSensitiveHeaders: false)
+        let rawHARString = String(decoding: rawHAR, as: UTF8.self)
+        XCTAssertTrue(rawHARString.contains("super-secret-jwt"))
+        XCTAssertTrue(rawHARString.contains("resp-secret"))
     }
 
     func testRootCATrustInspectionIsNonPromptingAndFalseForUntrustedOrMissingCA() throws {

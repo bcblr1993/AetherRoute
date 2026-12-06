@@ -808,6 +808,7 @@ final class TunnelManager: ObservableObject {
 
     @Published var localProxySettings: LocalProxySettings
     @Published var localProxySettingsMessage: String? = nil
+    @Published var lanProxyPassword: String = ""
     @Published var externalControllerSettings: ExternalControllerSettings
     @Published var externalControllerSecret: String
     @Published var externalControllerIsRunning = false
@@ -842,11 +843,13 @@ final class TunnelManager: ObservableObject {
     let privacyConsentStore: PrivacyConsentStore
     let routingModePreferenceStore: RoutingModePreferenceStore
     let localProxySettingsStore: LocalProxySettingsStore
+    let lanProxyCredentialStore: LANProxyCredentialStore
     let externalControllerPreferencesStore: ExternalControllerPreferencesStore
     let externalControllerSecretStore: ExternalControllerSecretStore
     let mitmConfigurationStore: MITMConfigurationStore
     let mitmCertificateAuthority: MITMCertificateAuthority
     let controlURLSchemePreferenceStore: ControlURLSchemePreferenceStore
+    let controlURLSchemeTokenStore: ControlURLSchemeTokenStore
     let systemProxyConfigurator: SystemProxyConfigurator
     let userDefaults: UserDefaults
     let subscriptionClient: ProfileSubscriptionClient
@@ -1003,6 +1006,11 @@ final class TunnelManager: ObservableObject {
         let loadedLocalProxySettings = localProxyStore.load()
         localProxySettingsStore = localProxyStore
         localProxySettings = loadedLocalProxySettings
+        let credentialStore = LANProxyCredentialStore()
+        lanProxyCredentialStore = credentialStore
+        let uiReviewInit = environment["AETHERROUTE_UI_REVIEW"] != nil
+            || environment["AETHERROUTE_PERFORMANCE_MEASUREMENT"] == "1"
+        lanProxyPassword = uiReviewInit ? "" : (credentialStore.loadPassword() ?? "")
         let controllerStore = ExternalControllerPreferencesStore(defaults: userDefaults)
         externalControllerPreferencesStore = controllerStore
         externalControllerSettings = controllerStore.load(localProxy: loadedLocalProxySettings)
@@ -1015,7 +1023,16 @@ final class TunnelManager: ObservableObject {
         mitmCertificateAuthority = MITMCertificateAuthority()
         controlURLSchemePreferenceStore = ControlURLSchemePreferenceStore(defaults: userDefaults)
         controlURLSchemePreferences = controlURLSchemePreferenceStore.load()
-        controlURLSchemeToken = Self.loadOrCreateControlURLSchemeToken(in: userDefaults)
+        let tokenStore = ControlURLSchemeTokenStore()
+        controlURLSchemeTokenStore = tokenStore
+        if uiReviewInit {
+            controlURLSchemeToken = ControlURLSchemeTokenStore.generateToken()
+        } else {
+            controlURLSchemeToken = (try? tokenStore.loadOrCreateToken(
+                migratingFrom: userDefaults,
+                legacyKey: Self.controlURLSchemeTokenPreferenceKey
+            )) ?? ControlURLSchemeTokenStore.generateToken()
+        }
         self.systemProxyConfigurator = systemProxyConfigurator ?? SystemProxyConfigurator(defaults: userDefaults)
         LANProxyServerController.localizedFailureFormatter = {
             Self.localizedLANProxyStatusFailure($0)
@@ -2524,33 +2541,43 @@ final class TunnelManager: ObservableObject {
         }
     }
 
-    private static func loadOrCreateControlURLSchemeToken(in defaults: UserDefaults) -> String {
-        if let existing = defaults.string(forKey: controlURLSchemeTokenPreferenceKey),
-           existing.count >= 32,
-           existing.allSatisfy(\.isHexDigit) {
-            return existing
-        }
-        return generateAndStoreControlURLSchemeToken(in: defaults)
-    }
-
-    @discardableResult
-    private static func generateAndStoreControlURLSchemeToken(in defaults: UserDefaults) -> String {
-        var bytes = [UInt8](repeating: 0, count: 16)
-        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        if status != errSecSuccess {
-            var rng = SystemRandomNumberGenerator()
-            for idx in bytes.indices {
-                bytes[idx] = UInt8.random(in: .min ... .max, using: &rng)
+    func setLANProxySecuritySettings(
+        authenticationEnabled: Bool,
+        username: String,
+        password: String,
+        allowedClientCIDRs: [String],
+        blockPrivateTargets: Bool
+    ) {
+        if !isUIReviewMode {
+            do {
+                try lanProxyCredentialStore.savePassword(password)
+                lanProxyPassword = password
+            } catch {
+                localProxySettingsMessage = error.localizedDescription
+                return
             }
+        } else {
+            lanProxyPassword = password
         }
-        let token = bytes.map { String(format: "%02x", $0) }.joined()
-        defaults.set(token, forKey: controlURLSchemeTokenPreferenceKey)
-        return token
+        updateLocalProxySettings(allowWhileConnected: true) { settings in
+            settings.lanAuthenticationEnabled = authenticationEnabled
+            settings.lanAuthenticationUsername = username
+            settings.lanAllowedClientCIDRs = allowedClientCIDRs
+            settings.blockLANPrivateTargets = blockPrivateTargets
+        }
     }
 
     @discardableResult
     func regenerateControlURLSchemeToken() -> String {
-        let token = Self.generateAndStoreControlURLSchemeToken(in: userDefaults)
+        let token: String
+        if isUIReviewMode {
+            token = ControlURLSchemeTokenStore.generateToken()
+        } else {
+            token = (try? controlURLSchemeTokenStore.regenerateToken(
+                clearingLegacyDefaults: userDefaults,
+                legacyKey: Self.controlURLSchemeTokenPreferenceKey
+            )) ?? ControlURLSchemeTokenStore.generateToken()
+        }
         controlURLSchemeToken = token
         return token
     }
@@ -2869,12 +2896,14 @@ final class TunnelManager: ObservableObject {
                localProxySettings.allowLAN || localProxySettings.setAsSystemProxy || localProxySettings.isEnabled {
                 LANProxyServerController.shared.updateConfiguration(
                     settings: localProxySettings,
+                    lanPassword: lanProxyPassword,
                     isTunnelConnected: true,
                     allowStandaloneLoopback: networkEngineMode == .transparent
                 )
             } else {
                 LANProxyServerController.shared.updateConfiguration(
                     settings: localProxySettings,
+                    lanPassword: lanProxyPassword,
                     isTunnelConnected: false,
                     allowStandaloneLoopback: false
                 )

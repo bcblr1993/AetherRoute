@@ -246,6 +246,7 @@ int32_t clash_packet_http_captures_v1(
 );
 int32_t clash_packet_reset_network_state_v1(void);
 int32_t clash_packet_reset_network_state_on_interface_v1(uint32_t interface_index);
+int32_t clash_packet_flush_dns_cache_v1(void);
 /*
  * Closes the active connections an "ARC1" request selects and writes how many
  * were signalled. See clash_flow_close_connections_v1 for the format.

@@ -47,6 +47,9 @@ final class LANProxyServerController: ObservableObject {
     private var socksListenerReady = false
     private var startGeneration: UInt64 = 0
     private var activeSessions: Set<LANProxySession> = []
+    private var configuredAuthentication: LANProxyAuthentication?
+    private var allowedClientCIDRs: [String] = []
+    private var blockLANPrivateTargets: Bool = true
     private var pathMonitor: NWPathMonitor?
     private let pathMonitorQueue = DispatchQueue(
         label: "com.aetherroute.desktop.lan-proxy-monitor",
@@ -93,10 +96,23 @@ final class LANProxyServerController: ObservableObject {
 
     func updateConfiguration(
         settings: LocalProxySettings,
+        lanPassword: String? = nil,
         isTunnelConnected: Bool = false,
         allowStandaloneLoopback: Bool = false
     ) {
         refreshLANIP()
+        let trimmedUser = settings.lanAuthenticationUsername.trimmingCharacters(in: .whitespacesAndNewlines)
+        if settings.lanAuthenticationEnabled,
+           !trimmedUser.isEmpty,
+           let password = lanPassword,
+           !password.isEmpty {
+            configuredAuthentication = LANProxyAuthentication(username: trimmedUser, password: password)
+        } else {
+            configuredAuthentication = nil
+        }
+        allowedClientCIDRs = settings.lanAllowedClientCIDRs
+        blockLANPrivateTargets = settings.blockLANPrivateTargets
+
         let shouldRun = isTunnelConnected && (
             settings.allowLAN
                 || (allowStandaloneLoopback && (settings.setAsSystemProxy || settings.isEnabled))
@@ -394,6 +410,16 @@ final class LANProxyServerController: ObservableObject {
             return
         }
 
+        let clientIsLoopback = LANProxySession.endpointIsLoopback(connection.endpoint)
+        if !isLoopbackOnly && !clientIsLoopback {
+            guard let peerIP = LANProxySession.extractEndpointIPAddress(connection.endpoint),
+                  LANClientCIDRMatcher.isClientAllowed(peerIP, configuredCIDRs: allowedClientCIDRs) else {
+                Self.logger.warning("stage=connectionRejected reason=clientNotInCIDRWhitelist")
+                connection.cancel()
+                return
+            }
+        }
+
         var selfPorts: Set<Int> = [activeHTTPPort]
         if socksListener != nil {
             selfPorts.insert(activeSOCKSPort)
@@ -401,12 +427,19 @@ final class LANProxyServerController: ObservableObject {
         var localAddresses = Self.currentLocalInterfaceAddresses()
         localAddresses.insert(currentLANIP.lowercased())
 
+        // Apply configured authentication to remote LAN clients so local macOS
+        // System Proxy traffic over loopback is not broken when auth is enabled.
+        let sessionAuth = clientIsLoopback ? nil : configuredAuthentication
+
         let session = LANProxySession(
             clientConnection: connection,
             initialMode: defaultMode,
             queue: serverQueue,
             selfPorts: selfPorts,
             localAddresses: localAddresses,
+            clientIsLoopback: clientIsLoopback,
+            authentication: sessionAuth,
+            blockPrivateTargets: blockLANPrivateTargets,
             onTerminated: { [weak self] closedSession in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
@@ -452,6 +485,50 @@ final class LANProxyServerController: ObservableObject {
 enum LANProxyInitialMode: Sendable {
     case mixed
     case socks5Only
+}
+
+struct LANProxyAuthentication: Equatable, Sendable {
+    let username: String
+    let password: String
+
+    func verify(username candidateUser: String, password candidatePassword: String) -> Bool {
+        let userMatch = Self.constantTimeEquals(candidateUser, username)
+        let passMatch = Self.constantTimeEquals(candidatePassword, password)
+        return userMatch && passMatch
+    }
+
+    func verifyHTTPProxyAuthorization(_ headerValue: String) -> Bool {
+        let trimmed = headerValue.trimmingCharacters(in: .whitespaces)
+        let prefix = "basic "
+        guard trimmed.lowercased().hasPrefix(prefix) else { return false }
+        let encoded = String(trimmed.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+        guard !encoded.isEmpty,
+              let decodedData = Data(base64Encoded: encoded),
+              let decoded = String(data: decodedData, encoding: .utf8),
+              let colonIndex = decoded.firstIndex(of: ":") else {
+            return false
+        }
+        let user = String(decoded[..<colonIndex])
+        let pass = String(decoded[decoded.index(after: colonIndex)...])
+        return verify(username: user, password: pass)
+    }
+
+    private static func constantTimeEquals(_ lhs: String, _ rhs: String) -> Bool {
+        let a = Array(lhs.utf8)
+        let b = Array(rhs.utf8)
+        guard !a.isEmpty, a.count == b.count else {
+            var dummy: UInt8 = 1
+            for byte in a { dummy ^= byte }
+            for byte in b { dummy ^= byte }
+            _ = dummy
+            return false
+        }
+        var diff: UInt8 = 0
+        for index in 0..<a.count {
+            diff |= a[index] ^ b[index]
+        }
+        return diff == 0
+    }
 }
 
 struct LANProxyStatusFailure: Equatable, Sendable, LocalizedError {
@@ -670,17 +747,29 @@ enum LANHTTPForwardRequest: Sendable {
         guard lines.count >= 3, lines.suffix(2).allSatisfy(\.isEmpty) else { return nil }
         lines.removeLast(2)
 
+        // Strictly reject bare CR, bare LF, or NUL anywhere in request line, URI, or headers
+        // to block HTTP request smuggling and header injection.
+        guard !lines.contains(where: { Self.containsIllegalLineCharacters($0) }) else { return nil }
+
         let parts = lines[0].split(separator: " ", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[2].hasPrefix("HTTP/1.") else { return nil }
         let method = parts[0], target = parts[1], version = parts[2]
+        guard Self.isValidHTTPToken(method),
+              !target.isEmpty,
+              !target.unicodeScalars.contains(where: { $0.value <= 0x20 || $0.value == 0x7F }) else {
+            return nil
+        }
 
         var fields: [(name: String, value: String, line: String)] = []
         for line in lines.dropFirst() {
             // Obsolete line folding and whitespace before the colon are rejected
             // as RFC 9112 requires of a proxy; they enable request smuggling.
             guard let colon = line.firstIndex(of: ":"), colon != line.startIndex,
-                  !line[..<colon].contains(where: { $0 == " " || $0 == "\t" }) else { return nil }
+                  Self.isValidHTTPToken(line[..<colon]) else { return nil }
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            guard !value.unicodeScalars.contains(where: { ($0.value < 0x20 && $0.value != 0x09) || $0.value == 0x7F }) else {
+                return nil
+            }
             fields.append((line[..<colon].lowercased(), value, line))
         }
         func values(_ name: String) -> [String] { fields.filter { $0.name == name }.map(\.value) }
@@ -730,6 +819,29 @@ enum LANHTTPForwardRequest: Sendable {
         return Rewritten(host: host, port: port, header: output.joined(separator: "\r\n") + "\r\n\r\n",
                          closesAfterResponse: !upgrades)
     }
+
+    static func containsIllegalLineCharacters(_ line: String) -> Bool {
+        line.unicodeScalars.contains { scalar in
+            scalar.value == 0x0A || scalar.value == 0x0D || scalar.value == 0x00
+        }
+    }
+
+    static func isValidHTTPToken<S: StringProtocol>(_ token: S) -> Bool {
+        guard !token.isEmpty else { return false }
+        return token.unicodeScalars.allSatisfy { scalar in
+            let v = scalar.value
+            if (v >= 0x30 && v <= 0x39) || (v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A) {
+                return true
+            }
+            switch v {
+            case 0x21, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2A, 0x2B, 0x2D, 0x2E,
+                 0x5E, 0x5F, 0x60, 0x7C, 0x7E:
+                return true
+            default:
+                return false
+            }
+        }
+    }
 }
 
 /// Manages a single client proxy session from handshaking to bidirectional data relay.
@@ -771,6 +883,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
     private let clientIsLoopback: Bool
     private let selfPorts: Set<Int>
     private let localAddresses: Set<String>
+    private let authentication: LANProxyAuthentication?
+    private let blockPrivateTargets: Bool
 
     var isCancelled: Bool {
         os_unfair_lock_lock(&lock)
@@ -788,6 +902,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         selfPorts: Set<Int> = [],
         localAddresses: Set<String> = [],
         clientIsLoopback: Bool? = nil,
+        authentication: LANProxyAuthentication? = nil,
+        blockPrivateTargets: Bool = true,
         onTerminated: @escaping @Sendable (LANProxySession) -> Void
     ) {
         self.clientConnection = clientConnection
@@ -799,6 +915,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         self.selfPorts = selfPorts
         self.localAddresses = localAddresses
         self.clientIsLoopback = clientIsLoopback ?? Self.endpointIsLoopback(clientConnection.endpoint)
+        self.authentication = authentication
+        self.blockPrivateTargets = blockPrivateTargets
         self.onTerminated = onTerminated
     }
 
@@ -935,11 +1053,33 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         // Latin-1 maps every byte, so re-encoding with it is lossless.
         let encoding: String.Encoding = String(data: header, encoding: .utf8) != nil ? .utf8 : .isoLatin1
         guard let requestString = String(data: header, encoding: encoding) else { cancel(); return }
-        let lines = requestString.components(separatedBy: "\r\n")
-        let parts = (lines.first ?? "").split(separator: " ")
+        var lines = requestString.components(separatedBy: "\r\n")
+        guard lines.count >= 3, lines.suffix(2).allSatisfy(\.isEmpty) else { cancel(); return }
+        lines.removeLast(2)
+        guard !lines.contains(where: { LANHTTPForwardRequest.containsIllegalLineCharacters($0) }) else {
+            cancel()
+            return
+        }
+        let parts = lines[0].split(separator: " ", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[2].hasPrefix("HTTP/1.") else { cancel(); return }
         let method = parts[0].uppercased()
         let target = String(parts[1])
+
+        if let auth = authentication {
+            var authValues: [String] = []
+            for line in lines.dropFirst() {
+                guard let colon = line.firstIndex(of: ":") else { continue }
+                let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                if name == "proxy-authorization" {
+                    let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                    authValues.append(value)
+                }
+            }
+            guard authValues.count == 1, auth.verifyHTTPProxyAuthorization(authValues[0]) else {
+                sendHTTPProxyAuthRequired()
+                return
+            }
+        }
 
         if method == "CONNECT" {
             guard let (host, port) = LANTargetParser.parseHostAndPort(from: target, defaultPort: 443) else {
@@ -965,6 +1105,16 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         }
     }
 
+    private func sendHTTPProxyAuthRequired() {
+        let response = Data(
+            "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"AetherRoute LAN Proxy\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+                .utf8
+        )
+        clientConnection.send(content: response, completion: .contentProcessed { [weak self] _ in
+            self?.cancel()
+        })
+    }
+
     // MARK: - SOCKS5 Handling
 
     private func handleSOCKS5Handshake() {
@@ -977,14 +1127,68 @@ final class LANProxySession: Hashable, @unchecked Sendable {
             self.requireHandshakeBytes(length) { [weak self] in
                 guard let self else { return }
                 let greeting = self.consumeHandshakeBytes(length)
-                let supportsNoAuth = greeting.dropFirst(2).contains(0)
-                let response = Data([5, supportsNoAuth ? 0 : 255])
-                self.clientConnection.send(content: response, completion: .contentProcessed { [weak self] error in
-                    guard let self, error == nil, supportsNoAuth else { self?.cancel(); return }
-                    self.readSOCKS5Request()
-                })
+                let offeredMethods = greeting.dropFirst(2)
+                if let auth = self.authentication {
+                    let supportsUserPass = offeredMethods.contains(0x02)
+                    let response = Data([5, supportsUserPass ? 0x02 : 0xFF])
+                    self.clientConnection.send(content: response, completion: .contentProcessed { [weak self] error in
+                        guard let self, error == nil, supportsUserPass else { self?.cancel(); return }
+                        self.handleSOCKS5UsernamePasswordAuth(expected: auth)
+                    })
+                } else {
+                    let supportsNoAuth = offeredMethods.contains(0x00)
+                    let response = Data([5, supportsNoAuth ? 0x00 : 0xFF])
+                    self.clientConnection.send(content: response, completion: .contentProcessed { [weak self] error in
+                        guard let self, error == nil, supportsNoAuth else { self?.cancel(); return }
+                        self.readSOCKS5Request()
+                    })
+                }
             }
         }
+    }
+
+    private func handleSOCKS5UsernamePasswordAuth(expected: LANProxyAuthentication) {
+        // RFC 1929: VER(1) | ULEN(1) | UNAME(ULEN) | PLEN(1) | PASSWD(PLEN)
+        requireHandshakeBytes(2) { [weak self] in
+            guard let self else { return }
+            guard self.handshakeBuffer[0] == 0x01 else {
+                self.sendSOCKS5AuthReply(status: 0x01)
+                return
+            }
+            let ulen = Int(self.handshakeBuffer[1])
+            self.requireHandshakeBytes(2 + ulen + 1) { [weak self] in
+                guard let self else { return }
+                let plen = Int(self.handshakeBuffer[2 + ulen])
+                let totalLength = 2 + ulen + 1 + plen
+                self.requireHandshakeBytes(totalLength) { [weak self] in
+                    guard let self else { return }
+                    let frame = self.consumeHandshakeBytes(totalLength)
+                    let userData = frame[2..<(2 + ulen)]
+                    let passStart = 2 + ulen + 1
+                    let passData = frame[passStart..<(passStart + plen)]
+                    guard let user = String(data: userData, encoding: .utf8),
+                          let pass = String(data: passData, encoding: .utf8),
+                          expected.verify(username: user, password: pass) else {
+                        self.sendSOCKS5AuthReply(status: 0x01)
+                        return
+                    }
+                    self.sendSOCKS5AuthReply(status: 0x00) { [weak self] in
+                        self?.readSOCKS5Request()
+                    }
+                }
+            }
+        }
+    }
+
+    private func sendSOCKS5AuthReply(status: UInt8, completion: (@Sendable () -> Void)? = nil) {
+        let reply = Data([0x01, status])
+        clientConnection.send(content: reply, completion: .contentProcessed { [weak self] error in
+            if error != nil || status != 0x00 {
+                self?.cancel()
+            } else {
+                completion?()
+            }
+        })
     }
 
     private func readSOCKS5Request() {
@@ -1073,6 +1277,13 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         let isLoopback: Bool
         let isLinkLocal: Bool
         let isUnspecified: Bool
+        let isPrivateRFC1918: Bool
+        let isCGNAT: Bool
+        let isUniqueLocalIPv6: Bool
+
+        var isPrivateOrLateral: Bool {
+            isPrivateRFC1918 || isCGNAT || isUniqueLocalIPv6
+        }
     }
 
     nonisolated static func normalizeHostString(_ host: String) -> String {
@@ -1144,13 +1355,20 @@ final class LANProxySession: Hashable, @unchecked Sendable {
             let b0 = bytes.count > 0 ? bytes[0] : 0
             let b1 = bytes.count > 1 ? bytes[1] : 0
             let canonical = bytes.count == 4 ? "\(bytes[0]).\(bytes[1]).\(bytes[2]).\(bytes[3])" : "\(ipv4)"
+            let isRFC1918 = b0 == 10
+                || (b0 == 172 && (16...31).contains(b1))
+                || (b0 == 192 && b1 == 168)
+            let isCGNAT = b0 == 100 && (b1 & 0xC0) == 64
             return IPClassification(
                 endpointHost: .ipv4(ipv4),
                 canonicalAddress: canonical,
                 mappedIPv4Address: nil,
                 isLoopback: b0 == 127,
                 isLinkLocal: b0 == 169 && b1 == 254,
-                isUnspecified: b0 == 0
+                isUnspecified: b0 == 0,
+                isPrivateRFC1918: isRFC1918,
+                isCGNAT: isCGNAT,
+                isUniqueLocalIPv6: false
             )
         case let .ipv6(ipv6):
             let bytes = [UInt8](ipv6.rawValue)
@@ -1166,24 +1384,35 @@ final class LANProxySession: Hashable, @unchecked Sendable {
                 let b0 = bytes[12]
                 let b1 = bytes[13]
                 let mappedStr = "\(bytes[12]).\(bytes[13]).\(bytes[14]).\(bytes[15])"
+                let isRFC1918 = b0 == 10
+                    || (b0 == 172 && (16...31).contains(b1))
+                    || (b0 == 192 && b1 == 168)
+                let isCGNAT = b0 == 100 && (b1 & 0xC0) == 64
                 return IPClassification(
                     endpointHost: .ipv6(ipv6),
                     canonicalAddress: canonical,
                     mappedIPv4Address: mappedStr,
                     isLoopback: b0 == 127,
                     isLinkLocal: b0 == 169 && b1 == 254,
-                    isUnspecified: b0 == 0
+                    isUnspecified: b0 == 0,
+                    isPrivateRFC1918: isRFC1918,
+                    isCGNAT: isCGNAT,
+                    isUniqueLocalIPv6: false
                 )
             }
             let isAllZero = bytes.count == 16 && bytes.allSatisfy { $0 == 0 }
             let isLinkLocalV6 = bytes.count == 16 && bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80
+            let isULA = bytes.count == 16 && (bytes[0] & 0xfe) == 0xfc
             return IPClassification(
                 endpointHost: .ipv6(ipv6),
                 canonicalAddress: canonical,
                 mappedIPv4Address: nil,
                 isLoopback: ipv6.isLoopback,
                 isLinkLocal: isLinkLocalV6,
-                isUnspecified: isAllZero
+                isUnspecified: isAllZero,
+                isPrivateRFC1918: false,
+                isCGNAT: false,
+                isUniqueLocalIPv6: isULA
             )
         }
     }
@@ -1193,7 +1422,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         port: Int,
         clientIsLoopback: Bool,
         selfPorts: Set<Int>,
-        localAddresses: Set<String>
+        localAddresses: Set<String>,
+        blockPrivateTargets: Bool = true
     ) -> Bool {
         if info.isUnspecified {
             return true
@@ -1204,10 +1434,41 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         if selfPorts.contains(port) && targetIsSelfHost {
             return true
         }
-        if !clientIsLoopback && (info.isLoopback || info.isLinkLocal) {
-            return true
+        if !clientIsLoopback {
+            // Block ANY port on host's own interfaces, loopback, or link-local (prevents scanning host SSH/SMB/DB/Controller)
+            if targetIsSelfHost {
+                return true
+            }
+            // Optionally block lateral SSRF to RFC1918 / CGNAT (100.64.0.0/10) / IPv6 ULA (fc00::/7)
+            if blockPrivateTargets && info.isPrivateOrLateral {
+                return true
+            }
         }
         return false
+    }
+
+    nonisolated static func extractEndpointIPAddress(_ endpoint: NWEndpoint) -> String? {
+        switch endpoint {
+        case let .hostPort(host, _):
+            switch host {
+            case let .ipv4(ipv4):
+                return classifyIP(.ipv4(ipv4)).canonicalAddress
+            case let .ipv6(ipv6):
+                let info = classifyIP(.ipv6(ipv6))
+                return info.mappedIPv4Address ?? info.canonicalAddress
+            case let .name(name, _):
+                let normalized = normalizeHostString(name)
+                if let literal = parseLiteralIP(normalized) {
+                    let info = classifyIP(literal)
+                    return info.mappedIPv4Address ?? info.canonicalAddress
+                }
+                return nil
+            @unknown default:
+                return nil
+            }
+        default:
+            return nil
+        }
     }
 
     nonisolated static func endpointIsLoopback(_ endpoint: NWEndpoint) -> Bool {
@@ -1246,7 +1507,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         port: Int,
         clientIsLoopback: Bool,
         selfPorts: Set<Int>,
-        localAddresses: Set<String>
+        localAddresses: Set<String>,
+        blockPrivateTargets: Bool = true
     ) -> Bool {
         guard (1...65_535).contains(port) else { return true }
         let normalized = normalizeHostString(host)
@@ -1265,24 +1527,26 @@ final class LANProxySession: Hashable, @unchecked Sendable {
                 port: port,
                 clientIsLoopback: clientIsLoopback,
                 selfPorts: selfPorts,
-                localAddresses: localAddresses
+                localAddresses: localAddresses,
+                blockPrivateTargets: blockPrivateTargets
             )
         }
-        if selfPorts.contains(port) && localAddresses.contains(normalized) {
+        if (!clientIsLoopback || selfPorts.contains(port)) && localAddresses.contains(normalized) {
             return true
         }
         return false
     }
 
     /// Validates all DNS-resolved IP strings for a domain name. Returns empty when ANY resolved
-    /// address violates loopback, link-local, unspecified, or self-port safety rules (blocking
+    /// address violates loopback, link-local, unspecified, local interface, private/lateral, or self-port safety rules (blocking
     /// multi-record DNS Rebinding attacks such as `[93.184.216.34, 127.0.0.1]`).
     nonisolated static func validateResolvedAddresses(
         _ rawAddresses: [String],
         port: Int,
         clientIsLoopback: Bool,
         selfPorts: Set<Int>,
-        localAddresses: Set<String>
+        localAddresses: Set<String>,
+        blockPrivateTargets: Bool = true
     ) -> [NWEndpoint.Host] {
         guard (1...65_535).contains(port), !rawAddresses.isEmpty else { return [] }
         var verified: [NWEndpoint.Host] = []
@@ -1298,7 +1562,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
                 port: port,
                 clientIsLoopback: clientIsLoopback,
                 selfPorts: selfPorts,
-                localAddresses: localAddresses
+                localAddresses: localAddresses,
+                blockPrivateTargets: blockPrivateTargets
             ) {
                 return []
             }
@@ -1357,7 +1622,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
             port: port,
             clientIsLoopback: clientIsLoopback,
             selfPorts: selfPorts,
-            localAddresses: localAddresses
+            localAddresses: localAddresses,
+            blockPrivateTargets: blockPrivateTargets
         ) {
             fireConnectCompletion(completion, result: false)
             return
@@ -1375,7 +1641,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
                 port: port,
                 clientIsLoopback: clientIsLoopback,
                 selfPorts: selfPorts,
-                localAddresses: localAddresses
+                localAddresses: localAddresses,
+                blockPrivateTargets: blockPrivateTargets
             ) else {
                 fireConnectCompletion(completion, result: false)
                 return
@@ -1387,6 +1654,7 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         let isLoopbackClient = clientIsLoopback
         let ports = selfPorts
         let localIPs = localAddresses
+        let blockPrivate = blockPrivateTargets
         let callbackQueue = queue
         Self.dnsResolutionQueue.async { [weak self] in
             guard let self, !self.isCancelled else {
@@ -1399,7 +1667,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
                 port: port,
                 clientIsLoopback: isLoopbackClient,
                 selfPorts: ports,
-                localAddresses: localIPs
+                localAddresses: localIPs,
+                blockPrivateTargets: blockPrivate
             )
             callbackQueue.async { [weak self] in
                 guard let self, !self.isCancelled else {

@@ -3970,6 +3970,7 @@ private struct SettingsView: View {
 
             if tunnel.localProxySettings.allowLAN {
                 SettingsLANAddressRow(tunnel: tunnel)
+                SettingsLANSecuritySection(tunnel: tunnel)
             }
 
             LabeledContent(AppLocalization.string("Mixed proxy (HTTP and SOCKS5)")) {
@@ -5045,6 +5046,97 @@ private struct SettingsLANAddressRow: View {
                 .foregroundStyle(AetherVisual.secondaryText)
             }
         }
+    }
+}
+
+private struct SettingsLANSecuritySection: View {
+    @ObservedObject var tunnel: TunnelManager
+    @State private var authEnabled = false
+    @State private var username = ""
+    @State private var password = ""
+    @State private var allowedCIDRsText = ""
+    @State private var blockPrivateTargets = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s2) {
+            Toggle(
+                AppLocalization.string("Require LAN proxy authentication (HTTP Basic / SOCKS5)"),
+                isOn: $authEnabled
+            )
+            .toggleStyle(.switch)
+            .accessibilityIdentifier("lan-proxy-auth-toggle")
+
+            if authEnabled {
+                HStack(spacing: AetherVisual.s2) {
+                    TextField(
+                        AppLocalization.string("Username"),
+                        text: $username
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("lan-proxy-auth-username")
+
+                    SecureField(
+                        AppLocalization.string("Password"),
+                        text: $password
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("lan-proxy-auth-password")
+                }
+            }
+
+            Toggle(
+                AppLocalization.string("Block lateral access to private LAN / CGNAT / ULA targets"),
+                isOn: $blockPrivateTargets
+            )
+            .toggleStyle(.switch)
+            .accessibilityIdentifier("lan-proxy-block-private-targets-toggle")
+
+            VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                Text(AppLocalization.string("Allowed client IP / CIDR whitelist (comma-separated; empty allows private LAN)"))
+                    .font(.caption)
+                    .foregroundStyle(AetherVisual.secondaryText)
+                HStack(spacing: AetherVisual.s2) {
+                    TextField(
+                        AppLocalization.string("192.168.1.0/24, 10.0.0.5"),
+                        text: $allowedCIDRsText
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .font(.callout.monospaced())
+                    .accessibilityIdentifier("lan-proxy-allowed-cidrs-field")
+
+                    Button(AppLocalization.string("Apply LAN Security")) {
+                        let cidrs = allowedCIDRsText
+                            .split(whereSeparator: { $0 == "," || $0 == "\n" })
+                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            .filter { !$0.isEmpty }
+                        tunnel.setLANProxySecuritySettings(
+                            authenticationEnabled: authEnabled,
+                            username: username,
+                            password: password,
+                            allowedClientCIDRs: cidrs,
+                            blockPrivateTargets: blockPrivateTargets
+                        )
+                    }
+                    .aetherButton()
+                    .accessibilityIdentifier("lan-proxy-security-apply-button")
+                }
+            }
+        }
+        .padding(.top, AetherVisual.s1)
+        .onAppear {
+            syncFromTunnel()
+        }
+        .onChange(of: tunnel.localProxySettings) { _, _ in
+            syncFromTunnel()
+        }
+    }
+
+    private func syncFromTunnel() {
+        authEnabled = tunnel.localProxySettings.lanAuthenticationEnabled
+        username = tunnel.localProxySettings.lanAuthenticationUsername
+        password = tunnel.lanProxyPassword
+        allowedCIDRsText = tunnel.localProxySettings.lanAllowedClientCIDRs.joined(separator: ", ")
+        blockPrivateTargets = tunnel.localProxySettings.blockLANPrivateTargets
     }
 }
 

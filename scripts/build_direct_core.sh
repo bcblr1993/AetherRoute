@@ -139,6 +139,7 @@ for SYMBOL in \
   clash_packet_telemetry_snapshot_v3 \
   clash_packet_telemetry_snapshot_v4 \
   clash_packet_reset_network_state_v1 \
+  clash_packet_flush_dns_cache_v1 \
   clash_packet_reload_rules_v1 \
   clash_packet_set_mitm_config_v1 \
   clash_packet_http_captures_v1 \

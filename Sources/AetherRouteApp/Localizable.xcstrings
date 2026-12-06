@@ -1519,6 +1519,16 @@
         }
       }
     },
+    "192.168.1.0/24, 10.0.0.5": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "192.168.1.0/24, 10.0.0.5"
+          }
+        }
+      }
+    },
     "2. Scroll to the bottom and tap Configure Proxy › Manual.": {
       "localizations": {
         "zh-Hans": {
@@ -3642,6 +3652,26 @@
         }
       }
     },
+    "Allowed LAN client CIDR ‘%@’ is not valid.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许的局域网客户端 CIDR“%@”无效。"
+          }
+        }
+      }
+    },
+    "Allowed client IP / CIDR whitelist (comma-separated; empty allows private LAN)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许的客户端 IP / CIDR 白名单（逗号分隔；留空默认放行私有局域网）"
+          }
+        }
+      }
+    },
     "Already exists": {
       "localizations": {
         "zh-Hans": {
@@ -4135,6 +4165,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "应用"
+          }
+        }
+      }
+    },
+    "Apply LAN Security": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用局域网安全设置"
           }
         }
       }
@@ -4667,6 +4707,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "屏蔽 QUIC (UDP 443)"
+          }
+        }
+      }
+    },
+    "Block lateral access to private LAN / CGNAT / ULA targets": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阻断对私有局域网 / CGNAT / ULA 目标的横向访问"
           }
         }
       }
@@ -6315,6 +6365,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已清除本地 DNS 记录与 Fake-IP 查询历史；扩展内部 DNS 缓存将在重新连接时重置。"
+          }
+        }
+      }
+    },
+    "Cleared local DNS log, kernel DNS cache, and Fake-IP mappings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleared local DNS log, kernel DNS cache, and Fake-IP mappings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已清除本地 DNS 记录、内核 DNS 缓存与 Fake-IP 映射。"
           }
         }
       }
@@ -14697,6 +14763,16 @@
         }
       }
     },
+    "Include sensitive headers in export": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出时包含敏感请求头"
+          }
+        }
+      }
+    },
     "Included": {
       "localizations": {
         "zh-Hans": {
@@ -15253,6 +15329,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "局域网代理地址：%@"
+          }
+        }
+      }
+    },
+    "LAN proxy username ‘%@’ is not valid.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "局域网代理用户名“%@”无效。"
           }
         }
       }
@@ -22638,6 +22724,26 @@
         }
       }
     },
+    "Redir-host (Unsupported)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redir-host（不支持）"
+          }
+        }
+      }
+    },
+    "Redir-host is not supported by the packet core; choose Fake-IP or Normal instead.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据包内核不支持 Redir-host 模式，请选择 Fake-IP 或常规模式。"
+          }
+        }
+      }
+    },
     "Redir-host: return the real IP and remember which domain it belongs to for routing.": {
       "extractionState": "manual",
       "localizations": {
@@ -23429,6 +23535,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "匹配 MITM 域名规则的请求每 1.5 秒自动刷新显示在此处。"
+          }
+        }
+      }
+    },
+    "Require LAN proxy authentication (HTTP Basic / SOCKS5)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用局域网代理认证（HTTP Basic / SOCKS5）"
           }
         }
       }
@@ -32023,6 +32139,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "请尝试更换主机、路径、方法或状态码筛选条件。"
+          }
+        }
+      }
+    },
+    "Try clearing filters or running an AI availability check from Overview.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请尝试清除筛选条件，或在“概览”页面运行 AI 可用性检测。"
           }
         }
       }

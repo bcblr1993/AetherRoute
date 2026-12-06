@@ -80,6 +80,11 @@ public enum AppUninstaller {
     public static let localKeychainServices = [
         DataProtectionProfileKeyStore.defaultService,
         DataProtectionProfileKeyStore.fakeIPCacheService,
+        MITMCertificateAuthority.defaultService,
+        ExternalControllerSecretStore.defaultService,
+        "com.aetherroute.independent-distribution",
+        LANProxyCredentialStore.service,
+        ControlURLSchemeTokenStore.defaultService,
     ]
 
     public static func plan(

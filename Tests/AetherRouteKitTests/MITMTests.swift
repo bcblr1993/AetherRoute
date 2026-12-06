@@ -126,7 +126,7 @@ final class MITMTests: XCTestCase {
         )
 
         let curl = capture.cURLCommand()
-        XCTAssertTrue(curl.hasPrefix("curl -X POST "))
+        XCTAssertTrue(curl.hasPrefix("curl -X 'POST' "))
         XCTAssertTrue(curl.contains("'https://api.example.com/v1/items?a=1&b='\"'\"'quoted'\"'\"''"))
         XCTAssertTrue(curl.contains("-H 'Content-Type: application/json'"))
         XCTAssertTrue(curl.contains("-H 'X-Custom: hello'\"'\"'world'"))

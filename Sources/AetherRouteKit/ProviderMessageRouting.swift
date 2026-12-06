@@ -23,7 +23,7 @@ public enum ProviderMessageClass: Sendable, Equatable {
         case .snapshot, .select, .telemetry, .diagnostics,
              .setRoutingMode, .resetNetwork, .reloadProfile(_),
              .hotReloadRules(_, _),
-             .setMITMConfig(_), .httpCaptures,
+             .setMITMConfig(_), .httpCaptures, .flushDNSCache,
              .closeConnections(_), .recentLog, .setDiagnosticLogLevel,
              .traceRoute(_), .stageRoutingResourceChunk(_),
              .installedRoutingResourceDigests:

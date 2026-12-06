@@ -350,4 +350,47 @@ final class RuleProviderEngineTests: XCTestCase {
         XCTAssertEqual(match?.matchedRule.kind, "DOMAIN-SUFFIX")
         XCTAssertEqual(match?.matchedRule.criteria, "anthropic.com")
     }
+
+    func testRuleAndProxyProviderEnginesSet0600PermissionsAndExcludeFromBackup() async throws {
+        // 1. RuleProviderEngine providers.json + staged files
+        let ruleEngine = RuleProviderEngine(directoryURL: tempDir, stagingBaseURL: tempDir)
+        let ruleMeta = RuleProviderMetadata(
+            name: "HardenedRules",
+            url: URL(string: "https://example.com/rules.txt")!
+        )
+        try await ruleEngine.registerProvider(ruleMeta)
+        let ruleMetaURL = tempDir.appendingPathComponent("providers.json")
+        let ruleAttrs = try FileManager.default.attributesOfItem(atPath: ruleMetaURL.path)
+        let rulePerms = (ruleAttrs[.posixPermissions] as? NSNumber)?.intValue
+        XCTAssertEqual(rulePerms, 0o600, "RuleProviderEngine providers.json must be 0o600")
+        let ruleExcluded = try ruleMetaURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+        XCTAssertEqual(ruleExcluded, true, "RuleProviderEngine providers.json must be excluded from backup")
+
+        let stagedURL = try RuleProviderEngine.stageFileData(
+            Data("payload:\n  - example.com\n".utf8),
+            relativeSubdirectory: "providers/rules",
+            fileName: "hardened.yaml",
+            stagingBaseURL: tempDir
+        )
+        let stagedAttrs = try FileManager.default.attributesOfItem(atPath: stagedURL.path)
+        XCTAssertEqual((stagedAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        XCTAssertEqual(try stagedURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+
+        // 2. ProxyProviderEngine providers.json
+        let proxyDir = tempDir.appendingPathComponent("ProxyProviders", isDirectory: true)
+        let proxyEngine = ProxyProviderEngine(directoryURL: proxyDir, stagingBaseURL: tempDir)
+        let proxyMeta = ProxyProviderMetadata(
+            name: "HardenedProxies",
+            url: URL(string: "https://example.com/proxies.yaml")!
+        )
+        try await proxyEngine.addProvider(proxyMeta)
+        let proxyMetaURL = proxyDir.appendingPathComponent("providers.json")
+        let proxyAttrs = try FileManager.default.attributesOfItem(atPath: proxyMetaURL.path)
+        XCTAssertEqual((proxyAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o600, "ProxyProviderEngine providers.json must be 0o600")
+        XCTAssertEqual(
+            try proxyMetaURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup,
+            true,
+            "ProxyProviderEngine providers.json must be excluded from backup"
+        )
+    }
 }

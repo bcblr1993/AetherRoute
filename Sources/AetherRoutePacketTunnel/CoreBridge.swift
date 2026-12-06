@@ -42,6 +42,7 @@ protocol CoreBridge: Sendable {
     ) throws -> NetworkTelemetrySnapshot
     func dataPlaneDiagnosticsSnapshot() throws -> DataPlaneDiagnosticSnapshot
     func resetNetworkState(interfaceIndex: UInt32) throws
+    func flushDNSCache() throws
     /// Closes the active connections an `ARC1` request selects and returns
     /// how many the engine was told to close.
     func closeConnections(request: Data) throws -> UInt64
@@ -386,13 +387,14 @@ final class RustCoreBridge: CoreBridge, @unchecked Sendable {
                 }
                 if let failure = self.currentFailure() {
                     if case let PacketTunnelError.engineFailed(errMsg) = failure {
-                        let tail = errMsg.count > 500 ? String(errMsg.suffix(500)) : errMsg
+                        let rawTail = errMsg.count > 500 ? String(errMsg.suffix(500)) : errMsg
+                        let tail = rawTail.sanitizedForPublicDiagnosticLog
                         PacketCoreRuntimeLog.logger.error(
                             "stage=readiness failed errorTail=\(tail, privacy: .public)"
                         )
                     }
                     PacketCoreRuntimeLog.logger.error(
-                        "stage=readiness failed error=\(String(reflecting: failure), privacy: .public)"
+                        "stage=readiness failed error=\(String(reflecting: failure).sanitizedForPublicDiagnosticLog, privacy: .public)"
                     )
                     if self.finishStartup() {
                         completion(failure)
@@ -562,6 +564,18 @@ final class RustCoreBridge: CoreBridge, @unchecked Sendable {
                 env.restorableSelections,
                 defaultGlobalOutbound: env.defaultGlobalOutbound
             )
+        }
+    }
+
+    func flushDNSCache() throws {
+        let status: Int32 = try controlLock.withLock {
+            guard isRunning(), clash_packet_flow_ready() == 1 else {
+                throw PacketTunnelSelectorError.unavailable
+            }
+            return clash_packet_flush_dns_cache_v1()
+        }
+        guard status == CLASH_FLOW_OK else {
+            throw Self.selectorError(status, selecting: false)
         }
     }
 
@@ -1108,7 +1122,8 @@ final class RustCoreBridge: CoreBridge, @unchecked Sendable {
             let message = String(cString: result)
             clash_free_string(result)
             if !self.isExpectedStop(generation: generation) {
-                let tail = message.count > 500 ? String(message.suffix(500)) : message
+                let rawTail = message.count > 500 ? String(message.suffix(500)) : message
+                let tail = rawTail.sanitizedForPublicDiagnosticLog
                 PacketCoreRuntimeLog.logger.error(
                     "stage=engineWorker returned generation=\(generation, privacy: .public) hasMessage=\(!message.isEmpty, privacy: .public) errorTail=\(tail, privacy: .public)"
                 )

@@ -498,6 +498,7 @@ extension TunnelManager {
                 let allowStandalone = isConnected && networkEngineMode == .transparent
                 LANProxyServerController.shared.updateConfiguration(
                     settings: validated,
+                    lanPassword: lanProxyPassword,
                     isTunnelConnected: isConnected,
                     allowStandaloneLoopback: allowStandalone
                 )
@@ -1192,6 +1193,10 @@ extension TunnelManager {
                 return AppLocalization.format("HTTP and SOCKS5 proxy ports cannot both use %@.", String(port))
             case let .invalidBypassDomain(domain):
                 return AppLocalization.format("Bypass domain entry ‘%@’ is not valid.", domain)
+            case let .invalidLANAuthUsername(username):
+                return AppLocalization.format("LAN proxy username ‘%@’ is not valid.", username)
+            case let .invalidAllowedCIDR(cidr):
+                return AppLocalization.format("Allowed LAN client CIDR ‘%@’ is not valid.", cidr)
             case .disabled:
                 return AppLocalization.string("Enable local proxy before copying a shell command or PAC script.")
             }

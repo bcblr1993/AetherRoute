@@ -2,10 +2,18 @@ import AppKit
 import AetherRouteKit
 import Carbon.HIToolbox
 import Combine
+import CoreLocation
 import CoreWLAN
 import Foundation
 import Network
 import UserNotifications
+
+enum LocationPermissionState: Equatable {
+    case notDetermined
+    case authorized
+    case denied
+    case restricted
+}
 
 enum NotificationPermissionState: Equatable {
     case notRequested
@@ -28,6 +36,7 @@ final class AppAutomationController: ObservableObject {
     @Published private(set) var networkAutomationPreferences: NetworkAutomationPreferences
     @Published private(set) var currentNetworkEnvironment: NetworkEnvironmentSnapshot?
     @Published private(set) var networkAutomationMessage: String?
+    @Published private(set) var locationPermission: LocationPermissionState = .notDetermined
     @Published private(set) var notificationsEnabled: Bool
     @Published private(set) var notificationPermission: NotificationPermissionState
     @Published private(set) var subscriptionNotificationsEnabled: Bool
@@ -67,6 +76,7 @@ final class AppAutomationController: ObservableObject {
     private var licenseRefreshTask: Task<Void, Never>?
     private var pathMonitorBox: NetworkPathMonitorBox?
     private var pathDebounceTask: Task<Void, Never>?
+    private var locationManagerBox: WiFiLocationAuthorizationBox?
     private(set) var lastEvaluatedEnvironment: NetworkEnvironmentSnapshot?
     private var previousTunnelState: TunnelManager.State
 
@@ -169,6 +179,7 @@ final class AppAutomationController: ObservableObject {
             }
 
         guard !isUIReviewMode else { return }
+        setupLocationAuthorizationMonitor()
         applyGlobalShortcuts()
         refreshCurrentNetworkEnvironment()
         updateNetworkEnvironmentMonitoring()
@@ -191,6 +202,52 @@ final class AppAutomationController: ObservableObject {
         licenseRefreshTask?.cancel()
         pathMonitorBox?.cancel()
         pathDebounceTask?.cancel()
+        locationManagerBox?.stop()
+    }
+
+    private func setupLocationAuthorizationMonitor() {
+        let box = WiFiLocationAuthorizationBox { [weak self] status in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.locationPermission = Self.mapLocationAuthorization(status)
+                self.refreshCurrentNetworkEnvironment()
+                if self.networkAutomationPreferences.isEnabled {
+                    self.evaluateNetworkAutomationIfNeeded(force: true)
+                }
+            }
+        }
+        locationManagerBox = box
+        locationPermission = Self.mapLocationAuthorization(box.currentAuthorizationStatus())
+    }
+
+    func requestLocationAuthorizationForWiFiSSID() {
+        guard !isUIReviewMode else { return }
+        locationManagerBox?.requestAuthorizationIfNeeded()
+        if let status = locationManagerBox?.currentAuthorizationStatus() {
+            locationPermission = Self.mapLocationAuthorization(status)
+        }
+    }
+
+    private static func mapLocationAuthorization(_ status: CLAuthorizationStatus) -> LocationPermissionState {
+        switch status {
+        case .authorizedAlways:
+            return .authorized
+        case .denied:
+            return .denied
+        case .restricted:
+            return .restricted
+        case .notDetermined:
+            return .notDetermined
+        @unknown default:
+            return .notDetermined
+        }
+    }
+
+    private func ensureWiFiLocationAuthorizationIfNeeded(for preferences: NetworkAutomationPreferences) {
+        guard !isUIReviewMode, preferences.isEnabled else { return }
+        let hasWiFiRule = preferences.rules.contains { $0.isEnabled && $0.triggerKind == .wifiSSID }
+        guard hasWiFiRule else { return }
+        requestLocationAuthorizationForWiFiSSID()
     }
 
     func setGlobalShortcutsEnabled(_ isEnabled: Bool) {
@@ -275,6 +332,7 @@ final class AppAutomationController: ObservableObject {
             try networkAutomationStore.save(validated)
             networkAutomationPreferences = validated
             networkAutomationMessage = nil
+            ensureWiFiLocationAuthorizationIfNeeded(for: validated)
             updateNetworkEnvironmentMonitoring()
             if evaluateImmediately {
                 evaluateNetworkAutomationIfNeeded(force: true)
@@ -961,5 +1019,36 @@ private extension GlobalShortcutKey {
         default:
             UInt32(controlKey | optionKey)
         }
+    }
+}
+
+private final class WiFiLocationAuthorizationBox: NSObject, CLLocationManagerDelegate, @unchecked Sendable {
+    private let manager: CLLocationManager
+    private let onAuthorizationChange: @Sendable (CLAuthorizationStatus) -> Void
+
+    init(onAuthorizationChange: @escaping @Sendable (CLAuthorizationStatus) -> Void) {
+        self.manager = CLLocationManager()
+        self.onAuthorizationChange = onAuthorizationChange
+        super.init()
+        self.manager.delegate = self
+    }
+
+    func currentAuthorizationStatus() -> CLAuthorizationStatus {
+        manager.authorizationStatus
+    }
+
+    func requestAuthorizationIfNeeded() {
+        let status = manager.authorizationStatus
+        if status == .notDetermined {
+            manager.requestWhenInUseAuthorization()
+        }
+    }
+
+    func stop() {
+        manager.delegate = nil
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        onAuthorizationChange(manager.authorizationStatus)
     }
 }

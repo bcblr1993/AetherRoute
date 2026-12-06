@@ -437,4 +437,256 @@ final class ProfileCloudSyncTests: XCTestCase {
         XCTAssertFalse(archive.isFromCurrentDevice)
         XCTAssertTrue(archive.payloadByteCount > 0)
     }
+
+    // MARK: - CloudKit Private DB Cross-Platform Sync Engine
+
+    private final class MockCloudKitTransport: CloudKitSyncTransporting, @unchecked Sendable {
+        let isAvailable: Bool
+        let unavailabilityReason: String?
+        private let lock = NSLock()
+        private var records: [CloudKitSyncRecordKind: CloudKitEncryptedRecord] = [:]
+
+        init(isAvailable: Bool = true, unavailabilityReason: String? = nil) {
+            self.isAvailable = isAvailable
+            self.unavailabilityReason = unavailabilityReason
+        }
+
+        func storedRecord(for kind: CloudKitSyncRecordKind) -> CloudKitEncryptedRecord? {
+            lock.withLock { records[kind] }
+        }
+
+        func fetchRecord(kind: CloudKitSyncRecordKind) async throws -> CloudKitEncryptedRecord? {
+            guard isAvailable else { throw CloudSyncError.cloudUnavailable }
+            return lock.withLock { records[kind] }
+        }
+
+        func saveRecord(_ record: CloudKitEncryptedRecord) async throws {
+            guard isAvailable else { throw CloudSyncError.cloudUnavailable }
+            lock.withLock { records[record.kind] = record }
+        }
+
+        func deleteRecord(kind: CloudKitSyncRecordKind) async throws {
+            guard isAvailable else { throw CloudSyncError.cloudUnavailable }
+            lock.withLock { _ = records.removeValue(forKey: kind) }
+        }
+    }
+
+    private final class TestInMemoryKVS: CloudKeyValueStoring, @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [String: Data] = [:]
+        func synchronize() -> Bool { true }
+        func data(forKey defaultName: String) -> Data? { lock.withLock { storage[defaultName] } }
+        func set(_ value: Any?, forKey defaultName: String) {
+            lock.withLock { storage[defaultName] = value as? Data }
+        }
+    }
+
+    @MainActor
+    func testCloudKitEntitlementProbePreventsCrashWhenUnentitledAndFallsBackToKVS() async throws {
+        // Must NEVER instantiate CKContainer(identifier:) when entitlement is absent
+        let transport = CloudKitSyncTransport(
+            containerIdentifier: CloudKitSyncTransport.defaultContainerIdentifier,
+            entitlementChecker: { _ in false }
+        )
+        XCTAssertFalse(transport.isAvailable)
+        let reason = try XCTUnwrap(transport.unavailabilityReason)
+        XCTAssertTrue(reason.contains(CloudKitSyncTransport.defaultContainerIdentifier))
+
+        do {
+            _ = try await transport.fetchRecord(kind: .profileCatalog)
+            XCTFail("Unentitled transport must throw cloudUnavailable without crashing")
+        } catch let error as CloudSyncError {
+            XCTAssertEqual(error, .cloudUnavailable)
+        }
+
+        // Manager seamlessly falls back to KVS and surfaces clear diagnostics
+        let kvs = TestInMemoryKVS()
+        let keyStore = InMemoryProfileKeyStore()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ck-fallback-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let catalogStore = ProfileCatalogStore(directoryURL: dir, keyStore: keyStore)
+        let yaml = "proxies:\n  - {name: HK, type: ss, server: 1.1.1.1, port: 443, cipher: aes-128-gcm, password: p}\n"
+        let profile = ManagedProfile(profile: ActiveProfile(name: "FallbackNode", yaml: yaml))
+        try catalogStore.replaceCatalog(ProfileCatalog(activeProfileID: profile.id, profiles: [profile]))
+
+        let manager = ProfileCloudSyncManager(
+            kvStore: kvs,
+            keyStore: keyStore,
+            catalogStore: catalogStore,
+            cloudKitTransport: transport,
+            deviceIdentifier: "mac-fallback-01",
+            deviceName: "Mac Fallback"
+        )
+        manager.isCloudSyncEnabled = true
+        let pushed = try await manager.forcePushToCloud()
+        XCTAssertTrue(pushed)
+        XCTAssertNotNil(kvs.data(forKey: CloudSyncPayload.storageKey))
+
+        let diag = manager.inspectDiagnostics(ubiquityIdentityAvailable: true)
+        XCTAssertEqual(diag.activeTransport, .kvsFallback)
+        XCTAssertNotNil(diag.cloudKitDiagnosticReason)
+    }
+
+    func testCloudKitEncryptedRecordAADBindingPreventsCrossPurposeSubstitution() throws {
+        let key = Data((0..<32).map { UInt8($0 ^ 0x5A) })
+        let plaintext = Data("{\"catalog\":\"secret\"}".utf8)
+        let record = try CloudKitEncryptedRecord.seal(
+            plaintext: plaintext,
+            kind: .profileCatalog,
+            deviceIdentifier: "mac-01",
+            deviceName: "Mac Studio",
+            key: key
+        )
+        XCTAssertEqual(record.version, CloudKitEncryptedRecord.currentVersion)
+        XCTAssertEqual(record.kind, .profileCatalog)
+        XCTAssertEqual(record.kind.recordName, "profile_catalog.v1")
+        XCTAssertEqual(record.kind.purpose, "profile_catalog")
+        XCTAssertFalse(record.usesAssetStorage)
+
+        // Valid open with matching kind succeeds
+        let opened = try record.open(using: key, expectedKind: .profileCatalog)
+        XCTAssertEqual(opened, plaintext)
+
+        // Cross-purpose substitution (opening profile_catalog ciphertext as user_rules) must fail AEAD AAD verification
+        let forgedRecord = CloudKitEncryptedRecord(
+            version: record.version,
+            kind: .userRules,
+            updatedAtUnixMilliseconds: record.updatedAtUnixMilliseconds,
+            deviceIdentifier: record.deviceIdentifier,
+            deviceName: record.deviceName,
+            sha256: record.sha256,
+            ciphertext: record.ciphertext,
+            usesAssetStorage: record.usesAssetStorage
+        )
+        XCTAssertThrowsError(try forgedRecord.open(using: key, expectedKind: .userRules)) { error in
+            XCTAssertEqual(error as? CloudSyncError, .decryptionFailed)
+        }
+    }
+
+    @MainActor
+    func testCloudKitSyncBreaks980KBLimitViaAssetStorageAndMigratesFromKVS() async throws {
+        let kvs = TestInMemoryKVS()
+        let ckTransport = MockCloudKitTransport(isAvailable: true)
+        let sharedKeyStore = InMemoryProfileKeyStore()
+
+        let dirA = FileManager.default.temporaryDirectory.appendingPathComponent("ck-large-a-\(UUID().uuidString)")
+        let dirB = FileManager.default.temporaryDirectory.appendingPathComponent("ck-large-b-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: dirA)
+            try? FileManager.default.removeItem(at: dirB)
+        }
+
+        // Build > 1.1 MB of incompressible base64 entropy across profiles so even after zlib
+        // compression, the AES-GCM ciphertext exceeds BOTH the 256 KB CKAsset threshold AND the 980 KB KVS limit.
+        var profiles: [ManagedProfile] = []
+        var rngState: UInt64 = 0x1234_5678_9ABC_DEF0
+        for idx in 0..<8 {
+            var entropyBytes = [UInt8](repeating: 0, count: 160_000)
+            for i in entropyBytes.indices {
+                rngState = rngState &* 6364136223846793005 &+ 1442695040888963407
+                entropyBytes[i] = UInt8(truncatingIfNeeded: rngState >> 32)
+            }
+            let b64 = Data(entropyBytes).base64EncodedString()
+            let yaml = """
+            # entropy-\(idx): \(b64)
+            proxies:
+              - {name: "N-\(idx)", type: ss, server: "s\(idx).example.com", port: 443, cipher: aes-128-gcm, password: "pw-\(idx)"}
+            """
+            profiles.append(ManagedProfile(profile: ActiveProfile(name: "Large-\(idx)", yaml: yaml)))
+        }
+
+        let storeA = ProfileCatalogStore(directoryURL: dirA, keyStore: sharedKeyStore)
+        try storeA.replaceCatalog(ProfileCatalog(activeProfileID: profiles.first?.id, profiles: profiles))
+        let storeB = ProfileCatalogStore(directoryURL: dirB, keyStore: sharedKeyStore)
+
+        let managerA = ProfileCloudSyncManager(
+            kvStore: kvs,
+            keyStore: sharedKeyStore,
+            catalogStore: storeA,
+            cloudKitTransport: ckTransport,
+            deviceIdentifier: "mac-large-A",
+            deviceName: "Mac A"
+        )
+        managerA.isCloudSyncEnabled = true
+        let pushed = try await managerA.forcePushToCloud()
+        XCTAssertTrue(pushed)
+
+        let savedRecord = try XCTUnwrap(ckTransport.storedRecord(for: .profileCatalog))
+        XCTAssertTrue(savedRecord.usesAssetStorage, "Large ciphertext (> 256 KB) must use CKAsset storage")
+        XCTAssertGreaterThan(savedRecord.ciphertext.count, 1_000_000, "Ciphertext must exceed legacy 980 KB KVS ceiling")
+
+        // Device B pulls large catalog from CloudKit
+        let managerB = ProfileCloudSyncManager(
+            kvStore: kvs,
+            keyStore: sharedKeyStore,
+            catalogStore: storeB,
+            cloudKitTransport: ckTransport,
+            deviceIdentifier: "ios-large-B",
+            deviceName: "iPhone B"
+        )
+        managerB.isCloudSyncEnabled = true
+        let syncedB = try await managerB.sync()
+        XCTAssertTrue(syncedB)
+        let loadedB = try storeB.loadOrMigrate()
+        XCTAssertEqual(loadedB.profiles.count, 8)
+
+        // Conflict merge: Device B adds a new profile and syncs; Device A syncs and receives it
+        let extraYAML = "proxies:\n  - {name: Extra, type: ss, server: 1.1.1.1, port: 443, cipher: aes-128-gcm, password: p}\n"
+        let updatedB = ProfileCatalog(
+            activeProfileID: loadedB.activeProfileID,
+            profiles: loadedB.profiles + [ManagedProfile(profile: ActiveProfile(name: "From-iPhone", yaml: extraYAML))]
+        )
+        try storeB.replaceCatalog(updatedB)
+        _ = try await managerB.sync()
+        _ = try await managerA.sync()
+        let mergedA = try storeA.loadOrMigrate()
+        XCTAssertEqual(mergedA.profiles.count, 9)
+        XCTAssertTrue(mergedA.profiles.contains { $0.profile.name == "From-iPhone" })
+
+        // Verify legacy KVS -> CloudKit automatic migration
+        let legacyKVS = TestInMemoryKVS()
+        let freshCK = MockCloudKitTransport(isAvailable: true)
+        let dirLegacy = FileManager.default.temporaryDirectory.appendingPathComponent("ck-mig-src-\(UUID().uuidString)")
+        let dirTarget = FileManager.default.temporaryDirectory.appendingPathComponent("ck-mig-dst-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: dirLegacy)
+            try? FileManager.default.removeItem(at: dirTarget)
+        }
+        let legacyStore = ProfileCatalogStore(directoryURL: dirLegacy, keyStore: sharedKeyStore)
+        let legacyProfile = ManagedProfile(profile: ActiveProfile(name: "LegacyKVSProfile", yaml: extraYAML))
+        try legacyStore.replaceCatalog(ProfileCatalog(activeProfileID: legacyProfile.id, profiles: [legacyProfile]))
+
+        // Push to KVS only (simulating pre-CloudKit build)
+        let legacyOnlyManager = ProfileCloudSyncManager(
+            kvStore: legacyKVS,
+            keyStore: sharedKeyStore,
+            catalogStore: legacyStore,
+            cloudKitTransport: nil,
+            deviceIdentifier: "old-mac",
+            deviceName: "Old Mac"
+        )
+        legacyOnlyManager.isCloudSyncEnabled = true
+        _ = try await legacyOnlyManager.forcePushToCloud()
+        XCTAssertNotNil(legacyKVS.data(forKey: CloudSyncPayload.storageKey))
+        XCTAssertNil(freshCK.storedRecord(for: .profileCatalog))
+
+        // New device with CloudKit enabled syncs -> migrates legacy KVS record into CloudKit!
+        let targetStore = ProfileCatalogStore(directoryURL: dirTarget, keyStore: sharedKeyStore)
+        let migratingManager = ProfileCloudSyncManager(
+            kvStore: legacyKVS,
+            keyStore: sharedKeyStore,
+            catalogStore: targetStore,
+            cloudKitTransport: freshCK,
+            deviceIdentifier: "new-mac",
+            deviceName: "New Mac"
+        )
+        migratingManager.isCloudSyncEnabled = true
+        _ = try await migratingManager.sync()
+
+        let migratedLocal = try targetStore.loadOrMigrate()
+        XCTAssertEqual(migratedLocal.profiles.map(\.profile.name), ["LegacyKVSProfile"])
+        XCTAssertNotNil(freshCK.storedRecord(for: .profileCatalog), "Legacy KVS catalog must be migrated into CloudKit")
+        let ckDiag = migratingManager.inspectDiagnostics(ubiquityIdentityAvailable: true)
+        XCTAssertEqual(ckDiag.activeTransport, .cloudKit)
+    }
 }

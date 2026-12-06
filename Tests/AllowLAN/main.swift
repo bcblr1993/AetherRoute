@@ -32,6 +32,9 @@ struct AllowLANTestMain {
         // Case 6: Help Topic & Localizations
         testHelpTopicsIntegrity()
 
+        // Case 7: CIDR Whitelist, Keychain Credential Store & Lateral SSRF Config
+        testCIDRWhitelistAndCredentialStore()
+
         print("Allow LAN model tests passed; production socket tests run separately.")
     }
 
@@ -178,12 +181,17 @@ struct AllowLANTestMain {
 
         assert(rewrite("OPTIONS * HTTP/1.1", "Host: h")?.header.hasPrefix("OPTIONS * HTTP/1.1\r\n") == true)
 
-        // Rejected: no/duplicate Host, folding, space before colon, other schemes, bad lines.
+        // Rejected: no/duplicate Host, folding, space before colon, other schemes, bad lines,
+        // and bare CR / bare LF smuggling inside request line, URI, or header values.
         for invalid in [["GET / HTTP/1.1"], ["GET / HTTP/1.1", "Host: a", "Host: b"],
                         ["GET / HTTP/1.1", "Host: h", "X: a", " folded"], ["GET / HTTP/1.1", "Host : h"],
                         ["GET https://h/ HTTP/1.1", "Host: h"], ["GET * HTTP/1.1", "Host: h"],
                         ["GET / HTTP/2", "Host: h"], ["GET  / HTTP/1.1", "Host: h"],
-                        ["POST / HTTP/1.1", "Host: h", "Content-Length: 4", "Transfer-Encoding: chunked"]] {
+                        ["POST / HTTP/1.1", "Host: h", "Content-Length: 4", "Transfer-Encoding: chunked"],
+                        ["GET /a\nX-Injected: 1 HTTP/1.1", "Host: h"],
+                        ["GET /a\rX-Injected: 1 HTTP/1.1", "Host: h"],
+                        ["GET / HTTP/1.1", "Host: h", "X-Test: a\nX-Smuggled: 1"],
+                        ["GET / HTTP/1.1", "Host: h", "X-Test: a\rX-Smuggled: 1"]] {
             assert(LANHTTPForwardRequest.rewrite(invalid.joined(separator: "\r\n") + "\r\n\r\n") == nil,
                    "must reject \(invalid)")
         }
@@ -386,12 +394,146 @@ struct AllowLANTestMain {
             localAddresses: localIPs
         )
         assert(validPinned.count == 2, "Expected valid external dual-stack IPs to pass and remain pinned")
+
+        // Host own interface IP must be rejected on ANY port (SSH 22, SMB 445, Postgres 5432, etc.)
+        for sensitivePort in [22, 445, 5432, 9090] {
+            assert(
+                LANProxySession.shouldRejectOutboundTarget(
+                    host: "192.168.1.50",
+                    port: sensitivePort,
+                    clientIsLoopback: false,
+                    selfPorts: selfPorts,
+                    localAddresses: localIPs
+                ),
+                "Expected host own interface IP on port \(sensitivePort) to be rejected for LAN clients"
+            )
+        }
+
+        // Lateral SSRF: RFC1918, CGNAT (100.64.0.0/10), IPv6 ULA (fc00::/7) must be blocked by default
+        for lateral in [
+            "10.0.0.1", "172.16.5.10", "192.168.2.99",
+            "100.64.0.1", "100.127.255.254",
+            "fc00::1", "fd12:3456:789a::1",
+            "[::ffff:10.0.0.1]", "[::ffff:100.64.0.1]",
+        ] {
+            assert(
+                LANProxySession.shouldRejectOutboundTarget(
+                    host: lateral,
+                    port: 80,
+                    clientIsLoopback: false,
+                    selfPorts: selfPorts,
+                    localAddresses: localIPs
+                ),
+                "Expected lateral SSRF target \(lateral) to be blocked by default"
+            )
+        }
     }
 
     private static func testHelpTopicsIntegrity() {
         print("  -> Testing HelpTopics allowLAN integrity...")
         let topicTitle = "How do I use LAN shared proxy?"
         assert(!topicTitle.isEmpty)
+    }
+
+    private static func testCIDRWhitelistAndCredentialStore() {
+        print("  -> Testing CIDR whitelist, credential store & lateral SSRF toggle...")
+        // Default security flags
+        let defaults = LocalProxySettings()
+        assert(!defaults.lanAuthenticationEnabled, "LAN auth must default to disabled")
+        assert(defaults.lanAuthenticationUsername.isEmpty)
+        assert(defaults.lanAllowedClientCIDRs.isEmpty)
+        assert(defaults.blockLANPrivateTargets, "blockLANPrivateTargets must default to true")
+
+        // Default CIDR policy allows loopback and RFC1918 / link-local / ULA, blocks public IPs
+        assert(LANClientCIDRMatcher.isClientAllowed("127.0.0.1", configuredCIDRs: []))
+        assert(LANClientCIDRMatcher.isClientAllowed("::1", configuredCIDRs: []))
+        assert(LANClientCIDRMatcher.isClientAllowed("192.168.1.42", configuredCIDRs: []))
+        assert(LANClientCIDRMatcher.isClientAllowed("10.1.2.3", configuredCIDRs: []))
+        assert(LANClientCIDRMatcher.isClientAllowed("172.16.8.1", configuredCIDRs: []))
+        assert(LANClientCIDRMatcher.isClientAllowed("::ffff:192.168.1.42", configuredCIDRs: []))
+        assert(LANClientCIDRMatcher.isClientAllowed("fe80::1%en0", configuredCIDRs: []))
+        assert(LANClientCIDRMatcher.isClientAllowed("fd00::1234", configuredCIDRs: []))
+        assert(!LANClientCIDRMatcher.isClientAllowed("8.8.8.8", configuredCIDRs: []))
+        assert(!LANClientCIDRMatcher.isClientAllowed("1.1.1.1", configuredCIDRs: []))
+        assert(!LANClientCIDRMatcher.isClientAllowed("2606:2800:220:1:248:1893:25c8:1946", configuredCIDRs: []))
+
+        // Explicit CIDR whitelist restricts non-loopback clients strictly to listed subnets
+        let customCIDRs = ["192.168.1.0/24", "10.0.0.42", "fd00:1234::/32"]
+        assert(LANClientCIDRMatcher.isClientAllowed("127.0.0.1", configuredCIDRs: customCIDRs))
+        assert(LANClientCIDRMatcher.isClientAllowed("192.168.1.99", configuredCIDRs: customCIDRs))
+        assert(LANClientCIDRMatcher.isClientAllowed("::ffff:192.168.1.99", configuredCIDRs: customCIDRs))
+        assert(LANClientCIDRMatcher.isClientAllowed("10.0.0.42", configuredCIDRs: customCIDRs))
+        assert(LANClientCIDRMatcher.isClientAllowed("fd00:1234::abcd", configuredCIDRs: customCIDRs))
+        assert(!LANClientCIDRMatcher.isClientAllowed("192.168.2.99", configuredCIDRs: customCIDRs))
+        assert(!LANClientCIDRMatcher.isClientAllowed("10.0.0.43", configuredCIDRs: customCIDRs))
+        assert(!LANClientCIDRMatcher.isClientAllowed("8.8.8.8", configuredCIDRs: customCIDRs))
+
+        // Settings validation rejects invalid CIDRs and colon in username
+        do {
+            _ = try LocalProxySettings(lanAllowedClientCIDRs: ["192.168.1.0/33"]).validated()
+            assertionFailure("Expected invalid CIDR /33 to throw")
+        } catch let error as LocalProxySettingsError {
+            assert(error == .invalidAllowedCIDR("192.168.1.0/33"))
+        } catch {
+            assertionFailure("Unexpected error: \(error)")
+        }
+
+        do {
+            _ = try LocalProxySettings(lanAuthenticationUsername: "bad:user").validated()
+            assertionFailure("Expected username containing ':' to throw")
+        } catch let error as LocalProxySettingsError {
+            assert(error == .invalidLANAuthUsername("bad:user"))
+        } catch {
+            assertionFailure("Unexpected error: \(error)")
+        }
+
+        // Lateral SSRF toggle: when disabled, non-host private IP is allowed,
+        // but host's own interface IP is STILL rejected on any port.
+        let selfPorts: Set<Int> = [7_890, 7_891]
+        let localIPs: Set<String> = ["192.168.1.50", "127.0.0.1", "::1"]
+        assert(
+            !LANProxySession.shouldRejectOutboundTarget(
+                host: "192.168.2.99",
+                port: 80,
+                clientIsLoopback: false,
+                selfPorts: selfPorts,
+                localAddresses: localIPs,
+                blockPrivateTargets: false
+            ),
+            "Non-host RFC1918 target should be allowed when blockPrivateTargets == false"
+        )
+        assert(
+            LANProxySession.shouldRejectOutboundTarget(
+                host: "192.168.1.50",
+                port: 22,
+                clientIsLoopback: false,
+                selfPorts: selfPorts,
+                localAddresses: localIPs,
+                blockPrivateTargets: false
+            ),
+            "Host own interface IP must STILL be rejected on port 22 even when blockPrivateTargets == false"
+        )
+
+        // Credential store uses Data Protection Keychain & non-synchronizable
+        final class Box: @unchecked Sendable {
+            var stored: Data?
+            var lastWriteQuery: [String: Any]?
+        }
+        let box = Box()
+        let credStore = LANProxyCredentialStore(
+            read: { _ in box.stored },
+            write: { query, data in
+                box.lastWriteQuery = query
+                box.stored = data
+            },
+            delete: { _ in box.stored = nil }
+        )
+        try! credStore.savePassword("s3cr3t!")
+        assert(credStore.loadPassword() == "s3cr3t!")
+        assert((box.lastWriteQuery?[kSecUseDataProtectionKeychain as String] as? Bool) == true)
+        assert((box.lastWriteQuery?[kSecAttrSynchronizable as String] as? Bool) == false)
+        try! credStore.clearPassword()
+        assert(credStore.loadPassword() == nil)
     }
 
 }
