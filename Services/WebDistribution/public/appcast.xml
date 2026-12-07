@@ -6,12 +6,12 @@
         <description>Most recent updates for AetherRoute</description>
         <language>en</language>
         <item>
-            <title>Version 3.7.0 (Build 2026120703)</title>
-            <pubDate>Mon, 07 Dec 2026 16:26:20 +0800</pubDate>
-            <sparkle:version>2026120703</sparkle:version>
-            <sparkle:shortVersionString>3.7.0</sparkle:shortVersionString>
+            <title>Version 3.7.1 (Build 2026120704)</title>
+            <pubDate>Mon, 07 Dec 2026 21:33:02 +0800</pubDate>
+            <sparkle:version>2026120704</sparkle:version>
+            <sparkle:shortVersionString>3.7.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.7.0/</sparkle:fullReleaseNotesLink>
+            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.7.1/</sparkle:fullReleaseNotesLink>
             <description xml:lang="en"><![CDATA[
 <style>
   :root {
@@ -120,40 +120,33 @@
 </style>
 
 <div class="release-header">
-  <span class="release-title">AetherRoute 3.7.0 更新要点</span>
-  <span class="release-badge">Build 2026120703 · 正式发布</span>
+  <span class="release-title">AetherRoute 3.7.1 更新要点</span>
+  <span class="release-badge">Build 2026120704 · 正式发布</span>
 </div>
-<p class="summary">Phase 3 全栈协议与生态升级正式版：新增 NaiveProxy、Juicity、MASQUE 原生协议、VLESS XHTTP（download-settings / XMUX / x-padding-obfs-mode）、全浏览器 uTLS 指纹、QUIC 动态 ECH、UDP Full-Cone NAT 与双栈 Fake-IP；全新 MITM 调试工作台与完整 QuickJS 脚本 API；支持 Surge .conf/.sgmodule、Stash .stoverride 与 sing-box JSON 导入；开放 AppleScript、SOCKS5 UDP ASSOCIATE 与真实内核 DNS 查询事件流，同时移除冗余的系统代理独立引擎模式实现安装包瘦身 13% 与内存进一步收紧。</p>
-<div class="section">
-  <span class="section-tag tag-feature">新增功能</span>
-  <ul>
-    <li><strong>新增 NaiveProxy / Juicity / MASQUE 与协议全栈增强</strong>：Rust 内核（<code>e07e126</code>）新增 NaiveProxy（HTTP/2 填充 + TLS）、Juicity（QUIC 认证流 + TCP/UDP 转发）与 MASQUE（HTTP/3 connect-udp）出站及导入解析；补齐 VLESS XHTTP <code>download-settings</code> / XMUX / <code>x-padding-obfs-mode</code>、VMess/VLESS 自定义 <code>alpn</code> 与 XUDP <code>packet-encoding</code>、Shadowsocks <code>udp-over-tcp</code>，以及全协议 <code>dialer-proxy</code> 链式代理。</li>
-    <li><strong>多浏览器 uTLS 指纹、QUIC 动态 ECH、Full-Cone NAT 与真实内核 DNS 事件流</strong>：支持 <code>chrome</code> / <code>firefox</code> / <code>safari</code> / <code>ios</code> / <code>edge</code> / <code>random</code> 指纹与 <code>global-client-fingerprint</code> 全覆盖；QUIC DNS ECH 改由用户 DNS 解析器查询 HTTPS 记录；升级 UDP Full-Cone NAT（EIM+EIF）与 <code>fake-ip-range6</code> 双栈；内核新增无锁环形 DNS 查询历史流 FFI 替换连接反推记录。</li>
-    <li><strong>MITM 调试工作台、QuickJS 完整脚本 API 与跨客户端生态导入</strong>：MITM 抓包页升级为交互调试工作台（307 重定向、Static Mock、Map Local、断点拦截、JSON 美化与 Root CA 一键信任引导及局域网 <code>/ca.crt</code> 二维码分发）；QuickJS 沙盒新增 <code>$httpClient</code>、<code>$persistentStore</code>、<code>$notification.post</code>、<code>$argument</code>、<code>$environment</code> 与本地 Mock 短路响应；支持 Surge <code>.conf</code>/<code>.sgmodule</code>、Stash <code>.stoverride</code>、sing-box JSON 一键迁移及迁移报告预览。</li>
-    <li><strong>LAN SOCKS5 UDP ASSOCIATE、AppleScript 字典与跨端 Cloud Sync</strong>：Allow LAN 新增 RFC 1928 SOCKS5 <code>UDP ASSOCIATE</code> 中继（含认证校验）；新增原生 AppleScript（<code>.sdef</code>）脚本控制与状态查询；与 iOS <code>v3.2.0</code> 对齐实时偏好同步、<code>.aetherroute</code> v2 便携归档（统一 UTI）与冲突副本留存。</li>
-  </ul>
-</div>
+<p class="summary">聚焦连接自愈稳定性、透明代理流生命周期回收与诊断可观测性升级：新增持续路由失效的非断流 <code>resetNetwork</code> 兜底恢复、post-exchange 服务端半关闭连接快速回收与良性 Open Reset 指标拆离，并补齐扩展控制消息与连接失败的结构化原因日志。</p>
 <div class="section">
   <span class="section-tag tag-improve">体验优化</span>
   <ul>
-    <li><strong>双引擎聚焦精简、包体减重 13% 与内存进一步收敛</strong>：移除 Phase 2 引入的独立 <code>System Proxy</code> 引擎模式（保留“设为系统代理”独立开关与旧配置自动安全回退），主程序剥离冗余内核桥接后正式 DMG 由 45.07 MB 降至 39.22 MB，UI 内存门禁由 98/118 MB 收紧至 94/112 MB（<code>large</code> 场景中位数 89 MB / 峰值 98 MB）。</li>
+    <li><strong>持续路由失效非断流自动重置恢复</strong>：在 <code>AutomaticRouteHealthRecoveryPolicy</code> 新增 <code>ExhaustionAction.resetNetwork</code> 分支，当连续路由健康失败达到 5 次且距上次网卡切换或控制面异常窗口外时，触发带 300 秒冷却的 <code>client.resetNetwork()</code> 静默修复，无需中断当前隧道连接。</li>
+    <li><strong>双向数据交换后的服务端半关闭快速回收</strong>：<code>TCPFlowStateMachine</code> 新增 <code>defaultPostExchangeServerHalfCloseTimeout</code>（5 秒），当服务端在双向收发数据后发起半关闭且缓冲写清零时，提前回收连接句柄并记录 <code>halfCloseReclaimed</code> 计数，减少陈旧流表占用。</li>
+    <li><strong>良性 Open Reset 与真实失败计数拆离</strong>：<code>NetworkExtensionFlowLifecycle.completeOpen</code> 与 <code>DiagnosticAggregator</code> 将客户端 <code>peerReset</code>、<code>aborted</code>、<code>notConnected</code> 拆分为独立的 <code>tcpBenignReset</code> / <code>udpBenignReset</code> 指标，避免掩盖真实的 <code>tcpOpenFailed</code> / <code>udpOpenFailed</code> 异常。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-fix">问题修复</span>
   <ul>
-    <li><strong>协议与传输稳定性修复</strong>：修复 Juicity 回环互通用例在多 chunk PacketAddr UDP 帧传输下的流提前关闭竞态（Chrome 指纹连续 20 次零失败），以及 macOS 独立兼容脚本编译期依赖与 AppleScript 主线程隔离问题。</li>
+    <li><strong>扩展控制消息与连接失败结构化原因日志</strong>：<code>PacketTunnelProvider</code> 与 <code>TransparentProxyProvider</code> 在 <code>providerMessage</code> 失败日志中补全具体 <code>request</code> 类型，并将扩展不支持的 <code>flushDNSCache</code>（<code>rejected</code>）响应降级为 <code>response=unsupported</code> 避免误报噪音；同时为 <code>LocalizedConnectionError</code> 补充语义化 <code>reason</code> 字段并落盘至 <code>recordFailure</code> 诊断日志，便于快速定位断流与切换超时原因。</li>
   </ul>
 </div>
 <div class="footer-bar">
   <span>已通过 Apple 官方公证 · Ed25519 签名验证</span>
-  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.7.0/" target="_blank">查看网页完整更新日志 ↗</a>
+  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.7.1/" target="_blank">查看网页完整更新日志 ↗</a>
 </div>
             ]]></description>
             <enclosure
-                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.7.0/AetherRoute-3.7.0-build-2026120703-arm64.dmg"
-                sparkle:edSignature="iC+JuL/RKP7BAwqv3tffXusWfxfCeNfy6r5f5+3d0HqKdu8vOsKXbuojlirs2h0N+u4zHMzMxkmNojnGz5blDA=="
-                length="39221286"
+                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.7.1/AetherRoute-3.7.1-build-2026120704-arm64.dmg"
+                sparkle:edSignature="I5AL+fj3vuM/vzTbYQYWHNcuQf2GOXFd/LK8DIr+ESJ553ZhkpMRUAwWkKj3AGLjCxO5/4s97l+wuzg1Y4kXCA=="
+                length="38284801"
                 type="application/octet-stream" />
         </item>
     </channel>

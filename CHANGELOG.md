@@ -6,6 +6,47 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.7.1] - 2026-12-07
+
+### Added & Improved
+- **持续路由失效的非断流 `resetNetwork` 自动恢复（`94ceccf`）**：
+  - 在 [ProxySelectionStore.swift](Sources/AetherRouteKit/ProxySelectionStore.swift) `AutomaticRouteHealthRecoveryPolicy` 新增 `ExhaustionAction.resetNetwork`、`persistentExhaustionResetThreshold = 5` 与 `persistentExhaustionResetCooldown = 300`；在 [TunnelManager+Telemetry.swift](Sources/AetherRouteApp/TunnelManager+Telemetry.swift) 与 [TunnelManager.swift](Sources/AetherRouteApp/TunnelManager.swift) 接入 `lastAutomaticRouteNetworkResetAt` 状态（连接、断开与清理时重置），当路由健康连续失败达阈值且不处于网卡切换重连或控制面无响应恢复窗口时，触发有界不中断隧道的 `client.resetNetwork()`；
+  - TDD 先红后绿：在 [ProxySelectionStoreTests.swift](Tests/AetherRouteKitTests/ProxySelectionStoreTests.swift) 先行新增断言并确认旧代码因缺少 `ExhaustionAction.resetNetwork` 与阈值/冷却常量编译失败，随后完成实现并转绿。
+- **透明代理良性 Open Reset 指标拆离与服务端半关闭连接快速回收（`7d1200f`）**：
+  - 在 [NetworkExtensionFlowAccess.swift](Sources/AetherRouteTransparentProxySupport/NetworkExtensionFlowAccess.swift)、[DiagnosticFlowOpenObserver.swift](Sources/AetherRouteTransparentProxySupport/DiagnosticFlowOpenObserver.swift) 与 [DiagnosticAggregator.swift](Sources/AetherRouteKit/DiagnosticAggregator.swift) 将 `NEAppProxyErrorDomain` 的 `.peerReset`、`.aborted`、`.notConnected` 拆分为 `tcpBenignReset` / `udpBenignReset` 独立计数，避免虚增 `tcpOpenFailed` / `udpOpenFailed`；
+  - 在 [TCPFlowStateMachine.swift](Sources/AetherRouteKit/TransparentFlow/TCPFlowStateMachine.swift) 新增 `defaultPostExchangeServerHalfCloseTimeout`（5 秒）与 `isPostExchangeServerHalfClosed` 判定，在双向已收发数据且待写缓冲清空后服务端发起半关闭时提前回收流并计入 `halfCloseReclaimed`；
+  - TDD 先红后绿：在 [DiagnosticLogTests.swift](Tests/AetherRouteKitTests/DiagnosticLogTests.swift)、[TCPFlowStateMachineTests.swift](Tests/AetherRouteKitTests/TCPFlowStateMachineTests.swift) 与 [NetworkExtensionFlowErrorMapperTests.swift](Tests/AetherRouteTransparentProxyTests/NetworkExtensionFlowErrorMapperTests.swift) 先行新增失败用例后实现转绿。
+
+### Fixed
+- **扩展控制消息 `providerMessage` 请求类型与 `LocalizedConnectionError` 语义原因日志（`735f041`）**：
+  - 在 [PacketTunnelProvider.swift](Sources/AetherRouteExtension/PacketTunnelProvider.swift) 与 [TransparentProxyProvider.swift](Sources/AetherRouteTransparentProxy/TransparentProxyProvider.swift) 为 `providerMessage` 超时与失败日志补全 `request=<requestKind>`，并将扩展不支持的 `.flushDNSCache`（`.rejected`）降级为 `response=unsupported request=flushDNSCache` 详细日志以消除误报噪音；
+  - 在 [TunnelManager.swift](Sources/AetherRouteApp/TunnelManager.swift)、[TunnelManager+ConnectionLifecycle.swift](Sources/AetherRouteApp/TunnelManager+ConnectionLifecycle.swift) 与 [TunnelManager+Profiles.swift](Sources/AetherRouteApp/TunnelManager+Profiles.swift) 为 `LocalizedConnectionError` 补充 `reason` 字段并在 `recordFailure` 输出 `reason=<reason>`（覆盖 `providerStoppedBeforeReady`、`automaticReconnectExhausted`、`connectionWatchdogTimeout`、`disconnectionWatchdogTimeout`、`profileSwitchStopTimeout`、`profileActivationConnectFailed` 等）；
+  - TDD 先红后绿：在 [ProviderObservabilityV371Tests.swift](Tests/AetherRouteTests/ProviderObservabilityV371Tests.swift) 先行新增失败测试后实现转绿。
+
+### Verification & Performance
+- **本地门禁与全量回归**：
+  - `test_network_switch_gate.py`（3/3）、`Tests/EngineReconnect/run.sh`、`Tests/RuntimeEnvironment/run.sh` 全部 PASS；`./scripts/test_fast_lane.sh` **`14/14 PASS`**（`473s`，`outputs/fast-lane-20261207T103705Z`）；
+  - `./scripts/test.sh` 全量 PASS（`outputs/test-sh-3.7.1-2026120704.log`：`AetherRouteTests.xctest` 843 XCTest + 153 Swift Testing 覆盖 23 suites、`AetherRouteTransparentProxySupportTests.xctest` 115、`AetherRouteFlowCoreBridgeTests.xctest` 29、`MacFuncLifecycleAndV3FixTests` 54/54，零失败）；
+  - `verify_localizations.sh`（2643 direct keys / 2906 catalog `en+zh-Hans`）、`verify_product_metadata.sh`、`verify_transparent_proxy_metadata.sh`、`verify_protocol_matrix.sh`（19 协议 / 34 interop cases / 13 independent tests / `uncovered_claims=0`）全部 PASS。
+- **12 协议互通、真实站点与实网对照**：
+  - `./scripts/test_protocol_interop_all.sh` 默认指纹（`outputs/interop-default-3.7.1-2026120704`）与 `AETHER_INTEROP_CLIENT_FINGERPRINT=chrome`（`outputs/interop-chrome-3.7.1-2026120704`）均 **`12/12 suites PASS`**（各 68 用例与 34 证书拒签；Core `e07e126d`，二进制 SHA-256 `4be4e1245c46b73e4f1d6092ee80602907ffdfc3cff6b4b2e10b9ecf703c4ee5`）；
+  - `real_site_tests`：**`2/2 PASS`**（`2.43s`，9 站点 Chrome ALPN + `crypto.cloudflare.com` ECH `sni=encrypted`、`kex=X25519MLKEM768`）；
+  - `vm:macos27` 43 节点 `protocol_lab` Real-Network Diff（`outputs/protocol-lab-diff-3.7.1-2026120704/report.md`）：`both_ok=41`, `mihomo_fail=1`（`mieru-udp`）, `both_fail=1`（`wireguard`）, `ours_fail=0`, `ours_missing=0`（我方可用 `42/43` vs Mihomo `41/43`）。
+- **VM 6 维矩阵、Remote Arm64 与公证候选 DMG 运行时证据（`vm:macos27`，`outputs/acceptance-3.7.1-2026120704`）**：
+  - `vm-matrix`（`macos27` 6 维矩阵）：`210` 项校验 **`160 PASS, 0 FAIL, 50 SKIP`**；`remote-arm64`（`macos27`, `fast`，`outputs/test-evidence/remote-arm64-20261207T120233Z-fast`）：PASS；
+  - 公证候选 DMG 运行时证据（App Notary `cb5b579d-4d92-44c5-8669-e38e6a177e07`，Candidate DMG Notary `fe3e3ff6-04cd-4d2f-bd19-dc8bc9f92d1c`，SHA-256 `19c042e51cbdfb440960d2ebeca2e366a60d58740ff16bab88a5d2b13ebfc688`）：
+    - TUN：50s 空闲复用 PASS、2 MiB 上传 **`2.162431s`** PASS、3 轮 6 次网卡切换恢复 **`1s / 2s / 0s / 0s / 0s / 0s`**（限期 15s）PASS；
+    - Transparent Proxy：50s 空闲复用 PASS、2 MiB 上传 **`2.863704s`** PASS、3 轮 6 次网卡切换恢复 **`0s / 0s / 0s / 0s / 0s / 0s`**（限期 15s）PASS。
+- **UI 卡顿与内存预算门禁（`vm:macos27`, 300s/profile，独立复测 `outputs/acceptance-3.7.1-2026120704/ui-perf-retry/result.txt`）**：
+  - 注：并行验收期间与 Track 2 并发构建产生边际波动（`showcase` 内存中位数 `95 MB`、`large` p95 `183.0 ms`），在无并发负载下独立重跑 300s 完整门禁全部达标：
+  - `showcase`（413 switches）：p50 **`118.9 ms`** / p95 **`179.6 ms`** / max **`262.6 ms`**；内存占用中位数 **`87 MB`** / 峰值 **`99 MB`** / 增长 **`+8 MB`**；
+  - `large`（413 switches）：p50 **`115.4 ms`** / p95 **`175.6 ms`** / max **`195.3 ms`**；内存占用中位数 **`91 MB`** / 峰值 **`101 MB`** / 增长 **`-6 MB`**。
+
+### Distribution
+- **DMG**: `AetherRoute-3.7.1-build-2026120704-arm64.dmg` (`38284801` bytes)
+- **SHA-256**: `fc7e20ab7d3937eb5cf68933a82fda3d37c67d13800babc0695e823d54e4b656`
+- **Sparkle Ed25519**: `I5AL+fj3vuM/vzTbYQYWHNcuQf2GOXFd/LK8DIr+ESJ553ZhkpMRUAwWkKj3AGLjCxO5/4s97l+wuzg1Y4kXCA==`
+
 ## [3.7.0] - 2026-12-07
 
 ### Added & Improved
