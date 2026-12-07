@@ -102,6 +102,7 @@ public actor TCPFlowStateMachine {
     public static let defaultMaximumReadBytes = 64 * 1_024
     public static let hardMaximumReadBytes = 1_024 * 1_024
     public static let defaultPostExchangeClientHalfCloseTimeout: Duration = .seconds(2)
+    public static let defaultPostExchangeServerHalfCloseTimeout: Duration = .seconds(5)
 
     private let flow: any TransparentTCPFlowIO
     private let bridgeSource: any RustTCPSource
@@ -109,6 +110,7 @@ public actor TCPFlowStateMachine {
     private let bridgeSourceAndSinkShareIdentity: Bool
     private let halfCloseIdleTimeout: Duration
     private let postExchangeClientHalfCloseTimeout: Duration
+    private let postExchangeServerHalfCloseTimeout: Duration
     private let maximumReadBytes: Int
     private let onTermination: FlowTerminationHandler
     private let sessionID: UUID
@@ -146,6 +148,7 @@ public actor TCPFlowStateMachine {
         maximumReadBytes: Int = TCPFlowStateMachine.defaultMaximumReadBytes,
         halfCloseIdleTimeout: Duration = .seconds(15),
         postExchangeClientHalfCloseTimeout: Duration = TCPFlowStateMachine.defaultPostExchangeClientHalfCloseTimeout,
+        postExchangeServerHalfCloseTimeout: Duration = TCPFlowStateMachine.defaultPostExchangeServerHalfCloseTimeout,
         sessionID: UUID = UUID(),
         diagnosticLog: DiagnosticLog? = nil,
         onTermination: @escaping FlowTerminationHandler = { _ in }
@@ -155,11 +158,16 @@ public actor TCPFlowStateMachine {
                 maximumReadBytes
             )
         }
-        guard halfCloseIdleTimeout > .zero, postExchangeClientHalfCloseTimeout > .zero else {
+        guard
+            halfCloseIdleTimeout > .zero,
+            postExchangeClientHalfCloseTimeout > .zero,
+            postExchangeServerHalfCloseTimeout > .zero
+        else {
             throw FlowStateMachineConfigurationError.invalidHalfCloseIdleTimeout
         }
         self.halfCloseIdleTimeout = halfCloseIdleTimeout
         self.postExchangeClientHalfCloseTimeout = postExchangeClientHalfCloseTimeout
+        self.postExchangeServerHalfCloseTimeout = postExchangeServerHalfCloseTimeout
         self.sessionID = sessionID
         self.diagnosticLog = diagnosticLog ?? Self.pumpLog
         self.flow = flow
@@ -487,10 +495,24 @@ public actor TCPFlowStateMachine {
         }
     }
 
+    private var isPostExchangeServerHalfClosed: Bool {
+        bridgeInputEnded
+            && flowOutputFinished
+            && !flowInputEnded
+            && flowReadBytes > 0
+            && flowWrittenBytes > 0
+            && pendingFlowWriteBytes == 0
+            && pendingBridgeWriteBytes == 0
+    }
+
     private var effectiveHalfCloseIdleTimeout: Duration {
         let clientHalfClosed = flowInputEnded && bridgeOutputFinished && !bridgeInputEnded
         if clientHalfClosed && flowWrittenBytes > 0 {
             return min(halfCloseIdleTimeout, postExchangeClientHalfCloseTimeout)
+        }
+        let serverHalfClosed = bridgeInputEnded && flowOutputFinished && !flowInputEnded
+        if serverHalfClosed && flowReadBytes > 0 && flowWrittenBytes > 0 {
+            return min(halfCloseIdleTimeout, postExchangeServerHalfCloseTimeout)
         }
         return halfCloseIdleTimeout
     }
@@ -559,14 +581,21 @@ public actor TCPFlowStateMachine {
         if remaining > .zero { return remaining }
         terminationTrigger = "halfCloseTimeout"
         if clientHalfClosed, !serverHalfClosed {
-            lifecycle = .finished
-            invalidateOperations()
-            cancelTransports()
-            reportTermination()
+            finishHalfCloseReclamation()
+        } else if isPostExchangeServerHalfClosed {
+            DiagnosticFlowOpenObserver.shared.record(.tcpHalfCloseReclaimed)
+            finishHalfCloseReclamation()
         } else {
             cancel()
         }
         return nil
+    }
+
+    private func finishHalfCloseReclamation() {
+        lifecycle = .finished
+        invalidateOperations()
+        cancelTransports()
+        reportTermination()
     }
 
     private func fail(_ error: FlowIOError, stage: FlowOperationKind) {

@@ -31,11 +31,17 @@ public final class DiagnosticFlowOpenObserver: @unchecked Sendable {
     }
 
     public func record(transport: String, succeeded: Bool) {
-        switch (transport, succeeded) {
-        case ("tcp", true): record(.tcpOpened)
-        case ("tcp", false): record(.tcpOpenFailed)
-        case ("udp", true): record(.udpOpened)
-        case ("udp", false): record(.udpOpenFailed)
+        record(transport: transport, succeeded: succeeded, benignReset: false)
+    }
+
+    public func record(transport: String, succeeded: Bool, benignReset: Bool) {
+        switch (transport, succeeded, benignReset) {
+        case ("tcp", true, _): record(.tcpOpened)
+        case ("tcp", false, true): record(.tcpOpenBenignReset)
+        case ("tcp", false, false): record(.tcpOpenFailed)
+        case ("udp", true, _): record(.udpOpened)
+        case ("udp", false, true): record(.udpOpenBenignReset)
+        case ("udp", false, false): record(.udpOpenFailed)
         default: break
         }
     }

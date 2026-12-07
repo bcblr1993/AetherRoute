@@ -16,6 +16,9 @@ public struct DiagnosticAggregateSnapshot: Sendable, Equatable {
     public var bytesToClient = 0
     public var admissionRejected = 0
     public var sessionsFailed = 0
+    public var tcpOpenBenignReset = 0
+    public var udpOpenBenignReset = 0
+    public var tcpHalfCloseReclaimed = 0
 
     public var isEmpty: Bool { self == DiagnosticAggregateSnapshot() }
 
@@ -25,7 +28,9 @@ public struct DiagnosticAggregateSnapshot: Sendable, Equatable {
         tcpOpen=\(tcpOpened)/\(tcpOpened + tcpOpenFailed) \
         udpOpen=\(udpOpened)/\(udpOpened + udpOpenFailed) \
         up=\(bytesToUpstream) down=\(bytesToClient) \
-        admissionRejected=\(admissionRejected) sessionsFailed=\(sessionsFailed)
+        admissionRejected=\(admissionRejected) sessionsFailed=\(sessionsFailed) \
+        tcpBenignReset=\(tcpOpenBenignReset) udpBenignReset=\(udpOpenBenignReset) \
+        halfCloseReclaimed=\(tcpHalfCloseReclaimed)
         """
     }
 }
@@ -35,12 +40,15 @@ public enum DiagnosticCounter: Sendable {
     case flowBypassed
     case tcpOpened
     case tcpOpenFailed
+    case tcpOpenBenignReset
     case udpOpened
     case udpOpenFailed
+    case udpOpenBenignReset
     case bytesUpstream(Int)
     case bytesClient(Int)
     case admissionRejected
     case sessionFailed
+    case tcpHalfCloseReclaimed
 }
 
 /// Thread-safe counters plus a periodic emitter.
@@ -74,12 +82,15 @@ public final class DiagnosticAggregator: @unchecked Sendable {
         case .flowBypassed: snapshot.flowsBypassed += count
         case .tcpOpened: snapshot.tcpOpened += count
         case .tcpOpenFailed: snapshot.tcpOpenFailed += count
+        case .tcpOpenBenignReset: snapshot.tcpOpenBenignReset += count
         case .udpOpened: snapshot.udpOpened += count
         case .udpOpenFailed: snapshot.udpOpenFailed += count
+        case .udpOpenBenignReset: snapshot.udpOpenBenignReset += count
         case let .bytesUpstream(bytes): snapshot.bytesToUpstream += bytes
         case let .bytesClient(bytes): snapshot.bytesToClient += bytes
         case .admissionRejected: snapshot.admissionRejected += count
         case .sessionFailed: snapshot.sessionsFailed += count
+        case .tcpHalfCloseReclaimed: snapshot.tcpHalfCloseReclaimed += count
         }
     }
 

@@ -234,6 +234,57 @@ final class DiagnosticLogTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(cache.level(), .verbose)
     }
 
+    // MARK: - DiagnosticAggregator & DiagnosticFlowOpenObserver
+
+    func testAggregateSnapshotTracksBenignResetsAndHalfCloseReclaimedSeparately() {
+        var snapshot = DiagnosticAggregateSnapshot()
+        XCTAssertEqual(snapshot.tcpOpenBenignReset, 0)
+        XCTAssertEqual(snapshot.udpOpenBenignReset, 0)
+        XCTAssertEqual(snapshot.tcpHalfCloseReclaimed, 0)
+        XCTAssertTrue(snapshot.isEmpty)
+
+        snapshot.tcpOpenBenignReset = 2
+        snapshot.udpOpenBenignReset = 3
+        snapshot.tcpHalfCloseReclaimed = 4
+        XCTAssertFalse(snapshot.isEmpty)
+        XCTAssertEqual(
+            snapshot.summary,
+            "flows=0 bypass=0 tcpOpen=0/0 udpOpen=0/0 up=0 down=0 admissionRejected=0 sessionsFailed=0 tcpBenignReset=2 udpBenignReset=3 halfCloseReclaimed=4"
+        )
+    }
+
+    func testAggregatorAndFlowOpenObserverSplitBenignResetFromRealOpenFailure() throws {
+        let sink = RotatingLogSink(configuration: .init(directoryURL: directory, baseName: "aggregate"))
+        let log = DiagnosticLog(
+            category: "test",
+            sink: sink,
+            levelProvider: { .standard },
+            timestamp: { Date(timeIntervalSince1970: 0) }
+        )
+        let aggregator = DiagnosticAggregator(log: log, interval: 60)
+        DiagnosticFlowOpenObserver.shared.attach(aggregator)
+        defer { DiagnosticFlowOpenObserver.shared.detach() }
+
+        DiagnosticFlowOpenObserver.shared.record(transport: "tcp", succeeded: true)
+        DiagnosticFlowOpenObserver.shared.record(transport: "tcp", succeeded: false)
+        DiagnosticFlowOpenObserver.shared.record(transport: "tcp", succeeded: false, benignReset: true)
+        DiagnosticFlowOpenObserver.shared.record(transport: "tcp", succeeded: false, benignReset: false)
+        DiagnosticFlowOpenObserver.shared.record(transport: "udp", succeeded: true)
+        DiagnosticFlowOpenObserver.shared.record(transport: "udp", succeeded: false, benignReset: true)
+        DiagnosticFlowOpenObserver.shared.record(transport: "udp", succeeded: false, benignReset: true)
+        DiagnosticFlowOpenObserver.shared.record(.tcpHalfCloseReclaimed)
+
+        aggregator.emit()
+        let flushed = expectation(description: "aggregate flushed")
+        sink.flush { flushed.fulfill() }
+        wait(for: [flushed], timeout: 5)
+
+        let text = try String(contentsOf: sink.currentFileURL, encoding: .utf8)
+        XCTAssertTrue(text.contains("tcpOpen=1/3"), "Benign resets must not inflate tcpOpen failures: \(text)")
+        XCTAssertTrue(text.contains("udpOpen=1/1"), "Benign resets must not inflate udpOpen failures: \(text)")
+        XCTAssertTrue(text.contains("tcpBenignReset=1 udpBenignReset=2 halfCloseReclaimed=1"), "Got: \(text)")
+    }
+
     private final class Clock: @unchecked Sendable {
         private let lock = NSLock()
         private var value = Date(timeIntervalSince1970: 1_000)

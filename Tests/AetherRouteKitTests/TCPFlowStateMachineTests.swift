@@ -893,6 +893,141 @@ final class TCPFlowStateMachineTests: XCTestCase, @unchecked Sendable {
         await fulfillment(of: [flushed], timeout: 5)
         XCTAssertEqual(sink.tail(maximumBytes: 8192), "", "Routine clean client half-close reclamation must not emit logs at .standard level")
     }
+
+    func testPostExchangeServerHalfCloseConfigurationRejectsNonPositiveTimeout() throws {
+        XCTAssertEqual(
+            TCPFlowStateMachine.defaultPostExchangeServerHalfCloseTimeout,
+            .seconds(5)
+        )
+        let flow = FakeTCPFlow()
+        let source = FakeRustTCPSource()
+        let sink = FakeRustTCPSink()
+        XCTAssertThrowsError(
+            try TCPFlowStateMachine(
+                flow: flow,
+                bridgeSource: source,
+                bridgeSink: sink,
+                postExchangeServerHalfCloseTimeout: .zero
+            )
+        ) { error in
+            XCTAssertEqual(
+                error as? FlowStateMachineConfigurationError,
+                .invalidHalfCloseIdleTimeout
+            )
+        }
+    }
+
+    func testPostExchangeServerHalfCloseReclaimsPromptlyCountsMetricAndStaysQuietAtStandardLevel() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aetherroute-server-halfclose-quiet-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let sink = RotatingLogSink(configuration: .init(directoryURL: dir, baseName: "tp"))
+        let standardLog = DiagnosticLog(category: "test", sink: sink, levelProvider: { .standard })
+        let aggregate = DiagnosticAggregator(log: standardLog)
+        DiagnosticFlowOpenObserver.shared.attach(aggregate)
+        defer { DiagnosticFlowOpenObserver.shared.detach() }
+
+        let flow = FakeTCPFlow()
+        let source = FakeRustTCPSource()
+        let bridge = FakeRustTCPSink()
+        let machine = try TCPFlowStateMachine(
+            flow: flow,
+            bridgeSource: source,
+            bridgeSink: bridge,
+            halfCloseIdleTimeout: .seconds(10),
+            postExchangeServerHalfCloseTimeout: .milliseconds(80),
+            diagnosticLog: standardLog
+        )
+        try await machine.start()
+
+        // Completed bidirectional exchange (flowReadBytes > 0 && flowWrittenBytes > 0).
+        XCTAssertTrue(flow.completeNextRead(.success(.bytes(Data(repeating: 0x41, count: 64)))))
+        let bridgeWrite1 = await eventually { bridge.writeCallCount == 1 }
+        XCTAssertTrue(bridgeWrite1)
+        XCTAssertTrue(bridge.completeNextWrite(.success(())))
+        let flowRead2 = await eventually { flow.readCallCount == 2 }
+        XCTAssertTrue(flowRead2)
+
+        XCTAssertTrue(source.completeNextRead(.success(.bytes(Data(repeating: 0x42, count: 128)))))
+        let flowWrite1 = await eventually { flow.writeCallCount == 1 }
+        XCTAssertTrue(flowWrite1)
+        XCTAssertTrue(flow.completeNextWrite(.success(())))
+        let sourceRead2 = await eventually { source.readCallCount == 2 }
+        XCTAssertTrue(sourceRead2)
+
+        // Server sends EOF while client keeps its write side open.
+        XCTAssertTrue(source.completeNextRead(.success(.endOfStream)))
+        let flowFinish1 = await eventually { flow.finishCallCount == 1 }
+        XCTAssertTrue(flowFinish1)
+        XCTAssertTrue(flow.completeNextFinish(.success(())))
+
+        let started = ContinuousClock.now
+        let finished = await eventually(machine, timeout: .seconds(2)) { $0.lifecycle == .finished }
+        let elapsed = started.duration(to: .now)
+        XCTAssertTrue(finished, "Post-exchange server half-close must reclaim cleanly as .finished")
+        XCTAssertLessThan(elapsed, .seconds(2), "Reclamation took too long: \(elapsed)")
+
+        let flushedBeforeEmit = expectation(description: "quiet server halfClose flushed")
+        sink.flush { flushedBeforeEmit.fulfill() }
+        await fulfillment(of: [flushedBeforeEmit], timeout: 5)
+        XCTAssertEqual(sink.tail(maximumBytes: 8192), "", "Routine clean server half-close reclamation must not emit per-flow logs at .standard level")
+
+        aggregate.emit()
+        let flushedAfterEmit = expectation(description: "aggregate flushed")
+        sink.flush { flushedAfterEmit.fulfill() }
+        await fulfillment(of: [flushedAfterEmit], timeout: 5)
+        let aggregateText = sink.tail(maximumBytes: 8192)
+        XCTAssertTrue(aggregateText.contains("halfCloseReclaimed=1"), "Expected halfCloseReclaimed=1, got: \(aggregateText)")
+        XCTAssertTrue(aggregateText.contains("sessionsFailed=0"), "Expected sessionsFailed=0, got: \(aggregateText)")
+    }
+
+    func testZeroClientReadServerHalfCloseRemainsCancelledAndVisibleAtStandardLevel() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aetherroute-zero-read-server-halfclose-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let sink = RotatingLogSink(configuration: .init(directoryURL: dir, baseName: "tp"))
+        let standardLog = DiagnosticLog(category: "test", sink: sink, levelProvider: { .standard })
+        let aggregate = DiagnosticAggregator(log: standardLog)
+        DiagnosticFlowOpenObserver.shared.attach(aggregate)
+        defer { DiagnosticFlowOpenObserver.shared.detach() }
+
+        let flow = FakeTCPFlow()
+        let source = FakeRustTCPSource()
+        let bridge = FakeRustTCPSink()
+        let machine = try TCPFlowStateMachine(
+            flow: flow,
+            bridgeSource: source,
+            bridgeSink: bridge,
+            halfCloseIdleTimeout: .milliseconds(120),
+            postExchangeServerHalfCloseTimeout: .milliseconds(40),
+            diagnosticLog: standardLog
+        )
+        try await machine.start()
+
+        // Server sends data (flowWrittenBytes > 0), client never sends anything (flowReadBytes == 0), then server EOF.
+        XCTAssertTrue(source.completeNextRead(.success(.bytes(Data(repeating: 0x42, count: 64)))))
+        let flowWrite1 = await eventually { flow.writeCallCount == 1 }
+        XCTAssertTrue(flowWrite1)
+        XCTAssertTrue(flow.completeNextWrite(.success(())))
+        let sourceRead2 = await eventually { source.readCallCount == 2 }
+        XCTAssertTrue(sourceRead2)
+
+        XCTAssertTrue(source.completeNextRead(.success(.endOfStream)))
+        let flowFinish1 = await eventually { flow.finishCallCount == 1 }
+        XCTAssertTrue(flowFinish1)
+        XCTAssertTrue(flow.completeNextFinish(.success(())))
+
+        let cancelled = await eventually(machine, timeout: .seconds(2)) { $0.lifecycle == .cancelled }
+        XCTAssertTrue(cancelled, "Zero-client-read server half-close must cancel rather than silently finish")
+
+        aggregate.emit()
+        let flushed = expectation(description: "zero-read server halfClose flushed")
+        sink.flush { flushed.fulfill() }
+        await fulfillment(of: [flushed], timeout: 5)
+        let text = sink.tail(maximumBytes: 8192)
+        XCTAssertTrue(text.contains("trigger=halfCloseTimeout outcome=cancelled"), "Got: \(text)")
+        XCTAssertTrue(text.contains("halfCloseReclaimed=0"), "Got: \(text)")
+    }
 }
 
 private final class SharedRustTCPBridge:

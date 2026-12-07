@@ -772,7 +772,7 @@ public enum NetworkExtensionFlowLifecycle {
         }
     }
 
-    private static func completeOpen(
+    static func completeOpen(
         _ error: (any Error)?,
         transport: String,
         remote: String,
@@ -783,13 +783,15 @@ public enum NetworkExtensionFlowLifecycle {
             (DispatchTime.now().uptimeNanoseconds &- startedAt) / 1_000
         if let error {
             let nsError = error as NSError
-            DiagnosticFlowOpenObserver.shared.record(
-                transport: transport, succeeded: false
-            )
             let isBenignAbortOrReset = nsError.domain == NEAppProxyErrorDomain
                 && (nsError.code == NEAppProxyFlowError.peerReset.rawValue
                     || nsError.code == NEAppProxyFlowError.aborted.rawValue
                     || nsError.code == NEAppProxyFlowError.notConnected.rawValue)
+            DiagnosticFlowOpenObserver.shared.record(
+                transport: transport,
+                succeeded: false,
+                benignReset: isBenignAbortOrReset
+            )
             if isBenignAbortOrReset {
                 NativeFlowRuntimeLog.log.verbose(
                     """

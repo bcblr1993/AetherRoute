@@ -138,6 +138,98 @@ final class NetworkExtensionFlowErrorMapperTests:
             )
         )
     }
+
+    func testCompleteOpenSplitsBenignResetFromRealFailureCounters() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ne-open-metrics-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let sink = RotatingLogSink(configuration: .init(directoryURL: dir, baseName: "ne"))
+        let log = DiagnosticLog(category: "test", sink: sink, levelProvider: { .standard })
+        let aggregator = DiagnosticAggregator(log: log, interval: 60)
+        DiagnosticFlowOpenObserver.shared.attach(aggregator)
+        defer { DiagnosticFlowOpenObserver.shared.detach() }
+
+        let outcomes = LockedResultsBox()
+
+        for error in [
+            NEAppProxyFlowError(.peerReset),
+            NEAppProxyFlowError(.aborted),
+            NEAppProxyFlowError(.notConnected),
+        ] {
+            NetworkExtensionFlowLifecycle.completeOpen(
+                error,
+                transport: "tcp",
+                remote: "198.51.100.1:443",
+                startedAt: DispatchTime.now().uptimeNanoseconds
+            ) { result in
+                outcomes.append(result)
+            }
+            NetworkExtensionFlowLifecycle.completeOpen(
+                error,
+                transport: "udp",
+                remote: "198.51.100.1:443",
+                startedAt: DispatchTime.now().uptimeNanoseconds
+            ) { result in
+                outcomes.append(result)
+            }
+        }
+
+        let realFailure = NSError(domain: "example.open.failure", code: 42)
+        NetworkExtensionFlowLifecycle.completeOpen(
+            realFailure,
+            transport: "tcp",
+            remote: "198.51.100.1:443",
+            startedAt: DispatchTime.now().uptimeNanoseconds
+        ) { result in
+            outcomes.append(result)
+        }
+        NetworkExtensionFlowLifecycle.completeOpen(
+            nil,
+            transport: "udp",
+            remote: "198.51.100.1:443",
+            startedAt: DispatchTime.now().uptimeNanoseconds
+        ) { result in
+            outcomes.append(result)
+        }
+
+        XCTAssertEqual(outcomes.errors.count, 8)
+        XCTAssertEqual(outcomes.errors[0], .closed)
+        XCTAssertEqual(outcomes.errors[2], .cancelled)
+        XCTAssertEqual(outcomes.errors[4], .closed)
+        XCTAssertNil(outcomes.errors[7])
+
+        aggregator.emit()
+        let flushed = expectation(description: "ne open aggregate flushed")
+        sink.flush { flushed.fulfill() }
+        wait(for: [flushed], timeout: 5)
+
+        let text = sink.tail(maximumBytes: 8192)
+        XCTAssertTrue(text.contains("tcpOpen=0/1"), "Only real failure should count in tcpOpenFailed: \(text)")
+        XCTAssertTrue(text.contains("udpOpen=1/1"), "Benign UDP resets should not count in udpOpenFailed: \(text)")
+        XCTAssertTrue(text.contains("tcpBenignReset=3 udpBenignReset=3"), "Expected 3 TCP and 3 UDP benign resets: \(text)")
+    }
+}
+
+private final class LockedResultsBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [FlowIOError?] = []
+
+    var errors: [FlowIOError?] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
+
+    func append(_ result: Result<Void, FlowIOError>) {
+        lock.lock()
+        switch result {
+        case .success:
+            storage.append(nil)
+        case let .failure(error):
+            storage.append(error)
+        }
+        lock.unlock()
+    }
 }
 
 private final class DrainCompletionCounter: @unchecked Sendable {
