@@ -964,6 +964,8 @@ final class TunnelManager: ObservableObject {
     var lastNetworkChangeAt: Date?
     /// Last reconnect made because a route did not come back after a change.
     var lastNetworkRecoveryReconnectAt: Date?
+    /// Last non-disconnecting network reset triggered by persistent route exhaustion.
+    var lastAutomaticRouteNetworkResetAt: Date?
     /// Consecutive control-plane message failures (reply missing or timed out).
     var consecutiveProviderUnresponsiveCount: Int = 0
     /// Last non-sensitive extension diagnostic log snapshot fetched while connected
@@ -2024,6 +2026,7 @@ final class TunnelManager: ObservableObject {
                 }
             }
             resetConnectionReadiness()
+            lastAutomaticRouteNetworkResetAt = nil
             lastObservedProviderStatus = manager?.connection.status
             state = .connecting
         } else {
@@ -2041,6 +2044,7 @@ final class TunnelManager: ObservableObject {
             }
             if self.manager == nil {
                 resetConnectionReadiness()
+                lastAutomaticRouteNetworkResetAt = nil
                 connectedSince = nil
                 sessionRoutingMode = nil
                 sessionNetworkEngineMode = nil
@@ -2058,6 +2062,7 @@ final class TunnelManager: ObservableObject {
             // at once; .disconnecting also keeps a connect from interleaving
             // while the sample waits.
             state = .disconnecting
+            lastAutomaticRouteNetworkResetAt = nil
             beginDisconnectionWatchdog(selfInitiated: true)
             if sampleBeforeStop {
                 await recordFinalTrafficSample()
@@ -2084,6 +2089,7 @@ final class TunnelManager: ObservableObject {
             } else if self.manager == nil {
                 cancelDisconnectionWatchdog()
                 resetConnectionReadiness()
+                lastAutomaticRouteNetworkResetAt = nil
                 connectedSince = nil
                 sessionRoutingMode = nil
                 sessionNetworkEngineMode = nil
@@ -2424,6 +2430,7 @@ final class TunnelManager: ObservableObject {
         cancelAutomaticReconnect(reason: "applicationTermination")
         stopTelemetryPolling()
         cancelConnectionReadiness()
+        lastAutomaticRouteNetworkResetAt = nil
         cancelConnectionWatchdog()
         cancelDisconnectionWatchdog()
         cancelRecoveryWatchdog()
@@ -2489,6 +2496,7 @@ final class TunnelManager: ObservableObject {
         cancelAutomaticReconnect(reason: "uninstall")
         stopTelemetryPolling()
         cancelConnectionReadiness()
+        lastAutomaticRouteNetworkResetAt = nil
         cancelConnectionWatchdog()
         cancelDisconnectionWatchdog()
         cancelRecoveryWatchdog()

@@ -538,7 +538,11 @@ extension TunnelManager {
                 secondsSinceLastReconnect: lastNetworkRecoveryReconnectAt.map {
                     now.timeIntervalSince($0)
                 },
-                consecutiveProviderUnresponsiveCount: consecutiveProviderUnresponsiveCount
+                consecutiveProviderUnresponsiveCount: consecutiveProviderUnresponsiveCount,
+                consecutiveFailureCount: failures,
+                secondsSinceLastNetworkReset: lastAutomaticRouteNetworkResetAt.map {
+                    now.timeIntervalSince($0)
+                }
             ) {
             case .continueMonitoring:
                 setConnectionQuality(.degraded)
@@ -546,6 +550,18 @@ extension TunnelManager {
                     "stage=automaticRouteHealth degraded action=continueMonitoring"
                 )
                 Self.diagnosticLog.failure("stage=automaticRouteHealth degraded action=continueMonitoring")
+            case .resetNetwork:
+                lastAutomaticRouteNetworkResetAt = now
+                setConnectionQuality(.degraded)
+                Self.runtimeLogger.error(
+                    "stage=automaticRouteHealth degraded action=resetNetwork consecutive=\(failures, privacy: .public)"
+                )
+                Self.diagnosticLog.failure(
+                    "stage=automaticRouteHealth degraded action=resetNetwork consecutive=\(failures)"
+                )
+                Task {
+                    try? await client.resetNetwork()
+                }
             case .reconnectProvider:
                 lastNetworkRecoveryReconnectAt = now
                 consecutiveProviderUnresponsiveCount = 0

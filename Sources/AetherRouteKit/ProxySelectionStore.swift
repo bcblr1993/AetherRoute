@@ -363,6 +363,8 @@ public enum AutomaticRouteHealthRecoveryPolicy {
 
     public enum ExhaustionAction: Equatable, Sendable {
         case continueMonitoring
+        /// Reset the provider's network state without tearing down the tunnel.
+        case resetNetwork
         /// Disconnect and reconnect once, as the user would by hand.
         case reconnectProvider
     }
@@ -381,6 +383,13 @@ public enum AutomaticRouteHealthRecoveryPolicy {
     public static let providerUnresponsiveThreshold: Int = 3
     /// Minimum interval between automatic reconnects caused by an unresponsive provider.
     public static let providerUnresponsiveCooldown: TimeInterval = 300
+
+    /// Number of consecutive automatic route health failures before issuing a
+    /// bounded, non-disconnecting `resetNetwork` recovery attempt.
+    public static let persistentExhaustionResetThreshold: Int = 5
+    /// Minimum interval between automatic `resetNetwork` attempts triggered by
+    /// persistent route exhaustion.
+    public static let persistentExhaustionResetCooldown: TimeInterval = 300
 
     public static func action(
         automaticChildGroup: String?,
@@ -402,13 +411,17 @@ public enum AutomaticRouteHealthRecoveryPolicy {
     /// network changed under it, or a provider whose control plane is completely
     /// unresponsive (consecutive missing/timeout replies). The provider's own
     /// recovery should have brought it back; when it has not, a reconnect is what
-    /// the user would do, and is done for them once.
+    /// the user would do, and is done for them once. When neither applies and
+    /// consecutive route failures persist, issue a bounded `resetNetwork`
+    /// fallback without disconnecting the tunnel.
     public static func exhaustionAction(
         connectionWasReady: Bool,
         isInGracePeriod: Bool = false,
         secondsSinceNetworkChange: TimeInterval? = nil,
         secondsSinceLastReconnect: TimeInterval? = nil,
-        consecutiveProviderUnresponsiveCount: Int = 0
+        consecutiveProviderUnresponsiveCount: Int = 0,
+        consecutiveFailureCount: Int = 0,
+        secondsSinceLastNetworkReset: TimeInterval? = nil
     ) -> ExhaustionAction {
         guard connectionWasReady, !isInGracePeriod else { return .continueMonitoring }
 
@@ -422,15 +435,25 @@ public enum AutomaticRouteHealthRecoveryPolicy {
         }
 
         // 2. Data-plane / interface switch recovery.
-        guard
-            let sinceChange = secondsSinceNetworkChange,
-            (0...networkChangeReconnectWindow).contains(sinceChange)
-        else { return .continueMonitoring }
-        if let sinceReconnect = secondsSinceLastReconnect,
-           sinceReconnect < networkChangeReconnectCooldown {
-            return .continueMonitoring
+        if let sinceChange = secondsSinceNetworkChange,
+           (0...networkChangeReconnectWindow).contains(sinceChange) {
+            if let sinceReconnect = secondsSinceLastReconnect,
+               sinceReconnect < networkChangeReconnectCooldown {
+                return .continueMonitoring
+            }
+            return .reconnectProvider
         }
-        return .reconnectProvider
+
+        // 3. Persistent route exhaustion: bounded non-disconnecting resetNetwork fallback.
+        if consecutiveFailureCount >= persistentExhaustionResetThreshold {
+            if let sinceReset = secondsSinceLastNetworkReset,
+               sinceReset < persistentExhaustionResetCooldown {
+                return .continueMonitoring
+            }
+            return .resetNetwork
+        }
+
+        return .continueMonitoring
     }
 
     /// Only present route recovery once a group reaches the confirmed consecutive failure threshold.

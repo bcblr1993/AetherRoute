@@ -582,6 +582,100 @@ final class ProxySelectionStoreTests: XCTestCase {
         )
     }
 
+    func testPersistentRouteExhaustionTriggersResetNetworkWithCooldownAndPriority() {
+        typealias Policy = AutomaticRouteHealthRecoveryPolicy
+        let threshold = Policy.persistentExhaustionResetThreshold
+        let cooldown = Policy.persistentExhaustionResetCooldown
+
+        XCTAssertEqual(threshold, 5)
+        XCTAssertEqual(cooldown, 300)
+
+        // Below threshold (4 < 5): keep monitoring
+        XCTAssertEqual(
+            Policy.exhaustionAction(
+                connectionWasReady: true,
+                consecutiveFailureCount: threshold - 1
+            ),
+            .continueMonitoring
+        )
+
+        // Threshold reached (5) with no prior reset: triggers resetNetwork
+        XCTAssertEqual(
+            Policy.exhaustionAction(
+                connectionWasReady: true,
+                consecutiveFailureCount: threshold
+            ),
+            .resetNetwork
+        )
+
+        // Within cooldown (299s < 300s): continue monitoring
+        XCTAssertEqual(
+            Policy.exhaustionAction(
+                connectionWasReady: true,
+                consecutiveFailureCount: threshold,
+                secondsSinceLastNetworkReset: cooldown - 1
+            ),
+            .continueMonitoring
+        )
+
+        // Cooldown elapsed (300s >= 300s): triggers resetNetwork again
+        XCTAssertEqual(
+            Policy.exhaustionAction(
+                connectionWasReady: true,
+                consecutiveFailureCount: threshold,
+                secondsSinceLastNetworkReset: cooldown
+            ),
+            .resetNetwork
+        )
+
+        // Not ready or in wake grace period: continue monitoring
+        XCTAssertEqual(
+            Policy.exhaustionAction(
+                connectionWasReady: false,
+                consecutiveFailureCount: threshold
+            ),
+            .continueMonitoring
+        )
+        XCTAssertEqual(
+            Policy.exhaustionAction(
+                connectionWasReady: true,
+                isInGracePeriod: true,
+                consecutiveFailureCount: threshold
+            ),
+            .continueMonitoring
+        )
+
+        // Lower priority than unresponsive provider -> reconnectProvider
+        XCTAssertEqual(
+            Policy.exhaustionAction(
+                connectionWasReady: true,
+                consecutiveProviderUnresponsiveCount: Policy.providerUnresponsiveThreshold,
+                consecutiveFailureCount: threshold
+            ),
+            .reconnectProvider
+        )
+
+        // Lower priority than network change window -> reconnectProvider
+        XCTAssertEqual(
+            Policy.exhaustionAction(
+                connectionWasReady: true,
+                secondsSinceNetworkChange: 30,
+                consecutiveFailureCount: threshold
+            ),
+            .reconnectProvider
+        )
+
+        // Outside network change window: falls through to resetNetwork
+        XCTAssertEqual(
+            Policy.exhaustionAction(
+                connectionWasReady: true,
+                secondsSinceNetworkChange: Policy.networkChangeReconnectWindow + 1,
+                consecutiveFailureCount: threshold
+            ),
+            .resetNetwork
+        )
+    }
+
     func testConnectedManualHotSwitchRequiresSelectedLeafToRespond() {
         let automatic = ProxyGroupConfigurationSummary(
             id: 2,
