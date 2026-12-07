@@ -383,13 +383,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             return
         }
 
+        let requestKind = Self.messageKind(request)
         let targetQueue = messageClass == .probe
             ? probeMessageQueue
             : providerMessageQueue
         targetQueue.async { [self] in
             if case let .reloadProfile(payloadData) = request {
                 self.handleReloadProfile(payloadData: payloadData) { response in
-                    self.sendControlResponse(response, to: completion)
+                    self.sendControlResponse(
+                        response,
+                        requestKind: requestKind,
+                        to: completion
+                    )
                 }
                 return
             }
@@ -398,7 +403,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     payloadData: payloadData,
                     reloadOutbounds: reloadOutbounds
                 ) { response in
-                    self.sendControlResponse(response, to: completion)
+                    self.sendControlResponse(
+                        response,
+                        requestKind: requestKind,
+                        to: completion
+                    )
                 }
                 return
             }
@@ -496,15 +505,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             if case let .failure(failure) = response {
                 diagnostics.record(failure)
             }
-            sendControlResponse(response, to: completion)
+            sendControlResponse(response, requestKind: requestKind, to: completion)
         }
     }
 
     private func sendControlResponse(
         _ response: ProxySelectionProviderResponse,
+        requestKind: String,
         to completion: PacketProviderMessageCompletion
     ) {
         if case let .failure(failure) = response {
+            Self.diagnosticLog.failure(
+                "stage=providerMessage response=failure request=\(requestKind) code=\(failure.rawValue)"
+            )
             diagnostics.record(failure)
         }
         do {
@@ -1573,6 +1586,34 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         settings.dnsSettings = dns
 
         return settings
+    }
+
+    private static func messageKind(
+        _ request: ProxySelectionProviderRequest
+    ) -> String {
+        switch request {
+        case .snapshot: "snapshot"
+        case .select: "select"
+        case .latency: "latency"
+        case .activeLatency: "activeLatency"
+        case .telemetry: "telemetry"
+        case .diagnostics: "diagnostics"
+        case .setRoutingMode: "setRoutingMode"
+        case .resetNetwork: "resetNetwork"
+        case .reloadProfile: "reloadProfile"
+        case .hotReloadRules: "hotReloadRules"
+        case .closeConnections: "closeConnections"
+        case .recentLog: "recentLog"
+        case .setDiagnosticLogLevel: "setDiagnosticLogLevel"
+        case .traceRoute: "traceRoute"
+        case .stageRoutingResourceChunk: "stageRoutingResourceChunk"
+        case .installedRoutingResourceDigests: "installedRoutingResourceDigests"
+        case .setMITMConfig: "setMITMConfig"
+        case .httpCaptures: "httpCaptures"
+        case .dnsQueries: "dnsQueries"
+        case .mitmNotifications: "mitmNotifications"
+        case .flushDNSCache: "flushDNSCache"
+        }
     }
 
     private static func failure(

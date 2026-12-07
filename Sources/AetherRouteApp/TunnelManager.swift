@@ -298,6 +298,12 @@ struct ProductionStartupState: Sendable {
 
 struct LocalizedConnectionError: LocalizedError, Sendable {
     let message: String
+    let reason: String
+
+    init(message: String, reason: String = "unspecified") {
+        self.message = message
+        self.reason = reason
+    }
 
     var errorDescription: String? { message }
 }

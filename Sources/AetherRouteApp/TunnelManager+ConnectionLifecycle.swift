@@ -991,7 +991,8 @@ extension TunnelManager {
                 LocalizedConnectionError(
                     message: AppLocalization.string(
                         "The network extension stopped before it became ready. Another active proxy or VPN may be using the required network channel, or the active profile may have failed. Turn off conflicting network extensions, then retry."
-                    )
+                    ),
+                    reason: "providerStoppedBeforeReady"
                 ),
                 context: .provider
             )
@@ -1040,7 +1041,8 @@ extension TunnelManager {
                     LocalizedConnectionError(
                         message: AppLocalization.string(
                             "The network extension stopped before it became ready. Another active proxy or VPN may be using the required network channel, or the active profile may have failed. Turn off conflicting network extensions, then retry."
-                        )
+                        ),
+                        reason: "automaticReconnectExhausted"
                     ),
                     context: .provider
                 )
@@ -1226,9 +1228,15 @@ extension TunnelManager {
             "stage=recordFailure context=\(String(describing: context), privacy: .public) error=\(String(reflecting: error), privacy: .public)"
         )
         let nsError = error as NSError
-        Self.diagnosticLog.failure(
-            "stage=recordFailure context=\(String(describing: context)) domain=\(nsError.domain) code=\(nsError.code)"
-        )
+        if let localized = error as? LocalizedConnectionError {
+            Self.diagnosticLog.failure(
+                "stage=recordFailure context=\(String(describing: context)) domain=\(nsError.domain) code=\(nsError.code) reason=\(localized.reason)"
+            )
+        } else {
+            Self.diagnosticLog.failure(
+                "stage=recordFailure context=\(String(describing: context)) domain=\(nsError.domain) code=\(nsError.code)"
+            )
+        }
         invalidateConnectionRequest()
         cancelConnectionWatchdog()
         cancelDisconnectionWatchdog()
@@ -1350,7 +1358,8 @@ extension TunnelManager {
             LocalizedConnectionError(
                 message: AppLocalization.string(
                     "The network extension did not finish stopping. Wait a moment, then retry; macOS will update the status when shutdown completes."
-                )
+                ),
+                reason: "disconnectionWatchdogTimeout"
             ),
             context: .provider
         )
@@ -1385,7 +1394,8 @@ extension TunnelManager {
             LocalizedConnectionError(
                 message: AppLocalization.string(
                     "The network extension stopped before it could report ready. Retry once, then review the active profile."
-                )
+                ),
+                reason: "connectionWatchdogTimeout"
             ),
             context: .provider
         )
@@ -1464,7 +1474,8 @@ extension TunnelManager {
         if let compilerError = error as? AetherNodeProfileCompilerError {
             return LocalizedConnectionError(
                 message: compilerError.localizedAppDescription + " "
-                    + AppLocalization.string("Edit the profile and choose a dialer from its own nodes.")
+                    + AppLocalization.string("Edit the profile and choose a dialer from its own nodes."),
+                reason: "dialerValidationFailed"
             )
         }
         if case let CustomRuleGeoSiteError.unknownCategory(category) = error {
@@ -1472,84 +1483,105 @@ extension TunnelManager {
                 message: AppLocalization.format(
                     "The custom rule GEOSITE,%@ names a category that is not in the routing database. Edit or turn off that rule on the Rules page.",
                     category
-                )
+                ),
+                reason: "unknownGeoSiteCategory"
             )
         }
         if error is BundledRoutingResourceError {
             return LocalizedConnectionError(
                 message: AppLocalization.string(
                     "The routing databases included with this app could not be verified. Reinstall AetherRoute and try again."
-                )
+                ),
+                reason: "bundledRoutingResourcesInvalid"
             )
         }
         if let activeError = error as? ActiveProfileStoreError {
             let message: String
+            let reason: String
             switch activeError {
             case .appGroupUnavailable:
                 message = AppLocalization.string(
                     "AetherRoute could not access its shared storage. Quit and reopen the app, then try again. If the problem continues, export diagnostics."
                 )
+                reason = "appGroupUnavailable"
             case .legacyPlaintextProfileFound:
                 message = AppLocalization.string(
                     "A legacy plaintext profile was found and must be migrated before connecting."
                 )
+                reason = "legacyPlaintextProfileFound"
             case .noActiveProfile:
                 message = AppLocalization.string("Import and activate a profile before connecting.")
+                reason = "noActiveProfile"
             case let .unsupportedFormat(version):
                 message = AppLocalization.format(
                     "The active profile format version %lld is not supported.",
                     Int64(clamping: version)
                 )
+                reason = "unsupportedProfileFormat"
             }
-            return LocalizedConnectionError(message: message)
+            return LocalizedConnectionError(message: message, reason: reason)
         }
         if let providerError = error as? ProxySelectionProviderClientError {
             let message: String
+            let reason: String
             switch providerError {
             case let .providerFailure(failure):
                 switch failure {
                 case .invalidRequest:
                     message = AppLocalization.string("The network extension rejected an invalid proxy selection request.")
+                    reason = "providerInvalidRequest"
                 case .unavailable:
                     message = AppLocalization.string("The live proxy selector is not available.")
+                    reason = "providerUnavailable"
                 case .rejected:
                     message = AppLocalization.string("This proxy group does not support manual selection.")
+                    reason = "providerRejected"
                 case .responseTooLarge:
                     message = AppLocalization.string("The proxy group is too large to display safely.")
+                    reason = "providerResponseTooLarge"
                 case .internalFailure:
                     message = AppLocalization.string("The network extension could not read the proxy selector.")
+                    reason = "providerInternalFailure"
                 }
             case .selectionNotApplied:
                 message = AppLocalization.string("The network extension did not confirm the selected proxy.")
+                reason = "selectionNotApplied"
             case .routingModeNotApplied:
                 message = AppLocalization.string("The network extension did not confirm the routing mode.")
+                reason = "routingModeNotApplied"
             case .unexpectedResponse:
                 message = AppLocalization.string("The network extension returned an unexpected proxy response.")
+                reason = "unexpectedProviderResponse"
             }
-            return LocalizedConnectionError(message: message)
+            return LocalizedConnectionError(message: message, reason: reason)
         }
         if let keyError = error as? ProfileKeyStoreError {
             let message: String
+            let reason: String
             switch keyError {
             case .keyNotFound:
                 message = AppLocalization.string(
                     "The encryption key for saved profiles is unavailable. Export a report from Settings > Diagnostics for troubleshooting."
                 )
+                reason = "profileKeyNotFound"
             case .invalidKeyLength:
                 message = AppLocalization.string(
                     "The profile encryption key is invalid. Export a report from Settings > Diagnostics for troubleshooting."
                 )
+                reason = "profileKeyInvalidLength"
             case .randomGenerationFailed:
                 message = AppLocalization.string(
                     "A profile encryption key could not be created. Quit and reopen AetherRoute, then try again. If the problem continues, export diagnostics."
                 )
+                reason = "profileKeyGenerationFailed"
             case .securityError, .synchronizableDeletionRefused:
                 // The refusal is raised only by uninstall, never on connect.
                 message = AppLocalization.string(
                     "AetherRoute could not access the profile encryption key in Keychain. Quit and reopen the app, then try again. If the problem continues, export diagnostics."
                 )
+                reason = "profileKeySecurityError"
             }
-            return LocalizedConnectionError(message: message)
+            return LocalizedConnectionError(message: message, reason: reason)
         }
         if let accessGroupError = error as? KeychainAccessGroupResolutionError {
             switch accessGroupError {
@@ -1558,7 +1590,8 @@ extension TunnelManager {
                 return LocalizedConnectionError(
                     message: AppLocalization.string(
                         "AetherRoute's Keychain access configuration is invalid. Reinstall AetherRoute and try again."
-                    )
+                    ),
+                    reason: "keychainAccessGroupInvalid"
                 )
             }
         }
@@ -1566,17 +1599,20 @@ extension TunnelManager {
             return error
         }
         let message: String
+        let reason: String
         switch resourceError {
         case let .missing(kind):
             message = AppLocalization.format(
                 "%@ is required by this profile. Add it in Profiles before connecting.",
                 kind.fileName
             )
+            reason = "routingResourceMissing"
         case let .stale(kind, _):
             message = AppLocalization.format(
                 "%@ is more than 30 days old. Update it in Profiles before connecting.",
                 kind.fileName
             )
+            reason = "routingResourceStale"
         case let .checksumMismatch(kind),
              let .invalidResourceFormat(kind),
              let .metadataDateInFuture(kind),
@@ -1588,30 +1624,36 @@ extension TunnelManager {
                 "%@ failed validation. Replace it in Profiles before connecting.",
                 kind.fileName
             )
+            reason = "routingResourceValidationFailed"
         case let .resourceTooSmall(kind, _),
              let .resourceTooLarge(kind, _):
             message = AppLocalization.format(
                 "%@ has an invalid size. Replace it in Profiles before connecting.",
                 kind.fileName
             )
+            reason = "routingResourceInvalidSize"
         case .writeFailed:
             message = AppLocalization.string(
                 "Routing rules could not be saved. Check available disk space and try again."
             )
+            reason = "routingResourceWriteFailed"
         case .temporaryCleanupFailed:
             message = AppLocalization.string(
                 "Temporary routing rule files could not be cleaned up. Check available disk space and try again."
             )
+            reason = "routingResourceCleanupFailed"
         case .rollbackFailed:
             message = AppLocalization.string(
                 "The routing rule update could not be restored. Recovery files were kept. Export diagnostics if retrying does not help."
             )
+            reason = "routingResourceRollbackFailed"
         default:
             message = AppLocalization.string(
                 "Routing resources could not be prepared securely. Review them in Profiles before connecting."
             )
+            reason = "routingResourceError"
         }
-        return LocalizedConnectionError(message: message)
+        return LocalizedConnectionError(message: message, reason: reason)
     }
 
 }

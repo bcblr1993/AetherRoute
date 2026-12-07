@@ -630,7 +630,8 @@ extension TunnelManager {
                     throw LocalizedConnectionError(
                         message: AppLocalization.string(
                             "The current connection did not stop in time."
-                        )
+                        ),
+                        reason: "profileSwitchStopTimeout"
                     )
                 }
                 guard !isApplicationTerminating, userIntentEpoch == intentEpoch else {
@@ -657,7 +658,8 @@ extension TunnelManager {
                 throw LocalizedConnectionError(
                     message: AppLocalization.string(
                         "The selected profile could not establish a working connection."
-                    )
+                    ),
+                    reason: "profileActivationConnectFailed"
                 )
             }
             profileMessage = AppLocalization.string(

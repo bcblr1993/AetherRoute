@@ -797,6 +797,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
             return
         }
 
+        let requestKind = Self.messageKind(request)
         let targetQueue = messageClass == .probe
             ? probeMessageQueue
             : providerMessageQueue
@@ -805,10 +806,10 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
         let watchdogState = WatchdogState()
         let watchdog = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
         watchdog.schedule(deadline: .now() + .seconds(watchdogSeconds))
-        watchdog.setEventHandler { [completion, request, watchdogState] in
+        watchdog.setEventHandler { [completion, requestKind, watchdogState] in
             guard watchdogState.markTimedOut() else { return }
             Self.runtimeLog.failure(
-                "stage=providerMessage stalled request=\(Self.messageKind(request)) elapsed=\(watchdogSeconds)s"
+                "stage=providerMessage stalled request=\(requestKind) elapsed=\(watchdogSeconds)s"
             )
             completion.call(ProviderMessageRouting.encodedFailure(.unavailable))
             watchdog.cancel()
@@ -823,6 +824,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                 ) { response in
                     self.finishTimedProviderResponse(
                         response,
+                        requestKind: requestKind,
                         watchdog: watchdog,
                         watchdogState: watchdogState,
                         completion: completion
@@ -838,6 +840,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                 ) { response in
                     self.finishTimedProviderResponse(
                         response,
+                        requestKind: requestKind,
                         watchdog: watchdog,
                         watchdogState: watchdogState,
                         completion: completion
@@ -849,7 +852,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
             let response: ProxySelectionProviderResponse
             do {
                 Self.runtimeLog.verbose(
-                    "stage=providerMessage request=\(Self.messageKind(request)) bytes=\(messageData.count)"
+                    "stage=providerMessage request=\(requestKind) bytes=\(messageData.count)"
                 )
                 response = switch request {
                 case let .snapshot(group):
@@ -944,9 +947,15 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
             }
 
             if case let .failure(failure) = response {
-                Self.runtimeLog.failure(
-                    "stage=providerMessage response=failure code=\(failure.rawValue)"
-                )
+                if case .flushDNSCache = request, failure == .rejected {
+                    Self.runtimeLog.verbose(
+                        "stage=providerMessage response=unsupported request=flushDNSCache code=\(failure.rawValue)"
+                    )
+                } else {
+                    Self.runtimeLog.failure(
+                        "stage=providerMessage response=failure request=\(requestKind) code=\(failure.rawValue)"
+                    )
+                }
                 diagnostics.record(failure)
             } else {
                 Self.runtimeLog.verbose("stage=providerMessage response=success")
@@ -1141,6 +1150,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
 
     private func finishTimedProviderResponse(
         _ response: ProxySelectionProviderResponse,
+        requestKind: String,
         watchdog: DispatchSourceTimer,
         watchdogState: WatchdogState,
         completion: ProxyMessageCompletion
@@ -1149,7 +1159,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
         watchdog.cancel()
         if case let .failure(failure) = response {
             Self.runtimeLog.failure(
-                "stage=providerMessage response=failure code=\(failure.rawValue)"
+                "stage=providerMessage response=failure request=\(requestKind) code=\(failure.rawValue)"
             )
             diagnostics.record(failure)
         } else {
