@@ -8,6 +8,7 @@ struct MITMHTTPWorkbenchSheet: View {
         case request
         case response
         case replay
+        case breakpoints
 
         var title: String {
             switch self {
@@ -17,6 +18,22 @@ struct MITMHTTPWorkbenchSheet: View {
                 AppLocalization.string("Response")
             case .replay:
                 AppLocalization.string("Replay")
+            case .breakpoints:
+                AppLocalization.string("Breakpoints")
+            }
+        }
+    }
+
+    private enum BodyDisplayMode: Hashable, CaseIterable {
+        case pretty
+        case tree
+        case raw
+
+        var title: String {
+            switch self {
+            case .pretty: AppLocalization.string("Pretty JSON")
+            case .tree: AppLocalization.string("JSON Tree")
+            case .raw: AppLocalization.string("Raw")
             }
         }
     }
@@ -46,16 +63,22 @@ struct MITMHTTPWorkbenchSheet: View {
     private static let pollIntervalMilliseconds = 1_500
 
     @EnvironmentObject private var tunnel: TunnelManager
+    @StateObject private var controller = MITMWorkbenchController()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var captures: [MITMHTTPCaptureEntry] = []
     @State private var selectedCaptureID: UInt64?
     @State private var searchText = ""
     @State private var isPaused = false
     @State private var isRefreshing = false
     @State private var includeSensitiveHeadersInExport = false
     @State private var detailTab: DetailTab = .request
+    @State private var bodyDisplayMode: BodyDisplayMode = .pretty
+
+    @State private var editingBreakpointID: UUID?
+    @State private var breakpointStatusText = "200"
+    @State private var breakpointHeadersText = ""
+    @State private var breakpointBodyText = ""
 
     @State private var statusMessage: String?
     @State private var statusIsWarningOrError = false
@@ -68,6 +91,10 @@ struct MITMHTTPWorkbenchSheet: View {
     @State private var replayError: String?
     @State private var replayResponse: ReplayResponse?
     @State private var replayTask: Task<Void, Never>?
+
+    private var captures: [MITMHTTPCaptureEntry] {
+        controller.captures
+    }
 
     private var filteredCaptures: [MITMHTTPCaptureEntry] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -139,6 +166,21 @@ struct MITMHTTPWorkbenchSheet: View {
                     .fixedSize()
                     .disabled(isRefreshing || !tunnel.isConnected || !tunnel.mitmConfiguration.isEnabled)
                     .accessibilityIdentifier("mitm-workbench-refresh")
+
+                    Button {
+                        controller.clearCaptures()
+                        selectedCaptureID = nil
+                        statusMessage = AppLocalization.string("Cleared captured HTTP traffic.")
+                        statusIsWarningOrError = false
+                    } label: {
+                        Label(AppLocalization.string("Clear"), systemImage: "trash")
+                    }
+                    .aetherButton()
+                    .controlSize(.small)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .disabled(captures.isEmpty)
+                    .accessibilityIdentifier("mitm-workbench-clear")
 
                     Button {
                         Task { await exportHAR() }
@@ -379,6 +421,8 @@ struct MITMHTTPWorkbenchSheet: View {
                         responseDetailView(entry)
                     case .replay:
                         replayView(entry)
+                    case .breakpoints:
+                        breakpointsView
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -661,16 +705,45 @@ struct MITMHTTPWorkbenchSheet: View {
 
     @ViewBuilder
     private func bodyBlock(title: String, bodyText: String) -> some View {
+        let jsonPretty = MITMJSONInspector.prettyPrinted(bodyText)
+        let jsonTree = MITMJSONInspector.parseTree(bodyText)
+        let isJSON = jsonPretty != nil || jsonTree != nil
+
         VStack(alignment: .leading, spacing: AetherVisual.s1) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(AetherVisual.secondaryText)
+            HStack(spacing: AetherVisual.s2) {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AetherVisual.secondaryText)
+                Spacer(minLength: AetherVisual.s2)
+                if isJSON {
+                    AetherSegmentedPicker(
+                        selection: $bodyDisplayMode,
+                        options: BodyDisplayMode.allCases.map { .init(value: $0, title: $0.title) },
+                        accessibilityLabel: AppLocalization.string("Body Format"),
+                        accessibilityIdentifier: "mitm-workbench-body-format"
+                    )
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+            }
             if bodyText.isEmpty {
                 Text(AppLocalization.string("Empty"))
                     .font(.caption)
                     .foregroundStyle(AetherVisual.tertiaryText)
+            } else if isJSON, bodyDisplayMode == .tree, let nodes = jsonTree {
+                VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                    ForEach(nodes) { node in
+                        MITMJSONTreeRowView(node: node)
+                    }
+                }
+                .padding(AetherVisual.s2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    AetherVisual.subtleFill,
+                    in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                )
             } else {
-                Text(bodyText)
+                Text(verbatim: (isJSON && bodyDisplayMode == .pretty) ? (jsonPretty ?? bodyText) : bodyText)
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
                     .padding(AetherVisual.s2)
@@ -680,6 +753,101 @@ struct MITMHTTPWorkbenchSheet: View {
                         in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
                     )
             }
+        }
+    }
+
+    private var breakpointsView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: AetherVisual.s3) {
+                if controller.pendingBreakpoints.isEmpty {
+                    FeatureEmptyState(
+                        symbol: "pause.circle",
+                        title: AppLocalization.string("No Paused Breakpoints"),
+                        detail: AppLocalization.string("Configure Breakpoint rules in Settings → Network → HTTPS Decryption (MITM) to pause matching requests or responses here for live inspection and modification.")
+                    )
+                    .frame(maxWidth: .infinity, minHeight: AetherVisual.placeholderMinHeight)
+                } else {
+                    ForEach(controller.pendingBreakpoints) { hit in
+                        let isEditing = editingBreakpointID == hit.id
+                        VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                            HStack(spacing: AetherVisual.s2) {
+                                Text(verbatim: hit.ruleName)
+                                    .font(.callout.weight(.semibold))
+                                Text(verbatim: "\(hit.method) \(hit.url)")
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(AetherVisual.secondaryText)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer(minLength: AetherVisual.s2)
+                                if !isEditing {
+                                    Button(AppLocalization.string("Inspect & Edit")) {
+                                        editingBreakpointID = hit.id
+                                        breakpointStatusText = String(hit.statusCode)
+                                        breakpointHeadersText = Self.formattedHeaders(hit.headers)
+                                        breakpointBodyText = hit.body
+                                    }
+                                    .aetherButton()
+                                    .controlSize(.small)
+                                }
+                                Button(AppLocalization.string("Continue")) {
+                                    let status = isEditing ? (UInt16(breakpointStatusText) ?? hit.statusCode) : hit.statusCode
+                                    let headers = isEditing ? Self.parseHeaders(breakpointHeadersText) : hit.headers
+                                    let body = isEditing ? breakpointBodyText : hit.body
+                                    controller.resumeBreakpoint(id: hit.id, statusCode: status, headers: headers, body: body)
+                                    if isEditing { editingBreakpointID = nil }
+                                    statusMessage = AppLocalization.format("Released breakpoint %@.", hit.ruleName)
+                                    statusIsWarningOrError = false
+                                }
+                                .aetherButton(prominent: true)
+                                .controlSize(.small)
+                                .accessibilityIdentifier("mitm-breakpoint-continue")
+
+                                Button(AppLocalization.string("Abort"), role: .destructive) {
+                                    controller.dropBreakpoint(id: hit.id)
+                                    if isEditing { editingBreakpointID = nil }
+                                }
+                                .aetherButton()
+                                .controlSize(.small)
+                            }
+
+                            if isEditing {
+                                if hit.phase != .request {
+                                    HStack(spacing: AetherVisual.s2) {
+                                        Text(AppLocalization.string("Status Code"))
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(AetherVisual.secondaryText)
+                                        TextField(AppLocalization.string("Status Code"), text: $breakpointStatusText)
+                                            .textFieldStyle(.roundedBorder)
+                                            .monospacedDigit()
+                                            .frame(width: 84)
+                                    }
+                                }
+                                Text(AppLocalization.string("Headers (Key: Value)"))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(AetherVisual.secondaryText)
+                                TextEditor(text: $breakpointHeadersText)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .scrollContentBackground(.hidden)
+                                    .padding(AetherVisual.s2)
+                                    .frame(height: 80)
+                                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius))
+                                Text(AppLocalization.string("Body"))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(AetherVisual.secondaryText)
+                                TextEditor(text: $breakpointBodyText)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .scrollContentBackground(.hidden)
+                                    .padding(AetherVisual.s2)
+                                    .frame(height: 100)
+                                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius))
+                            }
+                        }
+                        .padding(AetherVisual.s3)
+                        .background(AetherVisual.subtleFill, in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius))
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -715,7 +883,6 @@ struct MITMHTTPWorkbenchSheet: View {
 
     private func runPollLoop() async {
         guard tunnel.isConnected, tunnel.mitmConfiguration.isEnabled else {
-            captures = []
             return
         }
         while !Task.isCancelled {
@@ -734,8 +901,8 @@ struct MITMHTTPWorkbenchSheet: View {
         isRefreshing = true
         let fetched = await tunnel.refreshHTTPCaptures()
         isRefreshing = false
-        captures = fetched
-        if selectedCaptureID == nil || !fetched.contains(where: { $0.id == selectedCaptureID }) {
+        controller.ingestPolledCaptures(fetched, breakpoints: tunnel.mitmConfiguration.breakpoints)
+        if selectedCaptureID == nil || !captures.contains(where: { $0.id == selectedCaptureID }) {
             if let first = filteredCaptures.first {
                 selectCapture(first)
             }
@@ -924,6 +1091,19 @@ struct MITMHTTPWorkbenchSheet: View {
         }.joined(separator: "\n")
     }
 
+    private static func parseHeaders(_ text: String) -> [String: String] {
+        var result: [String: String] = [:]
+        for line in text.split(whereSeparator: \.isNewline) {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let key = String(line[..<colon]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !key.isEmpty {
+                result[key] = value
+            }
+        }
+        return result
+    }
+
     private static func formatTimestamp(_ unixMs: UInt64) -> String {
         let date = Date(timeIntervalSince1970: Double(unixMs) / 1_000.0)
         return date.formatted(date: .omitted, time: .standard)
@@ -936,5 +1116,57 @@ struct MITMHTTPWorkbenchSheet: View {
             return "\(path)?\(query)"
         }
         return path
+    }
+}
+
+private struct MITMJSONTreeRowView: View {
+    let node: MITMJSONTreeNode
+    @State private var isExpanded = true
+
+    var body: some View {
+        if let children = node.children, !children.isEmpty {
+            DisclosureGroup(isExpanded: $isExpanded) {
+                VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+                    ForEach(children) { child in
+                        MITMJSONTreeRowView(node: child)
+                            .padding(.leading, AetherVisual.s3)
+                    }
+                }
+            } label: {
+                HStack(spacing: AetherVisual.s1) {
+                    Text(verbatim: node.key)
+                        .font(.system(.caption, design: .monospaced).weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(verbatim: node.valuePreview)
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(AetherVisual.secondaryText)
+                }
+            }
+        } else {
+            HStack(alignment: .top, spacing: AetherVisual.s1) {
+                Text(verbatim: "\(node.key):")
+                    .font(.system(.caption, design: .monospaced).weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text(verbatim: node.valuePreview)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(valueColor(for: node.kind))
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    private func valueColor(for kind: MITMJSONTreeNode.ValueKind) -> AnyShapeStyle {
+        switch kind {
+        case .string:
+            return AnyShapeStyle(AetherReadableTint(color: .green))
+        case .number:
+            return AnyShapeStyle(AetherReadableTint(color: .indigo))
+        case .bool:
+            return AnyShapeStyle(AetherReadableTint(color: .orange))
+        case .null:
+            return AnyShapeStyle(AetherVisual.tertiaryText)
+        case .object, .array:
+            return AnyShapeStyle(AetherVisual.secondaryText)
+        }
     }
 }

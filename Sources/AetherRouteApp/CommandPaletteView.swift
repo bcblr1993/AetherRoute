@@ -141,7 +141,7 @@ struct CommandPaletteView: View {
                 kind: .action,
                 title: mode.localizedTitle,
                 subtitle: AppLocalization.string("Network engine"),
-                symbol: mode == .tun ? "bolt.shield" : (mode == .systemProxy ? "globe.badge.chevron.backward" : "network"),
+                symbol: mode == .tun ? "bolt.shield" : "network",
                 isCurrent: tunnel.networkEngineMode == mode,
                 isEnabled: tunnel.canChangeNetworkEngine,
                 perform: { Task { await tunnel.setNetworkEngineMode(mode) } }

@@ -328,6 +328,14 @@ public final class FlowCoreEngine: @unchecked Sendable {
         try storage.httpCapturesJSON()
     }
 
+    public func mitmNotificationsJSON() throws -> Data {
+        try storage.mitmNotificationsJSON()
+    }
+
+    public func dnsQueriesJSON() throws -> Data {
+        try storage.dnsQueriesJSON()
+    }
+
     private static func validatedEngineInputs(
         profile: Data,
         runtimeDirectory: URL,
@@ -756,6 +764,26 @@ private final class FlowCoreEngineStorage: @unchecked Sendable {
     func httpCapturesJSON() throws -> Data {
         try withReadLease { engineHandle in
             let result = backend.httpCapturesJSON(engine: engineHandle)
+            guard result.status == FlowCoreABIStatus.success, let json = result.json else {
+                throw FlowCoreEngineError.selectorUnavailable
+            }
+            return json
+        }
+    }
+
+    func mitmNotificationsJSON() throws -> Data {
+        try withReadLease { engineHandle in
+            let result = backend.mitmNotificationsJSON(engine: engineHandle)
+            guard result.status == FlowCoreABIStatus.success, let json = result.json else {
+                throw FlowCoreEngineError.selectorUnavailable
+            }
+            return json
+        }
+    }
+
+    func dnsQueriesJSON() throws -> Data {
+        try withReadLease { engineHandle in
+            let result = backend.dnsQueriesJSON(engine: engineHandle)
             guard result.status == FlowCoreABIStatus.success, let json = result.json else {
                 throw FlowCoreEngineError.selectorUnavailable
             }

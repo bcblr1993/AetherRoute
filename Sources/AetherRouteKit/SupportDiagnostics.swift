@@ -81,7 +81,6 @@ public struct DiagnosticReport: Codable, Equatable, Sendable {
     public enum Engine: String, Codable, Sendable {
         case transparentProxy
         case packetTunnel
-        case systemProxy
     }
 
     public enum SessionState: String, Codable, Sendable {

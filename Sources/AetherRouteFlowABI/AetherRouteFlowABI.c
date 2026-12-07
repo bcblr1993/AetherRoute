@@ -164,6 +164,18 @@ extern int32_t clash_flow_udp_read(
 );
 extern int32_t clash_flow_cancel(clash_flow_t *);
 extern int32_t clash_flow_destroy(clash_flow_t *);
+extern int32_t clash_flow_mitm_notifications_json_v1(
+    clash_flow_engine_t *,
+    uint8_t *,
+    size_t,
+    size_t *
+);
+extern int32_t clash_flow_dns_queries_json_v1(
+    clash_flow_engine_t *,
+    uint8_t *,
+    size_t,
+    size_t *
+);
 
 static int32_t engine_create_adapter(
     const uint8_t *profile,
@@ -419,6 +431,34 @@ static int32_t http_captures_v1_adapter(
     size_t *required_length
 ) {
     return clash_flow_http_captures_v1(
+        (clash_flow_engine_t *)engine,
+        output,
+        output_capacity,
+        required_length
+    );
+}
+
+static int32_t mitm_notifications_json_v1_adapter(
+    void *engine,
+    uint8_t *output,
+    size_t output_capacity,
+    size_t *required_length
+) {
+    return clash_flow_mitm_notifications_json_v1(
+        (clash_flow_engine_t *)engine,
+        output,
+        output_capacity,
+        required_length
+    );
+}
+
+static int32_t dns_queries_json_v1_adapter(
+    void *engine,
+    uint8_t *output,
+    size_t output_capacity,
+    size_t *required_length
+) {
+    return clash_flow_dns_queries_json_v1(
         (clash_flow_engine_t *)engine,
         output,
         output_capacity,
@@ -739,5 +779,23 @@ int32_t aetherroute_flow_abi_load_v10(aetherroute_flow_abi_v10_t *output) {
     }
     output->set_mitm_config_v1 = set_mitm_config_v1_adapter;
     output->http_captures_v1 = http_captures_v1_adapter;
+    return 1;
+}
+
+int32_t aetherroute_flow_abi_load_v11(aetherroute_flow_abi_v11_t *output) {
+    if (output == NULL || output->struct_size != sizeof(*output)) {
+        return 0;
+    }
+    const uint32_t struct_size = output->struct_size;
+    memset(output, 0, sizeof(*output));
+    output->struct_size = struct_size;
+    output->v10.struct_size = sizeof(output->v10);
+    if (aetherroute_flow_abi_load_v10(&output->v10) != 1) {
+        memset(output, 0, sizeof(*output));
+        output->struct_size = struct_size;
+        return 0;
+    }
+    output->mitm_notifications_json_v1 = mitm_notifications_json_v1_adapter;
+    output->dns_queries_json_v1 = dns_queries_json_v1_adapter;
     return 1;
 }

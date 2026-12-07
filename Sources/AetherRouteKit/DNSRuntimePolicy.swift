@@ -182,6 +182,37 @@ public struct DNSRuntimePolicyStore: Sendable {
         try writePayload(payload, fileManager: fileManager)
     }
 
+    public func loadAllPolicies(
+        fileManager: FileManager = .default
+    ) -> [String: DNSRuntimePolicy] {
+        (try? loadPayload(fileManager: fileManager))?.policies ?? [:]
+    }
+
+    public func save(
+        _ policy: DNSRuntimePolicy,
+        forProfileDigest digest: String,
+        fileManager: FileManager = .default
+    ) throws {
+        guard !digest.isEmpty else { return }
+        let existing = try? loadResilientPayloadForWrite(fileManager: fileManager)
+        var policies = existing?.policies ?? [:]
+        var profileOrder = existing?.profileOrder ?? []
+        profileOrder.removeAll { $0 == digest }
+        while policies[digest] == nil,
+              policies.count >= Self.maximumProfileCount,
+              let oldest = profileOrder.first {
+            policies.removeValue(forKey: oldest)
+            profileOrder.removeFirst()
+        }
+        policies[digest] = policy
+        profileOrder.append(digest)
+        let payload = DNSRuntimePolicyPayload(
+            policies: policies,
+            profileOrder: profileOrder
+        )
+        try writePayload(payload, fileManager: fileManager)
+    }
+
     public func remove(
         forProfileYAML yaml: String,
         fileManager: FileManager = .default

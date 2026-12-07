@@ -552,6 +552,200 @@ extension TunnelManager {
         }
     }
 
+    /// Writes the public Root CA certificate (never the private key) into a temporary
+    /// `.crt` file and opens it directly in Keychain Access so the user can add and trust it
+    /// with a single click.
+    func installMITMRootCAInKeychain() async {
+        guard !isUIReviewMode else { return }
+        let authority = mitmCertificateAuthority
+        let bundle: MITMRootCertificateBundle
+        do {
+            bundle = try await Task.detached(priority: .userInitiated) {
+                try authority.loadOrCreateCA()
+            }.value
+            mitmCAFingerprint = bundle.sha256Fingerprint
+        } catch {
+            mitmMessage = localizedMITMError(error)
+            mitmMessageIsError = true
+            return
+        }
+
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AetherRoute-MITM-Root-CA.crt", isDirectory: false)
+        do {
+            try bundle.certificateDER.write(to: tempURL, options: [.atomic])
+            let keychainURL = NSWorkspace.shared.urlForApplication(
+                withBundleIdentifier: "com.apple.keychainaccess"
+            ) ?? URL(fileURLWithPath: "/System/Applications/Utilities/Keychain Access.app")
+            _ = try await NSWorkspace.shared.open(
+                [tempURL],
+                withApplicationAt: keychainURL,
+                configuration: NSWorkspace.OpenConfiguration()
+            )
+            mitmMessage = AppLocalization.string("Opened Root CA in Keychain Access. Set SSL trust to Always Trust.")
+            mitmMessageIsError = false
+        } catch {
+            mitmMessage = AppLocalization.format(
+                "Failed to export MITM Root CA certificate: %@",
+                error.localizedDescription
+            )
+            mitmMessageIsError = true
+        }
+    }
+
+    func loadMITMRootCACertificateDER() async -> Data? {
+        guard !isUIReviewMode else { return nil }
+        let authority = mitmCertificateAuthority
+        return await Task.detached(priority: .utility) {
+            try? authority.loadIfPresent()?.certificateDER
+        }.value
+    }
+
+    @discardableResult
+    func addMITMStaticMockRule(
+        name: String,
+        urlPattern: String,
+        method: String?,
+        statusCode: Int,
+        responseHeaders: [String: String],
+        responseBody: String
+    ) -> Bool {
+        let trimmedMethod = method?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rule = MITMStaticMockRule(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            urlPattern: urlPattern.trimmingCharacters(in: .whitespacesAndNewlines),
+            method: trimmedMethod?.isEmpty == false ? trimmedMethod : nil,
+            statusCode: statusCode,
+            responseHeaders: responseHeaders,
+            responseBody: responseBody
+        )
+        let saved = updateMITMConfiguration { config in
+            config.staticMocks.append(rule)
+        }
+        if saved, mitmConfiguration.isEnabled { syncMITMConfigToProvider() }
+        return saved
+    }
+
+    func toggleMITMStaticMockRule(id: UUID) {
+        guard updateMITMConfiguration({ config in
+            guard let idx = config.staticMocks.firstIndex(where: { $0.id == id }) else { return }
+            config.staticMocks[idx].isEnabled.toggle()
+        }) else { return }
+        if mitmConfiguration.isEnabled { syncMITMConfigToProvider() }
+    }
+
+    func removeMITMStaticMockRule(id: UUID) {
+        guard updateMITMConfiguration({ config in
+            config.staticMocks.removeAll { $0.id == id }
+        }) else { return }
+        if mitmConfiguration.isEnabled { syncMITMConfigToProvider() }
+    }
+
+    @discardableResult
+    func addMITMMapLocalRule(
+        name: String,
+        urlPattern: String,
+        localFilePath: String,
+        contentType: String?,
+        statusCode: Int
+    ) -> Bool {
+        let trimmedContentType = contentType?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rule = MITMMapLocalRule(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            urlPattern: urlPattern.trimmingCharacters(in: .whitespacesAndNewlines),
+            localFilePath: localFilePath.trimmingCharacters(in: .whitespacesAndNewlines),
+            contentType: trimmedContentType?.isEmpty == false ? trimmedContentType : nil,
+            statusCode: statusCode
+        )
+        let saved = updateMITMConfiguration { config in
+            config.mapLocalRules.append(rule)
+        }
+        if saved, mitmConfiguration.isEnabled { syncMITMConfigToProvider() }
+        return saved
+    }
+
+    func toggleMITMMapLocalRule(id: UUID) {
+        guard updateMITMConfiguration({ config in
+            guard let idx = config.mapLocalRules.firstIndex(where: { $0.id == id }) else { return }
+            config.mapLocalRules[idx].isEnabled.toggle()
+        }) else { return }
+        if mitmConfiguration.isEnabled { syncMITMConfigToProvider() }
+    }
+
+    func removeMITMMapLocalRule(id: UUID) {
+        guard updateMITMConfiguration({ config in
+            config.mapLocalRules.removeAll { $0.id == id }
+        }) else { return }
+        if mitmConfiguration.isEnabled { syncMITMConfigToProvider() }
+    }
+
+    @discardableResult
+    func addMITMBreakpointRule(
+        name: String,
+        urlPattern: String,
+        method: String?,
+        phase: MITMBreakpointPhase
+    ) -> Bool {
+        let trimmedMethod = method?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rule = MITMBreakpointRule(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            urlPattern: urlPattern.trimmingCharacters(in: .whitespacesAndNewlines),
+            method: trimmedMethod?.isEmpty == false ? trimmedMethod : nil,
+            phase: phase
+        )
+        let saved = updateMITMConfiguration { config in
+            config.breakpoints.append(rule)
+        }
+        if saved, mitmConfiguration.isEnabled { syncMITMConfigToProvider() }
+        return saved
+    }
+
+    func toggleMITMBreakpointRule(id: UUID) {
+        guard updateMITMConfiguration({ config in
+            guard let idx = config.breakpoints.firstIndex(where: { $0.id == id }) else { return }
+            config.breakpoints[idx].isEnabled.toggle()
+        }) else { return }
+        if mitmConfiguration.isEnabled { syncMITMConfigToProvider() }
+    }
+
+    func removeMITMBreakpointRule(id: UUID) {
+        guard updateMITMConfiguration({ config in
+            config.breakpoints.removeAll { $0.id == id }
+        }) else { return }
+        if mitmConfiguration.isEnabled { syncMITMConfigToProvider() }
+    }
+
+    /// Merges MITM hostnames, URL/header rewrites, and JS scripts from an imported
+    /// external ecosystem module (`.sgmodule` / `.stoverride` / Surge `.conf`).
+    @discardableResult
+    func applyImportedEcosystemModuleToMITM(_ module: ImportedEcosystemModule) -> Bool {
+        let saved = updateMITMConfiguration { config in
+            for host in module.mitmHostnames where !config.hostPatterns.contains(where: { $0.caseInsensitiveCompare(host) == .orderedSame }) {
+                config.hostPatterns.append(host)
+            }
+            for excluded in module.excludedMITMHostnames where !config.bypassHosts.contains(where: { $0.caseInsensitiveCompare(excluded) == .orderedSame }) {
+                config.bypassHosts.append(excluded)
+            }
+            for rewrite in module.urlRewrites where config.urlRewrites.count < MITMConfiguration.maximumRewriteRules {
+                if !config.urlRewrites.contains(where: { $0.pattern == rewrite.pattern && $0.mode == rewrite.mode }) {
+                    config.urlRewrites.append(rewrite)
+                }
+            }
+            for header in module.headerRewrites where config.headerBodyRewrites.count < MITMConfiguration.maximumRewriteRules {
+                if !config.headerBodyRewrites.contains(where: { $0.urlPattern == header.urlPattern && $0.headerName == header.headerName && $0.scope == header.scope }) {
+                    config.headerBodyRewrites.append(header)
+                }
+            }
+            for script in module.scripts where config.scripts.count < MITMConfiguration.maximumScripts {
+                if !config.scripts.contains(where: { $0.name == script.name && $0.urlPattern == script.urlPattern }) {
+                    config.scripts.append(script)
+                }
+            }
+        }
+        if saved, mitmConfiguration.isEnabled { syncMITMConfigToProvider() }
+        return saved
+    }
+
     func removeMITMJSScriptRule(id: UUID) {
         guard updateMITMConfiguration({ config in
             config.scripts.removeAll { $0.id == id }
@@ -583,6 +777,18 @@ extension TunnelManager {
                 filtered = entries
             }
             return filtered.sorted { $0.id > $1.id }
+        } catch {
+            return []
+        }
+    }
+
+    func fetchMITMScriptNotifications() async -> [MITMScriptNotification] {
+        guard !isUIReviewMode, state == .connected, mitmConfiguration.isEnabled else {
+            return []
+        }
+        do {
+            let events = try await makeProxySelectionProviderClient().mitmNotifications()
+            return events.sorted { $0.id > $1.id }
         } catch {
             return []
         }
@@ -622,6 +828,12 @@ extension TunnelManager {
                 )
             case .invalidScriptName:
                 return AppLocalization.string("Script name must not be empty.")
+            case let .invalidStatusCode(code):
+                return AppLocalization.format("HTTP status code %@ must be between 100 and 599.", String(code))
+            case .invalidRuleName:
+                return AppLocalization.string("Rule name must not be empty.")
+            case .invalidLocalFilePath:
+                return AppLocalization.string("Local file path must not be empty.")
             case .tooManyRules:
                 return AppLocalization.string("Too many MITM rules configured.")
             }

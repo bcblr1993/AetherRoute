@@ -167,9 +167,6 @@ public enum ExternalSubscriptionLinkParser {
             if let engineMode = NetworkEngineMode(rawValue: rawMode) {
                 return .control(.setEngineMode(engineMode))
             }
-            if rawMode == "systemproxy" || rawMode == "system-proxy" || rawMode == "system_proxy" {
-                return .control(.setEngineMode(.systemProxy))
-            }
             throw ExternalSubscriptionLinkError.invalidParameters
         case "switch-profile":
             let idItems = items.filter { $0.name.lowercased() == "id" }

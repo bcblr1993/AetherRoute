@@ -759,6 +759,34 @@ final class AetherNodeTests: XCTestCase {
                 mieruMultiplexing: "MULTIPLEXING_HIGH",
                 mieruHandshakeMode: "HANDSHAKE_STANDARD"
             ),
+            AetherNode(
+                name: "NaiveProxy",
+                protocolID: .naive,
+                server: "naive.example",
+                port: 443,
+                username: "user",
+                password: "password",
+                tls: AetherNodeTLS(serverName: "naive.example")
+            ),
+            AetherNode(
+                name: "Juicity",
+                protocolID: .juicity,
+                server: "juicity.example",
+                port: 443,
+                password: "password",
+                uuid: "11111111-1111-1111-1111-111111111111",
+                tls: AetherNodeTLS(serverName: "juicity.example"),
+                congestionController: "bbr"
+            ),
+            AetherNode(
+                name: "MASQUE",
+                protocolID: .masque,
+                server: "masque.example",
+                port: 443,
+                tls: AetherNodeTLS(serverName: "masque.example"),
+                congestionController: "bbr",
+                mtu: 1280
+            ),
         ]
     }
 }

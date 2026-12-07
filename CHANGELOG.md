@@ -6,6 +6,55 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-07
+
+### Added & Improved
+- **双引擎聚焦精简、包体减重 13% 与保留 macOS 系统代理联动**：
+  - 彻底移除 Phase 2 引入的独立 `NetworkEngineMode.systemProxy` 模式与 `SystemProxyEngineDriver.swift`，全仓 UI、菜单栏、快捷指令、CLI、External Controller 与测试用例仅保留「透明代理（Transparent Proxy）」和「TUN」两个核心引擎，对遗留本地偏好 `"systemProxy"` / `"system-proxy"` 自动安全回退至默认引擎，零崩溃；
+  - 完整保留连接期间“设为系统代理（Set as System Proxy）”macOS 系统 HTTP/SOCKS5 代理联动功能；
+  - 从 `project.yml` 主程序 Target 剥离冗余 `AetherRouteFlowCoreBridge`（约 16.4 MB）与 `AetherRouteTransparentProxySupport` 依赖（保留扩展与测试 Target 依赖），正式安装包 DMG 由 `45,070,946` 字节减重至 **`39,221,286` 字节（-13.0%）**，并将 [test_ui_performance_gate.sh](scripts/test_ui_performance_gate.sh) 静态内存预算由 `v3.6.0` 的 `98/118 MB` 收紧至 **`94/112 MB`**。
+- **Rust 内核 Phase 3 协议扩展与能力清单升级（`Core/Engine` `e07e126`）**：
+  - 新增 NaiveProxy（HTTP/2 填充 + TLS）、Juicity（QUIC 认证流 + TCP/UDP 转发）与 MASQUE（HTTP/3 connect-udp）出站及 converter；补齐 VLESS XHTTP `download-settings` / XMUX / `x-padding-obfs-mode`、VMess/VLESS 自定义 `alpn` 与 XUDP `packet-encoding`、Shadowsocks `udp-over-tcp`，以及全协议（含 Hysteria/Hysteria2/SSR/TUIC/ShadowQUIC）`dialer-proxy` 链式代理；
+  - 全覆盖多浏览器 uTLS 指纹（`chrome` / `firefox` / `safari` / `ios` / `edge` / `random`）及 `global-client-fingerprint`；升级 QUIC DNS 动态 ECH（改由用户配置 DNS Resolver 解析 HTTPS 记录）；
+  - 实现 UDP Full-Cone NAT（EIM+EIF）、`fake-ip-range6` 双栈 Fake-IP、以及真实内核 DNS 查询环形事件流与 C FFI / Flow ABI v11（32 符号）导出，同步刷新 `Config/EngineCapabilities.json`（`outbound=21 rules=37 networks=12 plugins=3`）、`Config/ProtocolReleaseMatrix.json`（19 协议 / 34 interop cases / 13 independent tests）、`Config/ProtocolCoreEvidence.json` 与 `Config/Licenses/ThirdPartyLicenses.json`（458 components / 124 license texts）。
+- **MITM 调试工作台与完整 QuickJS 脚本 API**：
+  - 内核 `clash-lib/src/app/mitm/script.rs` 沙盒新增 `$httpClient`（含 SSRF 阻断守卫与超时限制）、`$persistentStore`、`$notification.post`、`$argument`、`$environment`、响应 `$request` 上下文、本地 Mock 短路响应与 307 重定向；
+  - 主界面 [MITMHTTPWorkbenchSheet.swift](Sources/AetherRouteApp/MITMHTTPWorkbenchSheet.swift) 与 [MITMCertificateOnboardingSheet.swift](Sources/AetherRouteApp/MITMCertificateOnboardingSheet.swift) 落地 307 / Static Mock / Map Local / 断点拦截、JSON 预览、清空抓包、Root CA 信任状态检测引导与局域网 `/ca.crt` 二维码分发。
+- **跨客户端生态导入、真实内核 DNS 流、LAN SOCKS5 UDP、AppleScript 与跨端同步**：
+  - 新增 Surge `.conf` / `.sgmodule`、Stash `.stoverride` 与 sing-box JSON 导入解析及结构化迁移报告预览（[ProfilesOnboardingAndImportViews.swift](Sources/AetherRouteApp/ProfilesOnboardingAndImportViews.swift)）；
+  - [TunnelManager+DNSQueries.swift](Sources/AetherRouteApp/TunnelManager+DNSQueries.swift) 与 [DNSPageView.swift](Sources/AetherRouteApp/DNSPageView.swift) 接入真实内核 DNS 查询事件流 FFI 替换连接反推历史；
+  - [LANProxyServer.swift](Sources/AetherRouteApp/LANProxyServer.swift) 补齐 RFC 1928 SOCKS5 `UDP ASSOCIATE` 鉴权转发；
+  - 新增原生 AppleScript 字典（[Config/App/AetherRoute.sdef](Config/App/AetherRoute.sdef) 与 [AppleScriptBridge.swift](Sources/AetherRouteApp/AppleScriptBridge.swift)）；
+  - 与 iOS `v3.2.0` 对齐锁死 `CloudSyncPreferencesSnapshot`、`PortableProfileArchivePayload`（`formatVersion: 1...2`，统一 UTI `com.aetherroute.profile-archive`）与 `CloudSyncConflictRecord`。
+
+### Fixed
+- 修复 `Core/Engine` `interoperates_juicity_loopback` 服务端在多 chunk `PacketAddr` UDP 帧下的单次读取流提前 EOF 竞态（改为 `while let Ok(Some(n)) = recv.read(&mut buf)` 循环回显，Chrome 指纹连续 20 次全过）；
+- 修复 [AppleScriptBridge.swift](Sources/AetherRouteApp/AppleScriptBridge.swift) Swift 6 `MainActor` 严格隔离、删除 `ProfilesPageView.swift` 重复声明视图、修复 [MITMCertificateOnboardingSheet.swift](Sources/AetherRouteApp/MITMCertificateOnboardingSheet.swift) tint 与 `NSPasteboard.setString` 返回值，以及更新 `test_protocol_input_compatibility.sh`（19 协议 66 用例）与 `test_plugin_obfs_subscription_gate.sh` 源码集与兼容用例。
+
+### Verification & Performance
+- **TDD（先红后绿）与引擎全量 Rust 测试（`RUSTFLAGS="-D warnings" --locked`）**：
+  - `clash-lib --lib`：**680 passed; 0 failed**（含 NaiveProxy / Juicity / MASQUE 回环与 Full-Cone NAT / QuickJS / DNS 事件流单测）、`clash-ffi --features aether-embedded`：**77 passed**、`clash-ffi --features aether-flow-only`：**51 passed**、`clash-rs`：**3 passed**；
+  - 确认 JUICITY 多片 UDP 帧修复前在 `AETHER_INTEROP_CLIENT_FINGERPRINT=chrome` 下失败（`Custom { kind: UnexpectedEof, error: "UDP closed" }`），修复后 20/20 连续通过。
+- **macOS 客户端、脚本门禁与 19 协议全量验证**：
+  - `./scripts/test_fast_lane.sh`：**`15/15 PASS`**（`1119s`，`outputs/fast-lane-20261207T030226Z`）；`./scripts/test.sh`：全量 PASS（exit 0，含 `AllowLAN` 25/25 含 SOCKS5 UDP、`CLI`、`SignedNEProbeTests`、`MenuBarTraffic`、`test_protocol_input_compatibility.sh` `66 cases / 19 protocols`、`test_product_build.sh` 与 `core_smoke` 500 周期）；`verify_localizations.sh`（2643 direct literals / 2906 catalog entries `en + zh-Hans`）、`verify_ui_design_tokens.sh`、`verify_product_metadata.sh`、`verify_transparent_proxy_metadata.sh` 全部 PASS；
+  - 12 协议 + Phase 3（Naive/Juicity/MASQUE）互通门禁（`Core/Engine` `e07e126`，测试二进制 SHA-256 `4be4e1245c46b73e4f1d6092ee80602907ffdfc3cff6b4b2e10b9ecf703c4ee5`）：默认指纹（`outputs/interop-20261207T034725Z`）与 Chrome 指纹（`outputs/interop-20261207T033227Z`）均 **`12/12 suites PASS`**（各 `68 case passes, 34 certificate rejections`）；
+  - Chrome ALPS + ECH Real-Site（`real_site_tests`）：**`2 passed; 0 failed`**（`2.38s`）；
+  - 43 节点 `protocol_lab` Real-Network Diff on `vm:macos27`（`outputs/protocol-lab-diff-3.7.0-2026120701`）：`both_ok=41`, `mihomo_fail=1`（`mieru-udp` 我方可用、Mihomo 失败）, `both_fail=1`（`wireguard` 实验网双端 `both_fail`）, `ours_missing=0`, `ours_fail=0`（我方实际可用率 `42/43`）。
+- **VM 6 维矩阵、Remote Arm64 与公证候选 DMG 运行时证据（`vm:macos27`，`outputs/acceptance-3.7.0-2026120703-20261207-151053`）**：
+  - `vm-matrix`（`macos27` 6 维矩阵）：`210` 项校验 **`160 PASS, 0 FAIL, 50 SKIP`**（6/6 组合全过，透明代理 5 项专项门禁 5×3 全过）；
+  - `remote-arm64`（`macos27`, `fast`，`outputs/test-evidence/remote-arm64-20261207T072828Z-fast`）：PASS；
+  - 公证候选 DMG 运行时证据（App Notary `fc35f19f-4ae0-4412-ab5b-58a4fdaae24d`，Candidate DMG Notary `fdeddcb4-b31b-48eb-a5df-477d94258590`）：
+    - TUN：50s 空闲复用 PASS、2 MiB 上传 **`2.28s`** PASS、3 轮 6 次网卡切换恢复 **`0s / 0s / 0s / 1s / 0s / 0s`**（限期 15s）PASS；
+    - Transparent Proxy：50s 空闲复用 PASS、2 MiB 上传 **`2.74s`** PASS、3 轮 6 次网卡切换恢复 **`0s / 0s / 0s / 0s / 0s / 0s`**（限期 15s）PASS。
+- **UI 卡顿与内存预算门禁（`vm:macos27`, 300s/profile, 预算收紧至 `94/112 MB`）**：
+  - `showcase`（413 switches）：p50 **`118.6 ms`** / p95 **`179.9 ms`** / max **`188.0 ms`**；内存占用中位数 **`94 MB`** / 峰值 **`101 MB`**（vs `3.6.0`: `94/111 MB` 峰值降 10 MB）/ 增长 **`-5 MB`**；
+  - `large`（413 switches）：p50 **`119.9 ms`** / p95 **`179.0 ms`** / max **`201.4 ms`**；内存占用中位数 **`89 MB`** / 峰值 **`98 MB`**（vs `3.6.0`: `88/105 MB` 峰值降 7 MB）/ 增长 **`+1 MB`**。
+
+### Distribution
+- **DMG**: `AetherRoute-3.7.0-build-2026120703-arm64.dmg` (`39221286` bytes)
+- **SHA-256**: `6beb4b400db7ebcc98cb2ff0278832b7594c9efc3678543448b38c0dce7e5462`
+- **Sparkle Ed25519**: `iC+JuL/RKP7BAwqv3tffXusWfxfCeNfy6r5f5+3d0HqKdu8vOsKXbuojlirs2h0N+u4zHMzMxkmNojnGz5blDA==`
+
 ## [3.6.0] - 2026-12-06
 
 ### Added & Improved

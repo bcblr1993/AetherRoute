@@ -35,6 +35,9 @@ struct AllowLANTestMain {
         // Case 7: CIDR Whitelist, Keychain Credential Store & Lateral SSRF Config
         testCIDRWhitelistAndCredentialStore()
 
+        // Case 8: SOCKS5 UDP ASSOCIATE (RFC 1928) Datagram Framing & /ca.crt Detection
+        testSOCKS5UDPDatagramFramingAndCACertEndpoint()
+
         print("Allow LAN model tests passed; production socket tests run separately.")
     }
 
@@ -534,6 +537,51 @@ struct AllowLANTestMain {
         assert((box.lastWriteQuery?[kSecAttrSynchronizable as String] as? Bool) == false)
         try! credStore.clearPassword()
         assert(credStore.loadPassword() == nil)
+    }
+
+    private static func testSOCKS5UDPDatagramFramingAndCACertEndpoint() {
+        print("  -> Testing SOCKS5 UDP ASSOCIATE framing (RFC 1928) & /ca.crt detection...")
+
+        // IPv4 round-trip
+        let v4 = SOCKS5UDPDatagram(host: "198.51.100.7", port: 5353, payload: Data("dns-query".utf8))
+        let v4Wire = v4.encode()
+        assert(v4Wire != nil, "IPv4 SOCKS5 UDP datagram must encode")
+        let v4Decoded = SOCKS5UDPDatagram.parse(v4Wire!)
+        assert(v4Decoded == v4, "IPv4 SOCKS5 UDP datagram must round-trip")
+
+        // Domain round-trip
+        let dom = SOCKS5UDPDatagram(host: "dns.example.com", port: 53, payload: Data([0xAA, 0xBB, 0xCC]))
+        let domWire = dom.encode()
+        assert(domWire != nil, "Domain SOCKS5 UDP datagram must encode")
+        let domDecoded = SOCKS5UDPDatagram.parse(domWire!)
+        assert(domDecoded == dom, "Domain SOCKS5 UDP datagram must round-trip")
+
+        // IPv6 round-trip
+        let v6 = SOCKS5UDPDatagram(host: "::1", port: 443, payload: Data("quic".utf8))
+        let v6Wire = v6.encode()
+        assert(v6Wire != nil, "IPv6 SOCKS5 UDP datagram must encode")
+        let v6Decoded = SOCKS5UDPDatagram.parse(v6Wire!)
+        assert(v6Decoded == v6, "IPv6 SOCKS5 UDP datagram must round-trip")
+
+        // Reject non-zero RSV
+        var badRSV = v4Wire!
+        badRSV[0] = 0x01
+        assert(SOCKS5UDPDatagram.parse(badRSV) == nil, "Non-zero RSV must be rejected")
+
+        // Reject non-zero FRAG (fragmentation unsupported per RFC 1928)
+        var badFrag = v4Wire!
+        badFrag[2] = 0x01
+        assert(SOCKS5UDPDatagram.parse(badFrag) == nil, "Non-zero FRAG must be rejected")
+
+        // Reject truncated packet
+        assert(SOCKS5UDPDatagram.parse(Data([0, 0, 0, 1, 127, 0])) == nil, "Truncated header must be rejected")
+
+        // /ca.crt download route detection
+        assert(LANProxySession.caCertificateEndpointKind(method: "GET", target: "/ca.crt") == .certificateFile)
+        assert(LANProxySession.caCertificateEndpointKind(method: "GET", target: "/ca.pem") == .certificateFile)
+        assert(LANProxySession.caCertificateEndpointKind(method: "GET", target: "/cert") == .landingPage)
+        assert(LANProxySession.caCertificateEndpointKind(method: "GET", target: "http://192.168.1.5:7890/ca.crt") == nil)
+        assert(LANProxySession.caCertificateEndpointKind(method: "POST", target: "/ca.crt") == nil)
     }
 
 }

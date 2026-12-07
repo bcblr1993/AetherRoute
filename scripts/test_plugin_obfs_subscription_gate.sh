@@ -126,9 +126,7 @@ struct PluginGateVerifier {
 EOF
 
 swiftc -parse-as-library \
-  "$ROOT/Sources/AetherRouteKit/ProfileImportValidator.swift" \
-  "$ROOT/Sources/AetherRouteKit/AetherNode.swift" \
-  "$ROOT/Sources/AetherRouteKit/SubscriptionPayloadNormalizer.swift" \
+  "$ROOT"/Sources/AetherRouteKit/*.swift \
   "$TEMP_DIR/verifier.swift" \
   -o "$TEMP_DIR/plugin_verifier"
 

@@ -152,6 +152,11 @@ private struct DNSContentView: View {
             await Task.yield()
             guard !Task.isCancelled else { return }
             tunnel.syncRecentDNSQueriesFromTelemetry()
+            await tunnel.refreshKernelDNSQueries()
+        }
+        .task(id: tunnel.isConnected) {
+            guard tunnel.isConnected else { return }
+            await tunnel.refreshKernelDNSQueries()
         }
         .onDisappear {
             stopTailscalePathMonitor()
@@ -3074,6 +3079,7 @@ private struct RecentDNSQueriesCard: View {
             newSnapshot.connections,
             runtimePolicy: tunnel.dnsRuntimePolicy
         )
+        Task { await tunnel.refreshKernelDNSQueries() }
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("dns-recent-queries-card")

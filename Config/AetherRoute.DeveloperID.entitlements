@@ -21,6 +21,15 @@
 	<true/>
 	<key>com.apple.security.network.server</key>
 	<true/>
+	<!--
+	Security Boundary Note (Phase 3 Audit):
+	The /Applications/ read-write exception and com.apple.finder Apple Events
+	exception are strictly required ONLY in Developer ID (independent) builds for:
+	  1. Sparkle in-place self-updates (SUEnableInstallerLauncherService) replacing /Applications/AetherRoute.app;
+	  2. AppUninstallPerformer.removeAppAndTerminate() moving /Applications/AetherRoute.app to Trash.
+	App Store builds strip all temporary-exception entitlements automatically via
+	scripts/generate_app_store_project.py and are enforced by scripts/test_app_store_project.py.
+	-->
 	<key>com.apple.security.temporary-exception.apple-events</key>
 	<array>
 		<string>com.apple.finder</string>

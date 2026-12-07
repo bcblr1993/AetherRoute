@@ -115,7 +115,7 @@ def target(handler=Echo, ipv6=False):
 class ProductionProxyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.process = subprocess.Popen([BINARY, "--serve"], stdout=subprocess.PIPE)
+        cls.process = subprocess.Popen([BINARY, "--serve", "--ca-cert-test"], stdout=subprocess.PIPE)
         cls.addClassCleanup(cls.stop_process)
         if not select.select([cls.process.stdout], [], [], 10)[0]:
             raise AssertionError("production fixture did not start")
@@ -135,6 +135,10 @@ class ProductionProxyTests(unittest.TestCase):
 
     def wait_session_closed(self, sock, timeout):
         port = sock.getsockname()[1]
+        with self.closed_changed:
+            return self.closed_changed.wait_for(lambda: port in self.closed_ports, timeout)
+
+    def wait_session_closed_port(self, port, timeout):
         with self.closed_changed:
             return self.closed_changed.wait_for(lambda: port in self.closed_ports, timeout)
 
@@ -502,6 +506,167 @@ class AuthenticatedProductionProxyTests(unittest.TestCase):
             self.assertEqual(receive_exact(sock3, 10)[1], 0)
             sock3.sendall(b"AUTHOK")
             self.assertEqual(receive_exact(sock3, 6), b"AUTHOK")
+
+    def test_socks5_udp_associate_requires_auth_and_relays(self):
+        udp_echo = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        udp_echo.bind(("127.0.0.1", 0))
+        udp_echo.settimeout(3)
+        echo_port = udp_echo.getsockname()[1]
+        stop_flag = threading.Event()
+
+        def run_echo():
+            while not stop_flag.is_set():
+                try:
+                    data, addr = udp_echo.recvfrom(4096)
+                    udp_echo.sendto(b"ECHO:" + data, addr)
+                except OSError:
+                    break
+
+        t = threading.Thread(target=run_echo, daemon=True)
+        t.start()
+        try:
+            sock = self.client()
+            sock.sendall(b"\x05\x02\x00\x02")
+            self.assertEqual(receive_exact(sock, 2), b"\x05\x02")
+            sock.sendall(b"\x01\x05alice\x07s3cr3t!")
+            self.assertEqual(receive_exact(sock, 2), b"\x01\x00")
+            # UDP ASSOCIATE (0x03) with 0.0.0.0:0
+            sock.sendall(b"\x05\x03\x00\x01\x00\x00\x00\x00\x00\x00")
+            reply = receive_exact(sock, 10)
+            self.assertEqual(reply[0], 5)
+            self.assertEqual(reply[1], 0)
+            self.assertEqual(reply[3], 1)
+            relay_ip = socket.inet_ntoa(reply[4:8])
+            relay_port = struct.unpack("!H", reply[8:10])[0]
+            self.assertGreater(relay_port, 0)
+
+            client_udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            client_udp.settimeout(3)
+            self.addCleanup(client_udp.close)
+            pkt = b"\x00\x00\x00\x01" + socket.inet_aton("127.0.0.1") + struct.pack("!H", echo_port) + b"hello-auth-udp"
+            client_udp.sendto(pkt, (relay_ip, relay_port))
+            resp, _ = client_udp.recvfrom(4096)
+            self.assertEqual(resp[:4], b"\x00\x00\x00\x01")
+            self.assertEqual(resp[10:], b"ECHO:hello-auth-udp")
+        finally:
+            stop_flag.set()
+            udp_echo.close()
+            t.join(timeout=2)
+
+
+class SOCKS5UDPAndCACertTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.process = subprocess.Popen([BINARY, "--serve", "--ca-cert-test"], stdout=subprocess.PIPE)
+        cls.addClassCleanup(cls.stop_process)
+        if not select.select([cls.process.stdout], [], [], 10)[0]:
+            raise AssertionError("production fixture did not start")
+        cls.port = int(cls.process.stdout.readline())
+        cls.closed_ports = set()
+        cls.closed_changed = threading.Condition()
+        threading.Thread(target=cls.read_terminations, daemon=True).start()
+
+    @classmethod
+    def read_terminations(cls):
+        for line in cls.process.stdout:
+            kind, _, port = line.decode().partition(" ")
+            if kind == "closed":
+                with cls.closed_changed:
+                    cls.closed_ports.add(int(port))
+                    cls.closed_changed.notify_all()
+
+    @classmethod
+    def stop_process(cls):
+        cls.process.terminate()
+        try:
+            cls.process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            cls.process.kill()
+            cls.process.wait(timeout=5)
+
+    def wait_session_closed(self, sock, timeout):
+        port = sock.getsockname()[1]
+        with self.closed_changed:
+            return self.closed_changed.wait_for(lambda: port in self.closed_ports, timeout)
+
+    def wait_session_closed_port(self, port, timeout):
+        with self.closed_changed:
+            return self.closed_changed.wait_for(lambda: port in self.closed_ports, timeout)
+
+    def test_socks5_udp_associate_bidirectional_echo_and_tcp_teardown(self):
+        udp_echo = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        udp_echo.bind(("127.0.0.1", 0))
+        udp_echo.settimeout(3)
+        echo_port = udp_echo.getsockname()[1]
+        stop_flag = threading.Event()
+
+        def run_echo():
+            while not stop_flag.is_set():
+                try:
+                    data, addr = udp_echo.recvfrom(4096)
+                    udp_echo.sendto(b"PONG:" + data, addr)
+                except OSError:
+                    break
+
+        t = threading.Thread(target=run_echo, daemon=True)
+        t.start()
+        try:
+            tcp = socket.create_connection(("127.0.0.1", self.port), timeout=3)
+            tcp.settimeout(3)
+            tcp.sendall(b"\x05\x01\x00")
+            self.assertEqual(receive_exact(tcp, 2), b"\x05\x00")
+            tcp.sendall(b"\x05\x03\x00\x01\x00\x00\x00\x00\x00\x00")
+            reply = receive_exact(tcp, 10)
+            self.assertEqual(reply[:4], b"\x05\x00\x00\x01")
+            relay_ip = socket.inet_ntoa(reply[4:8])
+            relay_port = struct.unpack("!H", reply[8:10])[0]
+            self.assertEqual(relay_ip, "127.0.0.1")
+            self.assertGreater(relay_port, 0)
+
+            udp_client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            udp_client.settimeout(3)
+            self.addCleanup(udp_client.close)
+
+            # 1. Non-zero FRAG packet must be dropped cleanly without killing association
+            bad_frag = b"\x00\x00\x01\x01" + socket.inet_aton("127.0.0.1") + struct.pack("!H", echo_port) + b"ignored"
+            udp_client.sendto(bad_frag, (relay_ip, relay_port))
+
+            # 2. Valid IPv4 datagram echoes back intact
+            pkt1 = b"\x00\x00\x00\x01" + socket.inet_aton("127.0.0.1") + struct.pack("!H", echo_port) + b"udp-v4-test"
+            udp_client.sendto(pkt1, (relay_ip, relay_port))
+            resp1, _ = udp_client.recvfrom(4096)
+            self.assertEqual(resp1[:4], b"\x00\x00\x00\x01")
+            self.assertEqual(socket.inet_ntoa(resp1[4:8]), "127.0.0.1")
+            self.assertEqual(struct.unpack("!H", resp1[8:10])[0], echo_port)
+            self.assertEqual(resp1[10:], b"PONG:udp-v4-test")
+
+            # 3. Domain ATYP=0x03 ("localhost") datagram echoes back intact
+            pkt2 = b"\x00\x00\x00\x03\x09localhost" + struct.pack("!H", echo_port) + b"udp-domain-test"
+            udp_client.sendto(pkt2, (relay_ip, relay_port))
+            resp2, _ = udp_client.recvfrom(4096)
+            self.assertEqual(resp2[10:], b"PONG:udp-domain-test")
+
+            # 4. Closing TCP control connection must tear down the UDP association promptly
+            client_port = tcp.getsockname()[1]
+            tcp.close()
+            self.assertTrue(self.wait_session_closed_port(client_port, 1.5))
+        finally:
+            stop_flag.set()
+            udp_echo.close()
+            t.join(timeout=2)
+
+    def test_http_ca_cert_download_endpoint(self):
+        sock = socket.create_connection(("127.0.0.1", self.port), timeout=3)
+        sock.settimeout(3)
+        self.addCleanup(sock.close)
+        sock.sendall(b"GET /ca.crt HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        chunks = []
+        while chunk := sock.recv(4096):
+            chunks.append(chunk)
+        raw = b"".join(chunks)
+        self.assertTrue(raw.startswith(b"HTTP/1.1 200 OK\r\n"))
+        self.assertIn(b"Content-Type: application/x-x509-ca-cert\r\n", raw)
+        self.assertIn(b"TEST-AETHERROUTE-ROOT-CA", raw)
 
 
 if __name__ == "__main__":

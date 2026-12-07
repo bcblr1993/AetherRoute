@@ -343,7 +343,7 @@ private func printHelp() {
                                            Show recent controller logs
       dns query <domain> [--type <A|AAAA>] Resolve DNS via controller
       dns flush                            Flush DNS and FakeIP caches
-      engine [transparent|tun|systemProxy] Show or switch network engine mode
+      engine [transparent|tun]             Show or switch network engine mode
       providers [proxies|rules]            List proxy and rule providers
     """
     print(text)
@@ -597,7 +597,7 @@ private func parseArguments(_ args: [String]) throws -> (GlobalOptions, Command?
             return (options, .engineStatus)
         }
         guard rest.count == 1 else {
-            throw CLIError.usage("Usage: aetherroute engine [transparent|tun|systemProxy]")
+            throw CLIError.usage("Usage: aetherroute engine [transparent|tun]")
         }
         let raw = rest[0]
         let lower = raw.lowercased()
@@ -605,9 +605,8 @@ private func parseArguments(_ args: [String]) throws -> (GlobalOptions, Command?
         switch lower {
         case "transparent": canonical = "transparent"
         case "tun": canonical = "tun"
-        case "systemproxy", "system-proxy", "system_proxy": canonical = "systemProxy"
         default:
-            throw CLIError.usage("Invalid engine '\(raw)'. Expected one of: transparent, tun, systemProxy.")
+            throw CLIError.usage("Invalid engine '\(raw)'. Expected one of: transparent, tun.")
         }
         return (options, .engineSet(canonical))
     case "providers":

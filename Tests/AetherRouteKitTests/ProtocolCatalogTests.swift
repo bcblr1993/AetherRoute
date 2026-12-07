@@ -12,7 +12,7 @@ final class ProtocolCatalogTests: XCTestCase {
         let required = Set([
             "http", "socks5", "shadowsocks", "ssr", "vmess", "vless", "trojan",
             "hysteria", "hysteria2", "tuic", "snell", "mieru", "anytls",
-            "wireguard", "ssh", "shadowquic"
+            "wireguard", "ssh", "shadowquic", "naive", "juicity", "masque"
         ])
         XCTAssertEqual(identifiers, required)
     }

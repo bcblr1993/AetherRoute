@@ -52,6 +52,9 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>$(AETHERROUTE_PROFILE_ARCHIVE_TYPE)</string>
+				<string>com.aetherroute.profile-archive</string>
+				<string>com.aetherroute.ios.profile-archive</string>
+				<string>com.aetherroute.macos.profile-archive</string>
 			</array>
 		</dict>
 	</array>
@@ -89,8 +92,12 @@
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>NSAppleScriptEnabled</key>
+	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>OSAScriptingDefinition</key>
+	<string>AetherRoute.sdef</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Created by 编程不良人 (BianChengBuLiangRen)</string>
 	<key>NSLocalNetworkUsageDescription</key>
@@ -128,6 +135,62 @@
 				</array>
 				<key>public.mime-type</key>
 				<string>application/vnd.aetherroute.profile-archive</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>AetherRoute Unified Portable Profile Archive</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.aetherroute.profile-archive</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>aetherroute</string>
+				</array>
+				<key>public.mime-type</key>
+				<string>application/vnd.aetherroute.profile-archive</string>
+			</dict>
+		</dict>
+	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>AetherRoute Legacy iOS Profile Archive</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.aetherroute.ios.profile-archive</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>aetherroute</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>AetherRoute Legacy macOS Profile Archive</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.aetherroute.macos.profile-archive</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>aetherroute</string>
+				</array>
 			</dict>
 		</dict>
 	</array>

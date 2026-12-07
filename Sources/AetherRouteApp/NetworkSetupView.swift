@@ -86,19 +86,6 @@ struct NetworkSetupView: View {
                         action: onClose
                     )
                     .keyboardShortcut(.cancelAction)
-                } else {
-                    OnboardingSecondaryButton(
-                        title: AppLocalization.string("Use System Proxy Only"),
-                        isEnabled: !isFinishing && !tunnel.isRunningNetworkSetup,
-                        action: {
-                            isFinishing = true
-                            Task {
-                                defer { isFinishing = false }
-                                await tunnel.useSystemProxyModeWithoutSetup()
-                                onClose?()
-                            }
-                        }
-                    )
                 }
                 permissionsPrimaryButton
             }

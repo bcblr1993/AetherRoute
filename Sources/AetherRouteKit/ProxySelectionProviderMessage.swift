@@ -81,6 +81,10 @@ public enum ProxySelectionProviderRequest: Sendable, Equatable {
     case httpCaptures
     /// Flushes the running provider's DNS LRU cache, reverse-lookup cache, and Fake-IP mappings.
     case flushDNSCache
+    /// Queries recent real kernel DNS query events as UTF-8 JSON.
+    case dnsQueries
+    /// Queries recent QuickJS `$notification.post` events as UTF-8 JSON.
+    case mitmNotifications
 }
 
 public enum ProxySelectionProviderFailure: UInt8, Sendable, Equatable {
@@ -110,6 +114,8 @@ public enum ProxySelectionProviderResponse: Sendable, Equatable {
     case mitmConfigApplied
     case httpCaptures(Data)
     case dnsCacheFlushed
+    case dnsQueries(Data)
+    case mitmNotifications(Data)
     case failure(ProxySelectionProviderFailure)
 }
 
@@ -374,6 +380,16 @@ public enum ProxySelectionProviderMessageCodec {
             group = Data()
             member = Data()
             reserved = [0, 0, 0]
+        case .dnsQueries:
+            operation = 20
+            group = Data()
+            member = Data()
+            reserved = [0, 0, 0]
+        case .mitmNotifications:
+            operation = 21
+            group = Data()
+            member = Data()
+            reserved = [0, 0, 0]
         }
 
         var output = Data(requestMagic)
@@ -616,6 +632,24 @@ public enum ProxySelectionProviderMessageCodec {
                 memberLength == 0
             else { throw ProxySelectionProviderMessageError.malformed }
             return .flushDNSCache
+        case 20:
+            guard
+                bytes[5] == 0,
+                bytes[6] == 0,
+                bytes[7] == 0,
+                groupLength == 0,
+                memberLength == 0
+            else { throw ProxySelectionProviderMessageError.malformed }
+            return .dnsQueries
+        case 21:
+            guard
+                bytes[5] == 0,
+                bytes[6] == 0,
+                bytes[7] == 0,
+                groupLength == 0,
+                memberLength == 0
+            else { throw ProxySelectionProviderMessageError.malformed }
+            return .mitmNotifications
         default:
             throw ProxySelectionProviderMessageError.malformed
         }
@@ -814,6 +848,28 @@ public enum ProxySelectionProviderMessageCodec {
             appendUInt32(UInt32(payload.count), to: &output)
             output.append(payload)
             return output
+        case let .dnsQueries(payload):
+            guard responseHeaderBytes + payload.count <= maximumMessageBytes else {
+                throw ProxySelectionProviderMessageError.tooLarge
+            }
+            var output = Data(responseMagic)
+            output.append(18)
+            output.append(contentsOf: [0, 0, 0])
+            appendUInt32(noSelection, to: &output)
+            appendUInt32(UInt32(payload.count), to: &output)
+            output.append(payload)
+            return output
+        case let .mitmNotifications(payload):
+            guard responseHeaderBytes + payload.count <= maximumMessageBytes else {
+                throw ProxySelectionProviderMessageError.tooLarge
+            }
+            var output = Data(responseMagic)
+            output.append(19)
+            output.append(contentsOf: [0, 0, 0])
+            appendUInt32(noSelection, to: &output)
+            appendUInt32(UInt32(payload.count), to: &output)
+            output.append(payload)
+            return output
         case .dnsCacheFlushed:
             var output = Data(responseMagic)
             output.append(17)
@@ -908,7 +964,7 @@ public enum ProxySelectionProviderMessageCodec {
                 memberCount <= UInt32(maximumRecentLogKilobytes) * 1_024,
                 data.count == responseHeaderBytes + Int(memberCount)
             else { throw ProxySelectionProviderMessageError.malformed }
-        case 12, 14, 16:
+        case 12, 14, 16, 18, 19:
             guard
                 bytes[5] == 0,
                 selectedIndex == noSelection,
@@ -920,6 +976,12 @@ public enum ProxySelectionProviderMessageCodec {
         }
 
         var offset = responseHeaderBytes
+        if bytes[4] == 19 {
+            return .mitmNotifications(Data(bytes[responseHeaderBytes...]))
+        }
+        if bytes[4] == 18 {
+            return .dnsQueries(Data(bytes[responseHeaderBytes...]))
+        }
         if bytes[4] == 17 {
             return .dnsCacheFlushed
         }

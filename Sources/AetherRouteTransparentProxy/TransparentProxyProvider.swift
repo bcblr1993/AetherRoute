@@ -920,6 +920,10 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                     }()
                 case .httpCaptures:
                     .httpCaptures(try self.runtimeController.httpCapturesJSON())
+                case .dnsQueries:
+                    .dnsQueries(try self.runtimeController.dnsQueriesJSON())
+                case .mitmNotifications:
+                    .mitmNotifications(try self.runtimeController.mitmNotificationsJSON())
                 case .flushDNSCache:
                     .failure(.rejected)
                 case .reloadProfile, .hotReloadRules:
@@ -1902,6 +1906,8 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
         case .installedRoutingResourceDigests: "installedRoutingResourceDigests"
         case .setMITMConfig: "setMITMConfig"
         case .httpCaptures: "httpCaptures"
+        case .dnsQueries: "dnsQueries"
+        case .mitmNotifications: "mitmNotifications"
         case .flushDNSCache: "flushDNSCache"
         }
     }

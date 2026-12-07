@@ -17,6 +17,9 @@ public enum AetherNodeProtocol: String, CaseIterable, Codable, Sendable {
     case wireGuard = "wireguard"
     case ssh
     case shadowQUIC = "shadowquic"
+    case naive
+    case juicity
+    case masque
 
     public var displayName: String {
         switch self {
@@ -36,6 +39,9 @@ public enum AetherNodeProtocol: String, CaseIterable, Codable, Sendable {
         case .wireGuard: "WireGuard"
         case .ssh: "SSH"
         case .shadowQUIC: "ShadowQUIC"
+        case .naive: "NaiveProxy"
+        case .juicity: "Juicity"
+        case .masque: "MASQUE"
         }
     }
 
@@ -682,6 +688,11 @@ public extension AetherNode {
             try Self.require(username, field: "Username")
             try Self.require(password, field: "Password")
             try Self.require(tls.serverName, field: "Server name")
+        case .naive, .masque:
+            break
+        case .juicity:
+            try Self.requireUUID(uuid)
+            try Self.require(password, field: "Password")
         }
 
         if protocolID == .hysteria2, !obfuscation.isEmpty {
@@ -700,11 +711,12 @@ public extension AetherNode {
     /// Protocols whose TLS client honours a pinned certificate.
     static let certificateFingerprintProtocols: Set<AetherNodeProtocol> = [
         .http, .socks5, .vmess, .vless, .trojan, .hysteria, .hysteria2, .tuic, .anyTLS,
+        .naive, .juicity, .masque,
     ]
 
     var supportsCertificateFingerprint: Bool {
         Self.certificateFingerprintProtocols.contains(protocolID)
-            && (tls.enabled || [.trojan, .hysteria, .hysteria2, .tuic, .anyTLS].contains(protocolID))
+            && (tls.enabled || [.trojan, .hysteria, .hysteria2, .tuic, .anyTLS, .naive, .juicity, .masque].contains(protocolID))
             && tls.realityPublicKey.isEmpty
             && tls.realityShortID.isEmpty
     }
@@ -872,8 +884,10 @@ public extension AetherNode {
         case .mieru:
             let t = mieruTransport.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             return t.isEmpty ? "TCP" : t
-        case .hysteria, .hysteria2, .tuic, .shadowQUIC:
+        case .hysteria, .hysteria2, .tuic, .shadowQUIC, .juicity, .masque:
             return "QUIC"
+        case .naive:
+            return "H2"
         case .wireGuard:
             return "UDP"
         case .shadowsocks:
@@ -1262,6 +1276,22 @@ public enum AetherNodeProfileCompiler {
                 to: &lines
             )
             if let mtu = node.mtu { field("initial-mtu", mtu, to: &lines) }
+        case .naive:
+            appendCredentials(node, to: &lines)
+            appendTLS(node, enabledField: false, to: &lines)
+            fieldIfPresent("client-fingerprint", node.tls.clientFingerprint, to: &lines)
+        case .juicity:
+            field("uuid", node.uuid.lowercased(), to: &lines)
+            field("password", node.password, to: &lines)
+            appendTLS(node, enabledField: false, to: &lines)
+            fieldIfPresent("congestion-control", node.congestionController, to: &lines)
+            field("udp", node.udp, to: &lines)
+        case .masque:
+            appendTLS(node, enabledField: false, to: &lines)
+            fieldIfPresent("congestion-control", node.congestionController, to: &lines)
+            field("udp", node.udp, to: &lines)
+            if let mtu = node.mtu { field("mtu", mtu, to: &lines) }
+            fieldIfPresent("ip", node.localAddress, to: &lines)
         }
     }
 
@@ -1938,6 +1968,49 @@ public enum AetherNodeURIParser {
             )
             return try node.validated()
 
+        case "naive", "naive+https", "naiveproxy":
+            let node = AetherNode(
+                name: defaultName,
+                protocolID: .naive,
+                server: host,
+                port: port,
+                username: user,
+                password: password,
+                tls: parseTLS(from: query, defaultEnabled: true, fallbackSNI: host),
+                dialerProxy: dialerProxy
+            )
+            return try node.validated()
+
+        case "juicity":
+            let cc = query["congestion-control"] ?? query["congestion_control"] ?? ""
+            let node = AetherNode(
+                name: defaultName,
+                protocolID: .juicity,
+                server: host,
+                port: port,
+                password: password,
+                uuid: user,
+                tls: parseTLS(from: query, defaultEnabled: true, fallbackSNI: host),
+                congestionController: cc,
+                dialerProxy: dialerProxy
+            )
+            return try node.validated()
+
+        case "masque":
+            let cc = query["congestion-control"] ?? query["congestion_control"] ?? ""
+            let mtu = (query["mtu"] ?? query["initial-mtu"]).flatMap(UInt16.init)
+            let node = AetherNode(
+                name: defaultName,
+                protocolID: .masque,
+                server: host,
+                port: port,
+                tls: parseTLS(from: query, defaultEnabled: true, fallbackSNI: host),
+                congestionController: cc,
+                mtu: mtu,
+                dialerProxy: dialerProxy
+            )
+            return try node.validated()
+
         default:
             throw AetherNodeURIError.unsupportedScheme(rawScheme)
         }
@@ -2255,6 +2328,44 @@ public enum AetherNodeURIParser {
             }
             appendCommonQueryItems(node: node, to: &items)
             return buildURI(scheme: "shadowquic", userinfo: "\(u):\(p)", host: hostPart, port: node.port, queryItems: items, fragment: encodedName)
+
+        case .naive:
+            let u = node.username.addingPercentEncoding(withAllowedCharacters: .urlUserAllowed) ?? node.username
+            let p = node.password.addingPercentEncoding(withAllowedCharacters: .urlPasswordAllowed) ?? node.password
+            let userinfo = u.isEmpty && p.isEmpty ? "" : (p.isEmpty ? u : "\(u):\(p)")
+            var items: [URLQueryItem] = []
+            if !node.tls.serverName.isEmpty {
+                items.append(URLQueryItem(name: "sni", value: node.tls.serverName))
+            }
+            appendCommonQueryItems(node: node, to: &items)
+            return buildURI(scheme: "naive+https", userinfo: userinfo, host: hostPart, port: node.port, queryItems: items, fragment: encodedName)
+
+        case .juicity:
+            let u = node.uuid.lowercased().addingPercentEncoding(withAllowedCharacters: .urlUserAllowed) ?? node.uuid.lowercased()
+            let p = node.password.addingPercentEncoding(withAllowedCharacters: .urlPasswordAllowed) ?? node.password
+            var items: [URLQueryItem] = []
+            if !node.tls.serverName.isEmpty {
+                items.append(URLQueryItem(name: "sni", value: node.tls.serverName))
+            }
+            if !node.congestionController.isEmpty {
+                items.append(URLQueryItem(name: "congestion-control", value: node.congestionController))
+            }
+            appendCommonQueryItems(node: node, to: &items)
+            return buildURI(scheme: "juicity", userinfo: "\(u):\(p)", host: hostPart, port: node.port, queryItems: items, fragment: encodedName)
+
+        case .masque:
+            var items: [URLQueryItem] = []
+            if !node.tls.serverName.isEmpty {
+                items.append(URLQueryItem(name: "sni", value: node.tls.serverName))
+            }
+            if !node.congestionController.isEmpty {
+                items.append(URLQueryItem(name: "congestion-control", value: node.congestionController))
+            }
+            if let mtu = node.mtu {
+                items.append(URLQueryItem(name: "mtu", value: String(mtu)))
+            }
+            appendCommonQueryItems(node: node, to: &items)
+            return buildURI(scheme: "masque", userinfo: "", host: hostPart, port: node.port, queryItems: items, fragment: encodedName)
         }
     }
 

@@ -244,6 +244,16 @@ int32_t clash_packet_http_captures_v1(
     size_t output_capacity,
     size_t *required_length
 );
+int32_t clash_packet_mitm_notifications_json_v1(
+    uint8_t *output,
+    size_t output_capacity,
+    size_t *required_length
+);
+int32_t clash_packet_dns_queries_json_v1(
+    uint8_t *output,
+    size_t output_capacity,
+    size_t *required_length
+);
 int32_t clash_packet_reset_network_state_v1(void);
 int32_t clash_packet_reset_network_state_on_interface_v1(uint32_t interface_index);
 int32_t clash_packet_flush_dns_cache_v1(void);
@@ -477,6 +487,18 @@ int32_t clash_flow_set_mitm_config_v1(
     size_t config_json_length
 );
 int32_t clash_flow_http_captures_v1(
+    clash_flow_engine_t *engine,
+    uint8_t *output,
+    size_t output_capacity,
+    size_t *required_length
+);
+int32_t clash_flow_mitm_notifications_json_v1(
+    clash_flow_engine_t *engine,
+    uint8_t *output,
+    size_t output_capacity,
+    size_t *required_length
+);
+int32_t clash_flow_dns_queries_json_v1(
     clash_flow_engine_t *engine,
     uint8_t *output,
     size_t output_capacity,

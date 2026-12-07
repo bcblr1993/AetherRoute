@@ -326,12 +326,12 @@ class MockClashHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if method == "GET" and path == "/aether/engine":
-            self._send_json(200, {"engine": STATE["engine"], "connected": True, "systemProxyActive": STATE["engine"] == "systemProxy"})
+            self._send_json(200, {"engine": STATE["engine"], "connected": True, "systemProxyActive": STATE["engine"] == "tun"})
             return
 
         if method in ("PUT", "PATCH") and path == "/aether/engine":
             eng = (body_obj or {}).get("engine", "")
-            if eng not in ("transparent", "tun", "systemProxy"):
+            if eng not in ("transparent", "tun"):
                 self._send_json(400, {"message": "Unsupported engine"})
                 return
             STATE["engine"] = eng
@@ -529,12 +529,12 @@ import json, sys
 d = json.load(sys.stdin)
 assert d["engine"] == "transparent"
 '
-"$BIN" --port "$PORT" --secret "$SECRET" engine systemProxy >/dev/null
+"$BIN" --port "$PORT" --secret "$SECRET" engine tun >/dev/null
 ENGINE_AFTER_JSON=$("$BIN" --port "$PORT" --secret "$SECRET" --json engine)
 printf '%s' "$ENGINE_AFTER_JSON" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-assert d["engine"] == "systemProxy"
+assert d["engine"] == "tun"
 assert d["systemProxyActive"] is True
 '
 

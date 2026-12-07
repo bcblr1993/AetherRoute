@@ -27,15 +27,18 @@ public struct SubscriptionPayloadReport: Equatable, Sendable {
     public let usableNodeCount: Int?
     public let skippedNodeCount: Int
     public let warnings: [ProfileImportWarning]
+    public let migrationReport: ImportMigrationReport?
 
     public init(
         usableNodeCount: Int?,
         skippedNodeCount: Int,
-        warnings: [ProfileImportWarning] = []
+        warnings: [ProfileImportWarning] = [],
+        migrationReport: ImportMigrationReport? = nil
     ) {
         self.usableNodeCount = usableNodeCount
         self.skippedNodeCount = skippedNodeCount
         self.warnings = warnings
+        self.migrationReport = migrationReport
     }
 }
 
@@ -78,6 +81,12 @@ public enum SubscriptionPayloadNormalizer {
 
         if let sip008 = try parseSIP008IfPresent(in: text) {
             return try compile(parsedNodes: sip008.nodes, skippedNodeCount: sip008.skippedCount)
+        }
+        if ExternalEcosystemImporter.isSingBoxJSON(text) {
+            return try convertSingBoxPayload(text)
+        }
+        if ExternalEcosystemImporter.looksLikeSurgeConfig(text) {
+            return try convertSurgeConfigPayload(text)
         }
 
         let candidateData = stripHarmlessSubscriptionDirectivesIfPresent(in: text) ?? data
@@ -130,11 +139,67 @@ public enum SubscriptionPayloadNormalizer {
                 if let sip008 = try parseSIP008IfPresent(in: decodedText) {
                     return try compile(parsedNodes: sip008.nodes, skippedNodeCount: sip008.skippedCount)
                 }
+                if ExternalEcosystemImporter.isSingBoxJSON(decodedText) {
+                    return try convertSingBoxPayload(decodedText)
+                }
+                if ExternalEcosystemImporter.looksLikeSurgeConfig(decodedText) {
+                    return try convertSurgeConfigPayload(decodedText)
+                }
                 guard let lines = shareLines(in: decodedText) else {
                     throw SubscriptionPayloadError.unsupportedFormat
                 }
                 return try compile(lines: lines)
             }
+        }
+    }
+
+    private static func convertSingBoxPayload(
+        _ text: String
+    ) throws -> SubscriptionPayloadNormalization {
+        do {
+            let result = try ExternalEcosystemImporter.convertSingBoxJSON(text)
+            let output = Data(result.yaml.utf8)
+            guard output.count <= ProfileImportValidator.maximumProfileBytes else {
+                throw ProfileImportError.tooLarge(output.count)
+            }
+            return SubscriptionPayloadNormalization(
+                data: output,
+                report: .init(
+                    usableNodeCount: result.nodes.count,
+                    skippedNodeCount: result.report.skippedCount,
+                    migrationReport: result.report
+                )
+            )
+        } catch let error as ExternalEcosystemImportError {
+            if case let .forbiddenExecutableDirective(key) = error {
+                throw ProfileImportError.forbiddenExecutableKey(key)
+            }
+            throw SubscriptionPayloadError.unsupportedFormat
+        }
+    }
+
+    private static func convertSurgeConfigPayload(
+        _ text: String
+    ) throws -> SubscriptionPayloadNormalization {
+        do {
+            let result = try ExternalEcosystemImporter.convertSurgeConfig(text)
+            let output = Data(result.yaml.utf8)
+            guard output.count <= ProfileImportValidator.maximumProfileBytes else {
+                throw ProfileImportError.tooLarge(output.count)
+            }
+            return SubscriptionPayloadNormalization(
+                data: output,
+                report: .init(
+                    usableNodeCount: result.nodes.count,
+                    skippedNodeCount: result.report.skippedCount,
+                    migrationReport: result.report
+                )
+            )
+        } catch let error as ExternalEcosystemImportError {
+            if case let .forbiddenExecutableDirective(key) = error {
+                throw ProfileImportError.forbiddenExecutableKey(key)
+            }
+            throw SubscriptionPayloadError.unsupportedFormat
         }
     }
 
@@ -486,8 +551,8 @@ public enum SubscriptionPayloadNormalizer {
         case "ssh": return try parseSSH(line, index: index)
         case "wireguard", "wg", "amneziawg":
             return try parseWireGuard(line, index: index)
-        case "shadowquic":
-            return try parseShadowQUIC(line, index: index)
+        case "shadowquic", "naive", "naive+https", "naiveproxy", "juicity", "masque":
+            return try parseViaURIParser(line, index: index)
         default:
             throw SubscriptionPayloadError.unsupportedShareScheme(String(scheme))
         }

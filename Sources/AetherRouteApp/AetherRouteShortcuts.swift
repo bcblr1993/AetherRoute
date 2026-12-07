@@ -32,7 +32,6 @@ enum ShortcutRoutingMode: String, AppEnum, Sendable {
 enum ShortcutNetworkEngine: String, AppEnum, Sendable {
     case transparent
     case tun
-    case systemProxy
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation {
         TypeDisplayRepresentation(name: "Network Engine")
@@ -42,7 +41,6 @@ enum ShortcutNetworkEngine: String, AppEnum, Sendable {
         [
             .transparent: DisplayRepresentation(title: "Transparent Proxy"),
             .tun: DisplayRepresentation(title: "TUN"),
-            .systemProxy: DisplayRepresentation(title: "System Proxy"),
         ]
     }
 
@@ -50,7 +48,6 @@ enum ShortcutNetworkEngine: String, AppEnum, Sendable {
         switch self {
         case .transparent: .transparent
         case .tun: .tun
-        case .systemProxy: .systemProxy
         }
     }
 }

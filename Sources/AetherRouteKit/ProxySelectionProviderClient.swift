@@ -201,6 +201,30 @@ public struct ProxySelectionProviderClient: Sendable {
         }
     }
 
+    public func dnsQueries() async throws -> [KernelDNSQueryEvent] {
+        switch try await send(.dnsQueries) {
+        case let .dnsQueries(data):
+            guard !data.isEmpty else { return [] }
+            return try JSONDecoder().decode([KernelDNSQueryEvent].self, from: data)
+        case let .failure(failure):
+            throw ProxySelectionProviderClientError.providerFailure(failure)
+        default:
+            throw ProxySelectionProviderClientError.unexpectedResponse
+        }
+    }
+
+    public func mitmNotifications() async throws -> [MITMScriptNotification] {
+        switch try await send(.mitmNotifications) {
+        case let .mitmNotifications(data):
+            guard !data.isEmpty else { return [] }
+            return try JSONDecoder().decode([MITMScriptNotification].self, from: data)
+        case let .failure(failure):
+            throw ProxySelectionProviderClientError.providerFailure(failure)
+        default:
+            throw ProxySelectionProviderClientError.unexpectedResponse
+        }
+    }
+
     public func flushDNSCache() async throws {
         switch try await send(.flushDNSCache) {
         case .dnsCacheFlushed:

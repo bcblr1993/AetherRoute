@@ -139,6 +139,8 @@ run_gate snell \
 run_gate mieru \
   MIHOMO_ARCHIVE="$TOOLS/mihomo-darwin-arm64-v1.19.29.gz" \
   sh "$ROOT/Tests/Interop/run-prebuilt-mieru.sh"
+run_gate phase3-protocols \
+  sh "$ROOT/Tests/Interop/run-prebuilt-phase3-protocols.sh"
 
 passed_cases=$(grep -c "interoperability and network reset passed" \
   "$OUTPUT/matrix.log" || true)

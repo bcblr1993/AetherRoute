@@ -13,12 +13,14 @@ public enum CloudKitSyncRecordKind: String, CaseIterable, Equatable, Sendable {
     case profileCatalog
     case userRules
     case ruleProviders
+    case preferences
 
     public var recordName: String {
         switch self {
         case .profileCatalog: "profile_catalog.v1"
         case .userRules: "user_rules.v1"
         case .ruleProviders: "rule_providers.v1"
+        case .preferences: "preferences.v1"
         }
     }
 
@@ -27,6 +29,7 @@ public enum CloudKitSyncRecordKind: String, CaseIterable, Equatable, Sendable {
         case .profileCatalog: "profile_catalog"
         case .userRules: "user_rules"
         case .ruleProviders: "rule_providers"
+        case .preferences: "preferences"
         }
     }
 

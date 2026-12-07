@@ -1,11 +1,11 @@
 {
   "artifacts": {
-    "flowCoreSHA256": "551d481f289e7f86cf7ad1b93f0e73422effb134c36f6fc7d409ad1db7b0f9e8",
-    "headerSHA256": "dd26ed9246443da3fa4344d158a22f0fa59b101b7de4086d36dc7d69d3e51a44",
-    "interopTestBinarySHA256": "9acccdbdb43e2c8ec993aed502d87649bc31403257c8501c6f90647cab00a164",
-    "packetFlowCoreSHA256": "e875cb34a79716d157a11d336542d2b156d1d59af4b700abd3a36d4c22738d4f"
+    "flowCoreSHA256": "61f32998237a0c6f5f121beba1a48f3f1b49ebc910061d32be737977ffccc4d9",
+    "headerSHA256": "9e603d0f294679352ad9798f4db63f7bfead9f699c23f3cfd686fea178dab514",
+    "interopTestBinarySHA256": "4be4e1245c46b73e4f1d6092ee80602907ffdfc3cff6b4b2e10b9ecf703c4ee5",
+    "packetFlowCoreSHA256": "ddcd91acfb9f5f20bd59ddfbdaef5647117e2251d467e09c942b0f36f218ed2f"
   },
-  "coreCommit": "51485b1602c2b9db91fd1b6f6bbd23d4c261af60",
+  "coreCommit": "e07e126d3e787ea9c71ce51186e86c21821525af",
   "coreFeatures": [
     "aether-tuic",
     "shadowquic",
@@ -58,6 +58,9 @@
     "VMess with h2mux"
   ],
   "interopTests": [
+    "interoperates_juicity_loopback",
+    "interoperates_masque_loopback",
+    "interoperates_naive_loopback",
     "interoperates_shadowquic_with_mihomo_and_recovers_after_restart",
     "interoperates_tuic_v4_with_tuic_server",
     "interoperates_vless_encryption_with_xray",
@@ -73,13 +76,13 @@
   "sourceFiles": {
     "coreManifestSHA256": "c93e33b128b9a38fa8fbe5a7dc4c63a1cff8720881e57524c59d1027bc23071b",
     "directSourceSHA256": "281c04d2570b12f0e1f08c47ef1dca1afc4ae4094d7bb761b90403427d8f7fe9",
-    "dispatcherSHA256": "2e46f3c96315f0a546790b56efb4b32bbb46163b8f1382319d8278704f90eda0",
-    "embeddedFlowSourceSHA256": "a6806ac5a6f1808101c77de5eea83b96b52b4e700c47169e3bc08aa8abb1eea8",
+    "dispatcherSHA256": "91419a1aaed44796631b41d1866fc66d9f1574ad3baf7f9ac3e6e1a6b6314577",
+    "embeddedFlowSourceSHA256": "3aba42885066e0d5468d46e87801076bd4b4d46fbe5699608fc25277d9df5f00",
     "ffiManifestSHA256": "4806bf2f52377b82cf9d034ad4eb9da6d09ccddc6b73795a48478dedffeaac98",
-    "ffiSourceSHA256": "05211f156fdedc3fa7503ae6543adb30788f2a58a3d8a1e3480379ba13e3208e",
-    "flowFFISourceSHA256": "f29bf40cdd5a92400c5f27594753f749c247d8f00aa1130000074256f77217f9",
-    "interopTestsSHA256": "1a12f1e1aa010030e7dec473628a0dbe92131b03e63302be0ce94304e3c0a69b",
-    "outboundManagerSHA256": "3ecf2e4da757eb62a2f955ce7fb003376a2940e3604c97c3c43cf794b6af6ec3",
+    "ffiSourceSHA256": "b6df15debf8114c3bb36fce0dfbbac883ef53463f386a6edd6ec948451427c5a",
+    "flowFFISourceSHA256": "be4e9248526bf3b95a4dcf1ad197ea9ed35de73f152f43b64ac6b6c6bd75c019",
+    "interopTestsSHA256": "ee12f6c2863d29b22821f30bbccd5ecd98d0f371494083beb673fd5b7eb40d3a",
+    "outboundManagerSHA256": "7463199246af5004efb8e50b0b47ef7ff94b5b9f315f1942a11965e49059fd56",
     "proxyManagerSHA256": "b9a97f7e0400f690897ae5323deeab9073526443f1653f73cf5ead427dbee839",
     "selectorSourceSHA256": "165b8e1e7a0b492a45b96f9e204e8aa1122a110e10042abde2a63b3c0cb9dbcb"
   }

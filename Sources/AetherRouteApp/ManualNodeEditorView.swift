@@ -281,7 +281,7 @@ struct ManualNodeEditorSheet: View {
     private var credentialsSection: some View {
         Section(AppLocalization.string("Authentication")) {
             switch node.protocolID {
-            case .http, .socks5:
+            case .http, .socks5, .naive:
                 TextField(AppLocalization.string("Username (optional)"), text: $node.username)
                     .fieldRow("Username (optional)")
                 SecureField(AppLocalization.string("Password (optional)"), text: $node.password)
@@ -308,7 +308,7 @@ struct ManualNodeEditorSheet: View {
                     .fieldRow("SSR protocol")
                 TextField(AppLocalization.string("SSR obfuscation"), text: $node.ssrObfs)
                     .fieldRow("SSR obfuscation")
-            case .vmess, .vless:
+            case .vmess, .vless, .juicity:
                 let uuidLabel = AppLocalization.string("UUID")
                 SecureField(uuidLabel, text: $node.uuid)
                     .accessibilityIdentifier("manual-node-uuid")
@@ -438,6 +438,8 @@ struct ManualNodeEditorSheet: View {
                 TextField(AppLocalization.string("Server name (SNI)"), text: $node.tls.serverName)
                     .accessibilityIdentifier("manual-node-sni")
                     .fieldRow("Server name (SNI)")
+            case .masque:
+                EmptyView()
             }
         }
     }
@@ -746,12 +748,18 @@ struct ManualNodeEditorSheet: View {
                 Toggle(AppLocalization.string("UDP"), isOn: $node.udp)
             case .ssh:
                 EmptyView()
-            case .shadowQUIC:
+            case .shadowQUIC, .juicity, .masque:
+                if node.protocolID != .shadowQUIC {
+                    Toggle(AppLocalization.string("UDP relay"), isOn: $node.udp)
+                }
                 TextField(
                     AppLocalization.string("Congestion control (optional)"),
                     text: $node.congestionController
                 )
                     .fieldRow("Congestion control (optional)")
+            case .naive:
+                Text(AppLocalization.string("NaiveProxy tunnels over HTTP/2 TLS with padding."))
+                    .foregroundStyle(AetherVisual.secondaryText)
             }
             // A free-text dialer let any name through; one the profile does
             // not contain made the core refuse the whole profile.
@@ -1030,6 +1038,7 @@ struct ManualNodeEditorSheet: View {
     private var usesTLSIdentity: Bool {
         [
             .trojan, .hysteria, .hysteria2, .tuic, .anyTLS, .shadowQUIC,
+            .naive, .juicity, .masque,
         ].contains(node.protocolID)
     }
 
@@ -1091,7 +1100,7 @@ struct ManualNodeEditorSheet: View {
             node.ssrObfs = ""
             node.ssrObfsParam = ""
         }
-        if ![.tuic, .shadowQUIC].contains(protocolID) {
+        if ![.tuic, .shadowQUIC, .juicity, .masque].contains(protocolID) {
             node.congestionController = ""
             node.udpRelayMode = ""
         }
@@ -1150,7 +1159,7 @@ struct ManualNodeEditorSheet: View {
             }
             portText = "51820"
         default:
-            node.tls.enabled = [.vmess, .vless, .trojan, .hysteria, .hysteria2, .tuic, .anyTLS, .shadowQUIC].contains(protocolID)
+            node.tls.enabled = [.vmess, .vless, .trojan, .hysteria, .hysteria2, .tuic, .anyTLS, .shadowQUIC, .naive, .juicity, .masque].contains(protocolID)
             portText = "443"
         }
     }

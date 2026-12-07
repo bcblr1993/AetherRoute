@@ -22,6 +22,8 @@ protocol CoreBridge: Sendable {
     ) throws
     func setMITMConfig(_ configJSON: Data) throws
     func httpCapturesJSON() throws -> Data
+    func mitmNotificationsJSON() throws -> Data
+    func dnsQueriesJSON() throws -> Data
     func selectorSnapshot(group: String) throws -> ProxySelectionState
     func setRoutingMode(_ mode: RoutingMode) throws
     func selectProxy(group: String, member: String) throws -> ProxySelectionState
@@ -600,12 +602,32 @@ final class RustCoreBridge: CoreBridge, @unchecked Sendable {
     }
 
     func httpCapturesJSON() throws -> Data {
+        try queryPacketJSONBytes { output, capacity, required in
+            clash_packet_http_captures_v1(output, capacity, required)
+        }
+    }
+
+    func mitmNotificationsJSON() throws -> Data {
+        try queryPacketJSONBytes { output, capacity, required in
+            clash_packet_mitm_notifications_json_v1(output, capacity, required)
+        }
+    }
+
+    func dnsQueriesJSON() throws -> Data {
+        try queryPacketJSONBytes { output, capacity, required in
+            clash_packet_dns_queries_json_v1(output, capacity, required)
+        }
+    }
+
+    private func queryPacketJSONBytes(
+        _ fetch: (UnsafeMutablePointer<UInt8>?, Int, UnsafeMutablePointer<Int>?) -> Int32
+    ) throws -> Data {
         try controlLock.withLock {
             guard isRunning(), clash_packet_flow_ready() == 1 else {
                 throw PacketTunnelSelectorError.unavailable
             }
             var required = 0
-            let queryStatus = clash_packet_http_captures_v1(nil, 0, &required)
+            let queryStatus = fetch(nil, 0, &required)
             guard queryStatus == CLASH_FLOW_OK else {
                 throw Self.selectorError(queryStatus, selecting: false)
             }
@@ -619,7 +641,7 @@ final class RustCoreBridge: CoreBridge, @unchecked Sendable {
                 var output = Data(count: capacity)
                 var copiedRequired = 0
                 let copyStatus = output.withUnsafeMutableBytes { outputBytes in
-                    clash_packet_http_captures_v1(
+                    fetch(
                         outputBytes.bindMemory(to: UInt8.self).baseAddress,
                         outputBytes.count,
                         &copiedRequired

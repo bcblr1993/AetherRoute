@@ -7,6 +7,7 @@ public extension Notification.Name {
     static let aetherRouteCloudSyncDidUpdateProfiles = Notification.Name("com.aetherroute.cloudSyncDidUpdateProfiles")
     static let aetherRouteCloudSyncDidUpdateRuleProviders = Notification.Name("com.aetherroute.cloudSyncDidUpdateRuleProviders")
     static let aetherRouteCloudSyncDidUpdateUserRules = Notification.Name("com.aetherroute.cloudSyncDidUpdateUserRules")
+    static let aetherRouteCloudSyncDidUpdatePreferences = Notification.Name("com.aetherroute.cloudSyncDidUpdatePreferences")
 }
 
 public protocol CloudKeyValueStoring: AnyObject, Sendable {
@@ -52,6 +53,7 @@ public struct CloudSyncDiagnosticsSnapshot: Equatable, Sendable {
     public let localStorageDirectoryPath: String?
     public let activeTransport: CloudSyncTransportKind
     public let cloudKitDiagnosticReason: String?
+    public let recentConflicts: [CloudSyncConflictRecord]
 
     public init(
         isICloudAccountSignedIn: Bool,
@@ -61,7 +63,8 @@ public struct CloudSyncDiagnosticsSnapshot: Equatable, Sendable {
         remoteArchive: CloudSyncArchiveSummary?,
         localStorageDirectoryPath: String?,
         activeTransport: CloudSyncTransportKind = .kvsFallback,
-        cloudKitDiagnosticReason: String? = nil
+        cloudKitDiagnosticReason: String? = nil,
+        recentConflicts: [CloudSyncConflictRecord] = []
     ) {
         self.isICloudAccountSignedIn = isICloudAccountSignedIn
         self.isEncryptionKeyAvailable = isEncryptionKeyAvailable
@@ -71,6 +74,7 @@ public struct CloudSyncDiagnosticsSnapshot: Equatable, Sendable {
         self.localStorageDirectoryPath = localStorageDirectoryPath
         self.activeTransport = activeTransport
         self.cloudKitDiagnosticReason = cloudKitDiagnosticReason
+        self.recentConflicts = recentConflicts
     }
 }
 
@@ -128,10 +132,102 @@ public struct CloudSyncCatalogPayload: Codable, Equatable, Sendable {
     }
 }
 
+public struct CloudSyncPreferencesSnapshot: Codable, Sendable, Equatable {
+    public static let currentVersion = 1
+
+    public let version: Int
+    public var updatedAt: Date
+    public var routingMode: String?
+    public var routingModeUpdatedAt: Date?
+    /// Keyed by profile SHA-256 digest (`ProxySelectionStore.profileDigest(yaml:)`).
+    public var proxySelections: [String: [String: String]]
+    public var proxySelectionsUpdatedAt: [String: Date]
+    /// Keyed by profile SHA-256 digest (`DNSRuntimePolicyStore.profileDigest(_:)`).
+    public var dnsPolicies: [String: DNSRuntimePolicy]
+    public var dnsPoliciesUpdatedAt: [String: Date]
+
+    public init(
+        version: Int = Self.currentVersion,
+        updatedAt: Date = .now,
+        routingMode: String? = nil,
+        routingModeUpdatedAt: Date? = nil,
+        proxySelections: [String: [String: String]] = [:],
+        proxySelectionsUpdatedAt: [String: Date] = [:],
+        dnsPolicies: [String: DNSRuntimePolicy] = [:],
+        dnsPoliciesUpdatedAt: [String: Date] = [:]
+    ) {
+        self.version = version
+        self.updatedAt = updatedAt
+        self.routingMode = routingMode
+        self.routingModeUpdatedAt = routingModeUpdatedAt
+        self.proxySelections = proxySelections
+        self.proxySelectionsUpdatedAt = proxySelectionsUpdatedAt
+        self.dnsPolicies = dnsPolicies
+        self.dnsPoliciesUpdatedAt = dnsPoliciesUpdatedAt
+    }
+
+    public var isEmpty: Bool {
+        routingMode == nil && proxySelections.isEmpty && dnsPolicies.isEmpty
+    }
+}
+
+public enum CloudSyncPreferencesMerge {
+    public static func merge(
+        local: CloudSyncPreferencesSnapshot,
+        remote: CloudSyncPreferencesSnapshot
+    ) -> CloudSyncPreferencesSnapshot {
+        let localModeTime = local.routingModeUpdatedAt ?? (local.routingMode != nil ? local.updatedAt : .distantPast)
+        let remoteModeTime = remote.routingModeUpdatedAt ?? (remote.routingMode != nil ? remote.updatedAt : .distantPast)
+        let mergedMode: String?
+        let mergedModeTime: Date?
+        if remote.routingMode != nil && (local.routingMode == nil || remoteModeTime > localModeTime) {
+            mergedMode = remote.routingMode
+            mergedModeTime = remote.routingModeUpdatedAt ?? remote.updatedAt
+        } else {
+            mergedMode = local.routingMode
+            mergedModeTime = local.routingModeUpdatedAt ?? (local.routingMode != nil ? local.updatedAt : nil)
+        }
+
+        var mergedSelections = local.proxySelections
+        var mergedSelectionsTime = local.proxySelectionsUpdatedAt
+        for (digest, remoteChoices) in remote.proxySelections {
+            let localTime = local.proxySelectionsUpdatedAt[digest] ?? (local.proxySelections[digest] != nil ? local.updatedAt : .distantPast)
+            let remoteTime = remote.proxySelectionsUpdatedAt[digest] ?? remote.updatedAt
+            if mergedSelections[digest] == nil || remoteTime > localTime {
+                mergedSelections[digest] = remoteChoices
+                mergedSelectionsTime[digest] = remoteTime
+            }
+        }
+
+        var mergedDNS = local.dnsPolicies
+        var mergedDNSTime = local.dnsPoliciesUpdatedAt
+        for (digest, remotePolicy) in remote.dnsPolicies {
+            let localTime = local.dnsPoliciesUpdatedAt[digest] ?? (local.dnsPolicies[digest] != nil ? local.updatedAt : .distantPast)
+            let remoteTime = remote.dnsPoliciesUpdatedAt[digest] ?? remote.updatedAt
+            if mergedDNS[digest] == nil || remoteTime > localTime {
+                mergedDNS[digest] = remotePolicy
+                mergedDNSTime[digest] = remoteTime
+            }
+        }
+
+        return CloudSyncPreferencesSnapshot(
+            version: CloudSyncPreferencesSnapshot.currentVersion,
+            updatedAt: max(local.updatedAt, remote.updatedAt),
+            routingMode: mergedMode,
+            routingModeUpdatedAt: mergedModeTime,
+            proxySelections: mergedSelections,
+            proxySelectionsUpdatedAt: mergedSelectionsTime,
+            dnsPolicies: mergedDNS,
+            dnsPoliciesUpdatedAt: mergedDNSTime
+        )
+    }
+}
+
 public struct CloudSyncPayload: Codable, Sendable, Equatable {
     public static let currentVersion = 1
     public static let storageKey = "aetherroute.profile_catalog.sync.v1"
     public static let userRulesStorageKey = "aetherroute.user_rules.sync.v1"
+    public static let preferencesStorageKey = "aetherroute.preferences.sync.v1"
 
     public let version: Int
     public let updatedAtUnixMilliseconds: UInt64
@@ -266,6 +362,7 @@ public final class ProfileCloudSyncManager: ObservableObject {
         }
     }
     @Published public var status: CloudSyncStatus?
+    @Published public private(set) var recentConflicts: [CloudSyncConflictRecord] = []
     @Published public private(set) var diagnostics: CloudSyncDiagnosticsSnapshot = CloudSyncDiagnosticsSnapshot(
         isICloudAccountSignedIn: false,
         isEncryptionKeyAvailable: false,
@@ -425,6 +522,12 @@ public final class ProfileCloudSyncManager: ObservableObject {
             if let userRules = outcome.updatedUserRules {
                 NotificationCenter.default.post(name: .aetherRouteCloudSyncDidUpdateUserRules, object: userRules)
             }
+            if let preferences = outcome.updatedPreferences {
+                NotificationCenter.default.post(name: .aetherRouteCloudSyncDidUpdatePreferences, object: preferences)
+            }
+            if !outcome.conflicts.isEmpty {
+                self.recentConflicts = Array((outcome.conflicts + self.recentConflicts).prefix(20))
+            }
             if let syncedCatalog = outcome.updatedCatalog {
                 NotificationCenter.default.post(name: .aetherRouteCloudSyncDidUpdateProfiles, object: syncedCatalog)
             }
@@ -474,6 +577,12 @@ public final class ProfileCloudSyncManager: ObservableObject {
             }
             if let userRules = outcome.updatedUserRules {
                 NotificationCenter.default.post(name: .aetherRouteCloudSyncDidUpdateUserRules, object: userRules)
+            }
+            if let preferences = outcome.updatedPreferences {
+                NotificationCenter.default.post(name: .aetherRouteCloudSyncDidUpdatePreferences, object: preferences)
+            }
+            if !outcome.conflicts.isEmpty {
+                self.recentConflicts = Array((outcome.conflicts + self.recentConflicts).prefix(20))
             }
             if let syncedCatalog = outcome.updatedCatalog {
                 NotificationCenter.default.post(name: .aetherRouteCloudSyncDidUpdateProfiles, object: syncedCatalog)
@@ -528,6 +637,90 @@ public final class ProfileCloudSyncManager: ObservableObject {
             await refreshDiagnosticsAsync()
             throw underlying
         }
+    }
+
+    public func clearRecentConflicts() {
+        recentConflicts = []
+        refreshDiagnostics()
+    }
+
+    nonisolated public static func encryptPreferencesSnapshot(
+        _ snapshot: CloudSyncPreferencesSnapshot,
+        deviceIdentifier: String,
+        keyStore: any ProfileKeyStoring,
+        fallbackKey: Data? = nil
+    ) throws -> Data {
+        let plaintext = try JSONEncoder().encode(snapshot)
+        let key: Data
+        if let existing = try? keyStore.loadKey(keyID: Self.cloudSyncKeyID), existing.count == 32 {
+            key = existing
+        } else if let fallbackKey, fallbackKey.count == 32 {
+            key = fallbackKey
+        } else {
+            key = try keyStore.loadOrCreateKey(keyID: Self.cloudSyncKeyID)
+        }
+        let symmetricKey = SymmetricKey(data: key)
+        let sealedBox = try AES.GCM.seal(plaintext, using: symmetricKey)
+        guard let encryptedCombined = sealedBox.combined else {
+            throw CloudSyncError.encryptionFailed
+        }
+        let sha256 = SHA256.hash(data: encryptedCombined).map { String(format: "%02x", $0) }.joined()
+        let payload = CloudSyncPayload(
+            deviceIdentifier: deviceIdentifier,
+            encryptedData: encryptedCombined,
+            sha256: sha256
+        )
+        let payloadData = try JSONEncoder().encode(payload)
+        guard payloadData.count <= 1_000_000 else {
+            throw CloudSyncError.payloadTooLarge
+        }
+        return payloadData
+    }
+
+    nonisolated public static func reconcileRemotePreferencesSnapshot(
+        _ payloadData: Data,
+        local: CloudSyncPreferencesSnapshot,
+        keyStore: any ProfileKeyStoring,
+        fallbackKey: Data? = nil
+    ) throws -> (merged: CloudSyncPreferencesSnapshot, shouldPushRemote: Bool) {
+        guard let payload = try? JSONDecoder().decode(CloudSyncPayload.self, from: payloadData) else {
+            throw CloudSyncError.catalogCorrupted
+        }
+        let actualSHA256 = SHA256.hash(data: payload.encryptedData).map { String(format: "%02x", $0) }.joined()
+        guard actualSHA256.caseInsensitiveCompare(payload.sha256) == .orderedSame else {
+            throw CloudSyncError.catalogCorrupted
+        }
+        let localKey: Data?
+        do {
+            let loaded = try keyStore.loadKey(keyID: Self.cloudSyncKeyID)
+            localKey = loaded.count == 32 ? loaded : nil
+        } catch ProfileKeyStoreError.keyNotFound {
+            localKey = nil
+        } catch {
+            throw CloudSyncError.keychainUnavailable
+        }
+        guard let sealedBox = try? AES.GCM.SealedBox(combined: payload.encryptedData) else {
+            throw CloudSyncError.catalogCorrupted
+        }
+        let decryptedData: Data
+        if let localKey,
+           let opened = try? AES.GCM.open(sealedBox, using: SymmetricKey(data: localKey)) {
+            decryptedData = opened
+        } else if let fallbackKey,
+                  fallbackKey.count == 32,
+                  let opened = try? AES.GCM.open(sealedBox, using: SymmetricKey(data: fallbackKey)) {
+            decryptedData = opened
+        } else {
+            throw localKey == nil ? CloudSyncError.keychainUnavailable : CloudSyncError.decryptionFailed
+        }
+        guard let remoteSnapshot = try? JSONDecoder().decode(CloudSyncPreferencesSnapshot.self, from: decryptedData) else {
+            throw CloudSyncError.catalogCorrupted
+        }
+        let merged = CloudSyncPreferencesMerge.merge(local: local, remote: remoteSnapshot)
+        let shouldPushRemote = merged.routingMode != remoteSnapshot.routingMode
+            || merged.proxySelections != remoteSnapshot.proxySelections
+            || merged.dnsPolicies != remoteSnapshot.dnsPolicies
+        return (merged, shouldPushRemote)
     }
 
     nonisolated public static func encryptUserRulesSnapshot(
@@ -698,8 +891,12 @@ public final class ProfileCloudSyncManager: ObservableObject {
 
     public func refreshDiagnostics(ubiquityIdentityAvailable: Bool? = nil) {
         let worker = self.worker
+        let conflicts = self.recentConflicts
         Task.detached(priority: .utility) { [weak self] in
-            let snapshot = await worker.inspectDiagnostics(ubiquityIdentityAvailable: ubiquityIdentityAvailable)
+            let snapshot = await worker.inspectDiagnostics(
+                ubiquityIdentityAvailable: ubiquityIdentityAvailable,
+                recentConflicts: conflicts
+            )
             await MainActor.run { [weak self] in
                 self?.diagnostics = snapshot
             }
@@ -707,7 +904,10 @@ public final class ProfileCloudSyncManager: ObservableObject {
     }
 
     public func refreshDiagnosticsAsync(ubiquityIdentityAvailable: Bool? = nil) async {
-        let snapshot = await worker.inspectDiagnostics(ubiquityIdentityAvailable: ubiquityIdentityAvailable)
+        let snapshot = await worker.inspectDiagnostics(
+            ubiquityIdentityAvailable: ubiquityIdentityAvailable,
+            recentConflicts: recentConflicts
+        )
         self.diagnostics = snapshot
     }
 
@@ -719,7 +919,8 @@ public final class ProfileCloudSyncManager: ObservableObject {
             deviceID: deviceID,
             deviceName: deviceName,
             localStorageDirectoryPath: localStorageDirectoryURL()?.path,
-            ubiquityIdentityAvailable: ubiquityIdentityAvailable
+            ubiquityIdentityAvailable: ubiquityIdentityAvailable,
+            recentConflicts: recentConflicts
         )
     }
 
@@ -813,7 +1014,8 @@ public final class ProfileCloudSyncManager: ObservableObject {
         deviceID: String,
         deviceName: String,
         localStorageDirectoryPath: String?,
-        ubiquityIdentityAvailable: Bool?
+        ubiquityIdentityAvailable: Bool?,
+        recentConflicts: [CloudSyncConflictRecord] = []
     ) -> CloudSyncDiagnosticsSnapshot {
         let isSignedIn = ubiquityIdentityAvailable ?? (FileManager.default.ubiquityIdentityToken != nil)
         let localKey = (try? keyStore.loadKey(keyID: Self.cloudSyncKeyID)).flatMap { $0.count == 32 ? $0 : nil }
@@ -856,7 +1058,8 @@ public final class ProfileCloudSyncManager: ObservableObject {
             remoteArchive: remoteSummary,
             localStorageDirectoryPath: localStorageDirectoryPath,
             activeTransport: transportKind,
-            cloudKitDiagnosticReason: ckReason
+            cloudKitDiagnosticReason: ckReason,
+            recentConflicts: recentConflicts
         )
     }
 }
@@ -868,6 +1071,28 @@ private struct SyncOutcome: Sendable {
     let updatedCatalog: ProfileCatalog?
     let updatedProviders: [RuleProviderMetadata]?
     let updatedUserRules: CloudSyncUserRulesSnapshot?
+    let updatedPreferences: CloudSyncPreferencesSnapshot?
+    let conflicts: [CloudSyncConflictRecord]
+
+    init(
+        didSync: Bool,
+        status: CloudSyncStatus,
+        newLastSyncedAt: Date?,
+        updatedCatalog: ProfileCatalog?,
+        updatedProviders: [RuleProviderMetadata]?,
+        updatedUserRules: CloudSyncUserRulesSnapshot?,
+        updatedPreferences: CloudSyncPreferencesSnapshot? = nil,
+        conflicts: [CloudSyncConflictRecord] = []
+    ) {
+        self.didSync = didSync
+        self.status = status
+        self.newLastSyncedAt = newLastSyncedAt
+        self.updatedCatalog = updatedCatalog
+        self.updatedProviders = updatedProviders
+        self.updatedUserRules = updatedUserRules
+        self.updatedPreferences = updatedPreferences
+        self.conflicts = conflicts
+    }
 }
 
 private struct SyncOperationFailure: Error {
@@ -928,7 +1153,10 @@ private actor CloudSyncWorker {
         return deviceName
     }
 
-    func inspectDiagnostics(ubiquityIdentityAvailable: Bool?) -> CloudSyncDiagnosticsSnapshot {
+    func inspectDiagnostics(
+        ubiquityIdentityAvailable: Bool?,
+        recentConflicts: [CloudSyncConflictRecord] = []
+    ) -> CloudSyncDiagnosticsSnapshot {
         let currentName = resolveDeviceNameIfNeeded()
         let storagePath: String?
         if let injectedCatalogStore {
@@ -943,7 +1171,8 @@ private actor CloudSyncWorker {
             deviceID: deviceID,
             deviceName: currentName,
             localStorageDirectoryPath: storagePath,
-            ubiquityIdentityAvailable: ubiquityIdentityAvailable
+            ubiquityIdentityAvailable: ubiquityIdentityAvailable,
+            recentConflicts: recentConflicts
         )
     }
 
@@ -976,7 +1205,7 @@ private actor CloudSyncWorker {
             )
         }
 
-        let (updatedProviders, updatedUserRules) = await syncRuleProvidersAndUserRules()
+        let (updatedProviders, updatedUserRules, updatedPreferences) = await syncAuxiliaryRecords()
 
         guard kvStore.synchronize() else {
             throw CloudSyncError.cloudUnavailable
@@ -994,7 +1223,11 @@ private actor CloudSyncWorker {
                 || (localCatalog.profiles.isEmpty && remotePayload.updatedAtUnixMilliseconds > 0)
                 || ((!localCatalog.profiles.isEmpty || !localTombstones.isEmpty) && remotePayload.deviceIdentifier != deviceID) {
                 Self.logger.info("Remote catalog found in iCloud. Pulling and merging...")
-                let (appliedCatalog, mergedTombstones, shouldPushBack) = try applyRemotePayload(remotePayload, to: catalogStore)
+                let (appliedCatalog, mergedTombstones, shouldPushBack, conflicts) = try applyRemotePayload(
+                    remotePayload,
+                    to: catalogStore,
+                    lastSyncedAt: lastSyncedAt
+                )
                 let didChangeLocal = appliedCatalog != localCatalog || mergedTombstones != localTombstones
                 if shouldPushBack {
                     Self.logger.info("Local profiles reconciled with cloud catalog; pushing reconciled state back to iCloud...")
@@ -1005,7 +1238,9 @@ private actor CloudSyncWorker {
                         newLastSyncedAt: Date(),
                         updatedCatalog: didChangeLocal ? appliedCatalog : nil,
                         updatedProviders: updatedProviders,
-                        updatedUserRules: updatedUserRules
+                        updatedUserRules: updatedUserRules,
+                        updatedPreferences: updatedPreferences,
+                        conflicts: conflicts
                     )
                 }
                 return SyncOutcome(
@@ -1014,7 +1249,9 @@ private actor CloudSyncWorker {
                     newLastSyncedAt: Date(timeIntervalSince1970: Double(remotePayload.updatedAtUnixMilliseconds) / 1000.0),
                     updatedCatalog: didChangeLocal ? appliedCatalog : nil,
                     updatedProviders: updatedProviders,
-                    updatedUserRules: updatedUserRules
+                    updatedUserRules: updatedUserRules,
+                    updatedPreferences: updatedPreferences,
+                    conflicts: conflicts
                 )
             }
 
@@ -1039,7 +1276,8 @@ private actor CloudSyncWorker {
                     newLastSyncedAt: Date(timeIntervalSince1970: Double(remotePayload.updatedAtUnixMilliseconds) / 1000.0),
                     updatedCatalog: nil,
                     updatedProviders: updatedProviders,
-                    updatedUserRules: updatedUserRules
+                    updatedUserRules: updatedUserRules,
+                    updatedPreferences: updatedPreferences
                 )
             }
         }
@@ -1053,7 +1291,8 @@ private actor CloudSyncWorker {
                     newLastSyncedAt: Date(),
                     updatedCatalog: nil,
                     updatedProviders: updatedProviders,
-                    updatedUserRules: updatedUserRules
+                    updatedUserRules: updatedUserRules,
+                    updatedPreferences: updatedPreferences
                 )
             } catch {
                 throw SyncOperationFailure(operation: .upload, underlying: error)
@@ -1066,7 +1305,8 @@ private actor CloudSyncWorker {
             newLastSyncedAt: nil,
             updatedCatalog: nil,
             updatedProviders: updatedProviders,
-            updatedUserRules: updatedUserRules
+            updatedUserRules: updatedUserRules,
+            updatedPreferences: updatedPreferences
         )
     }
 
@@ -1092,7 +1332,7 @@ private actor CloudSyncWorker {
         }
 
         let catalogStore = try injectedCatalogStore ?? ProfileCatalogStore.applicationGroup()
-        let (applied, _, _) = try applyRemotePayload(remotePayload, to: catalogStore)
+        let (applied, _, _, conflicts) = try applyRemotePayload(remotePayload, to: catalogStore, lastSyncedAt: nil)
 
         var updatedProviders: [RuleProviderMetadata]?
         if let remoteRuleData = kvStore.data(forKey: RuleProviderSyncPayload.storageKey) {
@@ -1109,6 +1349,7 @@ private actor CloudSyncWorker {
             }
         }
         let updatedUserRules = syncUserRulesSnapshot()
+        let updatedPreferences = syncPreferencesSnapshot()
 
         return SyncOutcome(
             didSync: true,
@@ -1116,7 +1357,9 @@ private actor CloudSyncWorker {
             newLastSyncedAt: Date(timeIntervalSince1970: Double(remotePayload.updatedAtUnixMilliseconds) / 1000.0),
             updatedCatalog: applied,
             updatedProviders: updatedProviders,
-            updatedUserRules: updatedUserRules
+            updatedUserRules: updatedUserRules,
+            updatedPreferences: updatedPreferences,
+            conflicts: conflicts
         )
     }
 
@@ -1139,6 +1382,7 @@ private actor CloudSyncWorker {
             }
         }
         pushLocalUserRulesToCloudIfAvailable()
+        pushLocalPreferencesToCloudIfAvailable()
 
         let catalogStore = try injectedCatalogStore ?? ProfileCatalogStore.applicationGroup()
         let localCatalog = (try? catalogStore.loadOrMigrate()) ?? ProfileCatalog()
@@ -1166,7 +1410,7 @@ private actor CloudSyncWorker {
         )
     }
 
-    private func syncRuleProvidersAndUserRules() async -> ([RuleProviderMetadata]?, CloudSyncUserRulesSnapshot?) {
+    private func syncAuxiliaryRecords() async -> ([RuleProviderMetadata]?, CloudSyncUserRulesSnapshot?, CloudSyncPreferencesSnapshot?) {
         var updatedProviders: [RuleProviderMetadata]?
         var shouldPushProviders = false
         let localKey = (try? keyStore.loadKey(keyID: ProfileCloudSyncManager.cloudSyncKeyID))
@@ -1198,13 +1442,15 @@ private actor CloudSyncWorker {
             kvStore.synchronize()
         }
         let updatedUserRules = syncUserRulesSnapshot()
-        return (updatedProviders, updatedUserRules)
+        let updatedPreferences = syncPreferencesSnapshot()
+        return (updatedProviders, updatedUserRules, updatedPreferences)
     }
 
     private func totalKVSBytesWouldFit(writing newData: Data, forKey targetKey: String) -> Bool {
         let trackedKeys = [
             CloudSyncPayload.storageKey,
             CloudSyncPayload.userRulesStorageKey,
+            CloudSyncPayload.preferencesStorageKey,
             RuleProviderSyncPayload.storageKey,
         ]
         var total = newData.count
@@ -1308,6 +1554,7 @@ private actor CloudSyncWorker {
         } else if !localRules.isEmpty || !localBypass.rules.isEmpty
                     || !localRuleSync.deletedAt.isEmpty || !localBypassSync.deletedAt.isEmpty {
             pushLocalUserRulesToCloudIfAvailable()
+        pushLocalPreferencesToCloudIfAvailable()
         }
         return nil
     }
@@ -1338,6 +1585,104 @@ private actor CloudSyncWorker {
         ),
         totalKVSBytesWouldFit(writing: encoded, forKey: CloudSyncPayload.userRulesStorageKey) {
             kvStore.set(encoded, forKey: CloudSyncPayload.userRulesStorageKey)
+            kvStore.synchronize()
+        }
+    }
+
+    private func resolvePreferenceStores() -> (selectionStore: ProxySelectionStore, dnsStore: DNSRuntimePolicyStore)? {
+        if let dir = injectedCatalogStore?.directoryURL {
+            return (
+                ProxySelectionStore(directoryURL: dir, keyStore: keyStore),
+                DNSRuntimePolicyStore(directoryURL: dir)
+            )
+        }
+        guard let selectionStore = try? ProxySelectionStore.applicationGroup(),
+              let dnsStore = try? DNSRuntimePolicyStore.applicationGroup() else {
+            return nil
+        }
+        return (selectionStore, dnsStore)
+    }
+
+    private func loadLocalPreferencesSnapshot() -> CloudSyncPreferencesSnapshot {
+        let mode = RoutingModePreferenceStore().load().rawValue
+        let stores = resolvePreferenceStores()
+        let selections = stores?.selectionStore.loadAllSelections() ?? [:]
+        let dnsPolicies = stores?.dnsStore.loadAllPolicies() ?? [:]
+        return CloudSyncPreferencesSnapshot(
+            updatedAt: Date(),
+            routingMode: mode,
+            routingModeUpdatedAt: nil,
+            proxySelections: selections,
+            proxySelectionsUpdatedAt: [:],
+            dnsPolicies: dnsPolicies,
+            dnsPoliciesUpdatedAt: [:]
+        )
+    }
+
+    private func applyMergedPreferencesSnapshot(_ merged: CloudSyncPreferencesSnapshot, previous: CloudSyncPreferencesSnapshot) -> Bool {
+        var didChange = false
+        if let modeRaw = merged.routingMode,
+           let mode = RoutingMode(rawValue: modeRaw),
+           modeRaw != previous.routingMode {
+            RoutingModePreferenceStore().save(mode)
+            didChange = true
+        }
+        if let stores = resolvePreferenceStores() {
+            for (digest, choices) in merged.proxySelections where previous.proxySelections[digest] != choices {
+                try? stores.selectionStore.replaceSelections(choices, forProfileDigest: digest)
+                didChange = true
+            }
+            for (digest, policy) in merged.dnsPolicies where previous.dnsPolicies[digest] != policy {
+                try? stores.dnsStore.save(policy, forProfileDigest: digest)
+                didChange = true
+            }
+        }
+        return didChange
+    }
+
+    private func syncPreferencesSnapshot() -> CloudSyncPreferencesSnapshot? {
+        let local = loadLocalPreferencesSnapshot()
+        let fallbackKey = resolveAuthenticatedLegacyFallbackKey()
+            ?? kvStore.data(forKey: ProfileCloudSyncManager.cloudSyncMasterKeyStorageKey)
+                .flatMap { $0.count == 32 ? $0 : nil }
+
+        if let remoteData = kvStore.data(forKey: CloudSyncPayload.preferencesStorageKey),
+           let reconciled = try? ProfileCloudSyncManager.reconcileRemotePreferencesSnapshot(
+               remoteData,
+               local: local,
+               keyStore: keyStore,
+               fallbackKey: fallbackKey
+           ) {
+            let changed = applyMergedPreferencesSnapshot(reconciled.merged, previous: local)
+            if reconciled.shouldPushRemote,
+               let encoded = try? ProfileCloudSyncManager.encryptPreferencesSnapshot(
+                   reconciled.merged,
+                   deviceIdentifier: deviceID,
+                   keyStore: keyStore,
+                   fallbackKey: resolveAuthenticatedLegacyFallbackKey()
+               ),
+               totalKVSBytesWouldFit(writing: encoded, forKey: CloudSyncPayload.preferencesStorageKey) {
+                kvStore.set(encoded, forKey: CloudSyncPayload.preferencesStorageKey)
+                kvStore.synchronize()
+            }
+            return changed ? reconciled.merged : nil
+        } else if !local.isEmpty {
+            pushLocalPreferencesToCloudIfAvailable()
+        }
+        return nil
+    }
+
+    private func pushLocalPreferencesToCloudIfAvailable() {
+        let local = loadLocalPreferencesSnapshot()
+        guard !local.isEmpty else { return }
+        if let encoded = try? ProfileCloudSyncManager.encryptPreferencesSnapshot(
+            local,
+            deviceIdentifier: deviceID,
+            keyStore: keyStore,
+            fallbackKey: resolveAuthenticatedLegacyFallbackKey()
+        ),
+        totalKVSBytesWouldFit(writing: encoded, forKey: CloudSyncPayload.preferencesStorageKey) {
+            kvStore.set(encoded, forKey: CloudSyncPayload.preferencesStorageKey)
             kvStore.synchronize()
         }
     }
@@ -1380,8 +1725,14 @@ private actor CloudSyncWorker {
 
     private func applyRemotePayload(
         _ payload: CloudSyncPayload,
-        to store: ProfileCatalogStore
-    ) throws -> (catalog: ProfileCatalog, tombstones: [UUID: Date], shouldPushBack: Bool) {
+        to store: ProfileCatalogStore,
+        lastSyncedAt: Date? = nil
+    ) throws -> (
+        catalog: ProfileCatalog,
+        tombstones: [UUID: Date],
+        shouldPushBack: Bool,
+        conflicts: [CloudSyncConflictRecord]
+    ) {
         let (resolvedKey, remoteCatalogPayload, usedLegacyFallback) = try ProfileCloudSyncManager.authenticateAndDecodeCatalogPayload(
             payload,
             keyStore: keyStore,
@@ -1391,10 +1742,13 @@ private actor CloudSyncWorker {
             authenticatedLegacyKey = resolvedKey
         }
 
-        let reconciled = try store.reconcileCloudSync(
+        let outcome = try store.reconcileCloudSyncWithConflicts(
             remoteCatalogPayload.catalog,
-            tombstones: remoteCatalogPayload.deletedProfiles
+            tombstones: remoteCatalogPayload.deletedProfiles,
+            lastSyncedAt: lastSyncedAt,
+            sourceDeviceName: payload.displayDeviceName
         )
+        let reconciled = outcome.catalog
         // Retire legacy plaintext KVS key only after the synchronized Keychain key succeeds
         // and local catalog persistence finishes.
         if !usedLegacyFallback,
@@ -1409,7 +1763,7 @@ private actor CloudSyncWorker {
             remoteCatalog: remoteCatalogPayload.catalog,
             remoteTombstones: remoteCatalogPayload.deletedProfiles
         )
-        return (reconciled, mergedTombstones, shouldPushBack)
+        return (reconciled, mergedTombstones, shouldPushBack, outcome.conflicts)
     }
 
     private static func remoteNeedsUpdate(
@@ -1453,7 +1807,7 @@ private actor CloudSyncWorker {
         localTombstones: [UUID: Date],
         lastSyncedAt: Date?
     ) async throws -> SyncOutcome {
-        let (updatedProviders, updatedUserRules) = await syncRuleProvidersAndUserRulesViaCloudKit(transport: transport)
+        let (updatedProviders, updatedUserRules, updatedPreferences) = await syncAuxiliaryRecordsViaCloudKit(transport: transport)
 
         if let remoteRecord = try await transport.fetchRecord(kind: .profileCatalog) {
             let remotePayload = try decryptCloudKitCatalogRecord(remoteRecord)
@@ -1473,17 +1827,21 @@ private actor CloudSyncWorker {
                     newLastSyncedAt: Date(timeIntervalSince1970: Double(remoteRecord.updatedAtUnixMilliseconds) / 1000.0),
                     updatedCatalog: nil,
                     updatedProviders: updatedProviders,
-                    updatedUserRules: updatedUserRules
+                    updatedUserRules: updatedUserRules,
+                    updatedPreferences: updatedPreferences
                 )
             }
 
             if (remoteRecord.updatedAtUnixMilliseconds > lastLocalMillis && remoteRecord.deviceIdentifier != deviceID)
                 || (localCatalog.profiles.isEmpty && remoteRecord.updatedAtUnixMilliseconds > 0)
                 || ((!localCatalog.profiles.isEmpty || !localTombstones.isEmpty) && remoteRecord.deviceIdentifier != deviceID) {
-                let reconciled = try catalogStore.reconcileCloudSync(
+                let reconcileOutcome = try catalogStore.reconcileCloudSyncWithConflicts(
                     remotePayload.catalog,
-                    tombstones: remotePayload.deletedProfiles
+                    tombstones: remotePayload.deletedProfiles,
+                    lastSyncedAt: lastSyncedAt,
+                    sourceDeviceName: remoteRecord.displayDeviceName
                 )
+                let reconciled = reconcileOutcome.catalog
                 let mergedTombstones = catalogStore.loadDeletedProfiles()
                 let didChangeLocal = reconciled != localCatalog || mergedTombstones != localTombstones
                 let shouldPushBack = Self.remoteNeedsUpdate(
@@ -1500,7 +1858,9 @@ private actor CloudSyncWorker {
                         newLastSyncedAt: Date(),
                         updatedCatalog: didChangeLocal ? reconciled : nil,
                         updatedProviders: updatedProviders,
-                        updatedUserRules: updatedUserRules
+                        updatedUserRules: updatedUserRules,
+                        updatedPreferences: updatedPreferences,
+                        conflicts: reconcileOutcome.conflicts
                     )
                 }
                 return SyncOutcome(
@@ -1509,7 +1869,9 @@ private actor CloudSyncWorker {
                     newLastSyncedAt: Date(timeIntervalSince1970: Double(remoteRecord.updatedAtUnixMilliseconds) / 1000.0),
                     updatedCatalog: didChangeLocal ? reconciled : nil,
                     updatedProviders: updatedProviders,
-                    updatedUserRules: updatedUserRules
+                    updatedUserRules: updatedUserRules,
+                    updatedPreferences: updatedPreferences,
+                    conflicts: reconcileOutcome.conflicts
                 )
             }
         } else if kvStore.synchronize(),
@@ -1517,7 +1879,11 @@ private actor CloudSyncWorker {
                   let legacyPayload = try? JSONDecoder().decode(CloudSyncPayload.self, from: legacyData) {
             // Automatic legacy KVS -> CloudKit migration
             Self.logger.info("Migrating legacy KVS catalog archive into CloudKit Private DB...")
-            let (appliedCatalog, mergedTombstones, _) = try applyRemotePayload(legacyPayload, to: catalogStore)
+            let (appliedCatalog, mergedTombstones, _, conflicts) = try applyRemotePayload(
+                legacyPayload,
+                to: catalogStore,
+                lastSyncedAt: lastSyncedAt
+            )
             let didChangeLocal = appliedCatalog != localCatalog || mergedTombstones != localTombstones
             try await pushCatalogToCloudKit(appliedCatalog, tombstones: mergedTombstones, transport: transport)
             return SyncOutcome(
@@ -1526,7 +1892,9 @@ private actor CloudSyncWorker {
                 newLastSyncedAt: Date(),
                 updatedCatalog: didChangeLocal ? appliedCatalog : nil,
                 updatedProviders: updatedProviders,
-                updatedUserRules: updatedUserRules
+                updatedUserRules: updatedUserRules,
+                updatedPreferences: updatedPreferences,
+                conflicts: conflicts
             )
         }
 
@@ -1539,7 +1907,8 @@ private actor CloudSyncWorker {
                     newLastSyncedAt: Date(),
                     updatedCatalog: nil,
                     updatedProviders: updatedProviders,
-                    updatedUserRules: updatedUserRules
+                    updatedUserRules: updatedUserRules,
+                    updatedPreferences: updatedPreferences
                 )
             } catch {
                 throw SyncOperationFailure(operation: .upload, underlying: error)
@@ -1552,7 +1921,8 @@ private actor CloudSyncWorker {
             newLastSyncedAt: nil,
             updatedCatalog: nil,
             updatedProviders: updatedProviders,
-            updatedUserRules: updatedUserRules
+            updatedUserRules: updatedUserRules,
+            updatedPreferences: updatedPreferences
         )
     }
 
@@ -1560,34 +1930,45 @@ private actor CloudSyncWorker {
         let catalogStore = try injectedCatalogStore ?? ProfileCatalogStore.applicationGroup()
         if let remoteRecord = try await transport.fetchRecord(kind: .profileCatalog) {
             let remotePayload = try decryptCloudKitCatalogRecord(remoteRecord)
-            let applied = try catalogStore.reconcileCloudSync(
+            let reconcileOutcome = try catalogStore.reconcileCloudSyncWithConflicts(
                 remotePayload.catalog,
-                tombstones: remotePayload.deletedProfiles
+                tombstones: remotePayload.deletedProfiles,
+                lastSyncedAt: nil,
+                sourceDeviceName: remoteRecord.displayDeviceName
             )
-            let (updatedProviders, updatedUserRules) = await syncRuleProvidersAndUserRulesViaCloudKit(transport: transport)
+            let applied = reconcileOutcome.catalog
+            let (updatedProviders, updatedUserRules, updatedPreferences) = await syncAuxiliaryRecordsViaCloudKit(transport: transport)
             return SyncOutcome(
                 didSync: true,
                 status: .forcePulled(profileCount: applied.profiles.count),
                 newLastSyncedAt: Date(timeIntervalSince1970: Double(remoteRecord.updatedAtUnixMilliseconds) / 1000.0),
                 updatedCatalog: applied,
                 updatedProviders: updatedProviders,
-                updatedUserRules: updatedUserRules
+                updatedUserRules: updatedUserRules,
+                updatedPreferences: updatedPreferences,
+                conflicts: reconcileOutcome.conflicts
             )
         }
         // Fall back to legacy KVS archive if CloudKit does not yet have one, then migrate
         if kvStore.synchronize(),
            let legacyData = kvStore.data(forKey: CloudSyncPayload.storageKey),
            let legacyPayload = try? JSONDecoder().decode(CloudSyncPayload.self, from: legacyData) {
-            let (applied, tombstones, _) = try applyRemotePayload(legacyPayload, to: catalogStore)
+            let (applied, tombstones, _, conflicts) = try applyRemotePayload(
+                legacyPayload,
+                to: catalogStore,
+                lastSyncedAt: nil
+            )
             try? await pushCatalogToCloudKit(applied, tombstones: tombstones, transport: transport)
-            let (updatedProviders, updatedUserRules) = await syncRuleProvidersAndUserRulesViaCloudKit(transport: transport)
+            let (updatedProviders, updatedUserRules, updatedPreferences) = await syncAuxiliaryRecordsViaCloudKit(transport: transport)
             return SyncOutcome(
                 didSync: true,
                 status: .forcePulled(profileCount: applied.profiles.count),
                 newLastSyncedAt: Date(timeIntervalSince1970: Double(legacyPayload.updatedAtUnixMilliseconds) / 1000.0),
                 updatedCatalog: applied,
                 updatedProviders: updatedProviders,
-                updatedUserRules: updatedUserRules
+                updatedUserRules: updatedUserRules,
+                updatedPreferences: updatedPreferences,
+                conflicts: conflicts
             )
         }
         return SyncOutcome(
@@ -1667,9 +2048,9 @@ private actor CloudSyncWorker {
         return decoded
     }
 
-    private func syncRuleProvidersAndUserRulesViaCloudKit(
+    private func syncAuxiliaryRecordsViaCloudKit(
         transport: any CloudKitSyncTransporting
-    ) async -> ([RuleProviderMetadata]?, CloudSyncUserRulesSnapshot?) {
+    ) async -> ([RuleProviderMetadata]?, CloudSyncUserRulesSnapshot?, CloudSyncPreferencesSnapshot?) {
         var updatedProviders: [RuleProviderMetadata]?
         let localKey = (try? keyStore.loadKey(keyID: ProfileCloudSyncManager.cloudSyncKeyID))
             .flatMap { $0.count == 32 ? $0 : nil }
@@ -1778,7 +2159,34 @@ private actor CloudSyncWorker {
             }
         }
 
-        return (updatedProviders, updatedUserRules)
+        // 3. Preferences via CloudKit (fallback/migrate from KVS if absent)
+        var updatedPreferences: CloudSyncPreferencesSnapshot?
+        let localPrefs = loadLocalPreferencesSnapshot()
+        if let remoteCKPrefs = try? await transport.fetchRecord(kind: .preferences),
+           let localKey,
+           let plaintext = try? remoteCKPrefs.open(using: localKey, expectedKind: .preferences),
+           let remoteSnapshot = try? JSONDecoder().decode(CloudSyncPreferencesSnapshot.self, from: plaintext) {
+            let merged = CloudSyncPreferencesMerge.merge(local: localPrefs, remote: remoteSnapshot)
+            if applyMergedPreferencesSnapshot(merged, previous: localPrefs) {
+                updatedPreferences = merged
+            }
+            if merged.routingMode != remoteSnapshot.routingMode
+                || merged.proxySelections != remoteSnapshot.proxySelections
+                || merged.dnsPolicies != remoteSnapshot.dnsPolicies {
+                await pushPreferencesToCloudKit(merged, transport: transport, key: localKey)
+            }
+        } else {
+            if let migrated = syncPreferencesSnapshot() {
+                updatedPreferences = migrated
+            }
+            let finalPrefs = loadLocalPreferencesSnapshot()
+            if !finalPrefs.isEmpty,
+               let pushKey = localKey ?? (try? resolveEncryptionKeyForPush().key) {
+                await pushPreferencesToCloudKit(finalPrefs, transport: transport, key: pushKey)
+            }
+        }
+
+        return (updatedProviders, updatedUserRules, updatedPreferences)
     }
 
     private func pushRuleProvidersAndUserRulesToCloudKit(transport: any CloudKitSyncTransporting) async {
@@ -1802,6 +2210,28 @@ private actor CloudSyncWorker {
                 await pushUserRulesToCloudKit(snapshot, transport: transport, key: pushKey)
             }
         }
+        let localPrefs = loadLocalPreferencesSnapshot()
+        if !localPrefs.isEmpty {
+            await pushPreferencesToCloudKit(localPrefs, transport: transport, key: pushKey)
+        }
+    }
+
+    private func pushPreferencesToCloudKit(
+        _ snapshot: CloudSyncPreferencesSnapshot,
+        transport: any CloudKitSyncTransporting,
+        key: Data
+    ) async {
+        guard let plaintext = try? JSONEncoder().encode(snapshot),
+              let record = try? CloudKitEncryptedRecord.seal(
+                  plaintext: plaintext,
+                  kind: .preferences,
+                  deviceIdentifier: deviceID,
+                  deviceName: resolveDeviceNameIfNeeded(),
+                  key: key
+              ) else {
+            return
+        }
+        try? await transport.saveRecord(record)
     }
 
     private func pushRuleProvidersToCloudKit(transport: any CloudKitSyncTransporting, key: Data) async {

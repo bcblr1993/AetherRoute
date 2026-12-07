@@ -144,6 +144,37 @@ public struct FakeIPReverseLookupMatch: Equatable, Sendable {
     }
 }
 
+public struct KernelDNSQueryEvent: Identifiable, Codable, Equatable, Sendable {
+    public let id: UInt64
+    public let timestampUnixMs: UInt64
+    public let domain: String
+    public let qtype: String
+    public let upstream: String
+    public let latencyMs: UInt32
+    public let status: String
+    public let answerSummary: String
+
+    public init(
+        id: UInt64,
+        timestampUnixMs: UInt64,
+        domain: String,
+        qtype: String,
+        upstream: String,
+        latencyMs: UInt32,
+        status: String,
+        answerSummary: String
+    ) {
+        self.id = id
+        self.timestampUnixMs = timestampUnixMs
+        self.domain = domain
+        self.qtype = qtype
+        self.upstream = upstream
+        self.latencyMs = latencyMs
+        self.status = status
+        self.answerSummary = answerSummary
+    }
+}
+
 /// Bounded ring-buffer store of recent DNS queries and an O(1) Fake-IP (`198.18.0.0/15`)
 /// reverse lookup index. Strictly capped to stay well inside AetherRoute's memory budget.
 public struct DNSRecentQueryStore: Equatable, Sendable {
@@ -158,6 +189,8 @@ public struct DNSRecentQueryStore: Equatable, Sendable {
     private var inactiveConnectionLRU: [String]
     private var inactiveConnectionKeySet: Set<String>
     private var suppressedFlowSignatures: Set<String>
+    private var seenKernelEventIDs: Set<UInt64>
+    private var clearedKernelThroughID: UInt64
 
     public init(capacity: Int = DNSRecentQueryStore.maxEntries) {
         self.capacity = min(max(capacity, 1), Self.maxEntries)
@@ -167,6 +200,8 @@ public struct DNSRecentQueryStore: Equatable, Sendable {
         self.inactiveConnectionLRU = []
         self.inactiveConnectionKeySet = []
         self.suppressedFlowSignatures = []
+        self.seenKernelEventIDs = []
+        self.clearedKernelThroughID = 0
     }
 
     public var count: Int { entries.count }
@@ -233,6 +268,10 @@ public struct DNSRecentQueryStore: Equatable, Sendable {
     public mutating func clear(suppressingActiveConnections connections: [ConnectionTelemetry] = []) {
         entries.removeAll(keepingCapacity: false)
         fakeIPTable.removeAll(keepingCapacity: false)
+        if let maxSeen = seenKernelEventIDs.max() {
+            clearedKernelThroughID = max(clearedKernelThroughID, maxSeen)
+        }
+        seenKernelEventIDs.removeAll(keepingCapacity: false)
         suppressedFlowSignatures.formUnion(activeConnectionKeys)
         suppressedFlowSignatures.formUnion(inactiveConnectionKeySet)
         for connection in connections {
@@ -492,6 +531,68 @@ public struct DNSRecentQueryStore: Equatable, Sendable {
             }
         }
         activeConnectionKeys = currentActiveKeys
+    }
+
+    /// Ingests real kernel DNS query events captured inside `clash-lib`'s bounded
+    /// DNS query ring buffer via `clash_packet_dns_queries_json_v1` /
+    /// `clash_flow_dns_queries_json_v1`, registering any Fake-IP answers for O(1) reverse lookup.
+    public mutating func ingestKernelEvents(
+        _ events: [KernelDNSQueryEvent],
+        now: Date = Date()
+    ) {
+        for event in events.sorted(by: { $0.id < $1.id }) {
+            guard event.id > clearedKernelThroughID,
+                  seenKernelEventIDs.insert(event.id).inserted else {
+                continue
+            }
+            let domain = DNSLookupInspector.normalizeHost(event.domain)
+                ?? event.domain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !domain.isEmpty else { continue }
+
+            let queryType = DNSRecentQueryType(rawValue: event.qtype.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()) ?? .a
+            let answer = event.answerSummary.trimmingCharacters(in: .whitespacesAndNewlines)
+            let normalizedFakeIP = FakeIPAddressMatcher.normalizeFakeIP(answer)
+                ?? answer.split(separator: ",").lazy.map(String.init).compactMap(FakeIPAddressMatcher.normalizeFakeIP).first
+            let statusLower = event.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let kind: DNSRecentQueryKind = if statusLower.contains("reject") {
+                .rejected
+            } else if statusLower.contains("fail") || statusLower.contains("error") || statusLower.contains("nxdomain") {
+                .failed
+            } else if normalizedFakeIP != nil || statusLower.contains("fake") {
+                .fakeIP
+            } else {
+                .direct
+            }
+
+            let timestamp = event.timestampUnixMs > 0
+                ? Date(timeIntervalSince1970: Double(event.timestampUnixMs) / 1_000.0)
+                : now
+            let upstreamLabel = event.upstream.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolvedValue = normalizedFakeIP ?? answer
+
+            let record = DNSRecentQueryRecord(
+                timestamp: timestamp,
+                domain: domain,
+                queryType: queryType,
+                resolvedValue: resolvedValue,
+                kind: kind,
+                upstreamLabel: upstreamLabel.isEmpty ? "Kernel DNS" : upstreamLabel,
+                latencyMs: Int(event.latencyMs),
+                sourceApp: nil,
+                matchedRuleSummary: nil,
+                matchedRouteTarget: nil
+            )
+            self.record(record)
+            if let normalizedFakeIP {
+                registerFakeIPMapping(fakeIP: normalizedFakeIP, domain: domain, record: record)
+            }
+        }
+        if seenKernelEventIDs.count > Self.maxEntries * 4 {
+            let cutoff = seenKernelEventIDs.sorted().dropLast(Self.maxEntries * 2)
+            for oldID in cutoff {
+                seenKernelEventIDs.remove(oldID)
+            }
+        }
     }
 
     private static func literalIPAddress(_ raw: String) -> String? {

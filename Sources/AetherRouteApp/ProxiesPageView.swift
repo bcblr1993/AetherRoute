@@ -4452,6 +4452,9 @@ private enum ProxySharePayloadIndex {
         case "wireguard": protocolID = .wireGuard
         case "ssh": protocolID = .ssh
         case "shadowquic": protocolID = .shadowQUIC
+        case "naive", "naiveproxy": protocolID = .naive
+        case "juicity": protocolID = .juicity
+        case "masque": protocolID = .masque
         default: return nil
         }
 
@@ -4516,7 +4519,7 @@ private enum ProxySharePayloadIndex {
             return nil
         }
 
-        let defaultTLS = (protocolID == .trojan || protocolID == .hysteria || protocolID == .hysteria2 || protocolID == .tuic || protocolID == .anyTLS || protocolID == .shadowQUIC || rawType == "https")
+        let defaultTLS = (protocolID == .trojan || protocolID == .hysteria || protocolID == .hysteria2 || protocolID == .tuic || protocolID == .anyTLS || protocolID == .shadowQUIC || protocolID == .naive || protocolID == .juicity || protocolID == .masque || rawType == "https")
         let tlsEnabled = scalars["tls"].map(parseYAMLBool) ?? (!reality.isEmpty ? true : defaultTLS)
         let sni = scalars["servername"] ?? scalars["sni"] ?? scalars["peer"] ?? ""
         let tls = AetherNodeTLS(

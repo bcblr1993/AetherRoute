@@ -67,6 +67,8 @@ public protocol TransparentProxyFlowEngine: AnyObject, Sendable {
 
     func setMITMConfig(_ configJSON: Data) throws
     func httpCapturesJSON() throws -> Data
+    func mitmNotificationsJSON() throws -> Data
+    func dnsQueriesJSON() throws -> Data
 
     func shutdown(completion: @escaping @Sendable () -> Void)
 }
@@ -130,6 +132,14 @@ public extension TransparentProxyFlowEngine {
     }
 
     func httpCapturesJSON() throws -> Data {
+        throw TransparentProxySelectionError.unsupported
+    }
+
+    func mitmNotificationsJSON() throws -> Data {
+        throw TransparentProxySelectionError.unsupported
+    }
+
+    func dnsQueriesJSON() throws -> Data {
         throw TransparentProxySelectionError.unsupported
     }
 }
@@ -510,6 +520,18 @@ public final class TransparentProxyFlowRuntime: @unchecked Sendable {
     public func httpCapturesJSON() throws -> Data {
         try withControlCall {
             try engine.httpCapturesJSON()
+        }
+    }
+
+    public func mitmNotificationsJSON() throws -> Data {
+        try withControlCall {
+            try engine.mitmNotificationsJSON()
+        }
+    }
+
+    public func dnsQueriesJSON() throws -> Data {
+        try withControlCall {
+            try engine.dnsQueriesJSON()
         }
     }
 
@@ -1037,6 +1059,20 @@ public final class TransparentProxyProviderLifecycleController:
             throw TransparentProxySelectionError.providerUnavailable
         }
         return try runtime.httpCapturesJSON()
+    }
+
+    public func mitmNotificationsJSON() throws -> Data {
+        guard let runtime = runningRuntime() else {
+            throw TransparentProxySelectionError.providerUnavailable
+        }
+        return try runtime.mitmNotificationsJSON()
+    }
+
+    public func dnsQueriesJSON() throws -> Data {
+        guard let runtime = runningRuntime() else {
+            throw TransparentProxySelectionError.providerUnavailable
+        }
+        return try runtime.dnsQueriesJSON()
     }
 
     private func completePreparation(

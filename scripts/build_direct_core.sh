@@ -143,6 +143,8 @@ for SYMBOL in \
   clash_packet_reload_rules_v1 \
   clash_packet_set_mitm_config_v1 \
   clash_packet_http_captures_v1 \
+  clash_packet_mitm_notifications_json_v1 \
+  clash_packet_dns_queries_json_v1 \
   clash_packet_close_connections_v1 \
   clash_uninstall_packet_flow
 do

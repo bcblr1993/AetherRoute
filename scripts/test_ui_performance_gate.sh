@@ -41,13 +41,12 @@ SHOWCASE_MAX_MS=${AETHERROUTE_PERF_SHOWCASE_MAX_MS:-300}
 LARGE_P95_MS=${AETHERROUTE_PERF_LARGE_P95_MS:-180}
 LARGE_MAX_MS=${AETHERROUTE_PERF_LARGE_MAX_MS:-300}
 # Physical footprint of the app with its main window open, in MB.
-# 3.6.0 raised median 90->98 MB and peak 110->118 MB (keeping growth <=8 MB and
-# all switch latency budgets unchanged) after embedding AetherRouteFlowCoreBridge
-# (in-process Rust core for Pure System Proxy Mode), JavaScriptCore (JS Override
-# Script sandbox), and the 7th Live Logs sidebar page (~6-7 MB static floor delta
-# on the 500-node / 10k-rule / 2k-flow large fixture; see CHANGELOG.md [3.6.0]).
-MEMORY_MEDIAN_MB=${AETHERROUTE_PERF_MEMORY_MEDIAN_MB:-98}
-MEMORY_MAX_MB=${AETHERROUTE_PERF_MEMORY_MAX_MB:-118}
+# Tightened from 3.6.0's 98 / 118 MB down to 94 / 112 MB in 3.7.0 after removing
+# the standalone System Proxy engine (AetherRouteFlowCoreBridge &
+# AetherRouteTransparentProxySupport), while retaining JavaScriptCore, the 7th
+# Live Logs sidebar page, and Phase 3 MITM/Ecosystem/AppleScript modules.
+MEMORY_MEDIAN_MB=${AETHERROUTE_PERF_MEMORY_MEDIAN_MB:-94}
+MEMORY_MAX_MB=${AETHERROUTE_PERF_MEMORY_MAX_MB:-112}
 # Growth between the second and the last quarter of a run, in MB. A budget
 # can be met by a slow leak for five minutes; a rising tail cannot hide.
 MEMORY_GROWTH_MB=${AETHERROUTE_PERF_MEMORY_GROWTH_MB:-8}

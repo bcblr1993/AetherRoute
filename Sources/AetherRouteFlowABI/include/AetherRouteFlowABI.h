@@ -273,6 +273,25 @@ typedef struct aetherroute_flow_abi_v10 {
 
 int32_t aetherroute_flow_abi_load_v10(aetherroute_flow_abi_v10_t *output);
 
+typedef struct aetherroute_flow_abi_v11 {
+    uint32_t struct_size;
+    aetherroute_flow_abi_v10_t v10;
+    int32_t (*mitm_notifications_json_v1)(
+        void *,
+        uint8_t *,
+        size_t,
+        size_t *
+    );
+    int32_t (*dns_queries_json_v1)(
+        void *,
+        uint8_t *,
+        size_t,
+        size_t *
+    );
+} aetherroute_flow_abi_v11_t;
+
+int32_t aetherroute_flow_abi_load_v11(aetherroute_flow_abi_v11_t *output);
+
 #ifdef __cplusplus
 }
 #endif

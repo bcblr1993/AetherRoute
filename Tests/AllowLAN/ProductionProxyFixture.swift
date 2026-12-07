@@ -22,6 +22,13 @@ final class ProductionProxyFixture: @unchecked Sendable {
                 password: String(pair[pair.index(after: colon)...])
             )
         }()
+        var caCertProvider: (@Sendable () -> Data?)? = nil
+        if CommandLine.arguments.contains("--ca-cert-test") {
+            caCertProvider = {
+                Data("-----BEGIN CERTIFICATE-----\nTEST-AETHERROUTE-ROOT-CA\n-----END CERTIFICATE-----\n".utf8)
+            }
+        }
+        let configuredCACertProvider = caCertProvider
         do {
             let parameters = NWParameters.tcp
             parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -42,6 +49,7 @@ final class ProductionProxyFixture: @unchecked Sendable {
                     // an immediate close.
                     halfCloseTimeout: 2, terminalStateGrace: 1, idleTimeout: 2,
                     authentication: configuredAuth,
+                    caCertificateProvider: configuredCACertProvider,
                     onTerminated: { session in
                         fixture.sessions.remove(session)
                         FileHandle.standardOutput.write(Data("closed \(clientPort)\n".utf8))

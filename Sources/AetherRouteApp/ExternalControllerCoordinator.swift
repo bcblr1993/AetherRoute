@@ -550,8 +550,6 @@ final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchec
         let parsed: NetworkEngineMode
         if let direct = NetworkEngineMode(rawValue: mode) ?? NetworkEngineMode(rawValue: lower) {
             parsed = direct
-        } else if lower == "systemproxy" || lower == "system-proxy" || lower == "system_proxy" {
-            parsed = .systemProxy
         } else {
             throw ExternalControllerRouteError.badRequest("Unsupported engine mode: \(mode)")
         }

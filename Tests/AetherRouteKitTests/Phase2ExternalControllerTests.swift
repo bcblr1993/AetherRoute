@@ -178,9 +178,9 @@ final class Phase2ExternalControllerTests: XCTestCase {
         XCTAssertEqual(engStatus, 200)
         XCTAssertTrue(String(decoding: engData, as: UTF8.self).contains("transparent"))
 
-        let (setEngStatus, _, _) = try await send("PUT", "/aether/engine", body: Data("{\"engine\":\"systemProxy\"}".utf8))
+        let (setEngStatus, _, _) = try await send("PUT", "/aether/engine", body: Data("{\"engine\":\"tun\"}".utf8))
         XCTAssertEqual(setEngStatus, 204)
-        XCTAssertEqual(delegate.engineMode, "systemProxy")
+        XCTAssertEqual(delegate.engineMode, "tun")
 
         let (rtStatus, _, rtData) = try await send("POST", "/aether/rule-test", body: Data("{\"host\":\"example.com\",\"port\":443,\"network\":\"tcp\"}".utf8))
         XCTAssertEqual(rtStatus, 200)

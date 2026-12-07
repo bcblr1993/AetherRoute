@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="AetherRoute Terminology">
+    <suite name="Standard Suite" code="????" description="Common classes and commands for most applications.">
+        <class name="application" code="capp" description="The AetherRoute application.">
+            <cocoa class="NSApplication"/>
+            <property name="name" code="pnam" type="text" access="r" description="The name of the application."/>
+            <property name="frontmost" code="pisf" type="boolean" access="r" description="Is this the active application?">
+                <cocoa key="isActive"/>
+            </property>
+            <property name="version" code="vers" type="text" access="r" description="The version number of the application."/>
+        </class>
+    </suite>
+
+    <suite name="AetherRoute Suite" code="Aeth" description="Commands for automating AetherRoute proxy routing and profiles.">
+        <command name="connect" code="AethConn" description="Connect AetherRoute using the active profile.">
+            <cocoa class="AetherRouteConnectScriptCommand"/>
+            <result type="text" description="Result status message."/>
+        </command>
+
+        <command name="disconnect" code="AethDisc" description="Disconnect AetherRoute.">
+            <cocoa class="AetherRouteDisconnectScriptCommand"/>
+            <result type="text" description="Result status message."/>
+        </command>
+
+        <command name="set routing mode" code="AethMode" description="Switch the routing mode to rule, global, or direct.">
+            <cocoa class="AetherRouteSetRoutingModeScriptCommand"/>
+            <direct-parameter type="text" description="Target routing mode: rule, global, or direct."/>
+            <result type="text" description="Applied routing mode."/>
+        </command>
+
+        <command name="switch profile" code="AethProf" description="Activate a profile by name or UUID.">
+            <cocoa class="AetherRouteSwitchProfileScriptCommand"/>
+            <direct-parameter type="text" description="Profile name or UUID string."/>
+            <result type="text" description="Activated profile name."/>
+        </command>
+
+        <command name="select proxy" code="AethSelP" description="Select a proxy node inside a proxy strategy group.">
+            <cocoa class="AetherRouteSelectProxyScriptCommand"/>
+            <direct-parameter type="text" description="Target proxy node name."/>
+            <parameter name="in group" code="Agrp" type="text" description="Strategy group name containing the proxy node.">
+                <cocoa key="groupName"/>
+            </parameter>
+            <result type="text" description="Selected group and node summary."/>
+        </command>
+
+        <command name="get status" code="AethStat" description="Return the current AetherRoute connection and routing status as JSON.">
+            <cocoa class="AetherRouteGetStatusScriptCommand"/>
+            <result type="text" description="JSON status snapshot."/>
+        </command>
+    </suite>
+</dictionary>

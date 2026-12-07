@@ -185,6 +185,18 @@ extension FlowCoreABIBackend {
     ) -> (status: Int32, json: Data?) {
         (FlowCoreABIStatus.internalError, nil)
     }
+
+    func mitmNotificationsJSON(
+        engine _: FlowCoreABIHandle
+    ) -> (status: Int32, json: Data?) {
+        (FlowCoreABIStatus.internalError, nil)
+    }
+
+    func dnsQueriesJSON(
+        engine _: FlowCoreABIHandle
+    ) -> (status: Int32, json: Data?) {
+        (FlowCoreABIStatus.internalError, nil)
+    }
 }
 
 enum FlowCoreABIStatus {
@@ -206,18 +218,19 @@ enum FlowCoreABIStatus {
 }
 
 final class LiveFlowCoreABIBackend: FlowCoreABIBackend, @unchecked Sendable {
-    private let tableV10: aetherroute_flow_abi_v10_t
+    private let tableV11: aetherroute_flow_abi_v11_t
+    private var tableV10: aetherroute_flow_abi_v10_t { tableV11.v10 }
     private var table: aetherroute_flow_abi_v8_t { tableV10.v9.v8 }
 
     init() throws {
-        var loaded = aetherroute_flow_abi_v10_t()
+        var loaded = aetherroute_flow_abi_v11_t()
         loaded.struct_size = UInt32(
-            MemoryLayout<aetherroute_flow_abi_v10_t>.size
+            MemoryLayout<aetherroute_flow_abi_v11_t>.size
         )
-        guard aetherroute_flow_abi_load_v10(&loaded) == 1 else {
+        guard aetherroute_flow_abi_load_v11(&loaded) == 1 else {
             throw FlowCoreEngineError.flowABIUnavailable
         }
-        self.tableV10 = loaded
+        self.tableV11 = loaded
     }
 
     func reloadRules(
@@ -259,10 +272,18 @@ final class LiveFlowCoreABIBackend: FlowCoreABIBackend, @unchecked Sendable {
         }
     }
 
-    func httpCapturesJSON(
-        engine: FlowCoreABIHandle
+    private typealias JSONQueryFunction = @convention(c) (
+        UnsafeMutableRawPointer?,
+        UnsafeMutablePointer<UInt8>?,
+        Int,
+        UnsafeMutablePointer<Int>?
+    ) -> Int32
+
+    private func queryJSONBytes(
+        engine: FlowCoreABIHandle,
+        function: JSONQueryFunction?
     ) -> (status: Int32, json: Data?) {
-        guard let function = tableV10.http_captures_v1 else {
+        guard let function else {
             return (FlowCoreABIStatus.internalError, nil)
         }
         var required = 0
@@ -298,6 +319,24 @@ final class LiveFlowCoreABIBackend: FlowCoreABIBackend, @unchecked Sendable {
             return (copyStatus, nil)
         }
         return (FlowCoreABIStatus.tooLarge, nil)
+    }
+
+    func httpCapturesJSON(
+        engine: FlowCoreABIHandle
+    ) -> (status: Int32, json: Data?) {
+        queryJSONBytes(engine: engine, function: tableV10.http_captures_v1)
+    }
+
+    func mitmNotificationsJSON(
+        engine: FlowCoreABIHandle
+    ) -> (status: Int32, json: Data?) {
+        queryJSONBytes(engine: engine, function: tableV11.mitm_notifications_json_v1)
+    }
+
+    func dnsQueriesJSON(
+        engine: FlowCoreABIHandle
+    ) -> (status: Int32, json: Data?) {
+        queryJSONBytes(engine: engine, function: tableV11.dns_queries_json_v1)
     }
 
     func engineCreate(

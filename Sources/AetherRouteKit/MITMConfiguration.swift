@@ -2,6 +2,7 @@ import Foundation
 
 public enum MITMURLRewriteMode: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
     case redirect302
+    case redirect307
     case reject
     case reject200
     case rejectDict
@@ -97,11 +98,141 @@ public struct MITMJSScriptRule: Identifiable, Codable, Equatable, Hashable, Send
     }
 }
 
+public struct MITMStaticMockRule: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var urlPattern: String
+    public var method: String?
+    public var statusCode: Int
+    public var responseHeaders: [String: String]
+    public var responseBody: String
+    public var isEnabled: Bool
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        urlPattern: String,
+        method: String? = nil,
+        statusCode: Int = 200,
+        responseHeaders: [String: String] = ["Content-Type": "application/json"],
+        responseBody: String = "{}",
+        isEnabled: Bool = true
+    ) {
+        self.id = id
+        self.name = name
+        self.urlPattern = urlPattern
+        self.method = method
+        self.statusCode = statusCode
+        self.responseHeaders = responseHeaders
+        self.responseBody = responseBody
+        self.isEnabled = isEnabled
+    }
+}
+
+public struct MITMMapLocalRule: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var urlPattern: String
+    public var localFilePath: String
+    public var contentType: String?
+    public var statusCode: Int
+    public var isEnabled: Bool
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        urlPattern: String,
+        localFilePath: String,
+        contentType: String? = nil,
+        statusCode: Int = 200,
+        isEnabled: Bool = true
+    ) {
+        self.id = id
+        self.name = name
+        self.urlPattern = urlPattern
+        self.localFilePath = localFilePath
+        self.contentType = contentType
+        self.statusCode = statusCode
+        self.isEnabled = isEnabled
+    }
+}
+
+public enum MITMBreakpointPhase: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case request
+    case response
+    case both
+}
+
+public struct MITMBreakpointRule: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var urlPattern: String
+    public var method: String?
+    public var phase: MITMBreakpointPhase
+    public var isEnabled: Bool
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        urlPattern: String,
+        method: String? = nil,
+        phase: MITMBreakpointPhase = .both,
+        isEnabled: Bool = true
+    ) {
+        self.id = id
+        self.name = name
+        self.urlPattern = urlPattern
+        self.method = method
+        self.phase = phase
+        self.isEnabled = isEnabled
+    }
+}
+
+public struct MITMPendingBreakpointHit: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public let captureID: UInt64
+    public let ruleName: String
+    public let phase: MITMBreakpointPhase
+    public var method: String
+    public var url: String
+    public var statusCode: UInt16
+    public var headers: [String: String]
+    public var body: String
+    public let interceptedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        captureID: UInt64,
+        ruleName: String,
+        phase: MITMBreakpointPhase,
+        method: String,
+        url: String,
+        statusCode: UInt16,
+        headers: [String: String],
+        body: String,
+        interceptedAt: Date = .now
+    ) {
+        self.id = id
+        self.captureID = captureID
+        self.ruleName = ruleName
+        self.phase = phase
+        self.method = method
+        self.url = url
+        self.statusCode = statusCode
+        self.headers = headers
+        self.body = body
+        self.interceptedAt = interceptedAt
+    }
+}
+
 public enum MITMConfigurationError: LocalizedError, Equatable, Sendable {
     case unsupportedVersion
     case invalidRegex(String)
     case invalidTimeout(Int)
     case invalidScriptName
+    case invalidStatusCode(Int)
+    case invalidRuleName
+    case invalidLocalFilePath
     case tooManyRules
 
     public var errorDescription: String? {
@@ -114,6 +245,12 @@ public enum MITMConfigurationError: LocalizedError, Equatable, Sendable {
             return "Script timeout \(timeout) ms must be between 1 and 2000 ms."
         case .invalidScriptName:
             return "Script name must not be empty."
+        case let .invalidStatusCode(code):
+            return "HTTP status code \(code) must be between 100 and 599."
+        case .invalidRuleName:
+            return "Rule name must not be empty."
+        case .invalidLocalFilePath:
+            return "Local file path must not be empty."
         case .tooManyRules:
             return "Too many MITM rules configured."
         }
@@ -139,6 +276,9 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
     public var urlRewrites: [MITMURLRewriteRule]
     public var headerBodyRewrites: [MITMHeaderBodyRewriteRule]
     public var scripts: [MITMJSScriptRule]
+    public var staticMocks: [MITMStaticMockRule]
+    public var mapLocalRules: [MITMMapLocalRule]
+    public var breakpoints: [MITMBreakpointRule]
 
     public init(
         version: Int = Self.currentVersion,
@@ -147,7 +287,10 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
         bypassHosts: [String] = Self.defaultBypassHosts,
         urlRewrites: [MITMURLRewriteRule] = [],
         headerBodyRewrites: [MITMHeaderBodyRewriteRule] = [],
-        scripts: [MITMJSScriptRule] = []
+        scripts: [MITMJSScriptRule] = [],
+        staticMocks: [MITMStaticMockRule] = [],
+        mapLocalRules: [MITMMapLocalRule] = [],
+        breakpoints: [MITMBreakpointRule] = []
     ) {
         self.version = version
         self.isEnabled = isEnabled
@@ -156,6 +299,36 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
         self.urlRewrites = urlRewrites
         self.headerBodyRewrites = headerBodyRewrites
         self.scripts = scripts
+        self.staticMocks = staticMocks
+        self.mapLocalRules = mapLocalRules
+        self.breakpoints = breakpoints
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case version
+        case isEnabled
+        case hostPatterns
+        case bypassHosts
+        case urlRewrites
+        case headerBodyRewrites
+        case scripts
+        case staticMocks
+        case mapLocalRules
+        case breakpoints
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.version = try container.decodeIfPresent(Int.self, forKey: .version) ?? Self.currentVersion
+        self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
+        self.hostPatterns = try container.decodeIfPresent([String].self, forKey: .hostPatterns) ?? []
+        self.bypassHosts = try container.decodeIfPresent([String].self, forKey: .bypassHosts) ?? Self.defaultBypassHosts
+        self.urlRewrites = try container.decodeIfPresent([MITMURLRewriteRule].self, forKey: .urlRewrites) ?? []
+        self.headerBodyRewrites = try container.decodeIfPresent([MITMHeaderBodyRewriteRule].self, forKey: .headerBodyRewrites) ?? []
+        self.scripts = try container.decodeIfPresent([MITMJSScriptRule].self, forKey: .scripts) ?? []
+        self.staticMocks = try container.decodeIfPresent([MITMStaticMockRule].self, forKey: .staticMocks) ?? []
+        self.mapLocalRules = try container.decodeIfPresent([MITMMapLocalRule].self, forKey: .mapLocalRules) ?? []
+        self.breakpoints = try container.decodeIfPresent([MITMBreakpointRule].self, forKey: .breakpoints) ?? []
     }
 
     public func validated() throws -> Self {
@@ -164,7 +337,10 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
         }
         guard urlRewrites.count <= Self.maximumRewriteRules,
               headerBodyRewrites.count <= Self.maximumRewriteRules,
-              scripts.count <= Self.maximumScripts else {
+              scripts.count <= Self.maximumScripts,
+              staticMocks.count <= Self.maximumRewriteRules,
+              mapLocalRules.count <= Self.maximumRewriteRules,
+              breakpoints.count <= Self.maximumScripts else {
             throw MITMConfigurationError.tooManyRules
         }
 
@@ -184,6 +360,33 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
             }
             try validateRegex(script.urlPattern)
         }
+        for mock in staticMocks {
+            guard !mock.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw MITMConfigurationError.invalidRuleName
+            }
+            guard (100...599).contains(mock.statusCode) else {
+                throw MITMConfigurationError.invalidStatusCode(mock.statusCode)
+            }
+            try validateRegex(mock.urlPattern)
+        }
+        for mapLocal in mapLocalRules {
+            guard !mapLocal.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw MITMConfigurationError.invalidRuleName
+            }
+            guard !mapLocal.localFilePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw MITMConfigurationError.invalidLocalFilePath
+            }
+            guard (100...599).contains(mapLocal.statusCode) else {
+                throw MITMConfigurationError.invalidStatusCode(mapLocal.statusCode)
+            }
+            try validateRegex(mapLocal.urlPattern)
+        }
+        for bp in breakpoints {
+            guard !bp.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw MITMConfigurationError.invalidRuleName
+            }
+            try validateRegex(bp.urlPattern)
+        }
 
         return self
     }
@@ -200,6 +403,9 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
             let urlRewrites: [MITMURLRewriteRule]
             let headerBodyRewrites: [MITMHeaderBodyRewriteRule]
             let scripts: [MITMJSScriptRule]
+            let staticMocks: [MITMStaticMockRule]
+            let mapLocalRules: [MITMMapLocalRule]
+            let breakpoints: [MITMBreakpointRule]
         }
         let validated = try self.validated()
         let cleanedHosts = validated.hostPatterns
@@ -216,7 +422,10 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
             caKeyPEM: caKeyPEM,
             urlRewrites: validated.urlRewrites,
             headerBodyRewrites: validated.headerBodyRewrites,
-            scripts: validated.scripts
+            scripts: validated.scripts,
+            staticMocks: validated.staticMocks,
+            mapLocalRules: validated.mapLocalRules,
+            breakpoints: validated.breakpoints
         )
         return try JSONEncoder().encode(payload)
     }
@@ -598,5 +807,148 @@ public enum MITMHAREncoder {
             let value = (redactSensitiveHeaders && MITMHTTPCaptureEntry.isSensitiveHeader(key)) ? "[REDACTED]" : rawValue
             return NameValue(name: key, value: value)
         }
+    }
+}
+
+public struct MITMScriptNotification: Identifiable, Codable, Equatable, Sendable {
+    public let id: UInt64
+    public let timestampUnixMs: UInt64
+    public let scriptName: String
+    public let title: String
+    public let subtitle: String
+    public let body: String
+
+    public init(
+        id: UInt64,
+        timestampUnixMs: UInt64,
+        scriptName: String,
+        title: String,
+        subtitle: String,
+        body: String
+    ) {
+        self.id = id
+        self.timestampUnixMs = timestampUnixMs
+        self.scriptName = scriptName
+        self.title = title
+        self.subtitle = subtitle
+        self.body = body
+    }
+}
+
+// MARK: - JSON Syntax Tree & Pretty Formatter for MITM Capture Inspector
+
+public struct MITMJSONTreeNode: Identifiable, Equatable, Sendable {
+    public enum ValueKind: Equatable, Sendable {
+        case object(count: Int)
+        case array(count: Int)
+        case string
+        case number
+        case bool
+        case null
+    }
+
+    public let id: String
+    public let key: String
+    public let valuePreview: String
+    public let kind: ValueKind
+    public let children: [MITMJSONTreeNode]?
+
+    public init(
+        id: String,
+        key: String,
+        valuePreview: String,
+        kind: ValueKind,
+        children: [MITMJSONTreeNode]? = nil
+    ) {
+        self.id = id
+        self.key = key
+        self.valuePreview = valuePreview
+        self.kind = kind
+        self.children = children
+    }
+}
+
+public enum MITMJSONInspector {
+    public static func prettyPrinted(_ rawText: String) -> String? {
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let data = trimmed.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
+              JSONSerialization.isValidJSONObject(object),
+              let formatted = try? JSONSerialization.data(
+                  withJSONObject: object,
+                  options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+              ) else {
+            return nil
+        }
+        return String(data: formatted, encoding: .utf8)
+    }
+
+    public static func parseTree(_ rawText: String) -> [MITMJSONTreeNode]? {
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let data = trimmed.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) else {
+            return nil
+        }
+        if let dict = object as? [String: Any] {
+            return dict.keys.sorted().map { key in
+                buildNode(id: "$.\(key)", key: key, value: dict[key] as Any, depth: 0)
+            }
+        }
+        if let array = object as? [Any] {
+            return array.enumerated().map { index, element in
+                buildNode(id: "$[\(index)]", key: "[\(index)]", value: element, depth: 0)
+            }
+        }
+        return nil
+    }
+
+    private static func buildNode(
+        id: String,
+        key: String,
+        value: Any,
+        depth: Int
+    ) -> MITMJSONTreeNode {
+        guard depth < 16 else {
+            return MITMJSONTreeNode(id: id, key: key, valuePreview: "…", kind: .string)
+        }
+        if let dict = value as? [String: Any] {
+            let children = dict.keys.sorted().map { childKey in
+                buildNode(id: "\(id).\(childKey)", key: childKey, value: dict[childKey] as Any, depth: depth + 1)
+            }
+            return MITMJSONTreeNode(
+                id: id,
+                key: key,
+                valuePreview: "{\(dict.count)}",
+                kind: .object(count: dict.count),
+                children: children.isEmpty ? nil : children
+            )
+        }
+        if let array = value as? [Any] {
+            let children = array.enumerated().map { index, element in
+                buildNode(id: "\(id)[\(index)]", key: "[\(index)]", value: element, depth: depth + 1)
+            }
+            return MITMJSONTreeNode(
+                id: id,
+                key: key,
+                valuePreview: "[\(array.count)]",
+                kind: .array(count: array.count),
+                children: children.isEmpty ? nil : children
+            )
+        }
+        if value is NSNull {
+            return MITMJSONTreeNode(id: id, key: key, valuePreview: "null", kind: .null)
+        }
+        if let str = value as? String {
+            return MITMJSONTreeNode(id: id, key: key, valuePreview: "\"\(str)\"", kind: .string)
+        }
+        if let num = value as? NSNumber {
+            if CFGetTypeID(num) == CFBooleanGetTypeID() {
+                return MITMJSONTreeNode(id: id, key: key, valuePreview: num.boolValue ? "true" : "false", kind: .bool)
+            }
+            return MITMJSONTreeNode(id: id, key: key, valuePreview: num.stringValue, kind: .number)
+        }
+        return MITMJSONTreeNode(id: id, key: key, valuePreview: String(describing: value), kind: .string)
     }
 }

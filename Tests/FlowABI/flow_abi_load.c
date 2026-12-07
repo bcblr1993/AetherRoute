@@ -111,5 +111,21 @@ int main(void) {
     }
     aetherroute_flow_abi_v10_t mismatched_v10 = {0};
     mismatched_v10.struct_size = (uint32_t)sizeof(v9);
-    return aetherroute_flow_abi_load_v10(&mismatched_v10) == 0 ? 0 : 23;
+    if (aetherroute_flow_abi_load_v10(&mismatched_v10) != 0) {
+        return 23;
+    }
+
+    aetherroute_flow_abi_v11_t v11 = {0};
+    v11.struct_size = (uint32_t)sizeof(v11);
+    if (aetherroute_flow_abi_load_v11(&v11) != 1) {
+        return 24;
+    }
+    if (v11.v10.http_captures_v1 == NULL
+        || v11.mitm_notifications_json_v1 == NULL
+        || v11.dns_queries_json_v1 == NULL) {
+        return 25;
+    }
+    aetherroute_flow_abi_v11_t mismatched_v11 = {0};
+    mismatched_v11.struct_size = (uint32_t)sizeof(v10);
+    return aetherroute_flow_abi_load_v11(&mismatched_v11) == 0 ? 0 : 26;
 }

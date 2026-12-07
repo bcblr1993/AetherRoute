@@ -1622,7 +1622,7 @@ struct ChainedProxySheet: View {
     @ViewBuilder
     private var quickCredentialsRows: some View {
         switch customNode.protocolID {
-        case .http, .socks5:
+        case .http, .socks5, .naive:
             OverrideFormRow(AppLocalization.string("Username (optional)")) {
                 TextField(AppLocalization.string("Username (optional)"), text: $customNode.username)
                     .overrideInputField()
@@ -1664,7 +1664,7 @@ struct ChainedProxySheet: View {
                     .accessibilityLabel(AppLocalization.string("Password"))
                     .accessibilityIdentifier("chained-proxy-password-field")
             }
-        case .tuic:
+        case .tuic, .juicity:
             OverrideFormRow(AppLocalization.string("UUID")) {
                 SecureField(AppLocalization.string("UUID"), text: $customNode.uuid)
                     .overrideInputField()
@@ -1735,6 +1735,13 @@ struct ChainedProxySheet: View {
                     .accessibilityIdentifier("chained-proxy-password-field")
             }
             Divider().padding(.leading, AetherVisual.s4)
+            OverrideFormRow(AppLocalization.string("Server name (SNI)")) {
+                TextField(AppLocalization.string("Server name (SNI)"), text: $customNode.tls.serverName)
+                    .overrideInputField()
+                    .accessibilityLabel(AppLocalization.string("Server name (SNI)"))
+                    .accessibilityIdentifier("chained-proxy-sni-field")
+            }
+        case .masque:
             OverrideFormRow(AppLocalization.string("Server name (SNI)")) {
                 TextField(AppLocalization.string("Server name (SNI)"), text: $customNode.tls.serverName)
                     .overrideInputField()
@@ -1942,6 +1949,7 @@ struct ChainedProxySheet: View {
         default:
             customNode.tls.enabled = [
                 .vmess, .vless, .trojan, .hysteria, .hysteria2, .tuic, .anyTLS, .shadowQUIC,
+                .naive, .juicity, .masque,
             ].contains(protocolID)
             portText = "443"
         }

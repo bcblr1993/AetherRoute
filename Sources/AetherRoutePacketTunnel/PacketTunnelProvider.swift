@@ -471,6 +471,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     }()
                 case .httpCaptures:
                     .httpCaptures(try currentCore().httpCapturesJSON())
+                case .dnsQueries:
+                    .dnsQueries(try currentCore().dnsQueriesJSON())
+                case .mitmNotifications:
+                    .mitmNotifications(try currentCore().mitmNotificationsJSON())
                 case .flushDNSCache:
                     try {
                         try currentCore().flushDNSCache()

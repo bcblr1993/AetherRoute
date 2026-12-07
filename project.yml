@@ -48,8 +48,8 @@ settings:
     INFOPLIST_KEY_AetherRouteTunnelBundleIdentifier: $(AETHERROUTE_TUNNEL_BUNDLE_ID)
     INFOPLIST_KEY_AetherRouteTransparentProxyBundleIdentifier: $(AETHERROUTE_TRANSPARENT_PROXY_BUNDLE_ID)
     INFOPLIST_KEY_AetherRouteProfileArchiveTypeIdentifier: $(AETHERROUTE_PROFILE_ARCHIVE_TYPE)
-    MARKETING_VERSION: "3.6.0"
-    CURRENT_PROJECT_VERSION: "2026120602"
+    MARKETING_VERSION: "3.7.0"
+    CURRENT_PROJECT_VERSION: "2026120703"
   configs:
     Release:
       CODE_SIGN_STYLE: Manual
@@ -264,6 +264,8 @@ targets:
         buildPhase: resources
       - path: Config/App/PrivacyInfo.xcprivacy
         buildPhase: resources
+      - path: Config/App/AetherRoute.sdef
+        buildPhase: resources
       - path: Config/App/en.lproj/AetherRouteSourceLanguage.strings
         buildPhase: resources
       - path: Config/Licenses/ThirdPartyLicenses.json
@@ -290,6 +292,8 @@ targets:
         SUScheduledCheckInterval: 14400
         NSHumanReadableCopyright: Created by 编程不良人 (BianChengBuLiangRen)
         NSHighResolutionCapable: true
+        NSAppleScriptEnabled: true
+        OSAScriptingDefinition: AetherRoute.sdef
         AetherRouteAppGroup: $(AETHERROUTE_APP_GROUP)
         AetherRouteAuthorName: 编程不良人
         AetherRouteAuthorRomanizedName: BianChengBuLiangRen
@@ -316,12 +320,38 @@ targets:
               public.filename-extension:
                 - aetherroute
               public.mime-type: application/vnd.aetherroute.profile-archive
+          - UTTypeIdentifier: com.aetherroute.profile-archive
+            UTTypeDescription: AetherRoute Unified Portable Profile Archive
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - aetherroute
+              public.mime-type: application/vnd.aetherroute.profile-archive
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.aetherroute.ios.profile-archive
+            UTTypeDescription: AetherRoute Legacy iOS Profile Archive
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - aetherroute
+          - UTTypeIdentifier: com.aetherroute.macos.profile-archive
+            UTTypeDescription: AetherRoute Legacy macOS Profile Archive
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - aetherroute
         CFBundleDocumentTypes:
           - CFBundleTypeName: AetherRoute Portable Profile Archive
             CFBundleTypeRole: Editor
             LSHandlerRank: Owner
             LSItemContentTypes:
               - $(AETHERROUTE_PROFILE_ARCHIVE_TYPE)
+              - com.aetherroute.profile-archive
+              - com.aetherroute.ios.profile-archive
+              - com.aetherroute.macos.profile-archive
         CFBundleURLTypes:
           - CFBundleURLName: $(AETHERROUTE_SUBSCRIPTION_URL_NAME)
             CFBundleTypeRole: Viewer
@@ -330,10 +360,6 @@ targets:
               - clash
     dependencies:
       - target: AetherRouteKit
-      - target: AetherRouteTransparentProxySupport
-        embed: true
-      - target: AetherRouteFlowCoreBridge
-        embed: true
       - target: AetherRouteTransparentProxy
         embed: true
       - target: AetherRoutePacketTunnel
@@ -346,7 +372,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(AETHERROUTE_BUNDLE_ID)
         PRODUCT_NAME: AetherRoute
         GENERATE_INFOPLIST_FILE: NO
-        HEADER_SEARCH_PATHS: $(SRCROOT)/Core/Headers
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Config/App/AppIcon.icns (every size, 16–1024 px) is the bundle's
         # loose icon. By default the asset catalog also writes a thin

@@ -4,16 +4,29 @@ import Foundation
 import Security
 
 public struct PortableProfileArchivePayload: Codable, Equatable, Sendable {
-    public static let currentFormatVersion = 1
+    public static let currentFormatVersion = 2
+    public static let supportedFormatVersions = 1...2
 
     public let formatVersion: Int
     public let exportedAt: Date
     public let catalog: ProfileCatalog
+    public let customRules: [CustomRule]?
+    public let bypassPolicy: BypassPolicy?
+    public let ruleProviders: [RuleProviderMetadata]?
 
-    public init(exportedAt: Date = .now, catalog: ProfileCatalog) {
+    public init(
+        exportedAt: Date = .now,
+        catalog: ProfileCatalog,
+        customRules: [CustomRule]? = nil,
+        bypassPolicy: BypassPolicy? = nil,
+        ruleProviders: [RuleProviderMetadata]? = nil
+    ) {
         self.formatVersion = Self.currentFormatVersion
         self.exportedAt = exportedAt
         self.catalog = catalog
+        self.customRules = customRules
+        self.bypassPolicy = bypassPolicy
+        self.ruleProviders = ruleProviders
     }
 }
 
@@ -54,6 +67,9 @@ public struct PortableProfileArchiveCodec: Sendable {
 
     public func seal(
         catalog: ProfileCatalog,
+        customRules: [CustomRule]? = nil,
+        bypassPolicy: BypassPolicy? = nil,
+        ruleProviders: [RuleProviderMetadata]? = nil,
         password: String,
         exportedAt: Date = .now
     ) throws -> Data {
@@ -83,7 +99,10 @@ public struct PortableProfileArchiveCodec: Sendable {
 
         let payload = PortableProfileArchivePayload(
             exportedAt: exportedAt,
-            catalog: catalog
+            catalog: catalog,
+            customRules: customRules,
+            bypassPolicy: bypassPolicy,
+            ruleProviders: ruleProviders
         )
         let plaintext: Data
         do {
@@ -176,8 +195,7 @@ public struct PortableProfileArchiveCodec: Sendable {
         } catch {
             throw PortableProfileArchiveError.payloadDecodingFailed
         }
-        guard payload.formatVersion ==
-                PortableProfileArchivePayload.currentFormatVersion else {
+        guard PortableProfileArchivePayload.supportedFormatVersions.contains(payload.formatVersion) else {
             throw PortableProfileArchiveError.unsupportedPayloadFormat(
                 payload.formatVersion
             )

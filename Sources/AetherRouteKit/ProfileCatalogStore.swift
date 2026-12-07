@@ -54,6 +54,44 @@ public struct ManagedProfile: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct CloudSyncConflictRecord: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public let originalProfileID: UUID
+    public let conflictCopyProfileID: UUID
+    public let originalName: String
+    public let conflictCopyName: String
+    public let sourceDeviceName: String
+    public let detectedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        originalProfileID: UUID,
+        conflictCopyProfileID: UUID,
+        originalName: String,
+        conflictCopyName: String,
+        sourceDeviceName: String,
+        detectedAt: Date = .now
+    ) {
+        self.id = id
+        self.originalProfileID = originalProfileID
+        self.conflictCopyProfileID = conflictCopyProfileID
+        self.originalName = originalName
+        self.conflictCopyName = conflictCopyName
+        self.sourceDeviceName = sourceDeviceName
+        self.detectedAt = detectedAt
+    }
+}
+
+public struct CloudSyncReconcileOutcome: Equatable, Sendable {
+    public let catalog: ProfileCatalog
+    public let conflicts: [CloudSyncConflictRecord]
+
+    public init(catalog: ProfileCatalog, conflicts: [CloudSyncConflictRecord] = []) {
+        self.catalog = catalog
+        self.conflicts = conflicts
+    }
+}
+
 public struct ProfileCatalog: Codable, Equatable, Sendable {
     public static let currentFormatVersion = 1
 
@@ -1105,16 +1143,37 @@ public struct ProfileCatalogStore: Sendable {
     }
 
     /// Reconciles an incoming iCloud catalog and deletion tombstones with the
-    /// local library using last-writer-wins semantics. Matching profiles (by
-    /// `id` or canonical `subscription.url`) are updated in place with the same
-    /// local UUID instead of creating duplicates, and deleted profiles remain
-    /// deleted unless a newer update supersedes the tombstone.
+    /// local library. Matching profiles (by `id` or canonical `subscription.url`)
+    /// are updated in place with the same local UUID instead of creating duplicates,
+    /// and deleted profiles remain deleted unless a newer update supersedes the
+    /// tombstone.
     @discardableResult
     public func reconcileCloudSync(
         _ remoteCatalog: ProfileCatalog,
         tombstones remoteTombstones: [UUID: Date] = [:],
         fileManager: FileManager = .default
     ) throws -> ProfileCatalog {
+        try reconcileCloudSyncWithConflicts(
+            remoteCatalog,
+            tombstones: remoteTombstones,
+            preserveConflicts: false,
+            fileManager: fileManager
+        ).catalog
+    }
+
+    /// Reconciles an incoming iCloud catalog while preserving divergent local or
+    /// remote edits as conflict copies instead of silently overwriting them.
+    /// Routine subscription refreshes (same name & overrides) and clean fast-forward
+    /// updates (`existing.updatedAt <= lastSyncedAt`) update in place without noise.
+    @discardableResult
+    public func reconcileCloudSyncWithConflicts(
+        _ remoteCatalog: ProfileCatalog,
+        tombstones remoteTombstones: [UUID: Date] = [:],
+        lastSyncedAt: Date? = nil,
+        sourceDeviceName: String = "Remote",
+        preserveConflicts: Bool = true,
+        fileManager: FileManager = .default
+    ) throws -> CloudSyncReconcileOutcome {
         try remoteCatalog.validateForStorage()
         return try withDirectoryLock {
             let current = try loadOrMigrate(fileManager: fileManager)
@@ -1138,24 +1197,129 @@ public struct ProfileCatalogStore: Sendable {
                 mergedProfiles.append(local)
             }
 
+            var conflicts: [CloudSyncConflictRecord] = []
+
+            func isRoutineSubscriptionRefresh(existing: ManagedProfile, remote: ManagedProfile) -> Bool {
+                guard existing.profile.subscription != nil,
+                      remote.profile.subscription != nil else {
+                    return false
+                }
+                return existing.profile.name == remote.profile.name
+                    && existing.profile.overrides == remote.profile.overrides
+            }
+
+            func hasSubstantiveDifference(existing: ManagedProfile, remote: ManagedProfile) -> Bool {
+                existing.profile.yaml != remote.profile.yaml
+                    || existing.profile.overrides != remote.profile.overrides
+                    || existing.profile.name != remote.profile.name
+                    || existing.profile.nativeNodes != remote.profile.nativeNodes
+            }
+
+            func makeConflictCopyName(baseName: String) -> String {
+                let suffix = " (Conflict)"
+                let trimmed = baseName.hasSuffix(suffix) ? baseName : "\(baseName)\(suffix)"
+                if !mergedProfiles.contains(where: { $0.profile.name == trimmed }) {
+                    return trimmed
+                }
+                var index = 2
+                while mergedProfiles.contains(where: { $0.profile.name == "\(trimmed) \(index)" }) {
+                    index += 1
+                }
+                return "\(trimmed) \(index)"
+            }
+
+            func alreadyHasIdenticalCopy(of losing: ManagedProfile, excludingID: UUID) -> Bool {
+                mergedProfiles.contains { candidate in
+                    candidate.id != excludingID
+                        && candidate.profile.yaml == losing.profile.yaml
+                        && candidate.profile.overrides == losing.profile.overrides
+                }
+            }
+
+            func reconcileMatchedPair(at matchIndex: Int, remote: ManagedProfile) {
+                let existing = mergedProfiles[matchIndex]
+                let substantiveDiff = hasSubstantiveDifference(existing: existing, remote: remote)
+                let routineSub = isRoutineSubscriptionRefresh(existing: existing, remote: remote)
+                let localUnmodifiedSinceLastSync = lastSyncedAt.map { existing.updatedAt <= $0 } ?? false
+                let shouldPreserveConflict = preserveConflicts
+                    && substantiveDiff
+                    && !routineSub
+                    && !localUnmodifiedSinceLastSync
+                    && mergedProfiles.count < Self.maximumProfiles
+
+                if remote.updatedAt > existing.updatedAt {
+                    if shouldPreserveConflict && !alreadyHasIdenticalCopy(of: existing, excludingID: existing.id) {
+                        let copyName = makeConflictCopyName(baseName: existing.profile.name)
+                        let conflictProfile = ActiveProfile(
+                            name: copyName,
+                            yaml: existing.profile.yaml,
+                            importedAt: existing.profile.importedAt,
+                            subscription: nil,
+                            nativeNodes: existing.profile.nativeNodes,
+                            overrides: existing.profile.overrides
+                        )
+                        let conflictManaged = ManagedProfile(
+                            id: UUID(),
+                            profile: conflictProfile,
+                            updatedAt: existing.updatedAt,
+                            mergedSpec: existing.mergedSpec
+                        )
+                        mergedProfiles.append(conflictManaged)
+                        conflicts.append(CloudSyncConflictRecord(
+                            originalProfileID: existing.id,
+                            conflictCopyProfileID: conflictManaged.id,
+                            originalName: existing.profile.name,
+                            conflictCopyName: copyName,
+                            sourceDeviceName: sourceDeviceName,
+                            detectedAt: Date()
+                        ))
+                    }
+                    mergedProfiles[matchIndex] = ManagedProfile(
+                        id: existing.id,
+                        profile: remote.profile,
+                        updatedAt: remote.updatedAt,
+                        mergedSpec: remote.mergedSpec
+                    )
+                    if let deletedAt = mergedTombstones[existing.id], remote.updatedAt > deletedAt {
+                        mergedTombstones.removeValue(forKey: existing.id)
+                    }
+                } else if existing.updatedAt > remote.updatedAt,
+                          shouldPreserveConflict,
+                          !alreadyHasIdenticalCopy(of: remote, excludingID: existing.id) {
+                    let copyName = makeConflictCopyName(baseName: remote.profile.name)
+                    let conflictProfile = ActiveProfile(
+                        name: copyName,
+                        yaml: remote.profile.yaml,
+                        importedAt: remote.profile.importedAt,
+                        subscription: nil,
+                        nativeNodes: remote.profile.nativeNodes,
+                        overrides: remote.profile.overrides
+                    )
+                    let conflictManaged = ManagedProfile(
+                        id: UUID(),
+                        profile: conflictProfile,
+                        updatedAt: remote.updatedAt,
+                        mergedSpec: remote.mergedSpec
+                    )
+                    mergedProfiles.append(conflictManaged)
+                    conflicts.append(CloudSyncConflictRecord(
+                        originalProfileID: existing.id,
+                        conflictCopyProfileID: conflictManaged.id,
+                        originalName: existing.profile.name,
+                        conflictCopyName: copyName,
+                        sourceDeviceName: sourceDeviceName,
+                        detectedAt: Date()
+                    ))
+                }
+            }
+
             for remote in remoteCatalog.profiles {
                 if let deletedAt = mergedTombstones[remote.id], deletedAt >= remote.updatedAt {
                     continue
                 }
 
                 if let matchIndex = mergedProfiles.firstIndex(where: { $0.id == remote.id }) {
-                    let existing = mergedProfiles[matchIndex]
-                    if remote.updatedAt > existing.updatedAt {
-                        mergedProfiles[matchIndex] = ManagedProfile(
-                            id: existing.id,
-                            profile: remote.profile,
-                            updatedAt: remote.updatedAt,
-                            mergedSpec: remote.mergedSpec
-                        )
-                        if let deletedAt = mergedTombstones[existing.id], remote.updatedAt > deletedAt {
-                            mergedTombstones.removeValue(forKey: existing.id)
-                        }
-                    }
+                    reconcileMatchedPair(at: matchIndex, remote: remote)
                     continue
                 }
 
@@ -1170,17 +1334,7 @@ public struct ProfileCatalogStore: Sendable {
                         if let deletedAt = mergedTombstones[existing.id], deletedAt >= max(existing.updatedAt, remote.updatedAt) {
                             continue
                         }
-                        if remote.updatedAt > existing.updatedAt {
-                            mergedProfiles[matchIndex] = ManagedProfile(
-                                id: existing.id,
-                                profile: remote.profile,
-                                updatedAt: remote.updatedAt,
-                                mergedSpec: remote.mergedSpec
-                            )
-                            if let deletedAt = mergedTombstones[existing.id], remote.updatedAt > deletedAt {
-                                mergedTombstones.removeValue(forKey: existing.id)
-                            }
-                        }
+                        reconcileMatchedPair(at: matchIndex, remote: remote)
                         continue
                     }
                 }
@@ -1216,7 +1370,9 @@ public struct ProfileCatalogStore: Sendable {
             if prunedTombstones != localTombstones {
                 try saveDeletedProfiles(prunedTombstones, fileManager: fileManager)
             }
-            guard reconciled != current else { return current }
+            guard reconciled != current else {
+                return CloudSyncReconcileOutcome(catalog: current, conflicts: conflicts)
+            }
 
             if let mirror = reconciled.activeProfile?.profile {
                 let shouldUpdateMirror = reconciled.activeProfile != current.activeProfile
@@ -1232,7 +1388,7 @@ public struct ProfileCatalogStore: Sendable {
                     try? activeProfileStore.removeEncryptedProfile(fileManager: fileManager)
                 }
             }
-            return reconciled
+            return CloudSyncReconcileOutcome(catalog: reconciled, conflicts: conflicts)
         }
     }
 

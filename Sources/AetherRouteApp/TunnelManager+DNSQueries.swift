@@ -34,6 +34,15 @@ final class DNSRecentQueriesViewModel: ObservableObject {
         }
     }
 
+    func ingestKernelEvents(_ events: [KernelDNSQueryEvent]) {
+        guard !events.isEmpty else { return }
+        var updated = store
+        updated.ingestKernelEvents(events)
+        if updated != store {
+            store = updated
+        }
+    }
+
     func reverseLookup(fakeIP: String) -> FakeIPReverseLookupMatch? {
         store.reverseLookup(fakeIP: fakeIP)
     }
@@ -91,6 +100,24 @@ extension TunnelManager {
             connections,
             runtimePolicy: dnsRuntimePolicy
         )
+    }
+
+    /// Queries the live kernel DNS query ring buffer over provider IPC and updates
+    /// the bounded store + Fake-IP reverse lookup index without observing high-frequency
+    /// telemetry at the DNS page root.
+    func refreshKernelDNSQueries() async {
+        guard state == .connected, !isUIReviewMode else { return }
+        let connectionID = providerConnectionID
+        let client = ProxySelectionProviderClient { [weak self] data in
+            guard let self else {
+                throw TunnelManagerError.providerSessionUnavailable
+            }
+            return try await self.sendProviderMessage(data, for: connectionID)
+        }
+        guard let events = try? await client.dnsQueries(), !events.isEmpty else {
+            return
+        }
+        dnsQueriesViewModel.ingestKernelEvents(events)
     }
 
     /// Records a forward DNS lookup performed from the DNS diagnostics card.

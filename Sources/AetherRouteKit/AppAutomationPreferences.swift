@@ -233,15 +233,36 @@ public enum NetworkRuleMoveDirection: Sendable {
 public enum NetworkEngineMode: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
     case transparent
     case tun
-    case systemProxy
 
     public var id: Self { self }
 
-    /// Whether this engine requires an installed macOS System Extension and
-    /// NetworkExtension configuration. Pure System Proxy mode runs the protocol
-    /// engine in-process with local HTTP/SOCKS5 listeners only.
-    public var requiresSystemExtension: Bool {
-        self != .systemProxy
+    public static func decodeLegacyCompatible(_ rawValue: String) -> NetworkEngineMode? {
+        let normalized = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let exact = NetworkEngineMode(rawValue: normalized) {
+            return exact
+        }
+        switch normalized.lowercased() {
+        case "transparent", "transparent-proxy", "transparent_proxy":
+            return .transparent
+        case "tun", "packet-tunnel", "packet_tunnel":
+            return .tun
+        case "systemproxy", "system-proxy", "system_proxy":
+            return .transparent
+        default:
+            return nil
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let decoded = Self.decodeLegacyCompatible(raw) else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unsupported NetworkEngineMode '\(raw)'"
+            )
+        }
+        self = decoded
     }
 }
 

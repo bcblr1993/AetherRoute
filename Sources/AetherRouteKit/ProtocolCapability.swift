@@ -42,7 +42,10 @@ public enum ProtocolCatalog {
         .init(id: "anytls", displayName: "AnyTLS", transports: ["TLS"], readiness: .integration),
         .init(id: "wireguard", displayName: "WireGuard", transports: ["UDP"], readiness: .integration),
         .init(id: "ssh", displayName: "SSH", transports: ["TCP"], readiness: .integration),
-        .init(id: "shadowquic", displayName: "ShadowQUIC", transports: ["QUIC"], readiness: .integration)
+        .init(id: "shadowquic", displayName: "ShadowQUIC", transports: ["QUIC"], readiness: .integration),
+        .init(id: "naive", displayName: "NaiveProxy", transports: ["HTTPS/2", "TLS"], readiness: .integration),
+        .init(id: "juicity", displayName: "Juicity", transports: ["QUIC", "TCP", "UDP"], readiness: .integration),
+        .init(id: "masque", displayName: "MASQUE", transports: ["HTTP/3", "QUIC", "UDP"], readiness: .integration)
     ]
 
 }

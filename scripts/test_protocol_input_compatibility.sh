@@ -15,7 +15,7 @@ jq -e '
   . as $matrix
   | .schemaVersion == 1
   and (.cases | length >= 60)
-  and ([.cases[].protocol] | unique | length) == 16
+  and ([.cases[].protocol] | unique | length) == 19
   and (([.cases[].id] | length) == ([$matrix.cases[].id] | unique | length))
   and all(.cases[];
     (.id | test("^[a-z0-9]+(-[a-z0-9]+)*$"))
@@ -24,9 +24,7 @@ jq -e '
 ' "$MATRIX" >/dev/null
 
 swiftc -parse-as-library \
-  "$ROOT/Sources/AetherRouteKit/ProfileImportValidator.swift" \
-  "$ROOT/Sources/AetherRouteKit/AetherNode.swift" \
-  "$ROOT/Sources/AetherRouteKit/SubscriptionPayloadNormalizer.swift" \
+  "$ROOT"/Sources/AetherRouteKit/*.swift \
   "$ROOT/Tests/ProtocolInputs/main.swift" \
   -o "$TEMP_DIR/protocol_input_verifier"
 

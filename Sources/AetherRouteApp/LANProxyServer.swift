@@ -60,6 +60,9 @@ final class LANProxyServerController: ObservableObject {
     var onListenerFailure: ((Int, Error) -> Void)?
     /// Optional in-process protocol engine transport for Pure System Proxy Mode.
     var outboundTransport: (any LANProxyOutboundTransport)?
+    /// Optional provider returning the public MITM Root CA certificate (PEM/DER bytes)
+    /// for LAN mobile device onboarding via `GET /ca.crt`. Never exposes private keys.
+    var caCertificateProvider: (@Sendable () -> Data?)?
 
     private static let logger = Logger(
         subsystem: "com.aetherroute.desktop",
@@ -470,6 +473,8 @@ final class LANProxyServerController: ObservableObject {
             authentication: sessionAuth,
             blockPrivateTargets: blockLANPrivateTargets,
             outboundTransport: outboundTransport,
+            caCertificateProvider: caCertificateProvider,
+            localBindAddress: isLoopbackOnly ? "127.0.0.1" : currentLANIP,
             onTerminated: { [weak self] closedSession in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
@@ -886,6 +891,7 @@ final class LANProxySession: Hashable, @unchecked Sendable {
     private var isCancelledInternal = false
     private var remoteConnectionInternal: NWConnection?
     private var remoteFlowInternal: (any LANProxyOutboundFlow)?
+    private var udpRelayInternal: SOCKS5UDPAssociationRelay?
     private var handshakeTimeoutItem: DispatchWorkItem?
     private var connectCompletionFired = false
     private var hasRelayStarted = false
@@ -917,6 +923,29 @@ final class LANProxySession: Hashable, @unchecked Sendable {
     private let authentication: LANProxyAuthentication?
     private let blockPrivateTargets: Bool
     private let outboundTransport: (any LANProxyOutboundTransport)?
+    private let caCertificateProvider: (@Sendable () -> Data?)?
+    private let localBindAddress: String
+
+    enum CACertificateEndpointKind: Equatable, Sendable {
+        case certificateFile
+        case landingPage
+    }
+
+    nonisolated static func caCertificateEndpointKind(
+        method: String,
+        target: String
+    ) -> CACertificateEndpointKind? {
+        guard method.uppercased() == "GET" else { return nil }
+        let normalized = target.split(separator: "?", maxSplits: 1).first.map(String.init) ?? target
+        switch normalized.lowercased() {
+        case "/ca.crt", "/ca.pem":
+            return .certificateFile
+        case "/cert":
+            return .landingPage
+        default:
+            return nil
+        }
+    }
 
     var isCancelled: Bool {
         os_unfair_lock_lock(&lock)
@@ -937,6 +966,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         authentication: LANProxyAuthentication? = nil,
         blockPrivateTargets: Bool = true,
         outboundTransport: (any LANProxyOutboundTransport)? = nil,
+        caCertificateProvider: (@Sendable () -> Data?)? = nil,
+        localBindAddress: String = "127.0.0.1",
         onTerminated: @escaping @Sendable (LANProxySession) -> Void
     ) {
         self.clientConnection = clientConnection
@@ -951,6 +982,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         self.authentication = authentication
         self.blockPrivateTargets = blockPrivateTargets
         self.outboundTransport = outboundTransport
+        self.caCertificateProvider = caCertificateProvider
+        self.localBindAddress = localBindAddress
         self.onTerminated = onTerminated
     }
 
@@ -990,6 +1023,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         remoteConnectionInternal = nil
         let remoteFlow = remoteFlowInternal
         remoteFlowInternal = nil
+        let udpRelay = udpRelayInternal
+        udpRelayInternal = nil
         let timeoutItem = handshakeTimeoutItem
         handshakeTimeoutItem = nil
         let idleItem = halfCloseIdleItem
@@ -1007,6 +1042,7 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         client.cancel()
         remote?.cancel()
         remoteFlow?.cancel()
+        udpRelay?.cancel()
 
         onTerminated(self)
     }
@@ -1102,6 +1138,14 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         let method = parts[0].uppercased()
         let target = String(parts[1])
 
+        // Serve public MITM Root CA onboarding endpoints (`/ca.crt`, `/ca.pem`, `/cert`)
+        // directly to authorized LAN clients (CIDR whitelist already verified on accept).
+        if let certEndpoint = Self.caCertificateEndpointKind(method: method, target: target),
+           let provider = caCertificateProvider {
+            serveCACertificateEndpoint(certEndpoint, provider: provider)
+            return
+        }
+
         if let auth = authentication {
             var authValues: [String] = []
             for line in lines.dropFirst() {
@@ -1139,6 +1183,43 @@ final class LANProxySession: Hashable, @unchecked Sendable {
                 guard let self, success else { self?.cancel(); return }
                 self.startBidirectionalRelay(prefix: rewritten)
             }
+        }
+    }
+
+    private func serveCACertificateEndpoint(
+        _ kind: CACertificateEndpointKind,
+        provider: @Sendable () -> Data?
+    ) {
+        disarmHandshakeTimeout()
+        guard let certBytes = provider(), !certBytes.isEmpty else {
+            let body = Data("AetherRoute MITM Root CA is not configured.\n".utf8)
+            let header = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+            clientConnection.send(content: Data(header.utf8) + body, completion: .contentProcessed { [weak self] _ in
+                self?.cancel()
+            })
+            return
+        }
+        switch kind {
+        case .certificateFile:
+            let header = "HTTP/1.1 200 OK\r\nContent-Type: application/x-x509-ca-cert\r\nContent-Disposition: attachment; filename=\"AetherRoute-Root-CA.crt\"\r\nCache-Control: no-store\r\nContent-Length: \(certBytes.count)\r\nConnection: close\r\n\r\n"
+            clientConnection.send(content: Data(header.utf8) + certBytes, completion: .contentProcessed { [weak self] _ in
+                self?.cancel()
+            })
+        case .landingPage:
+            let html = """
+            <!doctype html>
+            <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AetherRoute Root CA</title></head>
+            <body style="font-family:-apple-system,system-ui,sans-serif;max-width:520px;margin:40px auto;padding:0 20px;line-height:1.5;">
+            <h2>AetherRoute MITM Root CA</h2>
+            <p>Download and install the public Root CA certificate on your device to inspect HTTPS traffic through AetherRoute LAN Proxy.</p>
+            <p><a href="/ca.crt" style="display:inline-block;padding:10px 18px;background:#0a84ff;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;">Download AetherRoute-Root-CA.crt</a></p>
+            </body></html>
+            """
+            let body = Data(html.utf8)
+            let header = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+            clientConnection.send(content: Data(header.utf8) + body, completion: .contentProcessed { [weak self] _ in
+                self?.cancel()
+            })
         }
     }
 
@@ -1234,25 +1315,26 @@ final class LANProxySession: Hashable, @unchecked Sendable {
             guard self.handshakeBuffer[0] == 5, self.handshakeBuffer[2] == 0 else {
                 self.sendSOCKS5Reply(status: 1); return
             }
-            guard self.handshakeBuffer[1] == 1 else {
+            let command = self.handshakeBuffer[1]
+            guard command == 1 || command == 3 else {
                 self.sendSOCKS5Reply(status: 7); return
             }
             switch self.handshakeBuffer[3] {
-            case 1: self.readSOCKS5Target(length: 10)
-            case 4: self.readSOCKS5Target(length: 22)
+            case 1: self.readSOCKS5Target(command: command, length: 10)
+            case 4: self.readSOCKS5Target(command: command, length: 22)
             case 3:
                 self.requireHandshakeBytes(5) { [weak self] in
                     guard let self else { return }
                     let length = Int(self.handshakeBuffer[4])
                     guard length > 0 else { self.sendSOCKS5Reply(status: 8); return }
-                    self.readSOCKS5Target(length: 7 + length)
+                    self.readSOCKS5Target(command: command, length: 7 + length)
                 }
             default: self.sendSOCKS5Reply(status: 8)
             }
         }
     }
 
-    private func readSOCKS5Target(length: Int) {
+    private func readSOCKS5Target(command: UInt8, length: Int) {
         requireHandshakeBytes(length) { [weak self] in
             guard let self else { return }
             let data = self.consumeHandshakeBytes(length)
@@ -1274,6 +1356,11 @@ final class LANProxySession: Hashable, @unchecked Sendable {
             default: host = nil
             }
             let port = Int(data[length - 2]) * 256 + Int(data[length - 1])
+            if command == 3 {
+                // RFC 1928 Section 6: UDP ASSOCIATE
+                self.startSOCKS5UDPAssociate(claimedHost: host, claimedPort: port)
+                return
+            }
             // 0x08 is "address type not supported"; an unusable but well-typed
             // address is a general failure (0x01).
             guard let host, !host.isEmpty, port > 0 else { self.sendSOCKS5Reply(status: 1); return }
@@ -1286,8 +1373,102 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         }
     }
 
-    private func sendSOCKS5Reply(status: UInt8, completion: (@Sendable () -> Void)? = nil) {
-        let reply = Data([5, status, 0, 1, 0, 0, 0, 0, 0, 0])
+    private func startSOCKS5UDPAssociate(claimedHost: String?, claimedPort: Int) {
+        _ = claimedPort
+        let expectedClientIP = Self.extractEndpointIPAddress(clientConnection.endpoint)
+            ?? (clientIsLoopback ? "127.0.0.1" : nil)
+        guard let expectedClientIP, !expectedClientIP.isEmpty else {
+            sendSOCKS5Reply(status: 1)
+            return
+        }
+        // If the client specified a non-zero IP, ensure it matches the TCP control peer.
+        if let claimedHost {
+            let normalizedClaimed = Self.normalizeHostString(claimedHost)
+            if !normalizedClaimed.isEmpty,
+               normalizedClaimed != "0.0.0.0",
+               normalizedClaimed != "::",
+               let literal = Self.parseLiteralIP(normalizedClaimed) {
+                let info = Self.classifyIP(literal)
+                let canonical = info.mappedIPv4Address ?? info.canonicalAddress
+                if canonical != expectedClientIP {
+                    sendSOCKS5Reply(status: 2)
+                    return
+                }
+            }
+        }
+
+        let bindIP = clientIsLoopback ? "127.0.0.1" : localBindAddress
+        do {
+            let relay = try SOCKS5UDPAssociationRelay(
+                queue: queue,
+                bindIP: bindIP,
+                expectedClientIP: expectedClientIP,
+                clientIsLoopback: clientIsLoopback,
+                selfPorts: selfPorts,
+                localAddresses: localAddresses,
+                blockPrivateTargets: blockPrivateTargets,
+                onActivity: { [weak self] in
+                    self?.recordRelayActivity()
+                },
+                onError: { [weak self] in
+                    self?.cancel()
+                }
+            )
+            os_unfair_lock_lock(&lock)
+            if isCancelledInternal {
+                os_unfair_lock_unlock(&lock)
+                relay.cancel()
+                return
+            }
+            udpRelayInternal = relay
+            hasRelayStarted = true
+            os_unfair_lock_unlock(&lock)
+
+            disarmHandshakeTimeout()
+            armOrEvaluateRelayIdleTimer(resetActivity: true)
+            let replyIP = relay.replyBindIP
+            let replyPort = relay.boundPort
+            sendSOCKS5Reply(status: 0, bindAddress: replyIP, bindPort: replyPort) { [weak self] in
+                guard let self, !self.isCancelled else { return }
+                relay.start()
+                self.monitorSOCKS5UDPControlConnection()
+            }
+        } catch {
+            sendSOCKS5Reply(status: 1)
+        }
+    }
+
+    private func monitorSOCKS5UDPControlConnection() {
+        guard !isCancelled else { return }
+        clientConnection.receive(minimumIncompleteLength: 1, maximumLength: 256) { [weak self] _, _, isComplete, error in
+            guard let self, !self.isCancelled else { return }
+            if error != nil || isComplete {
+                // RFC 1928: A UDP association terminates when the TCP control connection terminates.
+                self.cancel()
+                return
+            }
+            self.monitorSOCKS5UDPControlConnection()
+        }
+    }
+
+    private func sendSOCKS5Reply(
+        status: UInt8,
+        bindAddress: String = "0.0.0.0",
+        bindPort: UInt16 = 0,
+        completion: (@Sendable () -> Void)? = nil
+    ) {
+        var reply = Data([5, status, 0])
+        if let v4 = IPv4Address(bindAddress) {
+            reply.append(1)
+            reply.append(v4.rawValue)
+        } else if let v6 = IPv6Address(bindAddress) {
+            reply.append(4)
+            reply.append(v6.rawValue)
+        } else {
+            reply.append(contentsOf: [1, 0, 0, 0, 0])
+        }
+        reply.append(UInt8((bindPort >> 8) & 0xFF))
+        reply.append(UInt8(bindPort & 0xFF))
         clientConnection.send(content: reply, completion: .contentProcessed { [weak self] error in
             if error != nil || status != 0 { self?.cancel() }
             else { completion?() }
@@ -1611,7 +1792,7 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         return verified
     }
 
-    nonisolated private static func resolveDomainAddressesSync(_ domain: String, port: Int) -> [String] {
+    nonisolated static func resolveDomainAddressesSync(_ domain: String, port: Int) -> [String] {
         var hints = addrinfo()
         hints.ai_family = AF_UNSPEC
         hints.ai_socktype = SOCK_STREAM
@@ -2139,5 +2320,520 @@ final class LANProxySession: Hashable, @unchecked Sendable {
                 }
             }
         }
+    }
+}
+
+// MARK: - RFC 1928 SOCKS5 UDP ASSOCIATE Framing & Bidirectional Relay
+
+/// RFC 1928 Section 7 UDP request/response datagram envelope:
+/// `+----+------+------+----------+----------+----------+`
+/// `|RSV | FRAG | ATYP | DST.ADDR | DST.PORT |   DATA   |`
+/// `+----+------+------+----------+----------+----------+`
+/// `| 2  |  1   |  1   | Variable |    2     | Variable |`
+struct SOCKS5UDPDatagram: Equatable, Sendable {
+    let host: String
+    let port: UInt16
+    let payload: Data
+
+    nonisolated static func parse(_ data: Data) -> SOCKS5UDPDatagram? {
+        guard data.count >= 4 else { return nil }
+        let base = data.startIndex
+        // RSV must be 0x0000; FRAG must be 0x00 (fragmentation is not supported per RFC 1928 §7).
+        guard data[base] == 0x00, data[base + 1] == 0x00, data[base + 2] == 0x00 else {
+            return nil
+        }
+        let atyp = data[base + 3]
+        let host: String
+        let portOffset: Int
+        switch atyp {
+        case 0x01: // IPv4
+            guard data.count >= 10 else { return nil }
+            host = "\(data[base + 4]).\(data[base + 5]).\(data[base + 6]).\(data[base + 7])"
+            portOffset = 8
+        case 0x03: // Domain
+            guard data.count >= 5 else { return nil }
+            let domainLength = Int(data[base + 4])
+            guard domainLength > 0, data.count >= 7 + domainLength else { return nil }
+            let domainSlice = data[(base + 5)..<(base + 5 + domainLength)]
+            guard let decoded = String(data: domainSlice, encoding: .utf8), !decoded.isEmpty else {
+                return nil
+            }
+            host = decoded
+            portOffset = 5 + domainLength
+        case 0x04: // IPv6
+            guard data.count >= 22 else { return nil }
+            var addr6 = in6_addr()
+            _ = withUnsafeMutableBytes(of: &addr6) { dst in
+                data[(base + 4)..<(base + 20)].copyBytes(to: dst)
+            }
+            var buf = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+            guard inet_ntop(AF_INET6, &addr6, &buf, socklen_t(INET6_ADDRSTRLEN)) != nil else {
+                return nil
+            }
+            host = buf.withUnsafeBufferPointer { ptr in
+                ptr.baseAddress.map { String(cString: $0) } ?? ""
+            }
+            guard !host.isEmpty else { return nil }
+            portOffset = 20
+        default:
+            return nil
+        }
+        let port = (UInt16(data[base + portOffset]) << 8) | UInt16(data[base + portOffset + 1])
+        guard port > 0 else { return nil }
+        let payloadStart = base + portOffset + 2
+        let payload = Data(data[payloadStart..<data.endIndex])
+        return SOCKS5UDPDatagram(host: host, port: port, payload: payload)
+    }
+
+    nonisolated func encode() -> Data? {
+        guard port > 0 else { return nil }
+        var out = Data([0x00, 0x00, 0x00])
+        if let v4 = IPv4Address(host) {
+            out.append(0x01)
+            out.append(v4.rawValue)
+        } else if let v6 = IPv6Address(host) {
+            out.append(0x04)
+            out.append(v6.rawValue)
+        } else {
+            let domainBytes = Data(host.utf8)
+            guard !domainBytes.isEmpty, domainBytes.count <= 255 else { return nil }
+            out.append(0x03)
+            out.append(UInt8(domainBytes.count))
+            out.append(domainBytes)
+        }
+        out.append(UInt8((port >> 8) & 0xFF))
+        out.append(UInt8(port & 0xFF))
+        out.append(payload)
+        return out
+    }
+}
+
+/// Manages a single RFC 1928 SOCKS5 `UDP ASSOCIATE` bidirectional datagram relay.
+/// Confined to `queue`; torn down automatically when the parent TCP control session closes.
+final class SOCKS5UDPAssociationRelay: @unchecked Sendable {
+    private static let maxUpstreamSockets = 64
+    private static let maxDatagramBytes = 65_535
+
+    private let queue: DispatchQueue
+    private let expectedClientIP: String
+    private let clientIsLoopback: Bool
+    private let selfPorts: Set<Int>
+    private let localAddresses: Set<String>
+    private let blockPrivateTargets: Bool
+    private let onActivity: @Sendable () -> Void
+    private let onError: @Sendable () -> Void
+
+    let replyBindIP: String
+    let boundPort: UInt16
+
+    private let clientSocketFD: Int32
+    private var clientReadSource: DispatchSourceRead?
+    private var upstreamV4FD: Int32 = -1
+    private var upstreamV4Source: DispatchSourceRead?
+    private var upstreamV6FD: Int32 = -1
+    private var upstreamV6Source: DispatchSourceRead?
+    private var clientPeerAddress: sockaddr_storage?
+    private var clientPeerAddressLength: socklen_t = 0
+    private var seenTargets: Set<String> = []
+    private var isCancelled = false
+
+    private static let udpDNSQueue = DispatchQueue(
+        label: "com.aetherroute.desktop.lan-proxy-udp-dns",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
+
+    init(
+        queue: DispatchQueue,
+        bindIP: String,
+        expectedClientIP: String,
+        clientIsLoopback: Bool,
+        selfPorts: Set<Int>,
+        localAddresses: Set<String>,
+        blockPrivateTargets: Bool,
+        onActivity: @escaping @Sendable () -> Void,
+        onError: @escaping @Sendable () -> Void
+    ) throws {
+        self.queue = queue
+        self.expectedClientIP = expectedClientIP
+        self.clientIsLoopback = clientIsLoopback
+        self.selfPorts = selfPorts
+        self.localAddresses = localAddresses
+        self.blockPrivateTargets = blockPrivateTargets
+        self.onActivity = onActivity
+        self.onError = onError
+
+        let fd = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard fd >= 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        Self.configureNonBlockingSocket(fd)
+
+        var bindAddr = sockaddr_in()
+        bindAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        bindAddr.sin_family = sa_family_t(AF_INET)
+        bindAddr.sin_port = 0
+        if clientIsLoopback {
+            bindAddr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        } else {
+            bindAddr.sin_addr.s_addr = INADDR_ANY.bigEndian
+        }
+
+        let bindRC = withUnsafePointer(to: &bindAddr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bindRC == 0 else {
+            let err = errno
+            Darwin.close(fd)
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(err))
+        }
+
+        var assigned = sockaddr_in()
+        var assignedLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let nameRC = withUnsafeMutablePointer(to: &assigned) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.getsockname(fd, $0, &assignedLen)
+            }
+        }
+        guard nameRC == 0 else {
+            let err = errno
+            Darwin.close(fd)
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(err))
+        }
+
+        self.clientSocketFD = fd
+        self.boundPort = UInt16(bigEndian: assigned.sin_port)
+        self.replyBindIP = clientIsLoopback ? "127.0.0.1" : (IPv4Address(bindIP) != nil ? bindIP : "127.0.0.1")
+    }
+
+    func start() {
+        queue.async { [weak self] in
+            guard let self, !self.isCancelled else { return }
+            let source = DispatchSource.makeReadSource(fileDescriptor: self.clientSocketFD, queue: self.queue)
+            source.setEventHandler { [weak self] in
+                self?.drainClientDatagrams()
+            }
+            let fdToClose = self.clientSocketFD
+            source.setCancelHandler {
+                Darwin.close(fdToClose)
+            }
+            self.clientReadSource = source
+            source.resume()
+        }
+    }
+
+    func cancel() {
+        queue.async { [weak self] in
+            guard let self, !self.isCancelled else { return }
+            self.isCancelled = true
+            if let source = self.clientReadSource {
+                self.clientReadSource = nil
+                source.cancel()
+            } else {
+                Darwin.close(self.clientSocketFD)
+            }
+            if let src4 = self.upstreamV4Source {
+                self.upstreamV4Source = nil
+                self.upstreamV4FD = -1
+                src4.cancel()
+            } else if self.upstreamV4FD >= 0 {
+                Darwin.close(self.upstreamV4FD)
+                self.upstreamV4FD = -1
+            }
+            if let src6 = self.upstreamV6Source {
+                self.upstreamV6Source = nil
+                self.upstreamV6FD = -1
+                src6.cancel()
+            } else if self.upstreamV6FD >= 0 {
+                Darwin.close(self.upstreamV6FD)
+                self.upstreamV6FD = -1
+            }
+            self.seenTargets.removeAll()
+        }
+    }
+
+    private func drainClientDatagrams() {
+        guard !isCancelled else { return }
+        var buffer = [UInt8](repeating: 0, count: Self.maxDatagramBytes)
+        while !isCancelled {
+            var srcStorage = sockaddr_storage()
+            var srcLen = socklen_t(MemoryLayout<sockaddr_storage>.size)
+            let n = buffer.withUnsafeMutableBytes { bufPtr -> ssize_t in
+                withUnsafeMutablePointer(to: &srcStorage) { storagePtr in
+                    storagePtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { saPtr in
+                        Darwin.recvfrom(clientSocketFD, bufPtr.baseAddress, bufPtr.count, 0, saPtr, &srcLen)
+                    }
+                }
+            }
+            if n < 0 {
+                if errno == EAGAIN || errno == EWOULDBLOCK { break }
+                onError()
+                return
+            }
+            guard n > 0 else { break }
+            guard let sourceIP = Self.extractIPString(from: &srcStorage, length: srcLen),
+                  sourceIP == expectedClientIP else {
+                // Drop packets from unexpected peers (RFC 1928 §7 security requirement).
+                continue
+            }
+            clientPeerAddress = srcStorage
+            clientPeerAddressLength = srcLen
+
+            let rawPacket = Data(buffer.prefix(Int(n)))
+            guard let datagram = SOCKS5UDPDatagram.parse(rawPacket) else {
+                continue
+            }
+            onActivity()
+            forwardClientDatagram(datagram)
+        }
+    }
+
+    private func forwardClientDatagram(_ datagram: SOCKS5UDPDatagram) {
+        let portInt = Int(datagram.port)
+        guard !LANProxySession.shouldRejectOutboundTarget(
+            host: datagram.host,
+            port: portInt,
+            clientIsLoopback: clientIsLoopback,
+            selfPorts: selfPorts,
+            localAddresses: localAddresses,
+            blockPrivateTargets: blockPrivateTargets
+        ) else {
+            return
+        }
+
+        let targetKey = "\(datagram.host.lowercased()):\(datagram.port)"
+        if !seenTargets.contains(targetKey) {
+            guard seenTargets.count < Self.maxUpstreamSockets else { return }
+            seenTargets.insert(targetKey)
+        }
+
+        let normalized = LANProxySession.normalizeHostString(datagram.host)
+        if let literal = LANProxySession.parseLiteralIP(normalized) {
+            let info = LANProxySession.classifyIP(literal)
+            guard !LANProxySession.shouldRejectClassifiedIP(
+                info,
+                port: portInt,
+                clientIsLoopback: clientIsLoopback,
+                selfPorts: selfPorts,
+                localAddresses: localAddresses,
+                blockPrivateTargets: blockPrivateTargets
+            ) else {
+                return
+            }
+            sendUpstreamPayload(datagram.payload, to: info.endpointHost, port: datagram.port)
+            return
+        }
+
+        let clientIsLoopback = self.clientIsLoopback
+        let selfPorts = self.selfPorts
+        let localAddresses = self.localAddresses
+        let blockPrivateTargets = self.blockPrivateTargets
+        Self.udpDNSQueue.async { [weak self] in
+            let resolved = LANProxySession.resolveDomainAddressesSync(normalized, port: portInt)
+            let verified = LANProxySession.validateResolvedAddresses(
+                resolved,
+                port: portInt,
+                clientIsLoopback: clientIsLoopback,
+                selfPorts: selfPorts,
+                localAddresses: localAddresses,
+                blockPrivateTargets: blockPrivateTargets
+            )
+            let preferredHost = verified.first(where: {
+                if case .ipv4 = $0 { return true }
+                return false
+            }) ?? verified.first
+            guard let firstHost = preferredHost else { return }
+            self?.queue.async { [weak self] in
+                guard let self, !self.isCancelled else { return }
+                self.sendUpstreamPayload(datagram.payload, to: firstHost, port: datagram.port)
+            }
+        }
+    }
+
+    private func ensureUpstreamV4Socket() -> Int32? {
+        if upstreamV4FD >= 0 { return upstreamV4FD }
+        let fd = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard fd >= 0 else { return nil }
+        Self.configureNonBlockingSocket(fd)
+        var bindAddr = sockaddr_in()
+        bindAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        bindAddr.sin_family = sa_family_t(AF_INET)
+        bindAddr.sin_port = 0
+        bindAddr.sin_addr.s_addr = INADDR_ANY.bigEndian
+        let rc = withUnsafePointer(to: &bindAddr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard rc == 0 else {
+            Darwin.close(fd)
+            return nil
+        }
+        upstreamV4FD = fd
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+        source.setEventHandler { [weak self] in
+            self?.drainUpstreamDatagrams(fd: fd)
+        }
+        source.setCancelHandler {
+            Darwin.close(fd)
+        }
+        upstreamV4Source = source
+        source.resume()
+        return fd
+    }
+
+    private func ensureUpstreamV6Socket() -> Int32? {
+        if upstreamV6FD >= 0 { return upstreamV6FD }
+        let fd = Darwin.socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP)
+        guard fd >= 0 else { return nil }
+        Self.configureNonBlockingSocket(fd)
+        var bindAddr = sockaddr_in6()
+        bindAddr.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        bindAddr.sin6_family = sa_family_t(AF_INET6)
+        bindAddr.sin6_port = 0
+        bindAddr.sin6_addr = in6addr_any
+        let rc = withUnsafePointer(to: &bindAddr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size))
+            }
+        }
+        guard rc == 0 else {
+            Darwin.close(fd)
+            return nil
+        }
+        upstreamV6FD = fd
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+        source.setEventHandler { [weak self] in
+            self?.drainUpstreamDatagrams(fd: fd)
+        }
+        source.setCancelHandler {
+            Darwin.close(fd)
+        }
+        upstreamV6Source = source
+        source.resume()
+        return fd
+    }
+
+    private func sendUpstreamPayload(_ payload: Data, to host: NWEndpoint.Host, port: UInt16) {
+        switch host {
+        case let .ipv4(ipv4):
+            guard let fd = ensureUpstreamV4Socket() else { return }
+            var dst = sockaddr_in()
+            dst.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            dst.sin_family = sa_family_t(AF_INET)
+            dst.sin_port = port.bigEndian
+            _ = withUnsafeMutableBytes(of: &dst.sin_addr) { raw in
+                ipv4.rawValue.copyBytes(to: raw)
+            }
+            payload.withUnsafeBytes { buf in
+                _ = withUnsafePointer(to: &dst) { dstPtr in
+                    dstPtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { saPtr in
+                        Darwin.sendto(fd, buf.baseAddress, buf.count, 0, saPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    }
+                }
+            }
+        case let .ipv6(ipv6):
+            guard let fd = ensureUpstreamV6Socket() else { return }
+            var dst = sockaddr_in6()
+            dst.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+            dst.sin6_family = sa_family_t(AF_INET6)
+            dst.sin6_port = port.bigEndian
+            _ = withUnsafeMutableBytes(of: &dst.sin6_addr) { raw in
+                ipv6.rawValue.copyBytes(to: raw)
+            }
+            payload.withUnsafeBytes { buf in
+                _ = withUnsafePointer(to: &dst) { dstPtr in
+                    dstPtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { saPtr in
+                        Darwin.sendto(fd, buf.baseAddress, buf.count, 0, saPtr, socklen_t(MemoryLayout<sockaddr_in6>.size))
+                    }
+                }
+            }
+        default:
+            break
+        }
+    }
+
+    private func drainUpstreamDatagrams(fd: Int32) {
+        guard !isCancelled else { return }
+        var buffer = [UInt8](repeating: 0, count: Self.maxDatagramBytes)
+        while !isCancelled {
+            var srcStorage = sockaddr_storage()
+            var srcLen = socklen_t(MemoryLayout<sockaddr_storage>.size)
+            let n = buffer.withUnsafeMutableBytes { bufPtr -> ssize_t in
+                withUnsafeMutablePointer(to: &srcStorage) { storagePtr in
+                    storagePtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { saPtr in
+                        Darwin.recvfrom(fd, bufPtr.baseAddress, bufPtr.count, 0, saPtr, &srcLen)
+                    }
+                }
+            }
+            if n < 0 {
+                if errno == EAGAIN || errno == EWOULDBLOCK { break }
+                return
+            }
+            guard n > 0,
+                  let peerStorage = clientPeerAddress,
+                  let (remoteIP, remotePort) = Self.extractIPAndPort(from: &srcStorage, length: srcLen) else {
+                continue
+            }
+            onActivity()
+            let responseDatagram = SOCKS5UDPDatagram(
+                host: remoteIP,
+                port: remotePort,
+                payload: Data(buffer.prefix(Int(n)))
+            )
+            guard let wire = responseDatagram.encode() else { continue }
+            var peerCopy = peerStorage
+            let peerLen = clientPeerAddressLength
+            wire.withUnsafeBytes { buf in
+                _ = withUnsafePointer(to: &peerCopy) { dstPtr in
+                    dstPtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { saPtr in
+                        Darwin.sendto(clientSocketFD, buf.baseAddress, buf.count, 0, saPtr, peerLen)
+                    }
+                }
+            }
+        }
+    }
+
+    private static func configureNonBlockingSocket(_ fd: Int32) {
+        let flags = Darwin.fcntl(fd, F_GETFL, 0)
+        if flags >= 0 {
+            _ = Darwin.fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+        }
+        var one: Int32 = 1
+        _ = Darwin.setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+    }
+
+    private static func extractIPString(from storage: inout sockaddr_storage, length: socklen_t) -> String? {
+        extractIPAndPort(from: &storage, length: length)?.0
+    }
+
+    private static func extractIPAndPort(from storage: inout sockaddr_storage, length: socklen_t) -> (String, UInt16)? {
+        let family = Int32(storage.ss_family)
+        if family == AF_INET {
+            var addr4 = sockaddr_in()
+            _ = withUnsafePointer(to: &storage) { src in
+                memcpy(&addr4, src, min(Int(length), MemoryLayout<sockaddr_in>.size))
+            }
+            var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            guard inet_ntop(AF_INET, &addr4.sin_addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil else {
+                return nil
+            }
+            let ip = buf.withUnsafeBufferPointer { $0.baseAddress.map { String(cString: $0) } } ?? ""
+            return ip.isEmpty ? nil : (ip, UInt16(bigEndian: addr4.sin_port))
+        } else if family == AF_INET6 {
+            var addr6 = sockaddr_in6()
+            _ = withUnsafePointer(to: &storage) { src in
+                memcpy(&addr6, src, min(Int(length), MemoryLayout<sockaddr_in6>.size))
+            }
+            var buf = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+            guard inet_ntop(AF_INET6, &addr6.sin6_addr, &buf, socklen_t(INET6_ADDRSTRLEN)) != nil else {
+                return nil
+            }
+            let ip = buf.withUnsafeBufferPointer { $0.baseAddress.map { String(cString: $0) } } ?? ""
+            return ip.isEmpty ? nil : (ip, UInt16(bigEndian: addr6.sin6_port))
+        }
+        return nil
     }
 }

@@ -11,22 +11,33 @@
     {
       "id": "http",
       "requiredCoreFeatures": [],
-      "interopCases": ["HTTP CONNECT", "HTTPS CONNECT"],
+      "interopCases": [
+        "HTTP CONNECT",
+        "HTTPS CONNECT"
+      ],
       "interopTests": [],
-      "runners": ["Tests/Interop/run-prebuilt-matrix.sh"],
+      "runners": [
+        "Tests/Interop/run-prebuilt-matrix.sh"
+      ],
       "uncoveredCatalogClaims": []
     },
     {
       "id": "socks5",
       "requiredCoreFeatures": [],
-      "interopCases": ["SOCKS5"],
+      "interopCases": [
+        "SOCKS5"
+      ],
       "interopTests": [],
-      "runners": ["Tests/Interop/run-prebuilt-matrix.sh"],
+      "runners": [
+        "Tests/Interop/run-prebuilt-matrix.sh"
+      ],
       "uncoveredCatalogClaims": []
     },
     {
       "id": "shadowsocks",
-      "requiredCoreFeatures": ["shadowsocks"],
+      "requiredCoreFeatures": [
+        "shadowsocks"
+      ],
       "interopCases": [
         "Shadowsocks",
         "Shadowsocks 2022",
@@ -37,15 +48,23 @@
         "Shadowsocks with yamux"
       ],
       "interopTests": [],
-      "runners": ["Tests/Interop/run-prebuilt-matrix.sh"],
+      "runners": [
+        "Tests/Interop/run-prebuilt-matrix.sh"
+      ],
       "uncoveredCatalogClaims": []
     },
     {
       "id": "ssr",
-      "requiredCoreFeatures": ["shadowsocks"],
+      "requiredCoreFeatures": [
+        "shadowsocks"
+      ],
       "interopCases": [],
-      "interopTests": ["interoperates_with_ssr_python_server"],
-      "runners": ["Tests/Interop/run-prebuilt-ssr.sh"],
+      "interopTests": [
+        "interoperates_with_ssr_python_server"
+      ],
+      "runners": [
+        "Tests/Interop/run-prebuilt-ssr.sh"
+      ],
       "uncoveredCatalogClaims": []
     },
     {
@@ -60,7 +79,9 @@
         "VMess with h2mux"
       ],
       "interopTests": [],
-      "runners": ["Tests/Interop/run-prebuilt-matrix.sh"],
+      "runners": [
+        "Tests/Interop/run-prebuilt-matrix.sh"
+      ],
       "uncoveredCatalogClaims": []
     },
     {
@@ -98,30 +119,49 @@
         "Trojan with yamux"
       ],
       "interopTests": [],
-      "runners": ["Tests/Interop/run-prebuilt-matrix.sh"],
+      "runners": [
+        "Tests/Interop/run-prebuilt-matrix.sh"
+      ],
       "uncoveredCatalogClaims": []
     },
     {
       "id": "hysteria",
       "requiredCoreFeatures": [],
-      "interopCases": ["Hysteria", "Hysteria xplus"],
+      "interopCases": [
+        "Hysteria",
+        "Hysteria xplus"
+      ],
       "interopTests": [],
-      "runners": ["Tests/Interop/run-prebuilt-matrix.sh"],
+      "runners": [
+        "Tests/Interop/run-prebuilt-matrix.sh"
+      ],
       "uncoveredCatalogClaims": []
     },
     {
       "id": "hysteria2",
       "requiredCoreFeatures": [],
-      "interopCases": ["Hysteria2", "Hysteria2 Salamander"],
+      "interopCases": [
+        "Hysteria2",
+        "Hysteria2 Salamander"
+      ],
       "interopTests": [],
-      "runners": ["Tests/Interop/run-prebuilt-matrix.sh"],
+      "runners": [
+        "Tests/Interop/run-prebuilt-matrix.sh"
+      ],
       "uncoveredCatalogClaims": []
     },
     {
       "id": "tuic",
-      "requiredCoreFeatures": ["aether-tuic"],
-      "interopCases": ["TUIC v5", "TUIC v5 QUIC relay"],
-      "interopTests": ["interoperates_tuic_v4_with_tuic_server"],
+      "requiredCoreFeatures": [
+        "aether-tuic"
+      ],
+      "interopCases": [
+        "TUIC v5",
+        "TUIC v5 QUIC relay"
+      ],
+      "interopTests": [
+        "interoperates_tuic_v4_with_tuic_server"
+      ],
       "runners": [
         "Tests/Interop/run-prebuilt-matrix.sh",
         "Tests/Interop/run-prebuilt-tuic-v4.sh"
@@ -132,40 +172,64 @@
       "id": "snell",
       "requiredCoreFeatures": [],
       "interopCases": [],
-      "interopTests": ["interoperates_with_snell_mihomo_server"],
-      "runners": ["Tests/Interop/run-prebuilt-snell.sh"],
+      "interopTests": [
+        "interoperates_with_snell_mihomo_server"
+      ],
+      "runners": [
+        "Tests/Interop/run-prebuilt-snell.sh"
+      ],
       "uncoveredCatalogClaims": []
     },
     {
       "id": "mieru",
       "requiredCoreFeatures": [],
       "interopCases": [],
-      "interopTests": ["interoperates_with_mieru_mihomo_server"],
-      "runners": ["Tests/Interop/run-prebuilt-mieru.sh"],
+      "interopTests": [
+        "interoperates_with_mieru_mihomo_server"
+      ],
+      "runners": [
+        "Tests/Interop/run-prebuilt-mieru.sh"
+      ],
       "uncoveredCatalogClaims": []
     },
     {
       "id": "anytls",
       "requiredCoreFeatures": [],
-      "interopCases": ["AnyTLS"],
+      "interopCases": [
+        "AnyTLS"
+      ],
       "interopTests": [],
-      "runners": ["Tests/Interop/run-prebuilt-matrix.sh"],
+      "runners": [
+        "Tests/Interop/run-prebuilt-matrix.sh"
+      ],
       "uncoveredCatalogClaims": []
     },
     {
       "id": "wireguard",
-      "requiredCoreFeatures": ["wireguard"],
+      "requiredCoreFeatures": [
+        "wireguard"
+      ],
       "interopCases": [],
-      "interopTests": ["interoperates_wireguard_with_wireguard_go_netstack"],
-      "runners": ["Tests/Interop/run-prebuilt-wireguard.sh"],
+      "interopTests": [
+        "interoperates_wireguard_with_wireguard_go_netstack"
+      ],
+      "runners": [
+        "Tests/Interop/run-prebuilt-wireguard.sh"
+      ],
       "uncoveredCatalogClaims": []
     },
     {
       "id": "ssh",
-      "requiredCoreFeatures": ["ssh"],
+      "requiredCoreFeatures": [
+        "ssh"
+      ],
       "interopCases": [],
-      "interopTests": ["interoperates_with_openssh"],
-      "runners": ["Tests/Interop/test-openssh.sh"],
+      "interopTests": [
+        "interoperates_with_openssh"
+      ],
+      "runners": [
+        "Tests/Interop/test-openssh.sh"
+      ],
       "validatedBehavior": [
         "encrypted inline Ed25519 OpenSSH private key",
         "private-key passphrase",
@@ -176,12 +240,52 @@
     },
     {
       "id": "shadowquic",
-      "requiredCoreFeatures": ["shadowquic"],
+      "requiredCoreFeatures": [
+        "shadowquic"
+      ],
       "interopCases": [],
       "interopTests": [
         "interoperates_shadowquic_with_mihomo_and_recovers_after_restart"
       ],
-      "runners": ["Tests/Interop/run-prebuilt-shadowquic.sh"],
+      "runners": [
+        "Tests/Interop/run-prebuilt-shadowquic.sh"
+      ],
+      "uncoveredCatalogClaims": []
+    },
+    {
+      "id": "naive",
+      "requiredCoreFeatures": [],
+      "interopCases": [],
+      "interopTests": [
+        "interoperates_naive_loopback"
+      ],
+      "runners": [
+        "Tests/Interop/run-prebuilt-phase3-protocols.sh"
+      ],
+      "uncoveredCatalogClaims": []
+    },
+    {
+      "id": "juicity",
+      "requiredCoreFeatures": [],
+      "interopCases": [],
+      "interopTests": [
+        "interoperates_juicity_loopback"
+      ],
+      "runners": [
+        "Tests/Interop/run-prebuilt-phase3-protocols.sh"
+      ],
+      "uncoveredCatalogClaims": []
+    },
+    {
+      "id": "masque",
+      "requiredCoreFeatures": [],
+      "interopCases": [],
+      "interopTests": [
+        "interoperates_masque_loopback"
+      ],
+      "runners": [
+        "Tests/Interop/run-prebuilt-phase3-protocols.sh"
+      ],
       "uncoveredCatalogClaims": []
     }
   ]

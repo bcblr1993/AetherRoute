@@ -24,6 +24,7 @@ public enum ProviderMessageClass: Sendable, Equatable {
              .setRoutingMode, .resetNetwork, .reloadProfile(_),
              .hotReloadRules(_, _),
              .setMITMConfig(_), .httpCaptures, .flushDNSCache,
+             .dnsQueries, .mitmNotifications,
              .closeConnections(_), .recentLog, .setDiagnosticLogLevel,
              .traceRoute(_), .stageRoutingResourceChunk(_),
              .installedRoutingResourceDigests:

@@ -292,8 +292,10 @@ public struct ProxyConfigurationSummary: Identifiable, Equatable, Sendable {
             }
         }
         switch protocolName.lowercased() {
-        case "hysteria", "hysteria2", "tuic", "shadowquic":
+        case "hysteria", "hysteria2", "tuic", "shadowquic", "juicity", "masque":
             return "QUIC"
+        case "naive", "naiveproxy":
+            return "H2"
         case "wireguard":
             return "UDP"
         default:

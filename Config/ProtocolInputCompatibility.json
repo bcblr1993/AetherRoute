@@ -84,6 +84,10 @@
     {"id":"ssh-percent-credentials","protocol":"ssh","variant":"SSH percent-encoded credentials and IPv6 endpoint","source":"https://wiki.metacubex.one/en/config/proxies/ssh/"},
 
     {"id":"shadowquic-bbr","protocol":"shadowquic","variant":"ShadowQUIC with BBR","source":"https://github.com/Watfaq/clash-rs/blob/227255546187e509795b00c68d8cead738f1db7d/clash-lib/src/config/internal/proxy.rs"},
-    {"id":"shadowquic-cubic","protocol":"shadowquic","variant":"ShadowQUIC with Cubic and custom initial MTU","source":"https://github.com/Watfaq/clash-rs/blob/227255546187e509795b00c68d8cead738f1db7d/clash-lib/src/config/internal/proxy.rs"}
+    {"id":"shadowquic-cubic","protocol":"shadowquic","variant":"ShadowQUIC with Cubic and custom initial MTU","source":"https://github.com/Watfaq/clash-rs/blob/227255546187e509795b00c68d8cead738f1db7d/clash-lib/src/config/internal/proxy.rs"},
+
+    {"id":"naive-https","protocol":"naive","variant":"NaiveProxy HTTP/2 TLS with username and password","source":"https://wiki.metacubex.one/en/config/proxies/naive/"},
+    {"id":"juicity-quic-bbr","protocol":"juicity","variant":"Juicity QUIC with UUID password and BBR","source":"https://wiki.metacubex.one/en/config/proxies/juicity/"},
+    {"id":"masque-h3-mtu","protocol":"masque","variant":"MASQUE HTTP/3 QUIC connect-udp with custom MTU","source":"https://wiki.metacubex.one/en/config/proxies/masque/"}
   ]
 }

@@ -472,6 +472,7 @@ struct AetherRouteApp: App {
 #endif
         let language = AppLanguageController()
         let tunnel = TunnelManager()
+        tunnel.registerAppleScriptBridge()
         let distribution = IndependentDistributionController()
         distribution.loadLocalReceipt()
         _language = StateObject(wrappedValue: language)
@@ -5024,8 +5025,6 @@ private struct NetworkAutomationRulesEditor: View {
             AppLocalization.string("Engine: Transparent")
         case .setEngineMode(.tun):
             AppLocalization.string("Engine: TUN")
-        case .setEngineMode(.systemProxy):
-            AppLocalization.string("Engine: System Proxy")
         case let .switchProfile(profileID):
             if let managed = tunnel.profiles.first(where: { $0.id == profileID }) {
                 AppLocalization.format("Profile: %@", managed.profile.name)

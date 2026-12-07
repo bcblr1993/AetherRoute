@@ -118,7 +118,6 @@ extension NetworkEngineMode {
 #if AETHERROUTE_INDEPENDENT
         case .tun: AppLocalization.string("Virtual interface takes all traffic")
 #endif
-        case .systemProxy: AppLocalization.string("Local proxy only, no System Extension")
         }
     }
 }

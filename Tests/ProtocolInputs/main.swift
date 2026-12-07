@@ -144,6 +144,7 @@ enum ProtocolInputCompatibilityVerifier {
             "anytls-standard", "anytls-insecure-alias", "wireguard-ipv4",
             "wireguard-dualstack-psk", "wireguard-amneziawg", "ssh-password",
             "ssh-percent-credentials", "shadowquic-bbr", "shadowquic-cubic",
+            "naive-https", "juicity-quic-bbr", "masque-h3-mtu",
         ]
     }
 
@@ -476,6 +477,21 @@ enum ProtocolInputCompatibilityVerifier {
             return fixture(
                 "shadowquic://user:secret@127.0.0.1:1443?server-name=edge.example&congestion_control=cubic&initial-mtu=1400#ShadowQUIC-Cubic",
                 ["congestion-control: 'cubic'", "initial-mtu: 1400"]
+            )
+        case "naive-https":
+            return fixture(
+                "naive+https://user:secret@127.0.0.1:8447?sni=edge.example#NaiveProxy",
+                ["username: 'user'", "password: 'secret'", "sni: 'edge.example'"]
+            )
+        case "juicity-quic-bbr":
+            return fixture(
+                "juicity://\(uuid):secret@127.0.0.1:8448?sni=edge.example&congestion-control=bbr#Juicity",
+                ["uuid: '\(uuid)'", "password: 'secret'", "sni: 'edge.example'", "congestion-control: 'bbr'"]
+            )
+        case "masque-h3-mtu":
+            return fixture(
+                "masque://127.0.0.1:8449?sni=edge.example&congestion-control=bbr&mtu=1280#MASQUE",
+                ["sni: 'edge.example'", "congestion-control: 'bbr'", "mtu: 1280"]
             )
         default:
             throw VerificationError.unknownFixture(id)

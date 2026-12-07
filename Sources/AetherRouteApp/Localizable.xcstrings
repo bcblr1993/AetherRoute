@@ -153,6 +153,22 @@
         }
       }
     },
+    "%@ hosts · %@ URL · %@ mock/map · %@ BP · %@ JS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ hosts · %@ URL · %@ mock/map · %@ BP · %@ JS"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 主机 · %@ URL · %@ Mock/映射 · %@ 断点 · %@ 脚本"
+          }
+        }
+      }
+    },
     "%@ is already used by another app": {
       "localizations": {
         "zh-Hans": {
@@ -307,6 +323,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已跳过 %1$@ 规则 %2$lld 条，原本命中的流量会交给后面的规则"
+          }
+        }
+      }
+    },
+    "%@ rules · %@ hosts · %@ MITM · %@ rewrites": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ rules · %@ hosts · %@ MITM · %@ rewrites"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 条规则 · %@ 条 Host · %@ 个 MITM · %@ 条重写"
           }
         }
       }
@@ -1248,6 +1280,7 @@
       }
     },
     "%lld rules will be imported.": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "variations": {
@@ -1273,8 +1306,7 @@
             "value": "将导入 %lld 条规则。"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "%lld s ago": {
       "localizations": {
@@ -1435,6 +1467,22 @@
         }
       }
     },
+    "1. Install & Trust on This Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Install & Trust on This Mac"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. 在本机安装并信任证书"
+          }
+        }
+      }
+    },
     "1. Open Settings › Wi-Fi and tap the “i” icon beside your connected Wi-Fi.": {
       "localizations": {
         "zh-Hans": {
@@ -1535,6 +1583,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "192.168.1.0/24, 10.0.0.5"
+          }
+        }
+      }
+    },
+    "2. Install on iOS / Android via LAN Proxy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Install on iOS / Android via LAN Proxy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. 通过局域网代理在 iOS / Android 上安装"
           }
         }
       }
@@ -1643,6 +1707,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "302 重定向"
+          }
+        }
+      }
+    },
+    "307 Redirect": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "307 Redirect"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "307 临时重定向"
           }
         }
       }
@@ -2173,6 +2253,22 @@
         }
       }
     },
+    "Abort": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abort"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中止"
+          }
+        }
+      }
+    },
     "About": {
       "localizations": {
         "zh-Hans": {
@@ -2471,6 +2567,22 @@
         }
       }
     },
+    "Add Breakpoint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Breakpoint"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加断点"
+          }
+        }
+      }
+    },
     "Add Custom Routing Rule": {
       "localizations": {
         "zh-Hans": {
@@ -2487,6 +2599,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加映射"
+          }
+        }
+      }
+    },
+    "Add Map Local": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Map Local"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加本地映射"
           }
         }
       }
@@ -2588,6 +2716,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加脚本"
+          }
+        }
+      }
+    },
+    "Add Static Mock": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Static Mock"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加静态 Mock"
           }
         }
       }
@@ -4141,6 +4285,22 @@
         }
       }
     },
+    "Applied %@ rules to MITM.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applied %@ rules to MITM."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已向 MITM 应用 %@ 条规则。"
+          }
+        }
+      }
+    },
     "Applied Rules": {
       "localizations": {
         "en": {
@@ -4225,6 +4385,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "应用局域网安全设置"
+          }
+        }
+      }
+    },
+    "Apply to MITM": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply to MITM"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用到 MITM"
           }
         }
       }
@@ -4892,6 +5068,38 @@
         }
       }
     },
+    "Body": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Body"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正文"
+          }
+        }
+      }
+    },
+    "Body Format": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Body Format"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正文格式"
+          }
+        }
+      }
+    },
     "Bootstrap": {
       "localizations": {
         "zh-Hans": {
@@ -4950,6 +5158,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "需要提供策略组名称和节点名称。"
+          }
+        }
+      }
+    },
+    "Breakpoint Name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Breakpoint Name"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "断点名称"
+          }
+        }
+      }
+    },
+    "Breakpoints": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Breakpoints"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "断点"
           }
         }
       }
@@ -5933,6 +6173,22 @@
         }
       }
     },
+    "Choose File…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose File…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择文件…"
+          }
+        }
+      }
+    },
     "Choose Nodes": {
       "localizations": {
         "en": {
@@ -6441,6 +6697,22 @@
         }
       }
     },
+    "Cleared captured HTTP traffic.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleared captured HTTP traffic."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已清空已捕获的 HTTP 流量。"
+          }
+        }
+      }
+    },
     "Cleared local DNS log and Fake-IP lookup history, but could not refresh the live session.": {
       "localizations": {
         "en": {
@@ -6517,6 +6789,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "清除已记录的 DNS 查询日志、域名解析输出和路由模拟结果"
+          }
+        }
+      }
+    },
+    "Click Install in Keychain to open the public Root CA certificate directly in Keychain Access. Then double-click AetherRoute MITM Root CA, expand Trust, and set When using this certificate to Always Trust.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click Install in Keychain to open the public Root CA certificate directly in Keychain Access. Then double-click AetherRoute MITM Root CA, expand Trust, and set When using this certificate to Always Trust."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击“在钥匙串中安装”以在“钥匙串访问”中直接打开根 CA 公钥证书。随后双击 AetherRoute MITM Root CA，展开“信任”，并将“使用此证书时”设为“始终信任”。"
           }
         }
       }
@@ -6605,16 +6893,16 @@
     "Close All": {
       "extractionState": "manual",
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭全部连接"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Close All"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭全部连接"
           }
         }
       }
@@ -6908,6 +7196,22 @@
         }
       }
     },
+    "Configuration Migration Report": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration Migration Report"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置迁移报告"
+          }
+        }
+      }
+    },
     "Configure": {
       "extractionState": "manual",
       "localizations": {
@@ -6921,6 +7225,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "配置"
+          }
+        }
+      }
+    },
+    "Configure Breakpoint rules in Settings → Network → HTTPS Decryption (MITM) to pause matching requests or responses here for live inspection and modification.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure Breakpoint rules in Settings → Network → HTTPS Decryption (MITM) to pause matching requests or responses here for live inspection and modification."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“设置 → 网络 → HTTPS 解密 (MITM)”中配置断点规则，以在此暂停匹配的请求或响应进行实时查看与修改。"
           }
         }
       }
@@ -7404,6 +7724,38 @@
         }
       }
     },
+    "Content-Type": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Content-Type"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Content-Type"
+          }
+        }
+      }
+    },
+    "Content-Type (optional)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Content-Type (optional)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Content-Type（可选）"
+          }
+        }
+      }
+    },
     "Continue": {
       "extractionState": "manual",
       "localizations": {
@@ -7515,6 +7867,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "控制器端口"
+          }
+        }
+      }
+    },
+    "Converted Summary": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Converted Summary"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "转换摘要"
+          }
+        }
+      }
+    },
+    "Converted from %@ format.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Converted from %@ format."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从 %@ 格式转换。"
           }
         }
       }
@@ -7876,6 +8260,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "复制令牌"
+          }
+        }
+      }
+    },
+    "Copy URL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝 URL"
           }
         }
       }
@@ -9565,16 +9965,16 @@
     },
     "Direct": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "直连"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Direct"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直连"
           }
         }
       }
@@ -10893,6 +11293,22 @@
         }
       }
     },
+    "Enable Allow LAN in Settings → Network and connect the tunnel to expose the local /ca.crt download endpoint and QR code for mobile devices.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Allow LAN in Settings → Network and connect the tunnel to expose the local /ca.crt download endpoint and QR code for mobile devices."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“设置 → 网络”中启用“允许局域网”并连接代理，以向移动设备开放本地 /ca.crt 下载地址与二维码。"
+          }
+        }
+      }
+    },
     "Enable External Controller": {
       "extractionState": "manual",
       "localizations": {
@@ -11894,6 +12310,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "展开节点列表直接切换出口节点"
+          }
+        }
+      }
+    },
+    "Expected a Surge .sgmodule or Stash .stoverride file.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expected a Surge .sgmodule or Stash .stoverride file."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 Surge .sgmodule 或 Stash .stoverride 文件。"
           }
         }
       }
@@ -13232,16 +13664,16 @@
     },
     "Global": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全局"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Global"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局"
           }
         }
       }
@@ -13732,6 +14164,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "HTTP 代理端口 %@ 超出支持范围。"
+          }
+        }
+      }
+    },
+    "HTTP status code %@ must be between 100 and 599.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP status code %@ must be between 100 and 599."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP 状态码 %@ 必须介于 100 与 599 之间。"
           }
         }
       }
@@ -14867,6 +15315,22 @@
         }
       }
     },
+    "Import Module…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Module…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入模块…"
+          }
+        }
+      }
+    },
     "Import Node Links": {
       "extractionState": "manual",
       "localizations": {
@@ -14915,6 +15379,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "导入配置…"
+          }
+        }
+      }
+    },
+    "Import Surge (.sgmodule) and Stash (.stoverride) modules to apply rules, hosts, MITM hostnames, and rewrites.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Surge (.sgmodule) and Stash (.stoverride) modules to apply rules, hosts, MITM hostnames, and rewrites."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入 Surge (.sgmodule) 与 Stash (.stoverride) 模块以应用规则、Hosts、MITM 域名与重写。"
+          }
+        }
+      }
+    },
+    "Import a Surge .sgmodule or Stash .stoverride file to extract rules, MITM domains, URL rewrites, and sandboxed scripts.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import a Surge .sgmodule or Stash .stoverride file to extract rules, MITM domains, URL rewrites, and sandboxed scripts."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入 Surge .sgmodule 或 Stash .stoverride 文件以提取规则、MITM 域名、URL 重写及沙盒脚本。"
           }
         }
       }
@@ -15119,6 +15615,22 @@
         }
       }
     },
+    "Imported module %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported module %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入模块 %@。"
+          }
+        }
+      }
+    },
     "Importing and verifying routing resource…": {
       "localizations": {
         "zh-Hans": {
@@ -15314,6 +15826,22 @@
         }
       }
     },
+    "Inspect & Edit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect & Edit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看与编辑"
+          }
+        }
+      }
+    },
     "Inspect MITM HTTP/HTTPS requests": {
       "localizations": {
         "zh-Hans": {
@@ -15398,6 +15926,22 @@
         }
       }
     },
+    "Install & Trust Guide…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install & Trust Guide…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装与信任指引…"
+          }
+        }
+      }
+    },
     "Install Update": {
       "localizations": {
         "en": {
@@ -15410,6 +15954,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "立即安装更新"
+          }
+        }
+      }
+    },
+    "Install and trust the local ECDSA P-256 Root CA on this Mac or mobile devices on your LAN.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install and trust the local ECDSA P-256 Root CA on this Mac or mobile devices on your LAN."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此 Mac 或同一局域网下的移动设备上安装并信任本地 ECDSA P-256 根 CA 证书。"
+          }
+        }
+      }
+    },
+    "Install in Keychain…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install in Keychain…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在钥匙串中安装…"
           }
         }
       }
@@ -15630,6 +16206,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "JS 脚本"
+          }
+        }
+      }
+    },
+    "JSON Tree": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON Tree"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON 树"
           }
         }
       }
@@ -16408,6 +17000,22 @@
         }
       }
     },
+    "Live Interception Breakpoints": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Interception Breakpoints"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时拦截断点"
+          }
+        }
+      }
+    },
     "Live Streaming": {
       "localizations": {
         "zh-Hans": {
@@ -16613,6 +17221,22 @@
         }
       }
     },
+    "Local File Path": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local File Path"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地文件路径"
+          }
+        }
+      }
+    },
     "Local IPv4 CIDR": {
       "localizations": {
         "zh-Hans": {
@@ -16681,6 +17305,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "本机应用"
+          }
+        }
+      }
+    },
+    "Local file path must not be empty.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local file path must not be empty."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地文件路径不能为空。"
           }
         }
       }
@@ -16971,12 +17611,44 @@
         }
       }
     },
+    "MITM Hosts: %@ · URL Rewrites: %@ · Header Rewrites: %@ · Scripts: %@ · Skipped: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MITM Hosts: %@ · URL Rewrites: %@ · Header Rewrites: %@ · Scripts: %@ · Skipped: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MITM 域名：%@ · URL 重写：%@ · 请求头重写：%@ · 脚本：%@ · 已跳过：%@"
+          }
+        }
+      }
+    },
     "MITM Inspection": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "MITM 流量检测"
+          }
+        }
+      }
+    },
+    "MITM Root CA Setup Guide": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MITM Root CA Setup Guide"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MITM 根证书安装指引"
           }
         }
       }
@@ -17164,6 +17836,38 @@
         }
       }
     },
+    "Map Local Files": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Map Local Files"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地文件映射"
+          }
+        }
+      }
+    },
+    "Map Local Name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Map Local Name"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地映射名称"
+          }
+        }
+      }
+    },
     "Maps names into a synthetic range for deterministic domain routing.": {
       "localizations": {
         "zh-Hans": {
@@ -17313,6 +18017,22 @@
         }
       }
     },
+    "Matching HTTP requests or responses pause in the HTTP Capture Workbench so you can inspect, edit headers or bodies, and continue.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matching HTTP requests or responses pause in the HTTP Capture Workbench so you can inspect, edit headers or bodies, and continue."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匹配的 HTTP 请求或响应会暂停在 HTTP 抓包工作台，方便查看、编辑请求头或正文后继续放行。"
+          }
+        }
+      }
+    },
     "Maximum 64 KiB. Review the file before sharing it.": {
       "localizations": {
         "zh-Hans": {
@@ -17458,6 +18178,22 @@
         }
       }
     },
+    "Migration Notices": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migration Notices"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "迁移提示"
+          }
+        }
+      }
+    },
     "Mixed proxy (HTTP and SOCKS5)": {
       "extractionState": "manual",
       "localizations": {
@@ -17481,6 +18217,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mixin 与脚本"
+          }
+        }
+      }
+    },
+    "Mock & Map Local": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mock & Map Local"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mock 与本地映射"
+          }
+        }
+      }
+    },
+    "Mock Rule Name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mock Rule Name"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mock 规则名称"
           }
         }
       }
@@ -17525,6 +18293,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "模块"
+          }
+        }
+      }
+    },
+    "Modules & Overrides": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modules & Overrides"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模块与覆写"
           }
         }
       }
@@ -17760,6 +18544,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "NETWORK 仅支持 TCP 或 UDP"
+          }
+        }
+      }
+    },
+    "NaiveProxy tunnels over HTTP/2 TLS with padding.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NaiveProxy tunnels over HTTP/2 TLS with padding."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NaiveProxy 通过带填充的 HTTP/2 TLS 建立加密隧道。"
           }
         }
       }
@@ -18275,6 +19075,22 @@
         }
       }
     },
+    "No Imported Modules Yet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Imported Modules Yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未导入任何模块"
+          }
+        }
+      }
+    },
     "No Live Logs Yet": {
       "localizations": {
         "zh-Hans": {
@@ -18350,6 +19166,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "无覆写差异"
+          }
+        }
+      }
+    },
+    "No Paused Breakpoints": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Paused Breakpoints"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无已暂停的断点"
           }
         }
       }
@@ -19296,18 +20128,34 @@
         }
       }
     },
-    "None": {
+    "Nodes: %@ · Groups: %@ · Rules: %@ · Hosts: %@": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nodes: %@ · Groups: %@ · Rules: %@ · Hosts: %@"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无"
+            "value": "节点：%@ · 策略组：%@ · 规则：%@ · Hosts：%@"
           }
-        },
+        }
+      }
+    },
+    "None": {
+      "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "None"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无"
           }
         }
       }
@@ -19801,6 +20649,22 @@
         }
       }
     },
+    "On iOS: install the downloaded profile in Settings → General → VPN & Device Management, then enable full trust under Settings → General → About → Certificate Trust Settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On iOS: install the downloaded profile in Settings → General → VPN & Device Management, then enable full trust under Settings → General → About → Certificate Trust Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 iOS 上：前往“设置 → 通用 → VPN 与设备管理”安装下载的配置描述文件，再于“设置 → 通用 → 关于本机 → 证书信任设置”中开启完全信任。"
+          }
+        }
+      }
+    },
     "On this Mac": {
       "localizations": {
         "en": {
@@ -20272,6 +21136,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "OpenSSH 私钥已载入"
+          }
+        }
+      }
+    },
+    "Opened Root CA in Keychain Access. Set SSL trust to Always Trust.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opened Root CA in Keychain Access. Set SSL trust to Always Trust."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在“钥匙串访问”中打开根 CA 证书。请将 SSL 信任设为“始终信任”。"
           }
         }
       }
@@ -21140,6 +22020,22 @@
         }
       }
     },
+    "Phase": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phase"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阶段"
+          }
+        }
+      }
+    },
     "Physical footprint": {
       "localizations": {
         "zh-Hans": {
@@ -21681,6 +22577,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "请按下快捷键…"
+          }
+        }
+      }
+    },
+    "Pretty JSON": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pretty JSON"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "格式化 JSON"
           }
         }
       }
@@ -22497,16 +23409,16 @@
     "Proxy Group": {
       "extractionState": "manual",
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "策略组"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Proxy Group"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "策略组"
           }
         }
       }
@@ -23034,6 +23946,22 @@
         }
       }
     },
+    "Raw": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raw"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原始文本"
+          }
+        }
+      }
+    },
     "Re-run Diagnostics": {
       "localizations": {
         "en": {
@@ -23555,6 +24483,22 @@
         }
       }
     },
+    "Redirect Replacement (for 302 / 307)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redirect Replacement (for 302 / 307)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重定向替换目标（302 / 307）"
+          }
+        }
+      }
+    },
     "Redirect Replacement (for 302)": {
       "extractionState": "manual",
       "localizations": {
@@ -23943,6 +24887,22 @@
         }
       }
     },
+    "Released breakpoint %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Released breakpoint %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已放行断点 %@。"
+          }
+        }
+      }
+    },
     "Reloaded from external editor.": {
       "localizations": {
         "zh-Hans": {
@@ -24244,6 +25204,22 @@
         }
       }
     },
+    "Report": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告"
+          }
+        }
+      }
+    },
     "Reported by the provider %@": {
       "localizations": {
         "zh-Hans": {
@@ -24266,6 +25242,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "请求"
+          }
+        }
+      }
+    },
+    "Request & Response": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request & Response"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求与响应"
           }
         }
       }
@@ -25284,16 +26276,16 @@
     },
     "Routing Mode": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "路由模式"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Routing Mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由模式"
           }
         }
       }
@@ -25475,16 +26467,16 @@
     },
     "Rule": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "规则"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Rule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "规则"
           }
         }
       }
@@ -25614,6 +26606,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "规则模式"
+          }
+        }
+      }
+    },
+    "Rule name must not be empty.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rule name must not be empty."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "规则名称不能为空。"
           }
         }
       }
@@ -26057,6 +27065,22 @@
         }
       }
     },
+    "SHA-256 Fingerprint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SHA-256 Fingerprint"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SHA-256 指纹"
+          }
+        }
+      }
+    },
     "SHA-256 and Sparkle Ed25519 signature checks passed. Click Restart & Update to apply in seconds.": {
       "localizations": {
         "en": {
@@ -26455,6 +27479,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "扫描屏幕"
+          }
+        }
+      }
+    },
+    "Scan the QR code or open this URL on a mobile device connected to the same Wi-Fi network:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan the QR code or open this URL on a mobile device connected to the same Wi-Fi network:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用连接同一 Wi-Fi 网络的移动设备扫描二维码，或直接打开此链接："
           }
         }
       }
@@ -27416,6 +28456,7 @@
       }
     },
     "Show all %lld rules": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "variations": {
@@ -27441,8 +28482,7 @@
             "value": "显示全部 %lld 条规则"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Show all (%lld)": {
       "localizations": {
@@ -27531,6 +28571,7 @@
       }
     },
     "Show first %lld rules": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "variations": {
@@ -27556,8 +28597,7 @@
             "value": "仅显示前 %lld 条规则"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Show full IP": {
       "extractionState": "manual",
@@ -28326,6 +29366,38 @@
         }
       }
     },
+    "Static Mock Responses": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Static Mock Responses"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静态 Mock 响应"
+          }
+        }
+      }
+    },
+    "Static Response Body": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Static Response Body"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静态响应正文"
+          }
+        }
+      }
+    },
     "Statistics": {
       "extractionState": "manual",
       "localizations": {
@@ -28365,6 +29437,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "状态"
+          }
+        }
+      }
+    },
+    "Status Code": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status Code"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态码"
           }
         }
       }
@@ -29211,6 +30299,22 @@
         }
       }
     },
+    "Supports Clash YAML/Meta, sing-box JSON, Surge .conf/.sgmodule, Stash .stoverride, and share links with automatic latency testing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supports Clash YAML/Meta, sing-box JSON, Surge .conf/.sgmodule, Stash .stoverride, and share links with automatic latency testing."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持 Clash YAML/Meta、sing-box JSON、Surge .conf/.sgmodule、Stash .stoverride 与分享链接，并自动测速。"
+          }
+        }
+      }
+    },
     "Supports Clash-compatible YAML/JSON profiles, HTTPS subscriptions, and common node links.": {
       "localizations": {
         "zh-Hans": {
@@ -29626,16 +30730,16 @@
     },
     "System Proxy (short engine name)": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系统代理"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Sys Proxy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统代理"
           }
         }
       }
@@ -29857,13 +30961,13 @@
     },
     "TUN": {
       "localizations": {
-        "zh-Hans": {
+        "en": {
           "stringUnit": {
             "state": "translated",
             "value": "TUN"
           }
         },
-        "en": {
+        "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "TUN"
@@ -31847,6 +32951,22 @@
         }
       }
     },
+    "The selected file is not valid UTF-8 text.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected file is not valid UTF-8 text."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选文件不是有效的 UTF-8 文本。"
+          }
+        }
+      }
+    },
     "The selected key is read into memory, never displayed, and saved only in the encrypted profile library.": {
       "localizations": {
         "zh-Hans": {
@@ -32962,16 +34082,16 @@
     },
     "Transparent Proxy": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "透明代理"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Transparent Proxy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透明代理"
           }
         }
       }
@@ -34110,6 +35230,7 @@
       }
     },
     "Updated %lld subscriptions.": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "variations": {
@@ -34135,8 +35256,7 @@
             "value": "已更新 %lld 个订阅。"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Updated %lld subscriptions; %lld failed.": {
       "extractionState": "manual",
@@ -34264,6 +35384,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用"
+          }
+        }
+      }
+    },
+    "Use Import Profile to import a full Surge configuration.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Import Profile to import a full Surge configuration."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请使用“导入配置”来导入完整的 Surge 配置文件。"
+          }
+        }
+      }
+    },
+    "Use Install & Trust Guide to add the Root CA to Keychain Access or download it on LAN mobile devices.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Install & Trust Guide to add the Root CA to Keychain Access or download it on LAN mobile devices."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请使用“安装与信任指引”将根 CA 添加到“钥匙串访问”，或在局域网移动设备上下载安装。"
           }
         }
       }

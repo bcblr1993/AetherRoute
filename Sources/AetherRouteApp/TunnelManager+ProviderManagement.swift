@@ -106,16 +106,14 @@ extension TunnelManager {
             networkEngineMessage = AppLocalization.string("Network engine updated.")
             return
         }
-        if mode.requiresSystemExtension {
-            let targetProbe = await SystemExtensionStatusProbe.probe(
-                identifier: mode.providerBundleIdentifier
-            )
-            if case .blocked(let blocker) = NetworkEngineSwitchPreflight.decision(for: targetProbe) {
-                networkEngineMessage = Self.engineSwitchBlockerMessage(for: blocker, targetMode: mode)
-                networkEngineMessageIsError = true
-                networkEngineBlockedNeedsSetup = NetworkEngineSwitchPreflight.requiresNetworkSetupSheet(for: blocker)
-                return
-            }
+        let targetProbe = await SystemExtensionStatusProbe.probe(
+            identifier: mode.providerBundleIdentifier
+        )
+        if case .blocked(let blocker) = NetworkEngineSwitchPreflight.decision(for: targetProbe) {
+            networkEngineMessage = Self.engineSwitchBlockerMessage(for: blocker, targetMode: mode)
+            networkEngineMessageIsError = true
+            networkEngineBlockedNeedsSetup = NetworkEngineSwitchPreflight.requiresNetworkSetupSheet(for: blocker)
+            return
         }
         didBeginEngineTeardown = true
         state = .connecting
@@ -136,10 +134,6 @@ extension TunnelManager {
         do {
             let outcome = try await engineReconnect.run(
                 stop: { [self] in
-                    if previousMode == .systemProxy || systemProxyDriver.isRunning {
-                        await stopSystemProxySession()
-                        return true
-                    }
                     if let connection = manager?.connection, Self.isActiveProviderStatus(connection.status) {
                         connection.stopVPNTunnel()
                     }
@@ -147,18 +141,6 @@ extension TunnelManager {
                 },
                 prepare: { [self] restoringPrevious in
                     let targetMode = restoringPrevious ? previousMode : mode
-                    if !targetMode.requiresSystemExtension {
-                        try engineReconnect.checkActive()
-                        detachManagerObserver()
-                        networkEngineMode = targetMode
-                        await deactivateOpposingNetworkEngineManagers(for: targetMode)
-                        let (snapshot, payload) = try await prepareLaunchSnapshotPayload(requestedMode: currentRoutingMode)
-                        try await startSystemProxySession(snapshot: snapshot)
-                        providerConnectionID = UUID()
-                        readinessVerifiedConnectionID = providerConnectionID
-                        launchPayload = payload
-                        return
-                    }
                     launchPayload = try await prepareNetworkEngineReconnect(
                         mode: targetMode,
                         routingMode: currentRoutingMode
@@ -167,12 +149,6 @@ extension TunnelManager {
                 start: { [self] in
                     guard distributionConnectionAccess.permitsNewConnection else {
                         throw CancellationError()
-                    }
-                    if !networkEngineMode.requiresSystemExtension {
-                        guard systemProxyDriver.isRunning else {
-                            throw CancellationError()
-                        }
-                        return
                     }
                     guard let launchPayload,
                           let session = manager?.connection as? NETunnelProviderSession else {
@@ -183,15 +159,10 @@ extension TunnelManager {
                     ])
                 },
                 waitUntilConnected: { [self] in
-                    if !networkEngineMode.requiresSystemExtension {
-                        return systemProxyDriver.isRunning
-                    }
                     return await waitForProviderConnectionStatus(.connected, timeout: Self.networkEngineSwitchSettleTimeout)
                 }
             )
-            connectedSince = networkEngineMode == .systemProxy
-                ? .now
-                : (manager?.connection.connectedDate ?? .now)
+            connectedSince = manager?.connection.connectedDate ?? .now
             sessionRoutingMode = currentRoutingMode
             let effectiveMode = outcome == .switched ? mode : previousMode
             networkEngineMode = effectiveMode
@@ -375,7 +346,6 @@ extension TunnelManager {
 #if AETHERROUTE_INDEPENDENT
         case .tun: NETunnelProviderManager()
 #endif
-        case .systemProxy: NETunnelProviderManager()
         }
         let provider = NETunnelProviderProtocol()
         provider.providerBundleIdentifier = mode.providerBundleIdentifier
@@ -519,7 +489,7 @@ extension TunnelManager {
                 try localProxySettingsStore.save(validated)
                 installLANProxyCallbacks()
                 let isConnected = state == .connected
-                let allowStandalone = isConnected && (networkEngineMode == .transparent || networkEngineMode == .systemProxy)
+                let allowStandalone = isConnected && networkEngineMode == .transparent
                 LANProxyServerController.shared.updateConfiguration(
                     settings: validated,
                     lanPassword: lanProxyPassword,
@@ -626,7 +596,6 @@ extension TunnelManager {
         for requestedMode: NetworkEngineMode? = nil
     ) async throws -> NEVPNManager? {
         let mode = requestedMode ?? networkEngineMode
-        guard mode.requiresSystemExtension else { return nil }
         Self.runtimeLogger.info(
             "stage=queryManagers begin engine=\(mode.rawValue, privacy: .public)"
         )
@@ -637,8 +606,6 @@ extension TunnelManager {
         case .tun:
             try await NETunnelProviderManager.loadAllFromPreferences().map { $0 }
 #endif
-        case .systemProxy:
-            []
         }
         let matching = loaded
             .filter { manager in
@@ -661,26 +628,12 @@ extension TunnelManager {
     ) async {
         do {
 #if AETHERROUTE_INDEPENDENT
-            if activeMode == .systemProxy {
-                let allManagers: [NEVPNManager] =
-                    ((try? await NETransparentProxyManager.loadAllFromPreferences().map { $0 }) ?? [])
-                    + ((try? await NETunnelProviderManager.loadAllFromPreferences().map { $0 }) ?? [])
-                for opposing in allManagers {
-                    if opposing.connection.status != .disconnected && opposing.connection.status != .invalid {
-                        opposing.connection.stopVPNTunnel()
-                    }
-                }
-                observeOpposingManager(nil, mode: .transparent)
-                return
-            }
             let opposingMode: NetworkEngineMode = activeMode == .transparent ? .tun : .transparent
             let opposingManagers: [NEVPNManager] = switch activeMode {
             case .transparent:
                 try await NETunnelProviderManager.loadAllFromPreferences().map { $0 }
             case .tun:
                 try await NETransparentProxyManager.loadAllFromPreferences().map { $0 }
-            case .systemProxy:
-                []
             }
             for opposing in opposingManagers {
                 if opposing.connection.status != .disconnected && opposing.connection.status != .invalid {
@@ -947,21 +900,6 @@ extension TunnelManager {
     }
 
     func updateState() {
-        if sessionNetworkEngineMode == .systemProxy || (networkEngineMode == .systemProxy && systemProxyDriver.isRunning) {
-            if isSwitchingNetworkEngine {
-                return
-            }
-            if systemProxyDriver.isRunning {
-                state = .connected
-            } else {
-                state = .disconnected
-                connectedSince = nil
-                sessionRoutingMode = nil
-                sessionNetworkEngineMode = nil
-                clearProxySelectionRuntimeState()
-            }
-            return
-        }
         guard let connection = manager?.connection else {
             Self.runtimeLogger.info("stage=updateState status=missing")
             if isSwitchingNetworkEngine {

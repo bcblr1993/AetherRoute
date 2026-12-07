@@ -10,50 +10,47 @@ final class Phase2SystemProxyModeTests: XCTestCase {
             .deletingLastPathComponent()
     }
 
-    func testNetworkEngineModeIncludesSystemProxyWithoutSystemExtension() throws {
-        XCTAssertTrue(NetworkEngineMode.allCases.contains(.systemProxy))
-        XCTAssertEqual(NetworkEngineMode(rawValue: "systemProxy"), .systemProxy)
-        XCTAssertFalse(NetworkEngineMode.systemProxy.requiresSystemExtension)
-        XCTAssertTrue(NetworkEngineMode.transparent.requiresSystemExtension)
-        XCTAssertTrue(NetworkEngineMode.tun.requiresSystemExtension)
-
-        let encoded = try JSONEncoder().encode(NetworkEngineMode.systemProxy)
-        let decoded = try JSONDecoder().decode(NetworkEngineMode.self, from: encoded)
-        XCTAssertEqual(decoded, .systemProxy)
+    func testNetworkEngineModeExposesOnlyTransparentAndTUN() throws {
+        XCTAssertEqual(NetworkEngineMode.allCases, [.transparent, .tun])
+        XCTAssertNil(NetworkEngineMode(rawValue: "systemProxy"))
+        XCTAssertNil(NetworkEngineMode(rawValue: "system-proxy"))
     }
 
-    func testAutomationRuleSupportsSystemProxyEngineMode() throws {
-        let rule = NetworkAutomationRule(
-            triggerKind: .wifiSSID,
-            matchValue: "Corp-WiFi",
-            action: .setEngineMode(.systemProxy)
-        )
-        let validated = try rule.validated()
-        let encoded = try JSONEncoder().encode(validated)
-        let decoded = try JSONDecoder().decode(NetworkAutomationRule.self, from: encoded)
-        XCTAssertEqual(decoded.action, .setEngineMode(.systemProxy))
+    func testLegacySystemProxyEnginePreferenceSafelyFallsBackToTransparent() throws {
+        XCTAssertEqual(NetworkEngineMode.decodeLegacyCompatible("systemProxy"), .transparent)
+        XCTAssertEqual(NetworkEngineMode.decodeLegacyCompatible("system-proxy"), .transparent)
+        XCTAssertEqual(NetworkEngineMode.decodeLegacyCompatible("system_proxy"), .transparent)
+        XCTAssertEqual(NetworkEngineMode.decodeLegacyCompatible("transparent"), .transparent)
+        XCTAssertEqual(NetworkEngineMode.decodeLegacyCompatible("tun"), .tun)
+        XCTAssertNil(NetworkEngineMode.decodeLegacyCompatible("invalid-engine"))
+
+        for legacyValue in ["systemProxy", "system-proxy", "system_proxy"] {
+            let encoded = Data("\"\(legacyValue)\"".utf8)
+            let decoded = try JSONDecoder().decode(NetworkEngineMode.self, from: encoded)
+            XCTAssertEqual(decoded, .transparent)
+        }
+
+        let ruleJSON = Data(#"{"id":"00000000-0000-0000-0000-000000000001","isEnabled":true,"triggerKind":"wifiSSID","matchValue":"Corp-WiFi","action":{"setEngineMode":{"_0":"systemProxy"}}}"#.utf8)
+        let rule = try JSONDecoder().decode(NetworkAutomationRule.self, from: ruleJSON)
+        XCTAssertEqual(rule.action, .setEngineMode(.transparent))
     }
 
-    func testURLSchemeControlParsesSystemProxyEngine() throws {
+    func testURLSchemeControlRejectsRemovedSystemProxyEngine() throws {
         let url = try XCTUnwrap(URL(string: "aetherroute://engine?mode=systemProxy"))
-        let parsed = try ExternalSubscriptionLinkParser.parseAction(url, allowControlActions: true)
-        XCTAssertEqual(parsed, .control(.setEngineMode(.systemProxy)))
+        XCTAssertThrowsError(
+            try ExternalSubscriptionLinkParser.parseAction(url, allowControlActions: true)
+        )
     }
 
-    func testProjectAndAppWireInProcessSystemProxyDriver() throws {
+    func testSystemProxyDriverAndMainAppFlowBridgeDependencyAreRemoved() throws {
         let driverPath = repoRoot.appendingPathComponent("Sources/AetherRouteApp/SystemProxyEngineDriver.swift")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: driverPath.path), "SystemProxyEngineDriver.swift must exist")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: driverPath.path), "SystemProxyEngineDriver.swift must be removed")
 
         let projectYML = try String(contentsOf: repoRoot.appendingPathComponent("project.yml"), encoding: .utf8)
-        XCTAssertTrue(projectYML.contains("AetherRouteFlowCoreBridge"), "project.yml must reference AetherRouteFlowCoreBridge")
-
-        let lanProxySource = try String(
-            contentsOf: repoRoot.appendingPathComponent("Sources/AetherRouteApp/LANProxyServer.swift"),
-            encoding: .utf8
-        )
-        XCTAssertTrue(
-            lanProxySource.contains("protocol LANProxyOutboundTransport"),
-            "LANProxyServer must expose pluggable LANProxyOutboundTransport for pure system proxy mode"
-        )
+        let appSectionStart = try XCTUnwrap(projectYML.range(of: "\n  AetherRoute:\n"))
+        let testsSectionStart = try XCTUnwrap(projectYML.range(of: "\n  AetherRouteTests:\n", range: appSectionStart.upperBound..<projectYML.endIndex))
+        let appTargetSlice = String(projectYML[appSectionStart.lowerBound..<testsSectionStart.lowerBound])
+        XCTAssertFalse(appTargetSlice.contains("AetherRouteFlowCoreBridge"), "Main AetherRoute app target must not embed AetherRouteFlowCoreBridge")
+        XCTAssertFalse(appTargetSlice.contains("AetherRouteTransparentProxySupport"), "Main AetherRoute app target must not embed AetherRouteTransparentProxySupport")
     }
 }

@@ -753,6 +753,44 @@ public struct ProxySelectionStore: Sendable {
         )
     }
 
+    public func loadAllSelections(
+        fileManager: FileManager = .default
+    ) -> [String: [String: String]] {
+        (try? load(fileManager: fileManager))?.profiles ?? [:]
+    }
+
+    public func replaceSelections(
+        _ selections: [String: String],
+        forProfileDigest digest: String,
+        fileManager: FileManager = .default
+    ) throws {
+        guard !digest.isEmpty else { throw ProxySelectionStoreError.invalidProfileDigest }
+        for (group, member) in selections {
+            try Self.validateName(group)
+            try Self.validateName(member)
+        }
+        let existing = try load(fileManager: fileManager)
+        var profiles = existing?.profiles ?? [:]
+        var profileOrder = existing?.profileOrder ?? []
+        if profiles[digest] == nil,
+           profiles.count >= Self.maximumProfileCount,
+           let oldestDigest = profileOrder.first {
+            profiles.removeValue(forKey: oldestDigest)
+            profileOrder.removeFirst()
+        }
+        guard profiles[digest] != selections else { return }
+        profiles[digest] = selections
+        profileOrder.removeAll { $0 == digest }
+        profileOrder.append(digest)
+        try save(
+            ProxySelectionPayload(
+                profiles: profiles,
+                profileOrder: profileOrder
+            ),
+            fileManager: fileManager
+        )
+    }
+
     public func removeSelections(
         forProfileYAML yaml: String,
         fileManager: FileManager = .default

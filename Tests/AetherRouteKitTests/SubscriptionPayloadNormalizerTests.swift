@@ -38,6 +38,9 @@ final class SubscriptionPayloadNormalizerTests: XCTestCase {
             "shadowquic://sq-user:sq-secret@127.0.0.1:443?sni=edge.example&congestion_control=bbr&initial-mtu=1280#ShadowQUIC",
             "snell://snell-secret@127.0.0.1:8445?version=4&obfs=tls&obfs-host=edge.example#Snell",
             "mieru://mieru-user:mieru-secret@127.0.0.1:8446?transport=TCP&multiplexing=MULTIPLEXING_HIGH#Mieru",
+            "naive+https://naive-user:naive-secret@127.0.0.1:8447?sni=edge.example#Naive",
+            "juicity://\(uuid):juicity-secret@127.0.0.1:8448?sni=edge.example&congestion-control=bbr#Juicity",
+            "masque://127.0.0.1:8449?sni=edge.example&congestion-control=bbr&mtu=1280#MASQUE",
         ]
         XCTAssertEqual(
             links.count,
@@ -53,7 +56,7 @@ final class SubscriptionPayloadNormalizerTests: XCTestCase {
         for coreType in [
             "http", "socks5", "ss", "ssr", "vmess", "vless", "trojan",
             "hysteria", "hysteria2", "tuic", "anytls", "wireguard", "ssh",
-            "shadowquic", "snell", "mieru",
+            "shadowquic", "snell", "mieru", "naive", "juicity", "masque",
         ] {
             XCTAssertTrue(yaml.contains("type: '\(coreType)'"), coreType)
         }
