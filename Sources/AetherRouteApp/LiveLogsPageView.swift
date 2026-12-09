@@ -25,7 +25,6 @@ struct LiveLogsPageView: View {
         .padding(.top, AetherVisual.pageTopPadding)
         .padding(.bottom, AetherVisual.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .aetherStageBackground()
         .onAppear {
             store.activate(tunnel: tunnel)
         }

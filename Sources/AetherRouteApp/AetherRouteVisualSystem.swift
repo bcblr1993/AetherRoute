@@ -601,35 +601,24 @@ extension View {
     /// controls (buttons, search fields, docks, session bars, filter chips) so
     /// switching pages never triggers CoreAnimation backdrop-capture allocations.
     @ViewBuilder
-    func aetherControlGlass<S: Shape>(
+    func aetherControlGlass<S: InsettableShape>(
         in shape: S,
         tint: Color? = nil,
         prominent: Bool = false
     ) -> some View {
-        background {
-            if let tint, prominent {
-                shape.fill(AetherVisual.prominentGlassFill(tint))
-            } else if let tint {
-                ZStack {
-                    shape.fill(AetherVisual.controlGlassFill)
-                    shape.fill(AetherVisual.tintFill(tint))
-                }
-            } else {
-                shape.fill(AetherVisual.controlGlassFill)
+        let resolvedFill: Color = {
+            if let tint {
+                return prominent ? AetherVisual.prominentGlassFill(tint) : AetherVisual.tintFill(tint)
             }
-        }
-        .overlay {
-            ZStack {
-                shape.stroke(
-                    AetherVisual.controlGlassOuterStroke,
+            return AetherVisual.controlGlassFill
+        }()
+        background(resolvedFill, in: shape)
+            .overlay {
+                shape.strokeBorder(
+                    prominent ? AnyShapeStyle(AetherVisual.glassSpecularStroke) : AnyShapeStyle(AetherVisual.controlGlassOuterStroke),
                     lineWidth: 0.5
                 )
-                shape.stroke(
-                    AetherVisual.glassSpecularStroke,
-                    lineWidth: AetherVisual.glassFallbackHairlineWidth
-                )
             }
-        }
     }
 
     /// A button in page or sheet content: the system bordered styles, which
@@ -1446,7 +1435,6 @@ struct AetherSearchField: View {
     let prompt: String
     var accessibilityIdentifier: String?
     @FocusState private var isFocused: Bool
-    @State private var isClearHovered = false
 
     init(
         text: Binding<String>,
@@ -1495,12 +1483,14 @@ struct AetherSearchField: View {
         .padding(.horizontal, AetherVisual.s3)
         .frame(minHeight: AetherVisual.controlHeightCompact)
         .contentShape(Capsule())
-        .aetherControlGlass(in: Capsule())
+        .background(AetherVisual.controlGlassFill, in: Capsule())
         .overlay {
             Capsule()
-                .stroke(
-                    isFocused ? AetherVisual.liquidAccentBlue.opacity(AetherVisual.focusRingOpacity) : Color.clear,
-                    lineWidth: isFocused ? AetherVisual.focusRingWidth : 0
+                .strokeBorder(
+                    isFocused
+                        ? AnyShapeStyle(AetherVisual.liquidAccentBlue.opacity(AetherVisual.focusRingOpacity))
+                        : AnyShapeStyle(AetherVisual.controlGlassOuterStroke),
+                    lineWidth: isFocused ? AetherVisual.focusRingWidth : 0.5
                 )
         }
     }
@@ -1517,8 +1507,6 @@ struct AetherSearchField: View {
         }
         .buttonStyle(.plain)
         .aetherControlGlass(in: Circle())
-        .onHover { isClearHovered = $0 }
-        .aetherLiquidSpring(isPressed: false, isHovered: isClearHovered)
         .help(AppLocalization.string("Clear"))
         .accessibilityLabel(AppLocalization.string("Clear"))
     }
@@ -2069,7 +2057,6 @@ struct AetherGlassCapsuleButtonStyle: ButtonStyle {
 
 private struct AetherGlassCapsuleLabel: View {
     @Environment(\.isEnabled) private var isEnabled
-    @State private var isHovered = false
     let configuration: ButtonStyleConfiguration
     let tier: AetherControlTier
 
@@ -2082,8 +2069,7 @@ private struct AetherGlassCapsuleLabel: View {
             .frame(minHeight: tier.height)
             .contentShape(Capsule())
             .aetherControlGlass(in: Capsule())
-            .onHover { isHovered = $0 }
-            .aetherLiquidSpring(isPressed: isPressed, isHovered: isHovered)
+            .aetherLiquidSpring(isPressed: isPressed, isHovered: false)
             .opacity(isEnabled ? (isPressed ? AetherVisual.glassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
     }
 }
@@ -2108,7 +2094,6 @@ struct AetherGlassProminentButtonStyle: ButtonStyle {
 
 private struct AetherGlassProminentLabel: View {
     @Environment(\.isEnabled) private var isEnabled
-    @State private var isHovered = false
     let configuration: ButtonStyleConfiguration
     let tier: AetherControlTier
     let tint: Color
@@ -2122,8 +2107,7 @@ private struct AetherGlassProminentLabel: View {
             .frame(minHeight: tier.height)
             .contentShape(Capsule())
             .modifier(AetherProminentGlassSurfaceModifier(tint: tint))
-            .onHover { isHovered = $0 }
-            .aetherLiquidSpring(isPressed: isPressed, isHovered: isHovered)
+            .aetherLiquidSpring(isPressed: isPressed, isHovered: false)
             .opacity(isEnabled ? (isPressed ? AetherVisual.prominentGlassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
     }
 }

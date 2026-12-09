@@ -123,7 +123,6 @@ private struct DNSContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .aetherStageBackground()
         .accessibilityIdentifier("dns-page")
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name.aetherRouteTestRuleWithContext)) { notification in
             guard let info = notification.userInfo else { return }

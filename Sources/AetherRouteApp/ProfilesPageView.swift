@@ -116,7 +116,6 @@ struct ProfilesView: View {
             .aetherPageContent(.wide)
             .aetherAnimation(AetherVisual.gentleSpring, value: tunnel.profileMessage)
         }
-        .aetherStageBackground()
         .onChange(of: tunnel.profiles.count) { _, newCount in
             if newCount <= Self.searchThreshold && !searchText.isEmpty {
                 searchText = ""

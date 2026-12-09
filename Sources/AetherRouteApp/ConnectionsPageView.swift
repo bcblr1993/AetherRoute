@@ -616,7 +616,6 @@ private struct ConnectionsBodyView: View {
             .environmentObject(tunnel)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .aetherStageBackground()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(AppLocalization.string("Connections"))
         .accessibilityIdentifier("connections-page")
@@ -1206,7 +1205,6 @@ private struct ConnectionsListSection: View {
             connectionsSecondaryFilterStrip(rows: rows, allConnections: derived.displayedConnections)
 
             if rows.isEmpty {
-                Divider().padding(.horizontal, AetherVisual.s3)
                 ContentUnavailableView {
                     Label(AppLocalization.string("No matching connections"), systemImage: "magnifyingglass")
                 } description: {
@@ -1222,13 +1220,10 @@ private struct ConnectionsListSection: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if drafts.groupsByApp {
-                Divider()
                 appTable(derived.appRows)
             } else if let dimension = drafts.groupingDimension, dimension != .application {
-                Divider()
                 leaderboardTable(derived.leaderboardEntries, dimension: dimension, matching: rows)
             } else {
-                Divider()
                 connectionTable(rows)
             }
         }
@@ -1537,7 +1532,7 @@ private struct ConnectionsListSection: View {
                     in: Capsule()
                 )
         }
-        .buttonStyle(.aetherPressable)
+        .buttonStyle(.plain)
     }
 
     private func exportConnections(_ rows: [ConnectionTableItem], asJSON: Bool) {

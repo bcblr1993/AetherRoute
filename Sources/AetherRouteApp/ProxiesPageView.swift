@@ -128,7 +128,6 @@ struct ProxiesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .aetherStageBackground()
         .accessibilityIdentifier("proxies-page")
         .onChange(of: tunnel.activeProfileID) { _, _ in
             activeOverrideSheet = nil
@@ -598,13 +597,7 @@ struct ProxiesView: View {
         .padding(AetherVisual.sCompact)
         .background(AetherVisual.controlGlassFill, in: dockShape)
         .overlay {
-            ZStack {
-                dockShape.strokeBorder(AetherVisual.controlGlassOuterStroke, lineWidth: 0.5)
-                dockShape.strokeBorder(
-                    AetherVisual.glassSpecularStroke,
-                    lineWidth: AetherVisual.glassFallbackHairlineWidth
-                )
-            }
+            dockShape.strokeBorder(AetherVisual.controlGlassOuterStroke, lineWidth: 0.5)
         }
     }
 
@@ -1857,13 +1850,7 @@ private struct ActiveProxyGroupView: View {
                     .padding(AetherVisual.sMicro)
                     .background(AetherVisual.controlGlassFill, in: clusterShape)
                     .overlay {
-                        ZStack {
-                            clusterShape.strokeBorder(AetherVisual.controlGlassOuterStroke, lineWidth: 0.5)
-                            clusterShape.strokeBorder(
-                                AetherVisual.glassSpecularStroke,
-                                lineWidth: AetherVisual.glassFallbackHairlineWidth
-                            )
-                        }
+                        clusterShape.strokeBorder(AetherVisual.controlGlassOuterStroke, lineWidth: 0.5)
                     }
                 }
                 if let customGroup {

@@ -507,6 +507,7 @@ struct ContentView: View {
             // view, and wrapper modifiers landed on it and replaced the page's
             // identifier ("overview-page", "rules-page", …).
             detail
+                .aetherStageBackground()
         }
         .navigationSplitViewStyle(.balanced)
         // The toolbar holds only the sidebar button; without its own
@@ -1282,7 +1283,6 @@ private struct OverviewView: View {
             .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: needsOnboarding)
             .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: showsTraffic)
         }
-        .aetherStageBackground()
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .subscriptionEditor:

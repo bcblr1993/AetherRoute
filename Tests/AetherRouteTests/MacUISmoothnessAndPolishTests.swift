@@ -3924,7 +3924,8 @@ struct MacUISmoothnessAndPolishTests {
         if let controlGlassSlice = swiftBraceBlock(in: visualSys, from: "func aetherControlGlass<") {
             precondition(!controlGlassSlice.contains("glassEffect("), "aetherControlGlass must never call glassEffect(")
             precondition(!controlGlassSlice.contains("GlassEffectContainer("), "aetherControlGlass must never use GlassEffectContainer(")
-            precondition(controlGlassSlice.contains("glassSpecularStroke"), "aetherControlGlass must draw AetherVisual.glassSpecularStroke")
+            precondition(!controlGlassSlice.contains("ZStack("), "aetherControlGlass must stay flat with zero nested ZStacks")
+            precondition(controlGlassSlice.contains(".strokeBorder("), "aetherControlGlass must use single .strokeBorder(")
         } else {
             preconditionFailure("Could not locate aetherControlGlass in AetherRouteVisualSystem.swift")
         }
@@ -3956,6 +3957,13 @@ struct MacUISmoothnessAndPolishTests {
             let source = try readRepoFile(rootURL, "Sources/AetherRouteApp/\(pageFile)")
             precondition(!source.contains(".aetherGlass("), "\(pageFile) must not call .aetherGlass( inside main-window pages")
             precondition(!source.contains("GlassEffectContainer("), "\(pageFile) must not allocate GlassEffectContainer inside main-window pages")
+        }
+
+        let contentViewSource = try readRepoFile(rootURL, "Sources/AetherRouteApp/ContentView.swift")
+        if let appContentSlice = swiftBraceBlock(in: contentViewSource, from: "private var applicationContent: some View") {
+            precondition(appContentSlice.contains(".aetherStageBackground()"), "ContentView.applicationContent detail container must apply .aetherStageBackground() once")
+        } else {
+            preconditionFailure("Could not locate applicationContent in ContentView.swift")
         }
 
         precondition(visualSys.contains("struct AetherGlassProminentButtonStyle"), "AetherRouteVisualSystem.swift must define AetherGlassProminentButtonStyle")
