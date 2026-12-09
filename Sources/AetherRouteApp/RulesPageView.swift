@@ -283,7 +283,7 @@ struct RulesView: View {
                 // stays lazy inside the same scroll view.
                 VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1) {
                     AetherPageHeader(.rules) {
-                        AetherFlowLayout(spacing: AetherVisual.s2) {
+                        AetherFlowLayout(spacing: AetherVisual.glassMinimumSpacing) {
                             blockQUICButton
                             Button {
                                 activeSheet = .addOrEditRule(nil)
@@ -291,7 +291,7 @@ struct RulesView: View {
                                 Label(AppLocalization.string("Add Rule"), systemImage: "plus")
                                     .labelStyle(.titleAndIcon)
                             }
-                            .aetherButton(prominent: true)
+                            .buttonStyle(.aetherGlassProminent(tier: .compact))
                             .disabled(isRuleMutationBusy)
                             .accessibilityIdentifier("add-custom-rule")
                         }
@@ -522,6 +522,7 @@ struct RulesView: View {
                 debouncedCustomSearchText = current
             }
         }
+        .aetherStageBackground()
         .onDisappear {
             locateRuleTask?.cancel()
             locateRuleTask = nil
@@ -1332,6 +1333,7 @@ struct RulesView: View {
                     }
 
                     if displayedRules.isEmpty {
+                        Divider().padding(.horizontal, AetherVisual.s4)
                         Text(AppLocalization.string("No rules match. Try another filter or clear the search."))
                             .font(.subheadline)
                             .foregroundStyle(AetherVisual.secondaryText)

@@ -615,6 +615,8 @@ private struct ConnectionsBodyView: View {
             )
             .environmentObject(tunnel)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .aetherStageBackground()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(AppLocalization.string("Connections"))
         .accessibilityIdentifier("connections-page")
@@ -1204,6 +1206,7 @@ private struct ConnectionsListSection: View {
             connectionsSecondaryFilterStrip(rows: rows, allConnections: derived.displayedConnections)
 
             if rows.isEmpty {
+                Divider().padding(.horizontal, AetherVisual.s3)
                 ContentUnavailableView {
                     Label(AppLocalization.string("No matching connections"), systemImage: "magnifyingglass")
                 } description: {
@@ -1219,10 +1222,13 @@ private struct ConnectionsListSection: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if drafts.groupsByApp {
+                Divider()
                 appTable(derived.appRows)
             } else if let dimension = drafts.groupingDimension, dimension != .application {
+                Divider()
                 leaderboardTable(derived.leaderboardEntries, dimension: dimension, matching: rows)
             } else {
+                Divider()
                 connectionTable(rows)
             }
         }
@@ -1527,11 +1533,11 @@ private struct ConnectionsListSection: View {
                 .padding(.horizontal, AetherVisual.s2)
                 .padding(.vertical, AetherVisual.s1)
                 .background(
-                    isSelected ? Color.accentColor : AetherVisual.neutralFill,
+                    isSelected ? AetherVisual.liquidAccentBlue : AetherVisual.neutralFill,
                     in: Capsule()
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.aetherPressable)
     }
 
     private func exportConnections(_ rows: [ConnectionTableItem], asJSON: Bool) {
@@ -2083,6 +2089,38 @@ private struct SessionBar: View {
     @ObservedObject var telemetry: NetworkTelemetryViewModel
 
     var body: some View {
+        sessionGlassContainer {
+            HStack(alignment: .center, spacing: AetherVisual.glassMinimumSpacing) {
+                sessionMetricsBar
+
+                if !tunnel.isConnected {
+                    Button(tunnel.primaryActionTitle) {
+                        Task { await tunnel.setEnabled(!tunnel.isEnabled) }
+                    }
+                    .buttonStyle(.aetherGlassProminent(tier: .compact))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .disabled(!tunnel.canPerformPrimaryAction)
+                    .accessibilityIdentifier("connections-primary-action")
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("connections-session-bar")
+    }
+
+    @ViewBuilder
+    private func sessionGlassContainer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if #available(macOS 26, *) {
+            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
+                content()
+            }
+        } else {
+            content()
+        }
+    }
+
+    private var sessionMetricsBar: some View {
         HStack(alignment: .center, spacing: AetherVisual.s4) {
             // Connected state is already on the sidebar and overview; here
             // the bar only names it when there is something to act on.
@@ -2164,32 +2202,11 @@ private struct SessionBar: View {
                         .help(outlet)
                 }
             }
-
-            if !tunnel.isConnected {
-                Button(tunnel.primaryActionTitle) {
-                    Task { await tunnel.setEnabled(!tunnel.isEnabled) }
-                }
-                .aetherButton(prominent: true)
-                .controlSize(.small)
-                .lineLimit(1)
-                .fixedSize()
-                .disabled(!tunnel.canPerformPrimaryAction)
-                .accessibilityIdentifier("connections-primary-action")
-            }
         }
         .padding(.horizontal, AetherVisual.s4)
         .padding(.vertical, AetherVisual.s2)
         .frame(minHeight: AetherVisual.compactRowHeight)
-        .background(
-            AetherVisual.cardFill,
-            in: RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
-                .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("connections-session-bar")
+        .aetherGlass(in: RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous))
     }
 
     private func rate(symbol: String, value: String, tint: Color) -> some View {

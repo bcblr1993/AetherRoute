@@ -14,12 +14,18 @@ struct LiveLogsPageView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AetherVisual.s3) {
+            AetherPageHeader(.logs) {
+                streamActions
+            }
             toolbarHeader
             logStreamPanel
             footerBar
         }
-        .padding(AetherVisual.s4)
+        .padding(.horizontal, AetherVisual.pageHorizontalPadding)
+        .padding(.top, AetherVisual.pageTopPadding)
+        .padding(.bottom, AetherVisual.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .aetherStageBackground()
         .onAppear {
             store.activate(tunnel: tunnel)
         }
@@ -30,16 +36,70 @@ struct LiveLogsPageView: View {
         .accessibilityIdentifier("live-logs-page")
     }
 
+    @ViewBuilder
+    private var streamActions: some View {
+        Button {
+            store.isPaused.toggle()
+        } label: {
+            Label(
+                store.isPaused
+                    ? AppLocalization.string("Resume")
+                    : AppLocalization.string("Pause"),
+                systemImage: store.isPaused ? "play.fill" : "pause.fill"
+            )
+        }
+        .aetherButton(prominent: store.isPaused)
+        .tint(store.isPaused ? .orange : nil)
+        .fixedSize()
+        .accessibilityIdentifier("live-logs-pause-button")
+
+        Button {
+            let text = LiveLogRingBuffer.exportText(entries: store.filteredEntries)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        } label: {
+            Label(AppLocalization.string("Copy"), systemImage: "doc.on.doc")
+        }
+        .aetherButton()
+        .fixedSize()
+        .disabled(store.filteredEntries.isEmpty)
+
+        Button {
+            store.exportFilteredLogs()
+        } label: {
+            Label(AppLocalization.string("Export…"), systemImage: "square.and.arrow.up")
+        }
+        .aetherButton()
+        .fixedSize()
+        .disabled(store.filteredEntries.isEmpty)
+        .accessibilityIdentifier("live-logs-export-button")
+
+        Button(role: .destructive) {
+            store.clear()
+        } label: {
+            Label(AppLocalization.string("Clear"), systemImage: "trash")
+        }
+        .aetherButton()
+        .fixedSize()
+        .disabled(store.entries.isEmpty)
+        .accessibilityIdentifier("live-logs-clear-button")
+    }
+
     private var toolbarHeader: some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s2) {
-            HStack(spacing: AetherVisual.s2) {
-                levelFilterChip(title: AppLocalization.string("All"), level: nil)
-                ForEach(LiveLogSeverity.allCases, id: \.self) { level in
-                    levelFilterChip(title: level.rawValue, level: level)
+        AetherWrapPairLayout(
+            horizontalGap: AetherVisual.glassMinimumSpacing,
+            verticalGap: AetherVisual.s2
+        ) {
+            severityFilterContainer {
+                HStack(spacing: AetherVisual.glassMinimumSpacing) {
+                    levelFilterChip(title: AppLocalization.string("All"), level: nil)
+                    ForEach(LiveLogSeverity.allCases, id: \.self) { level in
+                        levelFilterChip(title: level.rawValue, level: level)
+                    }
                 }
+            }
 
-                Spacer(minLength: AetherVisual.s2)
-
+            HStack(spacing: AetherVisual.glassMinimumSpacing) {
                 if !store.availableModules.isEmpty {
                     Picker(AppLocalization.string("Module"), selection: $store.selectedModule) {
                         Text(AppLocalization.string("All Modules")).tag("")
@@ -56,82 +116,42 @@ struct LiveLogsPageView: View {
                     prompt: AppLocalization.string("Search module or keyword"),
                     accessibilityIdentifier: "live-logs-search"
                 )
-                .frame(maxWidth: 240)
+                .frame(
+                    minWidth: AetherVisual.searchFieldMinWidth,
+                    idealWidth: AetherVisual.searchFieldWidth,
+                    maxWidth: AetherVisual.searchFieldWidth + AetherVisual.controlHeightCompact + AetherVisual.glassMinimumSpacing
+                )
             }
+        }
+    }
 
-            HStack(spacing: AetherVisual.s2) {
-                Button {
-                    store.isPaused.toggle()
-                } label: {
-                    Label(
-                        store.isPaused
-                            ? AppLocalization.string("Resume")
-                            : AppLocalization.string("Pause"),
-                        systemImage: store.isPaused ? "play.fill" : "pause.fill"
-                    )
-                }
-                .aetherButton()
-                .controlSize(.small)
-                .accessibilityIdentifier("live-logs-pause-button")
-
-                Toggle(isOn: $store.autoScroll) {
-                    Text(AppLocalization.string("Auto-scroll"))
-                        .font(.caption)
-                }
-                .toggleStyle(.checkbox)
-
-                Spacer()
-
-                Button {
-                    let text = LiveLogRingBuffer.exportText(entries: store.filteredEntries)
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(text, forType: .string)
-                } label: {
-                    Label(AppLocalization.string("Copy"), systemImage: "doc.on.doc")
-                }
-                .aetherButton()
-                .controlSize(.small)
-                .disabled(store.filteredEntries.isEmpty)
-
-                Button {
-                    store.exportFilteredLogs()
-                } label: {
-                    Label(AppLocalization.string("Export…"), systemImage: "square.and.arrow.up")
-                }
-                .aetherButton()
-                .controlSize(.small)
-                .disabled(store.filteredEntries.isEmpty)
-                .accessibilityIdentifier("live-logs-export-button")
-
-                Button(role: .destructive) {
-                    store.clear()
-                } label: {
-                    Label(AppLocalization.string("Clear"), systemImage: "trash")
-                }
-                .aetherButton()
-                .controlSize(.small)
-                .disabled(store.entries.isEmpty)
-                .accessibilityIdentifier("live-logs-clear-button")
+    @ViewBuilder
+    private func severityFilterContainer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if #available(macOS 26, *) {
+            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
+                content()
             }
+        } else {
+            content()
         }
     }
 
     private func levelFilterChip(title: String, level: LiveLogSeverity?) -> some View {
         let isSelected = store.selectedLevel == level
+        let tint = levelColor(level)
         return Button {
             store.selectedLevel = level
         } label: {
             Text(verbatim: title)
-                .font(.caption.weight(isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? .white : levelColor(level))
-                .padding(.horizontal, AetherVisual.sRow)
-                .padding(.vertical, AetherVisual.s1)
-                .background(
-                    isSelected ? levelColor(level) : AetherVisual.neutralFill,
-                    in: Capsule()
-                )
+                .font(.caption.weight(isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? AnyShapeStyle(Color.white) : unselectedLevelTextStyle(level))
+                .padding(.horizontal, AetherVisual.s3)
+                .frame(minHeight: AetherVisual.controlHeightCompact)
+                .contentShape(Capsule())
+                .modifier(LiveLogFilterChipSurfaceModifier(isSelected: isSelected, tint: tint))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.aetherPressable)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var logStreamPanel: some View {
@@ -162,7 +182,7 @@ struct LiveLogsPageView: View {
                                     .id(entry.id)
                             }
                         }
-                        .padding(AetherVisual.s3)
+                        .padding(AetherVisual.s4)
                     }
                     .onChange(of: displayed.last?.id) { _, lastID in
                         guard store.autoScroll, !store.isPaused, let lastID else { return }
@@ -172,14 +192,7 @@ struct LiveLogsPageView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            AetherVisual.subtleFill,
-            in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-                .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
-        }
+        .aetherPanel()
     }
 
     private func logRow(_ entry: LiveLogEntry) -> some View {
@@ -190,7 +203,7 @@ struct LiveLogsPageView: View {
 
             Text(verbatim: entry.level.rawValue)
                 .font(.system(.caption2, design: .monospaced).weight(.semibold))
-                .foregroundStyle(levelColor(entry.level))
+                .foregroundStyle(unselectedLevelTextStyle(entry.level))
                 .frame(width: 44, alignment: .leading)
 
             Text(verbatim: "[\(entry.module)]")
@@ -206,7 +219,7 @@ struct LiveLogsPageView: View {
     }
 
     private var footerBar: some View {
-        HStack {
+        HStack(spacing: AetherVisual.s3) {
             Text(
                 AppLocalization.format(
                     "Showing %lld of %lld buffered entries",
@@ -216,8 +229,19 @@ struct LiveLogsPageView: View {
             )
             .font(.caption.monospacedDigit())
             .foregroundStyle(AetherVisual.secondaryText)
+            .aetherLiveValue()
 
-            Spacer()
+            Spacer(minLength: AetherVisual.s2)
+
+            Toggle(isOn: $store.autoScroll) {
+                Text(AppLocalization.string("Auto-scroll"))
+                    .font(.caption)
+                    .foregroundStyle(AetherVisual.secondaryText)
+            }
+            .toggleStyle(.checkbox)
+
+            Divider()
+                .frame(height: AetherVisual.inlineSeparatorHeight)
 
             if store.isPaused {
                 Text(AppLocalization.string("Stream Paused"))
@@ -233,11 +257,46 @@ struct LiveLogsPageView: View {
 
     private func levelColor(_ level: LiveLogSeverity?) -> Color {
         switch level {
-        case .none: return .accentColor
+        case .none: return AetherVisual.liquidAccentBlue
         case .debug: return .secondary
-        case .info: return .blue
+        case .info: return AetherVisual.liquidAccentBlue
         case .warn: return .orange
         case .error: return .red
+        }
+    }
+
+    private func unselectedLevelTextStyle(_ level: LiveLogSeverity?) -> AnyShapeStyle {
+        switch level {
+        case .debug:
+            return AnyShapeStyle(AetherVisual.secondaryText)
+        case .none, .info, .warn, .error:
+            return AnyShapeStyle(AetherReadableTint(color: levelColor(level)))
+        }
+    }
+}
+
+private struct LiveLogFilterChipSurfaceModifier: ViewModifier {
+    let isSelected: Bool
+    let tint: Color
+
+    func body(content: Content) -> some View {
+        if isSelected {
+            if #available(macOS 26, *) {
+                content.aetherGlass(in: Capsule(), tint: tint, interactive: true)
+            } else {
+                content
+                    .background {
+                        ZStack {
+                            Capsule().fill(.regularMaterial)
+                            Capsule().fill(AetherVisual.prominentGlassFill(tint))
+                        }
+                    }
+                    .overlay {
+                        Capsule().stroke(AetherVisual.glassSpecularStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
+                    }
+            }
+        } else {
+            content.aetherGlass(in: Capsule(), interactive: true)
         }
     }
 }

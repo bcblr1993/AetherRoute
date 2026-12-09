@@ -122,6 +122,8 @@ private struct DNSContentView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .aetherStageBackground()
         .accessibilityIdentifier("dns-page")
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name.aetherRouteTestRuleWithContext)) { notification in
             guard let info = notification.userInfo else { return }
@@ -1284,7 +1286,7 @@ private struct DNSContentView: View {
             }
 
             VStack(alignment: .leading, spacing: AetherVisual.s3) {
-                HStack(spacing: AetherVisual.s2) {
+                HStack(spacing: AetherVisual.glassMinimumSpacing) {
                     HStack(spacing: AetherVisual.s2) {
                         Image(systemName: "magnifyingglass")
                             .foregroundStyle(AetherVisual.secondaryText)
@@ -1313,7 +1315,7 @@ private struct DNSContentView: View {
                         }
                     }
                     .padding(.horizontal, AetherVisual.s3 + AetherVisual.sMicro)
-                    .frame(minHeight: AetherVisual.tableRowHeight)
+                    .frame(minHeight: AetherVisual.controlHeightRegular)
                     .background(AetherVisual.neutralFill, in: Capsule())
 
                     Button {
@@ -1324,8 +1326,7 @@ private struct DNSContentView: View {
                             isWorking: isRunningLookup
                         )
                     }
-                    .aetherButton(prominent: true)
-                    .controlSize(.large)
+                    .buttonStyle(.aetherGlassProminent)
                     .disabled(drafts.lookupQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isRunningLookup)
                     .accessibilityIdentifier("dns-lookup-button")
                 }
