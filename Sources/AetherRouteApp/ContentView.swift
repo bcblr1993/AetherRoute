@@ -686,7 +686,6 @@ struct ContentView: View {
                         .onHover { isHovered in
                             hoveredSection = isHovered ? section : (hoveredSection == section ? nil : hoveredSection)
                         }
-                        .aetherAnimation(AetherVisual.quickFade, value: isSelected)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                         .accessibilityIdentifier("primary-navigation-\(section.rawValue)")
                     }
@@ -1156,7 +1155,6 @@ private struct ConnectionSwitchBody: View {
     let isWorking: Bool
     let isCompact: Bool
     let isPressed: Bool
-    @State private var isHovered = false
 
     var body: some View {
         let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
@@ -1179,7 +1177,6 @@ private struct ConnectionSwitchBody: View {
 
             Capsule()
                 .fill(AetherVisual.sliderThumbRestFill)
-                .aetherGlass(in: Capsule(), tint: AetherVisual.sliderLensTint, interactive: true)
                 .overlay {
                     Capsule()
                         .strokeBorder(AetherVisual.glassSpecularStroke, lineWidth: 1)
@@ -1205,12 +1202,9 @@ private struct ConnectionSwitchBody: View {
         }
         .frame(width: trackWidth, height: trackHeight)
         .contentShape(Capsule())
-        .onHover { isHovered = $0 }
-        .aetherLiquidSpring(isPressed: activePressed, isHovered: isHovered)
         .opacity(isEnabled ? 1 : AetherVisual.disabledControlOpacity)
         .animation(AetherVisual.animation(AetherVisual.switchToggle, reduceMotion: reduceMotion), value: isOn)
-        .animation(AetherVisual.animation(AetherVisual.liquidPinchSpring, reduceMotion: reduceMotion), value: activePressed)
-        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isWorking)
+        .animation(AetherVisual.animation(AetherVisual.pressFeedback, reduceMotion: reduceMotion), value: activePressed)
     }
 }
 

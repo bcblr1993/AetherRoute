@@ -127,13 +127,7 @@ struct LiveLogsPageView: View {
 
     @ViewBuilder
     private func severityFilterContainer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        if #available(macOS 26, *) {
-            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
-                content()
-            }
-        } else {
-            content()
-        }
+        content()
     }
 
     private func levelFilterChip(title: String, level: LiveLogSeverity?) -> some View {
@@ -280,23 +274,10 @@ private struct LiveLogFilterChipSurfaceModifier: ViewModifier {
     let tint: Color
 
     func body(content: Content) -> some View {
-        if isSelected {
-            if #available(macOS 26, *) {
-                content.aetherGlass(in: Capsule(), tint: tint, interactive: true)
-            } else {
-                content
-                    .background {
-                        ZStack {
-                            Capsule().fill(.regularMaterial)
-                            Capsule().fill(AetherVisual.prominentGlassFill(tint))
-                        }
-                    }
-                    .overlay {
-                        Capsule().stroke(AetherVisual.glassSpecularStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
-                    }
-            }
-        } else {
-            content.aetherGlass(in: Capsule(), interactive: true)
-        }
+        content.aetherControlGlass(
+            in: Capsule(),
+            tint: isSelected ? tint : nil,
+            prominent: isSelected
+        )
     }
 }

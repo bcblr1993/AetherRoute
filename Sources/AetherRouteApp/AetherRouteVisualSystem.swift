@@ -118,6 +118,19 @@ enum AetherVisual {
     static let panelStroke = AetherPanelStrokeStyle()
     /// Specular top highlight hairline for Liquid Glass fallbacks on macOS 15.
     static let glassSpecularStroke = AetherGlassSpecularStrokeStyle()
+    /// Zero-backdrop-capture translucent surface fill for page-embedded Liquid Glass
+    /// controls (`rgba(255, 255, 255, 0.78)` Light, `rgba(58, 58, 60, 0.78)` Dark).
+    static let controlGlassFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherControlGlassFill")) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if isDark {
+                return NSColor(srgbRed: 58.0 / 255.0, green: 58.0 / 255.0, blue: 60.0 / 255.0, alpha: 0.78)
+            }
+            return NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.78)
+        }
+    )
+    /// Crisp outer hairline for zero-backdrop-capture control glass surfaces.
+    static let controlGlassOuterStroke = Color(nsColor: .separatorColor)
     /// Nested card surface inside `.aetherPanel()` (or standalone compact
     /// bars), differentiated from `panelFill` so nested cards pop cleanly.
     static let cardFill = Color(nsColor: .tertiarySystemFill)
@@ -558,9 +571,9 @@ extension View {
         modifier(AetherStageBackgroundModifier())
     }
 
-    /// System Liquid Glass from macOS 26, so every surface follows the
-    /// person's Liquid Glass setting (clear or tinted) and Reduce
-    /// Transparency exactly as Apple's own apps do. Earlier systems get the
+    /// System Liquid Glass from macOS 26, so floating chrome (`DetachedMenuPanelSurface`,
+    /// `CommandPaletteView`, active `AetherLensSlider` lens) follows the person's
+    /// Liquid Glass setting and Reduce Transparency. Earlier systems get the
     /// closest material with a specular top highlight hairline.
     @ViewBuilder
     func aetherGlass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
@@ -576,6 +589,41 @@ extension View {
                 }
             }
             .overlay {
+                shape.stroke(
+                    AetherVisual.glassSpecularStroke,
+                    lineWidth: AetherVisual.glassFallbackHairlineWidth
+                )
+            }
+        }
+    }
+
+    /// Zero-backdrop-capture specular control surface for page-embedded Liquid Glass
+    /// controls (buttons, search fields, docks, session bars, filter chips) so
+    /// switching pages never triggers CoreAnimation backdrop-capture allocations.
+    @ViewBuilder
+    func aetherControlGlass<S: Shape>(
+        in shape: S,
+        tint: Color? = nil,
+        prominent: Bool = false
+    ) -> some View {
+        background {
+            if let tint, prominent {
+                shape.fill(AetherVisual.prominentGlassFill(tint))
+            } else if let tint {
+                ZStack {
+                    shape.fill(AetherVisual.controlGlassFill)
+                    shape.fill(AetherVisual.tintFill(tint))
+                }
+            } else {
+                shape.fill(AetherVisual.controlGlassFill)
+            }
+        }
+        .overlay {
+            ZStack {
+                shape.stroke(
+                    AetherVisual.controlGlassOuterStroke,
+                    lineWidth: 0.5
+                )
                 shape.stroke(
                     AetherVisual.glassSpecularStroke,
                     lineWidth: AetherVisual.glassFallbackHairlineWidth
@@ -1399,7 +1447,6 @@ struct AetherSearchField: View {
     var accessibilityIdentifier: String?
     @FocusState private var isFocused: Bool
     @State private var isClearHovered = false
-    @Namespace private var glassNamespace
 
     init(
         text: Binding<String>,
@@ -1412,17 +1459,9 @@ struct AetherSearchField: View {
     }
 
     var body: some View {
-        Group {
-            if #available(macOS 26, *) {
-                GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
-                    searchRow
-                }
-            } else {
-                searchRow
-            }
-        }
-        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isFocused)
-        .animation(AetherVisual.animation(AetherVisual.liquidPinchSpring, reduceMotion: reduceMotion), value: text.isEmpty)
+        searchRow
+            .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isFocused)
+            .animation(AetherVisual.animation(AetherVisual.liquidPinchSpring, reduceMotion: reduceMotion), value: text.isEmpty)
     }
 
     private var searchRow: some View {
@@ -1441,7 +1480,7 @@ struct AetherSearchField: View {
     }
 
     private var fieldCapsule: some View {
-        let capsuleContent = HStack(spacing: AetherVisual.sCompact) {
+        HStack(spacing: AetherVisual.sCompact) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(AetherVisual.secondaryText)
                 .accessibilityHidden(true)
@@ -1456,7 +1495,7 @@ struct AetherSearchField: View {
         .padding(.horizontal, AetherVisual.s3)
         .frame(minHeight: AetherVisual.controlHeightCompact)
         .contentShape(Capsule())
-        .aetherGlass(in: Capsule(), interactive: true)
+        .aetherControlGlass(in: Capsule())
         .overlay {
             Capsule()
                 .stroke(
@@ -1464,19 +1503,10 @@ struct AetherSearchField: View {
                     lineWidth: isFocused ? AetherVisual.focusRingWidth : 0
                 )
         }
-
-        return Group {
-            if #available(macOS 26, *) {
-                capsuleContent
-                    .glassEffectID("search-field", in: glassNamespace)
-            } else {
-                capsuleContent
-            }
-        }
     }
 
     private var clearButton: some View {
-        let button = Button {
+        Button {
             text = ""
         } label: {
             Image(systemName: "xmark")
@@ -1486,20 +1516,11 @@ struct AetherSearchField: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .aetherGlass(in: Circle(), interactive: true)
+        .aetherControlGlass(in: Circle())
         .onHover { isClearHovered = $0 }
         .aetherLiquidSpring(isPressed: false, isHovered: isClearHovered)
         .help(AppLocalization.string("Clear"))
         .accessibilityLabel(AppLocalization.string("Clear"))
-
-        return Group {
-            if #available(macOS 26, *) {
-                button
-                    .glassEffectID("search-clear", in: glassNamespace)
-            } else {
-                button
-            }
-        }
     }
 }
 
@@ -1616,7 +1637,7 @@ struct AetherLensSlider: View {
             } else {
                 shape
                     .fill(AetherVisual.sliderThumbRestFill)
-                    .aetherGlass(in: shape, tint: AetherVisual.sliderLensTint, interactive: true)
+                    .aetherControlGlass(in: shape, tint: AetherVisual.sliderLensTint)
                     .overlay {
                         shape.stroke(AetherVisual.switchKnobEdge, lineWidth: AetherVisual.glassFallbackHairlineWidth)
                     }
@@ -2060,7 +2081,7 @@ private struct AetherGlassCapsuleLabel: View {
             .padding(.horizontal, tier.horizontalPadding)
             .frame(minHeight: tier.height)
             .contentShape(Capsule())
-            .aetherGlass(in: Capsule(), interactive: true)
+            .aetherControlGlass(in: Capsule())
             .onHover { isHovered = $0 }
             .aetherLiquidSpring(isPressed: isPressed, isHovered: isHovered)
             .opacity(isEnabled ? (isPressed ? AetherVisual.glassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
@@ -2111,20 +2132,7 @@ private struct AetherProminentGlassSurfaceModifier: ViewModifier {
     let tint: Color
 
     func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
-            content.aetherGlass(in: Capsule(), tint: tint, interactive: true)
-        } else {
-            content
-                .background {
-                    ZStack {
-                        Capsule().fill(.regularMaterial)
-                        Capsule().fill(AetherVisual.prominentGlassFill(tint))
-                    }
-                }
-                .overlay {
-                    Capsule().stroke(AetherVisual.glassSpecularStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
-                }
-        }
+        content.aetherControlGlass(in: Capsule(), tint: tint, prominent: true)
     }
 }
 

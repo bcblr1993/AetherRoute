@@ -596,13 +596,15 @@ struct ProxiesView: View {
             }
         }
         .padding(AetherVisual.sCompact)
-        .background(Color.clear, in: dockShape)
-        .aetherGlass(in: dockShape)
+        .background(AetherVisual.controlGlassFill, in: dockShape)
         .overlay {
-            dockShape.strokeBorder(
-                AetherVisual.glassSpecularStroke,
-                lineWidth: AetherVisual.glassFallbackHairlineWidth
-            )
+            ZStack {
+                dockShape.strokeBorder(AetherVisual.controlGlassOuterStroke, lineWidth: 0.5)
+                dockShape.strokeBorder(
+                    AetherVisual.glassSpecularStroke,
+                    lineWidth: AetherVisual.glassFallbackHairlineWidth
+                )
+            }
         }
     }
 
@@ -1853,13 +1855,15 @@ private struct ActiveProxyGroupView: View {
                         }
                     }
                     .padding(AetherVisual.sMicro)
-                    .background(Color.clear, in: clusterShape)
-                    .aetherGlass(in: clusterShape, interactive: true)
+                    .background(AetherVisual.controlGlassFill, in: clusterShape)
                     .overlay {
-                        clusterShape.strokeBorder(
-                            AetherVisual.glassSpecularStroke,
-                            lineWidth: AetherVisual.glassFallbackHairlineWidth
-                        )
+                        ZStack {
+                            clusterShape.strokeBorder(AetherVisual.controlGlassOuterStroke, lineWidth: 0.5)
+                            clusterShape.strokeBorder(
+                                AetherVisual.glassSpecularStroke,
+                                lineWidth: AetherVisual.glassFallbackHairlineWidth
+                            )
+                        }
                     }
                 }
                 if let customGroup {

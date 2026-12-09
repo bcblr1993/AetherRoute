@@ -2089,35 +2089,22 @@ private struct SessionBar: View {
     @ObservedObject var telemetry: NetworkTelemetryViewModel
 
     var body: some View {
-        sessionGlassContainer {
-            HStack(alignment: .center, spacing: AetherVisual.glassMinimumSpacing) {
-                sessionMetricsBar
+        HStack(alignment: .center, spacing: AetherVisual.glassMinimumSpacing) {
+            sessionMetricsBar
 
-                if !tunnel.isConnected {
-                    Button(tunnel.primaryActionTitle) {
-                        Task { await tunnel.setEnabled(!tunnel.isEnabled) }
-                    }
-                    .buttonStyle(.aetherGlassProminent(tier: .compact))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .disabled(!tunnel.canPerformPrimaryAction)
-                    .accessibilityIdentifier("connections-primary-action")
+            if !tunnel.isConnected {
+                Button(tunnel.primaryActionTitle) {
+                    Task { await tunnel.setEnabled(!tunnel.isEnabled) }
                 }
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
+                .lineLimit(1)
+                .fixedSize()
+                .disabled(!tunnel.canPerformPrimaryAction)
+                .accessibilityIdentifier("connections-primary-action")
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("connections-session-bar")
-    }
-
-    @ViewBuilder
-    private func sessionGlassContainer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        if #available(macOS 26, *) {
-            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
-                content()
-            }
-        } else {
-            content()
-        }
     }
 
     private var sessionMetricsBar: some View {
@@ -2206,7 +2193,7 @@ private struct SessionBar: View {
         .padding(.horizontal, AetherVisual.s4)
         .padding(.vertical, AetherVisual.s2)
         .frame(minHeight: AetherVisual.compactRowHeight)
-        .aetherGlass(in: RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous))
+        .aetherControlGlass(in: RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous))
     }
 
     private func rate(symbol: String, value: String, tint: Color) -> some View {

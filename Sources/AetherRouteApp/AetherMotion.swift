@@ -82,19 +82,22 @@ private struct AetherLiquidSpringModifier: ViewModifier {
     let isHovered: Bool
 
     func body(content: Content) -> some View {
-        let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
-        let activePressed = isEnabled && isPressed && !shouldReduceMotion
-        let activeHovered = isEnabled && !isPressed && isHovered && !shouldReduceMotion
-        let scaleX: CGFloat = activePressed ? 0.97 : (activeHovered ? 1.018 : 1.0)
-        let scaleY: CGFloat = activePressed ? 0.97 : (activeHovered ? 1.014 : 1.0)
-        let animX: Animation? = shouldReduceMotion ? nil : (activePressed ? AetherVisual.liquidPressSpring : AetherVisual.liquidHoverSpringX)
-        let animY: Animation? = shouldReduceMotion ? nil : (activePressed ? AetherVisual.liquidPressSpring : AetherVisual.liquidHoverSpringY)
+        if AetherVisual.isReduceMotionEffective(reduceMotion) {
+            content
+        } else {
+            let activePressed = isEnabled && isPressed
+            let activeHovered = isEnabled && !isPressed && isHovered
+            let scaleX: CGFloat = activePressed ? 0.97 : (activeHovered ? 1.018 : 1.0)
+            let scaleY: CGFloat = activePressed ? 0.97 : (activeHovered ? 1.014 : 1.0)
+            let animX: Animation = activePressed ? AetherVisual.liquidPressSpring : AetherVisual.liquidHoverSpringX
+            let animY: Animation = activePressed ? AetherVisual.liquidPressSpring : AetherVisual.liquidHoverSpringY
 
-        content
-            .scaleEffect(x: scaleX, y: 1.0)
-            .animation(animX, value: scaleX)
-            .scaleEffect(x: 1.0, y: scaleY)
-            .animation(animY, value: scaleY)
+            content
+                .scaleEffect(x: scaleX, y: 1.0)
+                .animation(animX, value: scaleX)
+                .scaleEffect(x: 1.0, y: scaleY)
+                .animation(animY, value: scaleY)
+        }
     }
 }
 

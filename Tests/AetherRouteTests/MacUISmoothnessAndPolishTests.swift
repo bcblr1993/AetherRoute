@@ -3921,8 +3921,17 @@ struct MacUISmoothnessAndPolishTests {
             preconditionFailure("Could not locate aetherGlass in AetherRouteVisualSystem.swift")
         }
 
+        if let controlGlassSlice = swiftBraceBlock(in: visualSys, from: "func aetherControlGlass<") {
+            precondition(!controlGlassSlice.contains("glassEffect("), "aetherControlGlass must never call glassEffect(")
+            precondition(!controlGlassSlice.contains("GlassEffectContainer("), "aetherControlGlass must never use GlassEffectContainer(")
+            precondition(controlGlassSlice.contains("glassSpecularStroke"), "aetherControlGlass must draw AetherVisual.glassSpecularStroke")
+        } else {
+            preconditionFailure("Could not locate aetherControlGlass in AetherRouteVisualSystem.swift")
+        }
+
         if let searchSlice = swiftBraceBlock(in: visualSys, from: "struct AetherSearchField") {
-            precondition(searchSlice.contains("GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing)"), "AetherSearchField must wrap pinch-out controls in GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) on macOS 26+")
+            precondition(!searchSlice.contains("GlassEffectContainer("), "AetherSearchField must not allocate GlassEffectContainer inside main pages")
+            precondition(searchSlice.contains("aetherControlGlass("), "AetherSearchField must use zero-backdrop-capture aetherControlGlass")
             precondition(searchSlice.contains("AetherVisual.glassMinimumSpacing"), "AetherSearchField must space clear button at AetherVisual.glassMinimumSpacing (8pt)")
             precondition(searchSlice.contains("AetherVisual.controlHeightCompact"), "AetherSearchField must size field and detached circular clear button to 32pt (controlHeightCompact)")
             precondition(searchSlice.contains(".onExitCommand"), "AetherSearchField must preserve Escape (.onExitCommand) to clear")
@@ -3937,9 +3946,16 @@ struct MacUISmoothnessAndPolishTests {
             precondition(!sliderSlice.contains("Metal") && !sliderSlice.contains("MTK"), "AetherLensSlider must have zero Metal allocation")
             precondition(sliderSlice.contains("liquidAccentBlue"), "AetherLensSlider must fill active track with AetherVisual.liquidAccentBlue")
             precondition(sliderSlice.contains("isReduceMotionEffective"), "AetherLensSlider must respect AetherVisual.isReduceMotionEffective")
-            precondition(sliderSlice.contains("aetherGlass("), "AetherLensSlider thumb must use Liquid Glass optical lens styling")
+            precondition(sliderSlice.contains("aetherControlGlass("), "AetherLensSlider resting knob must use zero-backdrop-capture aetherControlGlass")
+            precondition(sliderSlice.contains("aetherGlass("), "AetherLensSlider active lens must use Liquid Glass optical lens styling")
         } else {
             preconditionFailure("Could not locate AetherLensSlider in AetherRouteVisualSystem.swift")
+        }
+
+        for pageFile in ["ContentView.swift", "ProxiesPageView.swift", "ConnectionsPageView.swift", "LiveLogsPageView.swift"] {
+            let source = try readRepoFile(rootURL, "Sources/AetherRouteApp/\(pageFile)")
+            precondition(!source.contains(".aetherGlass("), "\(pageFile) must not call .aetherGlass( inside main-window pages")
+            precondition(!source.contains("GlassEffectContainer("), "\(pageFile) must not allocate GlassEffectContainer inside main-window pages")
         }
 
         precondition(visualSys.contains("struct AetherGlassProminentButtonStyle"), "AetherRouteVisualSystem.swift must define AetherGlassProminentButtonStyle")
