@@ -80,10 +80,17 @@ private struct AetherLiquidSpringModifier: ViewModifier {
     @Environment(\.isEnabled) private var isEnabled
     let isPressed: Bool
     let isHovered: Bool
+    let tracksHover: Bool
 
+    @ViewBuilder
     func body(content: Content) -> some View {
         if AetherVisual.isReduceMotionEffective(reduceMotion) {
             content
+        } else if !tracksHover {
+            let activePressed = isEnabled && isPressed
+            content
+                .scaleEffect(activePressed ? 0.97 : 1.0)
+                .animation(AetherVisual.liquidPressSpring, value: activePressed)
         } else {
             let activePressed = isEnabled && isPressed
             let activeHovered = isEnabled && !isPressed && isHovered
@@ -124,9 +131,10 @@ extension View {
     }
 
     /// Applies decoupled X/Y liquid spring physics for press and hover impulses,
-    /// collapsing cleanly when Reduce Motion is active.
-    func aetherLiquidSpring(isPressed: Bool, isHovered: Bool = false) -> some View {
-        modifier(AetherLiquidSpringModifier(isPressed: isPressed, isHovered: isHovered))
+    /// collapsing cleanly when Reduce Motion is active. Set `tracksHover: false`
+    /// on page-embedded buttons to avoid nested dual-axis animation wrappers.
+    func aetherLiquidSpring(isPressed: Bool, isHovered: Bool = false, tracksHover: Bool = true) -> some View {
+        modifier(AetherLiquidSpringModifier(isPressed: isPressed, isHovered: isHovered, tracksHover: tracksHover))
     }
 
     /// Marks an event-driven numeric value (counts, measured results) so

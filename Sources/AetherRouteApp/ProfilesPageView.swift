@@ -1163,11 +1163,10 @@ private struct ManagedProfileRowHoverModifier: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
         content
-            .background(AetherVisual.panelFill, in: shape)
             .background(
                 isActive
                     ? AetherVisual.selectionFill
-                    : (isHovered ? AetherVisual.cardFill : Color.clear),
+                    : (isHovered ? AetherVisual.cardFill : AetherVisual.panelFill),
                 in: shape
             )
             .overlay {

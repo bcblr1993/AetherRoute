@@ -65,37 +65,36 @@ enum AetherVisual {
     static let localProfileTint = Color.orange
     static let iCloudTint = Color.blue
 
+    private static let stageCanvasLight = NSColor(srgbRed: 239.0 / 255.0, green: 239.0 / 255.0, blue: 244.0 / 255.0, alpha: 1.0)
+    private static let stageCanvasDark = NSColor(srgbRed: 28.0 / 255.0, green: 28.0 / 255.0, blue: 30.0 / 255.0, alpha: 1.0)
+    private static let liquidAccentBlueLight = NSColor(srgbRed: 50.0 / 255.0, green: 145.0 / 255.0, blue: 1.0, alpha: 1.0)
+    private static let liquidAccentBlueDark = NSColor(srgbRed: 10.0 / 255.0, green: 132.0 / 255.0, blue: 1.0, alpha: 1.0)
+    private static let liquidConnectedGreenLight = NSColor(srgbRed: 52.0 / 255.0, green: 199.0 / 255.0, blue: 89.0 / 255.0, alpha: 1.0)
+    private static let liquidConnectedGreenDark = NSColor(srgbRed: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0, alpha: 1.0)
+    private static let panelFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+    private static let panelFillDark = NSColor(srgbRed: 44.0 / 255.0, green: 44.0 / 255.0, blue: 46.0 / 255.0, alpha: 1.0)
+    private static let controlGlassFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.78)
+    private static let controlGlassFillDark = NSColor(srgbRed: 58.0 / 255.0, green: 58.0 / 255.0, blue: 60.0 / 255.0, alpha: 0.78)
+
     /// Matte stage canvas behind content cards (`#EFEFF4` in Light Mode,
     /// `#1C1C1E` grouped dark canvas in Dark Mode).
     static let stageCanvasBackground = Color(
         nsColor: NSColor(name: NSColor.Name("AetherStageCanvasBackground")) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            if isDark {
-                return NSColor(srgbRed: 28.0 / 255.0, green: 28.0 / 255.0, blue: 30.0 / 255.0, alpha: 1.0)
-            }
-            return NSColor(srgbRed: 239.0 / 255.0, green: 239.0 / 255.0, blue: 244.0 / 255.0, alpha: 1.0)
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? stageCanvasDark : stageCanvasLight
         }
     )
 
     /// Primary interactive Liquid Glass accent (`#3291FF` Light, `#0A84FF` Dark).
     static let liquidAccentBlue = Color(
         nsColor: NSColor(name: NSColor.Name("AetherLiquidAccentBlue")) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            if isDark {
-                return NSColor(srgbRed: 10.0 / 255.0, green: 132.0 / 255.0, blue: 1.0, alpha: 1.0)
-            }
-            return NSColor(srgbRed: 50.0 / 255.0, green: 145.0 / 255.0, blue: 1.0, alpha: 1.0)
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? liquidAccentBlueDark : liquidAccentBlueLight
         }
     )
 
     /// Connected semantic accent (`#34C759` Light, `#30D158` Dark).
     static let liquidConnectedGreen = Color(
         nsColor: NSColor(name: NSColor.Name("AetherLiquidConnectedGreen")) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            if isDark {
-                return NSColor(srgbRed: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0, alpha: 1.0)
-            }
-            return NSColor(srgbRed: 52.0 / 255.0, green: 199.0 / 255.0, blue: 89.0 / 255.0, alpha: 1.0)
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? liquidConnectedGreenDark : liquidConnectedGreenLight
         }
     )
 
@@ -107,11 +106,7 @@ enum AetherVisual {
     /// enforced by `AetherPanelStrokeStyle`.
     static let panelFill = Color(
         nsColor: NSColor(name: NSColor.Name("AetherPanelFill")) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            if isDark {
-                return NSColor(srgbRed: 44.0 / 255.0, green: 44.0 / 255.0, blue: 46.0 / 255.0, alpha: 1.0)
-            }
-            return NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? panelFillDark : panelFillLight
         }
     )
     /// 1pt inner specular hairline on `.aetherPanel()`.
@@ -122,11 +117,7 @@ enum AetherVisual {
     /// controls (`rgba(255, 255, 255, 0.78)` Light, `rgba(58, 58, 60, 0.78)` Dark).
     static let controlGlassFill = Color(
         nsColor: NSColor(name: NSColor.Name("AetherControlGlassFill")) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            if isDark {
-                return NSColor(srgbRed: 58.0 / 255.0, green: 58.0 / 255.0, blue: 60.0 / 255.0, alpha: 0.78)
-            }
-            return NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.78)
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? controlGlassFillDark : controlGlassFillLight
         }
     )
     /// Crisp outer hairline for zero-backdrop-capture control glass surfaces.
@@ -2069,7 +2060,7 @@ private struct AetherGlassCapsuleLabel: View {
             .frame(minHeight: tier.height)
             .contentShape(Capsule())
             .aetherControlGlass(in: Capsule())
-            .aetherLiquidSpring(isPressed: isPressed, isHovered: false)
+            .aetherLiquidSpring(isPressed: isPressed, isHovered: false, tracksHover: false)
             .opacity(isEnabled ? (isPressed ? AetherVisual.glassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
     }
 }
@@ -2107,7 +2098,7 @@ private struct AetherGlassProminentLabel: View {
             .frame(minHeight: tier.height)
             .contentShape(Capsule())
             .modifier(AetherProminentGlassSurfaceModifier(tint: tint))
-            .aetherLiquidSpring(isPressed: isPressed, isHovered: false)
+            .aetherLiquidSpring(isPressed: isPressed, isHovered: false, tracksHover: false)
             .opacity(isEnabled ? (isPressed ? AetherVisual.prominentGlassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
     }
 }
@@ -2602,30 +2593,88 @@ struct AetherReadableTint: ShapeStyle {
 }
 
 struct AetherGlassSpecularStrokeStyle: ShapeStyle {
+    private static let darkStandard = LinearGradient(
+        stops: [
+            .init(color: Color.white.opacity(0.16), location: 0.0),
+            .init(color: Color.white.opacity(0.06), location: 1.0),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    private static let darkIncreased = LinearGradient(
+        stops: [
+            .init(color: Color.white.opacity(0.34), location: 0.0),
+            .init(color: Color.white.opacity(0.16), location: 1.0),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    private static let lightStandard = LinearGradient(
+        stops: [
+            .init(color: Color.white.opacity(0.88), location: 0.0),
+            .init(color: Color.black.opacity(0.06), location: 1.0),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    private static let lightIncreased = LinearGradient(
+        stops: [
+            .init(color: Color.white.opacity(0.96), location: 0.0),
+            .init(color: Color.black.opacity(0.18), location: 1.0),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+
     func resolve(in environment: EnvironmentValues) -> LinearGradient {
         let increased = environment.colorSchemeContrast == .increased
-        if environment.colorScheme == .dark {
-            return LinearGradient(
-                stops: [
-                    .init(color: Color.white.opacity(increased ? 0.34 : 0.16), location: 0.0),
-                    .init(color: Color.white.opacity(increased ? 0.16 : 0.06), location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+        switch (environment.colorScheme == .dark, increased) {
+        case (true, true): return Self.darkIncreased
+        case (true, false): return Self.darkStandard
+        case (false, true): return Self.lightIncreased
+        case (false, false): return Self.lightStandard
         }
-        return LinearGradient(
-            stops: [
-                .init(color: Color.white.opacity(increased ? 0.96 : 0.88), location: 0.0),
-                .init(color: Color.black.opacity(increased ? 0.18 : 0.06), location: 1.0),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
     }
 }
 
 struct AetherPanelStrokeStyle: ShapeStyle {
+    private static let darkStandard = LinearGradient(
+        stops: [
+            .init(color: Color.white.opacity(0.14), location: 0.0),
+            .init(color: Color.white.opacity(0.08), location: 0.35),
+            .init(color: Color.white.opacity(0.055), location: 1.0),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    private static let darkIncreased = LinearGradient(
+        stops: [
+            .init(color: Color.white.opacity(0.30), location: 0.0),
+            .init(color: Color.white.opacity(0.22), location: 0.35),
+            .init(color: Color.white.opacity(0.18), location: 1.0),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    private static let lightStandard = LinearGradient(
+        stops: [
+            .init(color: Color.primary.opacity(0.06), location: 0.0),
+            .init(color: Color.primary.opacity(0.08), location: 0.5),
+            .init(color: Color.primary.opacity(0.105), location: 1.0),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    private static let lightIncreased = LinearGradient(
+        stops: [
+            .init(color: Color.primary.opacity(0.18), location: 0.0),
+            .init(color: Color.primary.opacity(0.22), location: 0.5),
+            .init(color: Color.primary.opacity(0.26), location: 1.0),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+
     func resolve(in environment: EnvironmentValues) -> LinearGradient {
         resolveGradient(colorScheme: environment.colorScheme, contrast: environment.colorSchemeContrast)
     }
@@ -2640,26 +2689,12 @@ struct AetherPanelStrokeStyle: ShapeStyle {
 
     func resolveGradient(colorScheme: ColorScheme, contrast: ColorSchemeContrast) -> LinearGradient {
         let increased = contrast == .increased
-        if colorScheme == .dark {
-            return LinearGradient(
-                stops: [
-                    .init(color: Color.white.opacity(increased ? 0.30 : 0.14), location: 0.0),
-                    .init(color: Color.white.opacity(increased ? 0.22 : 0.08), location: 0.35),
-                    .init(color: Color.white.opacity(increased ? 0.18 : 0.055), location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+        switch (colorScheme == .dark, increased) {
+        case (true, true): return Self.darkIncreased
+        case (true, false): return Self.darkStandard
+        case (false, true): return Self.lightIncreased
+        case (false, false): return Self.lightStandard
         }
-        return LinearGradient(
-            stops: [
-                .init(color: Color.primary.opacity(increased ? 0.18 : 0.06), location: 0.0),
-                .init(color: Color.primary.opacity(increased ? 0.22 : 0.08), location: 0.5),
-                .init(color: Color.primary.opacity(increased ? 0.26 : 0.105), location: 1.0),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
     }
 }
 
