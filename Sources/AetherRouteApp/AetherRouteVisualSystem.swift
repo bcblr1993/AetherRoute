@@ -77,12 +77,14 @@ enum AetherVisual {
     private static let controlGlassFillDark = NSColor(srgbRed: 58.0 / 255.0, green: 58.0 / 255.0, blue: 60.0 / 255.0, alpha: 0.78)
 
     /// Matte stage canvas behind content cards (`#EFEFF4` in Light Mode,
-    /// `#1C1C1E` grouped dark canvas in Dark Mode).
-    static let stageCanvasBackground = Color(
-        nsColor: NSColor(name: NSColor.Name("AetherStageCanvasBackground")) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? stageCanvasDark : stageCanvasLight
-        }
-    )
+    /// `#1C1C1E` grouped dark canvas in Dark Mode). Shared directly with
+    /// `NSWindow.backgroundColor` so primary and settings windows avoid a
+    /// full-window SwiftUI Retina backing layer.
+    static let stageCanvasNSColor = NSColor(name: NSColor.Name("AetherStageCanvasBackground")) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? stageCanvasDark : stageCanvasLight
+    }
+
+    static let stageCanvasBackground = Color(nsColor: stageCanvasNSColor)
 
     /// Primary interactive Liquid Glass accent (`#3291FF` Light, `#0A84FF` Dark).
     static let liquidAccentBlue = Color(

@@ -3959,11 +3959,24 @@ struct MacUISmoothnessAndPolishTests {
             precondition(!source.contains("GlassEffectContainer("), "\(pageFile) must not allocate GlassEffectContainer inside main-window pages")
         }
 
+        let _: NSColor = AetherVisual.stageCanvasNSColor
         let contentViewSource = try readRepoFile(rootURL, "Sources/AetherRouteApp/ContentView.swift")
         if let appContentSlice = swiftBraceBlock(in: contentViewSource, from: "private var applicationContent: some View") {
-            precondition(appContentSlice.contains(".aetherStageBackground()"), "ContentView.applicationContent detail container must apply .aetherStageBackground() once")
+            precondition(!appContentSlice.contains(".aetherStageBackground()"), "ContentView.applicationContent must rely on NSWindow.backgroundColor instead of a SwiftUI stage backing layer")
         } else {
             preconditionFailure("Could not locate applicationContent in ContentView.swift")
+        }
+
+        let appSource = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteApp.swift")
+        if let applyChromeSlice = swiftBraceBlock(in: appSource, from: "private func applyWindowChrome()") {
+            let bgRange = applyChromeSlice.range(of: "window.backgroundColor = AetherVisual.stageCanvasNSColor")
+            let toolbarGuardRange = applyChromeSlice.range(of: "guard !usesNativeToolbar")
+            precondition(
+                bgRange != nil && toolbarGuardRange != nil && bgRange!.lowerBound < toolbarGuardRange!.lowerBound,
+                "WindowChromeView.applyWindowChrome() must set window.backgroundColor = AetherVisual.stageCanvasNSColor before guard !usesNativeToolbar"
+            )
+        } else {
+            preconditionFailure("Could not locate WindowChromeView.applyWindowChrome() in AetherRouteApp.swift")
         }
 
         precondition(visualSys.contains("struct AetherGlassProminentButtonStyle"), "AetherRouteVisualSystem.swift must define AetherGlassProminentButtonStyle")

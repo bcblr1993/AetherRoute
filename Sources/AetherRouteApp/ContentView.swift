@@ -507,7 +507,6 @@ struct ContentView: View {
             // view, and wrapper modifiers landed on it and replaced the page's
             // identifier ("overview-page", "rules-page", …).
             detail
-                .aetherStageBackground()
         }
         .navigationSplitViewStyle(.balanced)
         // The toolbar holds only the sidebar button; without its own
@@ -671,12 +670,6 @@ struct ContentView: View {
                                 isSelected ? AetherVisual.tintFill(AetherVisual.liquidAccentBlue) : Color.clear,
                                 in: RoundedRectangle(cornerRadius: AetherVisual.sidebarSelectionRadius, style: .continuous)
                             )
-                            .overlay {
-                                if isSelected {
-                                    RoundedRectangle(cornerRadius: AetherVisual.sidebarSelectionRadius, style: .continuous)
-                                        .strokeBorder(AetherVisual.glassSpecularStroke, lineWidth: 0.5)
-                                }
-                            }
                             .aetherHoverHighlight(
                                 isHovered: hoveredSection == section && !isSelected,
                                 cornerRadius: AetherVisual.sidebarSelectionRadius
@@ -1156,6 +1149,7 @@ private struct ConnectionSwitchBody: View {
     let isWorking: Bool
     let isCompact: Bool
     let isPressed: Bool
+    @State private var isHovered = false
 
     var body: some View {
         let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
@@ -1180,10 +1174,6 @@ private struct ConnectionSwitchBody: View {
                 .fill(AetherVisual.sliderThumbRestFill)
                 .overlay {
                     Capsule()
-                        .strokeBorder(AetherVisual.glassSpecularStroke, lineWidth: 1)
-                }
-                .overlay {
-                    Capsule()
                         .strokeBorder(AetherVisual.switchKnobEdge, lineWidth: 0.5)
                 }
                 .frame(width: knobWidth, height: knobDiameter)
@@ -1203,6 +1193,8 @@ private struct ConnectionSwitchBody: View {
         }
         .frame(width: trackWidth, height: trackHeight)
         .contentShape(Capsule())
+        .onHover { isHovered = $0 }
+        .aetherLiquidSpring(isPressed: activePressed, isHovered: isHovered)
         .opacity(isEnabled ? 1 : AetherVisual.disabledControlOpacity)
         .animation(AetherVisual.animation(AetherVisual.switchToggle, reduceMotion: reduceMotion), value: isOn)
         .animation(AetherVisual.animation(AetherVisual.pressFeedback, reduceMotion: reduceMotion), value: activePressed)

@@ -343,6 +343,9 @@ final class WindowChromeView: NSView {
 
     private func applyWindowChrome() {
         guard let window = observedWindow ?? window else { return }
+        if window.backgroundColor != AetherVisual.stageCanvasNSColor {
+            window.backgroundColor = AetherVisual.stageCanvasNSColor
+        }
         // SwiftUI owns the title and toolbar of a window that uses them.
         guard !usesNativeToolbar else { return }
         if window.title != expectedTitle {
@@ -3567,7 +3570,6 @@ private struct SettingsView: View {
                 )
             }
             .aetherSettingsForm(title: SettingsTab.privacy.titleString)
-            .aetherStageBackground()
             .environmentObject(tunnel)
             .modifier(
                 DiagnosticReportExporter(
@@ -3632,7 +3634,6 @@ private struct SettingsView: View {
             }
         }
         .aetherSettingsForm(title: SettingsTab.general.titleString)
-        .aetherStageBackground()
         .onAppear {
             startup.refreshStatus()
         }
@@ -3833,7 +3834,6 @@ private struct SettingsView: View {
                 .environmentObject(tunnel)
         }
         .aetherSettingsForm(title: SettingsTab.network.titleString)
-        .aetherStageBackground()
         .sheet(isPresented: $isEngineSetupPresented) {
             NetworkSetupView(isOnboarding: false) {
                 isEngineSetupPresented = false
