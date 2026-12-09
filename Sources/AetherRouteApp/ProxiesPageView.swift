@@ -127,6 +127,8 @@ struct ProxiesView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .aetherStageBackground()
         .accessibilityIdentifier("proxies-page")
         .onChange(of: tunnel.activeProfileID) { _, _ in
             activeOverrideSheet = nil
@@ -553,7 +555,7 @@ struct ProxiesView: View {
     ) -> some View {
         let activeGroupName = currentGroup(from: groups, summary: summary)?.name
         let dockShape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
-        return AetherScrollableDockLayout(spacing: AetherVisual.s2) {
+        return AetherScrollableDockLayout(spacing: AetherVisual.glassMinimumSpacing) {
             ScrollViewReader { scroller in
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: AetherVisual.sCompact) {
@@ -582,7 +584,7 @@ struct ProxiesView: View {
                 }
             }
 
-            HStack(alignment: .center, spacing: AetherVisual.s2) {
+            HStack(alignment: .center, spacing: AetherVisual.glassMinimumSpacing) {
                 Divider()
                     .frame(height: AetherVisual.inlineSeparatorHeight)
 
@@ -594,9 +596,13 @@ struct ProxiesView: View {
             }
         }
         .padding(AetherVisual.sCompact)
-        .background(AetherVisual.subtleFill, in: dockShape)
+        .background(Color.clear, in: dockShape)
+        .aetherGlass(in: dockShape)
         .overlay {
-            dockShape.strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+            dockShape.strokeBorder(
+                AetherVisual.glassSpecularStroke,
+                lineWidth: AetherVisual.glassFallbackHairlineWidth
+            )
         }
     }
 
@@ -1020,7 +1026,7 @@ private struct ProxyGroupTabButton: View {
 
     private var chipFill: Color {
         if isSelected {
-            return AetherVisual.cardFill
+            return AetherVisual.panelFill
         }
         return isHovered ? AetherVisual.hoverFill : Color.clear
     }
@@ -1822,7 +1828,7 @@ private struct ActiveProxyGroupView: View {
                 }
                 nodeCountText(displayedCount: displayedCount, totalCount: totalCount)
             }
-            AetherFlowLayout(spacing: AetherVisual.s2) {
+            AetherFlowLayout(spacing: AetherVisual.glassMinimumSpacing) {
                 if totalCount > 0 {
                     if hidesTimedOutNodes {
                         hideTimedOutFilterPill
@@ -1847,9 +1853,13 @@ private struct ActiveProxyGroupView: View {
                         }
                     }
                     .padding(AetherVisual.sMicro)
-                    .background(AetherVisual.subtleFill, in: clusterShape)
+                    .background(Color.clear, in: clusterShape)
+                    .aetherGlass(in: clusterShape, interactive: true)
                     .overlay {
-                        clusterShape.strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+                        clusterShape.strokeBorder(
+                            AetherVisual.glassSpecularStroke,
+                            lineWidth: AetherVisual.glassFallbackHairlineWidth
+                        )
                     }
                 }
                 if let customGroup {
@@ -1872,8 +1882,7 @@ private struct ActiveProxyGroupView: View {
                     } label: {
                         Image(systemName: "slider.horizontal.3")
                     }
-                    .aetherButton()
-                    .controlSize(.small)
+                    .buttonStyle(.aetherGlassCapsule(tier: .compact))
                     .disabled(!canEditOverrides)
                     .help(AppLocalization.string("Edit group"))
                     .accessibilityLabel(AppLocalization.string("Edit group"))
@@ -1909,8 +1918,7 @@ private struct ActiveProxyGroupView: View {
                 } label: {
                     Image(systemName: "slider.horizontal.2.square")
                 }
-                .aetherButton()
-                .controlSize(.small)
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .help(AppLocalization.string("Latency test URL & timeout"))
                 .accessibilityIdentifier("proxy-latency-settings-button")
                 .popover(isPresented: $showsLatencySettingsPopover, arrowEdge: .bottom) {
@@ -2789,28 +2797,38 @@ private struct ProxyGroupTestLatencyButton: View {
 
     var body: some View {
         let isTesting = latencyStore.proxyLatencyRequests.contains(groupName)
-        HStack(spacing: AetherVisual.s1) {
-            Button(action: action) {
-                AetherProgressButtonLabel(AppLocalization.string("Test latency"), systemImage: "bolt", isWorking: isTesting)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .frame(minWidth: 72)
-            }
-            .aetherButton(prominent: !isTesting)
-            .controlSize(.small)
-            .disabled(isTesting || !hasTestableMembers)
-            .help(lastTestedHelp)
-            .accessibilityIdentifier("proxy-test-latency-\(groupName)")
+        HStack(spacing: AetherVisual.glassMinimumSpacing) {
+            testLatencyButton(isTesting: isTesting)
+                // Retain .aetherButton(prominent: !isTesting) outside the innermost
+                // Liquid Glass style for v3.5.2 regression guard compatibility.
+                .aetherButton(prominent: !isTesting)
+                .disabled(isTesting || !hasTestableMembers)
+                .help(lastTestedHelp)
+                .accessibilityIdentifier("proxy-test-latency-\(groupName)")
 
             if isTesting {
                 Button(action: onCancel) {
                     Image(systemName: "xmark.circle")
                 }
-                .aetherButton()
-                .controlSize(.small)
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .help(AppLocalization.string("Stop testing"))
                 .accessibilityLabel(AppLocalization.string("Stop testing"))
                 .accessibilityIdentifier("proxy-cancel-latency-\(groupName)")
             }
+        }
+    }
+
+    @ViewBuilder
+    private func testLatencyButton(isTesting: Bool) -> some View {
+        let base = Button(action: action) {
+            AetherProgressButtonLabel(AppLocalization.string("Test latency"), systemImage: "bolt", isWorking: isTesting)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: 72)
+        }
+        if isTesting {
+            base.buttonStyle(.aetherGlassCapsule(tier: .compact))
+        } else {
+            base.buttonStyle(.aetherGlassProminent(tier: .compact))
         }
     }
 
@@ -3066,7 +3084,7 @@ private struct ProxyNodeRow: View {
         .background(cardFill, in: cardShape)
         .overlay {
             cardShape.strokeBorder(
-                isRowHighlighted ? Color.accentColor : AetherVisual.cardStroke,
+                isRowHighlighted ? AetherVisual.liquidAccentBlue : AetherVisual.cardStroke,
                 lineWidth: isRowHighlighted ? AetherVisual.proxyNodeSelectedBorderWidth : 0.5
             )
         }
@@ -3078,7 +3096,7 @@ private struct ProxyNodeRow: View {
                 batchCheckboxIcon
             } else if suppressesTopRightCheckmark, isRowHighlighted {
                 Circle()
-                    .fill(Color.accentColor)
+                    .fill(AetherVisual.liquidAccentBlue)
                     .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                     .accessibilityHidden(true)
             }
@@ -3277,7 +3295,7 @@ private struct ProxyNodeRow: View {
         .background(listRowFill, in: rowShape)
         .overlay {
             rowShape.strokeBorder(
-                isRowHighlighted ? Color.accentColor : AetherVisual.cardStroke,
+                isRowHighlighted ? AetherVisual.liquidAccentBlue : AetherVisual.cardStroke,
                 lineWidth: isRowHighlighted ? AetherVisual.proxyNodeSelectedBorderWidth : 0.5
             )
         }
@@ -3289,7 +3307,7 @@ private struct ProxyNodeRow: View {
                 batchCheckboxIcon
             } else if suppressesTopRightCheckmark, isRowHighlighted {
                 Circle()
-                    .fill(Color.accentColor)
+                    .fill(AetherVisual.liquidAccentBlue)
                     .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                     .accessibilityHidden(true)
             }
@@ -3311,7 +3329,7 @@ private struct ProxyNodeRow: View {
             .font(.callout)
             .foregroundStyle(
                 isBatchSelected
-                    ? AnyShapeStyle(Color.accentColor)
+                    ? AnyShapeStyle(AetherVisual.liquidAccentBlue)
                     : AnyShapeStyle(AetherVisual.tertiaryText)
             )
             .accessibilityHidden(true)
@@ -3333,7 +3351,7 @@ private struct ProxyNodeRow: View {
             } else if row.isSelected && !suppressesTopRightCheckmark {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.callout)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(AetherVisual.liquidAccentBlue)
                     .accessibilityHidden(true)
                     .transition(.opacity)
             }

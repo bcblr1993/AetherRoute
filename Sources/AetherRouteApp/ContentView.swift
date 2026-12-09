@@ -603,7 +603,7 @@ struct ContentView: View {
                                 isConnected: tunnel.isConnected,
                                 isConnecting: tunnel.state == .connecting || tunnel.state == .recovering || tunnel.isSwitchingNetworkEngine,
                                 isFailed: tunnel.isFailed,
-                                size: 6
+                                size: AetherVisual.statusDotSize
                             )
                             // Primary, not secondary: the beacon carries the
                             // colour, and grey caption text on glass failed the
@@ -614,6 +614,13 @@ struct ContentView: View {
                                 .lineLimit(1)
                                 .contentTransition(.opacity)
                                 .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: tunnel.compactStatusTitle)
+                        }
+                        .padding(.horizontal, AetherVisual.sCompact)
+                        .padding(.vertical, AetherVisual.sMicro)
+                        .background(sidebarStatusPillFill, in: Capsule())
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(AetherVisual.glassSpecularStroke, lineWidth: 0.5)
                         }
                     }
 
@@ -657,12 +664,18 @@ struct ContentView: View {
 
                                 navigationBadge(for: section)
                             }
-                            .padding(.vertical, AetherVisual.sCompact)
+                            .padding(.vertical, AetherVisual.s2)
                             .padding(.horizontal, AetherVisual.s2)
                             .background(
-                                isSelected ? AetherVisual.selectionFill : Color.clear,
+                                isSelected ? AetherVisual.tintFill(AetherVisual.liquidAccentBlue) : Color.clear,
                                 in: RoundedRectangle(cornerRadius: AetherVisual.sidebarSelectionRadius, style: .continuous)
                             )
+                            .overlay {
+                                if isSelected {
+                                    RoundedRectangle(cornerRadius: AetherVisual.sidebarSelectionRadius, style: .continuous)
+                                        .strokeBorder(AetherVisual.glassSpecularStroke, lineWidth: 0.5)
+                                }
+                            }
                             .aetherHoverHighlight(
                                 isHovered: hoveredSection == section && !isSelected,
                                 cornerRadius: AetherVisual.sidebarSelectionRadius
@@ -673,6 +686,7 @@ struct ContentView: View {
                         .onHover { isHovered in
                             hoveredSection = isHovered ? section : (hoveredSection == section ? nil : hoveredSection)
                         }
+                        .aetherAnimation(AetherVisual.quickFade, value: isSelected)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                         .accessibilityIdentifier("primary-navigation-\(section.rawValue)")
                     }
@@ -750,6 +764,19 @@ struct ContentView: View {
             .accessibilityLabel(Text(verbatim: currentAppVersion))
             .accessibilityIdentifier("sidebar-version-label")
 #endif
+    }
+
+    private var sidebarStatusPillFill: Color {
+        if tunnel.isConnected {
+            return AetherVisual.tintWash(AetherVisual.liquidConnectedGreen)
+        }
+        if tunnel.state == .connecting || tunnel.state == .recovering || tunnel.isSwitchingNetworkEngine {
+            return AetherVisual.tintWash(.orange)
+        }
+        if tunnel.isFailed {
+            return AetherVisual.tintWash(.red)
+        }
+        return AetherVisual.subtleFill
     }
 
     private var sidebarSettingsButton: some View {
@@ -1051,12 +1078,11 @@ struct SidebarBrandBadge: View {
     }
 }
 
-/// The connection switch, drawn like the VPN switch in System Settings. It is
+/// The connection switch, styled as an Apple Liquid Glass flip switch. It is
 /// still a button named after its action ("Connect", "Disconnect", "Retry",
 /// "Cancel"), so VoiceOver reads the verb and automation finds it as before.
 struct ConnectionSwitch: View {
     @EnvironmentObject private var tunnel: TunnelManager
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var identifier = "primary-connection-button"
     var isCompact = false
 
@@ -1064,38 +1090,16 @@ struct ConnectionSwitch: View {
         Button {
             Task { await tunnel.setEnabled(!tunnel.isEnabled) }
         } label: {
-            ZStack(alignment: tunnel.isEnabled ? .trailing : .leading) {
-                Capsule()
-                    .fill(tunnel.isEnabled ? Color.green : AetherVisual.switchOffTrack)
-                // A hairline edge rather than a drop shadow keeps the knob
-                // distinct from the grey track without a glow.
-                Circle()
-                    .fill(.white)
-                    .overlay {
-                        Circle().strokeBorder(AetherVisual.switchKnobEdge, lineWidth: 0.5)
-                    }
-                    .padding(AetherVisual.switchKnobInset)
-                    .overlay {
-                        if isWorking {
-                            // Hidden: as an element of its own it turned the
-                            // switch into a group that automation could not
-                            // find as a button. The action title says it.
-                            ProgressView()
-                                .controlSize(.mini)
-                                .tint(.gray)
-                                .transition(.opacity)
-                                .accessibilityHidden(true)
-                        }
-                    }
-            }
-            .frame(width: isCompact ? 52 : 62, height: isCompact ? 30 : 34)
-            .contentShape(Capsule())
+            EmptyView()
         }
-        .buttonStyle(.aetherPressable)
+        .buttonStyle(
+            ConnectionSwitchButtonStyle(
+                isOn: tunnel.isEnabled,
+                isWorking: isWorking,
+                isCompact: isCompact
+            )
+        )
         .disabled(!tunnel.canPerformPrimaryAction)
-        .opacity(tunnel.canPerformPrimaryAction ? 1 : 0.45)
-        .animation(AetherVisual.animation(AetherVisual.switchToggle, reduceMotion: reduceMotion), value: tunnel.isEnabled)
-        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isWorking)
         .accessibilityLabel(tunnel.primaryActionTitle)
         .accessibilityIdentifier(identifier)
         .accessibilityHint(primaryActionHint)
@@ -1127,6 +1131,86 @@ struct ConnectionSwitch: View {
         case .failed: AppLocalization.string("Retries the secure connection")
         default: AppLocalization.string("Starts the secure connection")
         }
+    }
+}
+
+private struct ConnectionSwitchButtonStyle: ButtonStyle {
+    let isOn: Bool
+    let isWorking: Bool
+    let isCompact: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        ConnectionSwitchBody(
+            isOn: isOn,
+            isWorking: isWorking,
+            isCompact: isCompact,
+            isPressed: configuration.isPressed
+        )
+    }
+}
+
+private struct ConnectionSwitchBody: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    let isOn: Bool
+    let isWorking: Bool
+    let isCompact: Bool
+    let isPressed: Bool
+    @State private var isHovered = false
+
+    var body: some View {
+        let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        let activePressed = isEnabled && isPressed
+        let trackWidth: CGFloat = isCompact ? 54 : 68
+        let trackHeight: CGFloat = isCompact ? AetherVisual.controlHeightCompact : AetherVisual.controlHeightRegular
+        let knobDiameter = trackHeight - AetherVisual.switchKnobInset * 2
+        let knobWidth = (activePressed && !shouldReduceMotion) ? knobDiameter * 1.24 : knobDiameter
+
+        ZStack(alignment: isOn ? .trailing : .leading) {
+            Capsule()
+                .fill(isOn ? AetherVisual.liquidConnectedGreen : AetherVisual.switchOffTrack)
+                .overlay {
+                    Capsule()
+                        .strokeBorder(
+                            isOn ? AnyShapeStyle(AetherVisual.glassSpecularStroke) : AnyShapeStyle(AetherVisual.cardStroke),
+                            lineWidth: 0.5
+                        )
+                }
+
+            Capsule()
+                .fill(AetherVisual.sliderThumbRestFill)
+                .aetherGlass(in: Capsule(), tint: AetherVisual.sliderLensTint, interactive: true)
+                .overlay {
+                    Capsule()
+                        .strokeBorder(AetherVisual.glassSpecularStroke, lineWidth: 1)
+                }
+                .overlay {
+                    Capsule()
+                        .strokeBorder(AetherVisual.switchKnobEdge, lineWidth: 0.5)
+                }
+                .frame(width: knobWidth, height: knobDiameter)
+                .padding(AetherVisual.switchKnobInset)
+                .overlay {
+                    if isWorking {
+                        // Hidden: as an element of its own it turned the
+                        // switch into a group that automation could not
+                        // find as a button. The action title says it.
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(.gray)
+                            .transition(.opacity)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+        .frame(width: trackWidth, height: trackHeight)
+        .contentShape(Capsule())
+        .onHover { isHovered = $0 }
+        .aetherLiquidSpring(isPressed: activePressed, isHovered: isHovered)
+        .opacity(isEnabled ? 1 : AetherVisual.disabledControlOpacity)
+        .animation(AetherVisual.animation(AetherVisual.switchToggle, reduceMotion: reduceMotion), value: isOn)
+        .animation(AetherVisual.animation(AetherVisual.liquidPinchSpring, reduceMotion: reduceMotion), value: activePressed)
+        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isWorking)
     }
 }
 
@@ -1204,6 +1288,7 @@ private struct OverviewView: View {
             .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: needsOnboarding)
             .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: showsTraffic)
         }
+        .aetherStageBackground()
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .subscriptionEditor:
@@ -2026,7 +2111,7 @@ struct ConnectionMedallion: View {
 
         var color: Color {
             switch self {
-            case .connected: .green
+            case .connected: AetherVisual.liquidConnectedGreen
             case .connecting, .recovering: .orange
             case .failed: .red
             case .disconnected: Color(nsColor: .systemGray)

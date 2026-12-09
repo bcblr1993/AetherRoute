@@ -32,7 +32,7 @@ struct OverviewQuickDiagnosticsCard: View {
                 HStack(spacing: AetherVisual.s3) {
                     AetherSubtleRowIcon(
                         symbol: "stethoscope",
-                        color: .blue,
+                        color: AetherVisual.liquidAccentBlue,
                         size: AetherVisual.rowTileSize
                     )
                     VStack(alignment: .leading, spacing: AetherVisual.sMicro) {

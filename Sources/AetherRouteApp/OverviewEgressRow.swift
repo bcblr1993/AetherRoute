@@ -763,13 +763,9 @@ private struct OverviewEgressRowContent: View {
         .padding(.horizontal, AetherVisual.s2)
         .padding(.vertical, AetherVisual.sCompact)
         .background(
-            AetherVisual.cardFill,
+            AetherVisual.subtleFill,
             in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)
         )
-        .overlay {
-            RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)
-                .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
-        }
         .help(Text(verbatim: "\(item.service.displayName) · \(serviceSubtitle(for: item))"))
         .accessibilityElement(children: .combine)
     }

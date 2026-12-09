@@ -74,6 +74,7 @@ struct OnboardingPage<Illustration: View, Content: View, Actions: View>: View {
                 .padding(.bottom, AetherVisual.s5)
             })
         }
+        .aetherStageBackground()
     }
 }
 
@@ -139,13 +140,10 @@ struct OnboardingPrimaryButton: View {
                 Text(title)
                     .lineLimit(1)
             }
-            .font(.title3.weight(.semibold))
             .frame(minWidth: AetherVisual.onboardingButtonWidth)
-            .padding(.vertical, AetherVisual.s1)
             .contentTransition(.opacity)
         }
-        .aetherButton(prominent: true)
-        .controlSize(.extraLarge)
+        .buttonStyle(.aetherGlassProminent(tier: .prominent))
         .fixedSize()
         .keyboardShortcut(.defaultAction)
         .disabled(!isEnabled || isWorking)
@@ -165,12 +163,8 @@ struct OnboardingSecondaryButton: View {
         Button(action: action) {
             Text(title)
                 .lineLimit(1)
-                .font(.title3.weight(.semibold))
-                .padding(.vertical, AetherVisual.s1)
-                .padding(.horizontal, AetherVisual.s3)
         }
-        .aetherButton()
-        .controlSize(.extraLarge)
+        .buttonStyle(.aetherGlassCapsule(tier: .prominent))
         .fixedSize()
         .disabled(!isEnabled)
         .aetherAccessibilityIdentifier(identifier)
