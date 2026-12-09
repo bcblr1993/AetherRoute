@@ -41,68 +41,9 @@ struct MITMSettingsSection: View {
                             .foregroundStyle(AetherVisual.secondaryText)
                     }
 
-                    VStack(alignment: .trailing, spacing: AetherVisual.s2) {
-                        HStack(spacing: AetherVisual.s2) {
-                            Button(AppLocalization.string("Install & Trust Guide…")) {
-                                isCAOnboardingPresented = true
-                            }
-                            .aetherButton(prominent: !isRootCATrusted)
-                            .controlSize(.small)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .accessibilityIdentifier("mitm-ca-onboarding-button")
-
-                            if tunnel.mitmCAFingerprint != nil {
-                                AetherCopyButton(
-                                    title: Text(AppLocalization.string("Copy Fingerprint")),
-                                    systemImage: "doc.on.doc",
-                                    copiedTitle: Text(AppLocalization.string("Copied")),
-                                    action: { tunnel.copyMITMCAFingerprint() }
-                                )
-                                .aetherButton()
-                                .controlSize(.small)
-                                .lineLimit(1)
-                                .fixedSize()
-                            } else {
-                                Button(AppLocalization.string("Generate CA")) {
-                                    Task { await tunnel.ensureMITMCA() }
-                                }
-                                .aetherButton()
-                                .controlSize(.small)
-                                .lineLimit(1)
-                                .fixedSize()
-                            }
-
-                            Button(AppLocalization.string("Export PEM...")) {
-                                Task { await tunnel.exportMITMCACertificatePEM() }
-                            }
-                            .aetherButton()
-                            .controlSize(.small)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .accessibilityIdentifier("mitm-export-ca-button")
-                        }
-
-                        HStack(spacing: AetherVisual.s2) {
-                            if tunnel.mitmCAFingerprint != nil && !isRootCATrusted {
-                                Button(AppLocalization.string("Open Keychain Access")) {
-                                    tunnel.openKeychainAccess()
-                                }
-                                .aetherButton()
-                                .controlSize(.small)
-                                .lineLimit(1)
-                                .fixedSize()
-                                .accessibilityIdentifier("mitm-open-keychain-button")
-                            }
-
-                            Button(AppLocalization.string("Regenerate CA")) {
-                                isRegenerateConfirmPresented = true
-                            }
-                            .aetherButton()
-                            .controlSize(.small)
-                            .lineLimit(1)
-                            .fixedSize()
-                        }
+                    VStack(alignment: .trailing, spacing: AetherVisual.glassMinimumSpacing) {
+                        caPrimaryActionRow
+                        caSecondaryActionRow
                     }
 
                     if tunnel.mitmCAFingerprint != nil && !isRootCATrusted {
@@ -148,8 +89,7 @@ struct MITMSettingsSection: View {
                     Button(AppLocalization.string("Add Host")) {
                         submitHostPattern()
                     }
-                    .aetherButton()
-                    .controlSize(.small)
+                    .buttonStyle(.aetherGlassProminent(tier: .compact))
                 }
 
                 if !tunnel.mitmConfiguration.hostPatterns.isEmpty {
@@ -197,8 +137,7 @@ struct MITMSettingsSection: View {
                     Button(AppLocalization.string("Configure...")) {
                         isRulesSheetPresented = true
                     }
-                    .aetherButton()
-                    .controlSize(.small)
+                    .buttonStyle(.aetherGlassCapsule(tier: .compact))
                     .accessibilityIdentifier("mitm-configure-rules-button")
                 }
             }
@@ -249,6 +188,94 @@ struct MITMSettingsSection: View {
                     "Replacing the Root CA requires exporting and re-trusting the new certificate in Keychain Access before browsers accept MITM HTTPS connections."
                 )
             )
+        }
+    }
+
+    @ViewBuilder
+    private var caPrimaryActionRow: some View {
+        let row = HStack(spacing: AetherVisual.glassMinimumSpacing) {
+            if isRootCATrusted {
+                Button(AppLocalization.string("Install & Trust Guide…")) {
+                    isCAOnboardingPresented = true
+                }
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityIdentifier("mitm-ca-onboarding-button")
+            } else {
+                Button(AppLocalization.string("Install & Trust Guide…")) {
+                    isCAOnboardingPresented = true
+                }
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityIdentifier("mitm-ca-onboarding-button")
+            }
+
+            if tunnel.mitmCAFingerprint != nil {
+                AetherCopyButton(
+                    title: Text(AppLocalization.string("Copy Fingerprint")),
+                    systemImage: "doc.on.doc",
+                    copiedTitle: Text(AppLocalization.string("Copied")),
+                    action: { tunnel.copyMITMCAFingerprint() }
+                )
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
+                .lineLimit(1)
+                .fixedSize()
+            } else {
+                Button(AppLocalization.string("Generate CA")) {
+                    Task { await tunnel.ensureMITMCA() }
+                }
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
+                .lineLimit(1)
+                .fixedSize()
+            }
+
+            Button(AppLocalization.string("Export PEM...")) {
+                Task { await tunnel.exportMITMCACertificatePEM() }
+            }
+            .buttonStyle(.aetherGlassCapsule(tier: .compact))
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityIdentifier("mitm-export-ca-button")
+        }
+
+        if #available(macOS 26, *) {
+            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
+                row
+            }
+        } else {
+            row
+        }
+    }
+
+    @ViewBuilder
+    private var caSecondaryActionRow: some View {
+        let row = HStack(spacing: AetherVisual.glassMinimumSpacing) {
+            if tunnel.mitmCAFingerprint != nil && !isRootCATrusted {
+                Button(AppLocalization.string("Open Keychain Access")) {
+                    tunnel.openKeychainAccess()
+                }
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityIdentifier("mitm-open-keychain-button")
+            }
+
+            Button(AppLocalization.string("Regenerate CA")) {
+                isRegenerateConfirmPresented = true
+            }
+            .buttonStyle(.aetherGlassCapsule(tier: .compact))
+            .lineLimit(1)
+            .fixedSize()
+        }
+
+        if #available(macOS 26, *) {
+            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
+                row
+            }
+        } else {
+            row
         }
     }
 

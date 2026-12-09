@@ -24,7 +24,11 @@ final class DetachedMenuPanelController: NSObject, ObservableObject, NSWindowDel
     }
 
     func present<Content: View>(@ViewBuilder makeContent: () -> Content) {
-        let hostingController = NSHostingController(rootView: makeContent())
+        let hostingController = NSHostingController(
+            rootView: DetachedMenuPanelSurface {
+                makeContent()
+            }
+        )
         let targetPanel: NSPanel
         if let existing = panel {
             targetPanel = existing
@@ -36,12 +40,18 @@ final class DetachedMenuPanelController: NSObject, ObservableObject, NSWindowDel
                     width: AetherVisual.menuBarPopoverWidth,
                     height: AetherVisual.menuNodePaneDefaultHeight
                 ),
-                styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
+                styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
             )
             created.title = "AetherRoute"
+            created.titleVisibility = .hidden
             created.titlebarAppearsTransparent = true
+            created.isOpaque = false
+            created.backgroundColor = .clear
+            created.hasShadow = true
+            created.standardWindowButton(.miniaturizeButton)?.isHidden = true
+            created.standardWindowButton(.zoomButton)?.isHidden = true
             created.isFloatingPanel = true
             created.level = .floating
             created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -113,5 +123,41 @@ final class DetachedMenuPanelController: NSObject, ObservableObject, NSWindowDel
             adjusted.origin.y = visible.minY
         }
         return adjusted
+    }
+}
+
+/// Hosts detached popover content inside a cohesive Liquid Glass capsule/panel
+/// surface with a clean Reduce Transparency fallback.
+private struct DetachedMenuPanelSurface<Content: View>: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
+        content
+            .padding(.top, AetherVisual.s5)
+            .frame(width: AetherVisual.menuBarPopoverWidth)
+            .background {
+                if reduceTransparency {
+                    shape.fill(AetherVisual.stageCanvasBackground)
+                } else {
+                    Color.clear
+                        .aetherGlass(in: shape)
+                }
+            }
+            .overlay {
+                if reduceTransparency {
+                    shape.strokeBorder(
+                        AetherVisual.panelStroke,
+                        lineWidth: AetherVisual.glassFallbackHairlineWidth
+                    )
+                } else {
+                    shape.strokeBorder(
+                        AetherVisual.glassSpecularStroke,
+                        lineWidth: AetherVisual.glassFallbackHairlineWidth
+                    )
+                }
+            }
+            .clipShape(shape)
     }
 }

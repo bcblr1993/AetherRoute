@@ -798,6 +798,7 @@ private struct MenuBarContent: View {
     @State private var controlCenterContentHeight: CGFloat = 0
     @State private var isMenuVisible = false
     @State private var copiedMessage: String?
+    @State private var isPinHovered = false
     @State private var copyFeedbackTask: Task<Void, Never>?
     let telemetry: NetworkTelemetryViewModel
     var telemetrySource: String = "menubar"
@@ -822,10 +823,11 @@ private struct MenuBarContent: View {
             }
         }
         // The menu bar window is already system glass; only Reduce
-        // Transparency needs an opaque ground.
+        // Transparency needs an opaque ground (detached panels host their
+        // own rounded surface).
         .background {
-            if reduceTransparency {
-                Color(nsColor: .windowBackgroundColor)
+            if reduceTransparency && telemetrySource != "detached-panel" {
+                AetherVisual.stageCanvasBackground
             }
         }
         .onChange(of: tunnel.activeProfile?.yaml) { _, _ in showingNodes = false }
@@ -1167,13 +1169,20 @@ private struct MenuBarContent: View {
                     .font(.callout.weight(.medium))
                     .foregroundStyle(
                         detachedPanel.isPinned
-                            ? AnyShapeStyle(Color.accentColor)
+                            ? AnyShapeStyle(AetherReadableTint(color: .accentColor))
                             : AnyShapeStyle(AetherVisual.secondaryText)
                     )
-                    .frame(width: AetherVisual.iconButtonSize, height: AetherVisual.iconButtonSize)
+                    .frame(width: AetherVisual.controlHeightCompact, height: AetherVisual.controlHeightCompact)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .aetherGlass(
+                in: Circle(),
+                tint: detachedPanel.isPinned ? AetherVisual.liquidAccentBlue : nil,
+                interactive: true
+            )
+            .onHover { isPinHovered = $0 }
+            .aetherLiquidSpring(isPressed: false, isHovered: isPinHovered)
             .help(
                 detachedPanel.isPinned
                     ? AppLocalization.string("Unpin floating panel")
@@ -1528,8 +1537,9 @@ private struct MenuBarContent: View {
         .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: copiedMessage)
     }
 
+    @ViewBuilder
     private var footerActions: some View {
-        HStack(spacing: AetherVisual.s2) {
+        let actionRow = HStack(spacing: AetherVisual.glassMinimumSpacing) {
             Button {
                 AppWindowManager.shared.showMainWindow()
             } label: {
@@ -1645,6 +1655,14 @@ private struct MenuBarContent: View {
             .buttonStyle(.aetherGlassCapsule)
             .fixedSize()
             .accessibilityLabel(AppLocalization.string("More"))
+        }
+
+        if #available(macOS 26, *) {
+            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
+                actionRow
+            }
+        } else {
+            actionRow
         }
     }
 
@@ -1795,37 +1813,77 @@ private struct MenuBarContent: View {
 }
 
 private struct MenuPopoverSwitchToggleStyle: ToggleStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.isEnabled) private var isEnabled
-
     func makeBody(configuration: Configuration) -> some View {
-        Button {
-            withAnimation(AetherVisual.animation(AetherVisual.switchToggle, reduceMotion: reduceMotion)) {
-                configuration.isOn.toggle()
+        SwitchBody(configuration: configuration)
+    }
+
+    private struct SwitchBody: View {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var isHovered = false
+        let configuration: Configuration
+
+        var body: some View {
+            Button {
+                withAnimation(AetherVisual.animation(AetherVisual.switchToggle, reduceMotion: reduceMotion)) {
+                    configuration.isOn.toggle()
+                }
+            } label: {
+                EmptyView()
             }
-        } label: {
-            ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                Capsule()
-                    .fill(configuration.isOn ? Color.green : AetherVisual.switchOffTrack)
-                    .frame(width: 32, height: 18)
-                Circle()
-                    .fill(.white)
-                    .overlay {
-                        Circle().strokeBorder(AetherVisual.switchKnobEdge, lineWidth: 0.5)
-                    }
-                    .frame(width: 14, height: 14)
-                    .padding(AetherVisual.sMicro)
-            }
-            .opacity(isEnabled ? 1 : 0.45)
-            .animation(AetherVisual.animation(AetherVisual.switchToggle, reduceMotion: reduceMotion), value: configuration.isOn)
+            .buttonStyle(
+                MenuPopoverSwitchButtonStyle(
+                    isOn: configuration.isOn,
+                    isHovered: isHovered,
+                    isEnabled: isEnabled,
+                    reduceMotion: reduceMotion
+                )
+            )
+            .onHover { isHovered = $0 }
+            .accessibilityAddTraits(.isToggle)
+            .accessibilityValue(
+                configuration.isOn
+                    ? AppLocalization.string("On")
+                    : AppLocalization.string("Off")
+            )
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(.isToggle)
-        .accessibilityValue(
-            configuration.isOn
-                ? AppLocalization.string("On")
-                : AppLocalization.string("Off")
-        )
+    }
+
+    private struct MenuPopoverSwitchButtonStyle: ButtonStyle {
+        let isOn: Bool
+        let isHovered: Bool
+        let isEnabled: Bool
+        let reduceMotion: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+            let isPressed = isEnabled && configuration.isPressed
+            let knobWidth: CGFloat = (isPressed && !shouldReduceMotion) ? 17 : 14
+            let knobShape = Capsule()
+
+            ZStack(alignment: isOn ? .trailing : .leading) {
+                Capsule()
+                    .fill(isOn ? AetherVisual.liquidConnectedGreen : AetherVisual.switchOffTrack)
+                    .frame(width: 32, height: 18)
+
+                knobShape
+                    .fill(AetherVisual.sliderThumbRestFill)
+                    .aetherGlass(in: knobShape, tint: AetherVisual.sliderLensTint, interactive: true)
+                    .overlay {
+                        knobShape.strokeBorder(
+                            AetherVisual.glassSpecularStroke,
+                            lineWidth: AetherVisual.glassFallbackHairlineWidth
+                        )
+                    }
+                    .frame(width: knobWidth, height: 14)
+                    .padding(AetherVisual.sMicro)
+                    .aetherLiquidSpring(isPressed: isPressed, isHovered: isHovered)
+            }
+            .contentShape(Capsule())
+            .opacity(isEnabled ? 1 : AetherVisual.disabledControlOpacity)
+            .animation(AetherVisual.animation(AetherVisual.switchToggle, reduceMotion: reduceMotion), value: isOn)
+            .animation(AetherVisual.animation(AetherVisual.liquidPinchSpring, reduceMotion: reduceMotion), value: isPressed)
+        }
     }
 }
 
@@ -2025,7 +2083,7 @@ private struct MenuNodeSelectorPane: View {
             ? tunnel.preferredProxyMembers[group.name]
             : nil
         VStack(alignment: .leading, spacing: AetherVisual.s2) {
-            HStack(spacing: AetherVisual.s2) {
+            let headerBar = HStack(spacing: AetherVisual.glassMinimumSpacing) {
                 Button(action: onClose) {
                     HStack(spacing: AetherVisual.s1) {
                         Image(systemName: "chevron.left")
@@ -2055,6 +2113,14 @@ private struct MenuNodeSelectorPane: View {
                         tunnel.cancelProxyLatency(group: group.name)
                     }
                 )
+            }
+
+            if #available(macOS 26, *) {
+                GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
+                    headerBar
+                }
+            } else {
+                headerBar
             }
 
             if groups.count > 1 {
@@ -2128,9 +2194,13 @@ private struct MenuNodeSelectorPane: View {
                     .padding(.horizontal, AetherVisual.s2)
                     .padding(.vertical, AetherVisual.sCompact)
                     .background(
-                        AetherVisual.subtleFill,
-                        in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                        AetherVisual.stageCanvasBackground,
+                        in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)
                     )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)
+                            .strokeBorder(AetherVisual.panelStroke, lineWidth: 0.5)
+                    }
                 }
 
                 if orderedMembers.isEmpty {
@@ -2740,13 +2810,14 @@ private struct MenuGroupSpeedTestButton: View {
 }
 
 private extension View {
-    /// Nested cards inside `MenuBarExtra` sit directly on the system glass
-    /// popover; using `cardFill` + a hairline border avoids glass-on-glass blur.
+    /// Matte content cards inside the menu bar popover and detached floating
+    /// panel (`#FFFFFF` Light / `#2C2C2E` Dark) sit crisply on the Liquid Glass
+    /// surface without stacking glass-on-glass blur.
     func menuPopoverCard(cornerRadius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return background(AetherVisual.cardFill, in: shape)
+        return background(AetherVisual.panelFill, in: shape)
             .overlay {
-                shape.strokeBorder(AetherVisual.panelStroke, lineWidth: 0.5)
+                shape.strokeBorder(AetherVisual.panelStroke, lineWidth: 1)
             }
     }
 }
@@ -3258,24 +3329,31 @@ private struct MenuMemoryProportionCanvas: View {
         let coreShare: CGFloat = total > 0 ? CGFloat(Double(coreBytes) / Double(total)) : 0
         let appShare: CGFloat = total > 0 ? CGFloat(Double(appBytes) / Double(total)) : 0
 
-        Canvas { context, size in
-            guard total > 0 else { return }
-            let coreWidth = max(coreBytes > 0 ? 4 : 0, size.width * coreShare)
-            let gap = coreWidth > 0 && appBytes > 0 ? AetherVisual.sMicro : 0
-            if coreWidth > 0 {
-                context.fill(
-                    Path(CGRect(x: 0, y: 0, width: min(size.width, coreWidth), height: size.height)),
-                    with: .color(.mint)
-                )
-            }
-            let appStart = min(size.width, coreWidth + gap)
-            let remaining = max(0, size.width - appStart)
-            let appWidth = min(remaining, max(appBytes > 0 ? 4 : 0, size.width * appShare))
-            if appWidth > 0 {
-                context.fill(
-                    Path(CGRect(x: appStart, y: 0, width: appWidth, height: size.height)),
-                    with: .color(.indigo)
-                )
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let hasCore = coreBytes > 0
+            let hasApp = appBytes > 0
+            let gap: CGFloat = (hasCore && hasApp) ? AetherVisual.sMicro : 0
+            let usableWidth = max(0, width - gap)
+            let rawCoreWidth = hasCore ? max(AetherVisual.s1, usableWidth * coreShare) : 0
+            let coreWidth = min(usableWidth, rawCoreWidth)
+            let rawAppWidth = hasApp ? max(AetherVisual.s1, usableWidth * appShare) : 0
+            let appWidth = min(max(0, usableWidth - coreWidth), rawAppWidth)
+
+            if total > 0 {
+                HStack(spacing: gap) {
+                    if coreWidth > 0 {
+                        Capsule()
+                            .fill(Color.mint)
+                            .frame(width: coreWidth)
+                    }
+                    if appWidth > 0 {
+                        Capsule()
+                            .fill(Color.indigo)
+                            .frame(width: appWidth)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
         }
         .frame(height: AetherVisual.s1)
@@ -3453,7 +3531,6 @@ private struct SettingsView: View {
             UIResponsivenessProbe.begin("settings.\(tab.rawValue)")
         }
         .id(language.preference)
-        .background(Color(nsColor: .windowBackgroundColor))
         .background(alignment: .topLeading) {
             InitialFocusAnchor()
                 .frame(width: 0, height: 0)
@@ -3490,6 +3567,7 @@ private struct SettingsView: View {
                 )
             }
             .aetherSettingsForm(title: SettingsTab.privacy.titleString)
+            .aetherStageBackground()
             .environmentObject(tunnel)
             .modifier(
                 DiagnosticReportExporter(
@@ -3554,6 +3632,7 @@ private struct SettingsView: View {
             }
         }
         .aetherSettingsForm(title: SettingsTab.general.titleString)
+        .aetherStageBackground()
         .onAppear {
             startup.refreshStatus()
         }
@@ -3754,6 +3833,7 @@ private struct SettingsView: View {
                 .environmentObject(tunnel)
         }
         .aetherSettingsForm(title: SettingsTab.network.titleString)
+        .aetherStageBackground()
         .sheet(isPresented: $isEngineSetupPresented) {
             NetworkSetupView(isOnboarding: false) {
                 isEngineSetupPresented = false
@@ -4119,12 +4199,13 @@ private struct SettingsView: View {
             }
 
             VStack(alignment: .leading, spacing: AetherVisual.s2) {
-                AetherFlowLayout(spacing: AetherVisual.s2) {
+                let copyButtons = AetherFlowLayout(spacing: AetherVisual.glassMinimumSpacing) {
                     AetherCopyButton(
                         title: Text(AppLocalization.string("Copy Shell Environment")),
                         systemImage: "terminal",
                         action: copyLocalProxyShellEnvironment
                     )
+                    .buttonStyle(.aetherGlassCapsule(tier: .compact))
                     .disabled(!canCopyLocalProxyEnvironment)
                     .accessibilityIdentifier("copy-shell-proxy-button")
 
@@ -4142,6 +4223,7 @@ private struct SettingsView: View {
                         )
                         return true
                     }
+                    .buttonStyle(.aetherGlassCapsule(tier: .compact))
                     .accessibilityIdentifier("copy-clear-proxy-button")
 
                     AetherCopyButton(
@@ -4149,8 +4231,17 @@ private struct SettingsView: View {
                         systemImage: "doc.text",
                         action: copyLocalProxyPACScript
                     )
+                    .buttonStyle(.aetherGlassCapsule(tier: .compact))
                     .disabled(!canCopyLocalProxyEnvironment)
                     .accessibilityIdentifier("copy-pac-script-button")
+                }
+
+                if #available(macOS 26, *) {
+                    GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
+                        copyButtons
+                    }
+                } else {
+                    copyButtons
                 }
 
                 if let validationError = localProxyValidationError {
@@ -4400,7 +4491,7 @@ private struct SettingsView: View {
                     .font(.caption.monospaced())
                     .foregroundStyle(AetherVisual.secondaryText)
 
-                    HStack(spacing: AetherVisual.s2) {
+                    HStack(spacing: AetherVisual.glassMinimumSpacing) {
                         AetherCopyButton(
                             title: Text(AppLocalization.string("Copy Token")),
                             systemImage: "key.fill"
@@ -4409,6 +4500,7 @@ private struct SettingsView: View {
                             NSPasteboard.general.setString(tunnel.controlURLSchemeToken, forType: .string)
                             return true
                         }
+                        .buttonStyle(.aetherGlassCapsule(tier: .compact))
                         Button(role: .destructive) {
                             isConfirmingTokenRegeneration = true
                         } label: {
@@ -4534,6 +4626,11 @@ private struct SettingsView: View {
 }
 
 struct LatencyTestSettingsControls: View {
+    private static let timeoutRange: ClosedRange<Double> = 1_000...10_000
+    private static let timeoutStep: Double = 500
+    private static let timeoutPresets: [Int] = [2_000, 3_000, 5_000, 8_000, 10_000]
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var probeURLText: String = LatencyTestPreferences.probeURL
     @State private var timeoutMs: Int = Int(LatencyTestPreferences.timeoutMilliseconds)
     @State private var validationError: String?
@@ -4574,21 +4671,94 @@ struct LatencyTestSettingsControls: View {
                     .foregroundStyle(AetherReadableTint(color: .red))
             }
 
-            LabeledContent(AppLocalization.string("Latency test timeout")) {
-                Picker(AppLocalization.string("Latency test timeout"), selection: $timeoutMs) {
-                    Text(verbatim: "2,000 ms").tag(2_000)
-                    Text(verbatim: "3,000 ms").tag(3_000)
-                    Text(verbatim: "5,000 ms").tag(5_000)
-                    Text(verbatim: "8,000 ms").tag(8_000)
-                    Text(verbatim: "10,000 ms").tag(10_000)
+            VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                HStack(spacing: AetherVisual.s2) {
+                    Text(AppLocalization.string("Latency test timeout"))
+                    Spacer(minLength: AetherVisual.s2)
+                    Text(verbatim: Self.formattedTimeout(timeoutMs))
+                        .font(.callout.monospacedDigit().weight(.medium))
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .padding(.horizontal, AetherVisual.pillHorizontalPadding)
+                        .padding(.vertical, AetherVisual.sMicro)
+                        .background(AetherVisual.neutralFill, in: Capsule())
+                        .aetherNumericValue(timeoutMs)
+                        .accessibilityIdentifier("latency-timeout-value")
                 }
-                .labelsHidden()
-                .frame(width: 120)
-                .onChange(of: timeoutMs) { _, newValue in
-                    LatencyTestPreferences.setTimeoutMilliseconds(UInt32(newValue), in: .standard)
+
+                AetherLensSlider(
+                    value: timeoutSliderBinding,
+                    in: Self.timeoutRange,
+                    step: Self.timeoutStep,
+                    accessibilityLabel: AppLocalization.string("Latency test timeout"),
+                    accessibilityIdentifier: "latency-timeout-slider"
+                )
+
+                HStack(spacing: AetherVisual.sCompact) {
+                    ForEach(Self.timeoutPresets, id: \.self) { preset in
+                        let isSelected = timeoutMs == preset
+                        Button {
+                            withAnimation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion)) {
+                                timeoutMs = preset
+                            }
+                            LatencyTestPreferences.setTimeoutMilliseconds(UInt32(preset), in: .standard)
+                        } label: {
+                            Text(verbatim: Self.formattedTimeoutShort(preset))
+                                .font(.caption2.monospacedDigit().weight(isSelected ? .semibold : .medium))
+                                .foregroundStyle(
+                                    isSelected
+                                        ? AnyShapeStyle(Color.accentColor)
+                                        : AnyShapeStyle(AetherVisual.secondaryText)
+                                )
+                                .padding(.horizontal, AetherVisual.pillHorizontalPadding)
+                                .padding(.vertical, AetherVisual.sMicro)
+                                .background(
+                                    isSelected ? AetherVisual.selectionFill : AetherVisual.neutralFill,
+                                    in: Capsule()
+                                )
+                                .overlay {
+                                    if isSelected {
+                                        Capsule().strokeBorder(AetherVisual.tintBorder(.accentColor), lineWidth: 0.5)
+                                    }
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: Self.formattedTimeout(preset)))
+                        .accessibilityIdentifier("latency-timeout-preset-\(preset)")
+                    }
                 }
             }
         }
+    }
+
+    private var timeoutSliderBinding: Binding<Double> {
+        Binding(
+            get: {
+                min(max(Double(timeoutMs), Self.timeoutRange.lowerBound), Self.timeoutRange.upperBound)
+            },
+            set: { newValue in
+                let snapped = Self.snapTimeout(newValue)
+                if timeoutMs != snapped {
+                    timeoutMs = snapped
+                }
+                LatencyTestPreferences.setTimeoutMilliseconds(UInt32(snapped), in: .standard)
+            }
+        )
+    }
+
+    private static func snapTimeout(_ rawValue: Double) -> Int {
+        let clamped = min(max(rawValue, timeoutRange.lowerBound), timeoutRange.upperBound)
+        let steps = ((clamped - timeoutRange.lowerBound) / timeoutStep).rounded()
+        let snapped = timeoutRange.lowerBound + steps * timeoutStep
+        return Int(min(max(snapped, timeoutRange.lowerBound), timeoutRange.upperBound).rounded())
+    }
+
+    private static func formattedTimeout(_ milliseconds: Int) -> String {
+        let formatted = milliseconds.formatted(.number.locale(Locale(identifier: "en_US_POSIX")))
+        return "\(formatted) ms"
+    }
+
+    private static func formattedTimeoutShort(_ milliseconds: Int) -> String {
+        "\(milliseconds / 1_000) s"
     }
 
     private func saveURL() {
@@ -4885,7 +5055,7 @@ private struct NetworkAutomationRulesEditor: View {
                     Button(AppLocalization.string("Add")) {
                         addRule()
                     }
-                    .aetherButton(prominent: true)
+                    .buttonStyle(.aetherGlassProminent(tier: .compact))
                     .disabled(!canAddRule)
                     .accessibilityIdentifier("network-automation-add-button")
                 }
@@ -5074,11 +5244,10 @@ private struct SystemProxyBypassEditor: View {
                     onSave(LocalProxySettings.defaultSystemProxyBypassDomains)
                     showSavedFeedback()
                 }
-                .aetherButton()
-                .controlSize(.small)
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .disabled(isDisabled || !canResetToDefaults)
             }
-            HStack(spacing: AetherVisual.s2) {
+            HStack(spacing: AetherVisual.glassMinimumSpacing) {
                 TextField(
                     AppLocalization.string("localhost, 127.0.0.1, *.local"),
                     text: $text
@@ -5092,8 +5261,7 @@ private struct SystemProxyBypassEditor: View {
                 Button(AppLocalization.string("Apply")) {
                     commit()
                 }
-                .aetherButton()
-                .controlSize(.small)
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .disabled(isDisabled || !isDirty)
             }
         }
@@ -5369,7 +5537,7 @@ private struct SettingsLANSecuritySection: View {
                             blockPrivateTargets: blockPrivateTargets
                         )
                     }
-                    .aetherButton()
+                    .buttonStyle(.aetherGlassProminent(tier: .compact))
                     .accessibilityIdentifier("lan-proxy-security-apply-button")
                 }
             }

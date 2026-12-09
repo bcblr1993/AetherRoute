@@ -76,6 +76,7 @@ struct AboutAetherRouteView: View {
             }
         }
         .aetherSettingsForm()
+        .aetherStageBackground()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(AppLocalization.string("About AetherRoute"))
         .accessibilityIdentifier("about-page-content")
@@ -86,13 +87,13 @@ struct AboutAetherRouteView: View {
                 HStack {
                     Spacer()
                     Button(AppLocalization.string("Done")) { isLicensesPresented = false }
-                        .aetherButton(prominent: true)
+                        .buttonStyle(.aetherGlassProminent(tier: .regular))
                         .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("licenses-done")
                 }
-                .controlSize(.large)
                 .padding(AetherVisual.s3)
             }
+            .aetherStageBackground()
             .onExitCommand { isLicensesPresented = false }
             .aetherLargeSheetFrame(minWidth: AetherVisual.splitSheetMinWidth)
         }
@@ -153,7 +154,7 @@ struct AboutAetherRouteView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.aetherPressable)
         .accessibilityIdentifier("about-open-licenses")
     }
 
