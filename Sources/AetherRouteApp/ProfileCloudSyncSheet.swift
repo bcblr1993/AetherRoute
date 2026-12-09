@@ -227,20 +227,20 @@ struct ProfileCloudSyncSheet: View {
 
             Divider()
 
-            HStack {
+            HStack(spacing: AetherVisual.glassMinimumSpacing) {
                 Spacer()
                 Button(AppLocalization.string("Done")) {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .aetherButton(prominent: true)
+                .buttonStyle(.aetherGlassProminent(tier: .regular))
                 .accessibilityIdentifier("icloud-sync-done-button")
                 .disabled(cloudSync.isSyncing)
             }
-            .controlSize(.large)
             .padding(AetherVisual.dialogPadding)
         }
         .aetherSheetFrame()
+        .aetherStageBackground()
         .interactiveDismissDisabled(cloudSync.isSyncing)
         .onExitCommand {
             if !cloudSync.isSyncing && pendingForceAction == nil {

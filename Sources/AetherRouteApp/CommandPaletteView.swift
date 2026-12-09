@@ -434,7 +434,7 @@ private struct CommandPaletteRow: View {
             if item.isCurrent {
                 Image(systemName: "checkmark")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+                    .foregroundStyle(isSelected ? Color.white : AetherVisual.liquidAccentBlue)
                     .accessibilityLabel(AppLocalization.string("Current"))
             }
             Spacer(minLength: AetherVisual.s2)
@@ -446,10 +446,10 @@ private struct CommandPaletteRow: View {
         .padding(.horizontal, AetherVisual.s2)
         .padding(.vertical, AetherVisual.sCompact)
         .background(
-            isSelected ? Color.accentColor : Color.clear,
-            in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+            isSelected ? AetherVisual.liquidAccentBlue : Color.clear,
+            in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)
         )
-        .opacity(item.isEnabled ? 1 : 0.45)
+        .opacity(item.isEnabled ? 1 : AetherVisual.disabledControlOpacity)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : [.isButton])
@@ -467,6 +467,8 @@ private struct CommandPaletteContentView: View {
     @State private var selection: Int? = nil
     @State private var lastKeyboardNavigationAt = Date.distantPast
     @FocusState private var isSearchFocused: Bool
+    @State private var isClearHovered = false
+    @Namespace private var glassNamespace
 
     private static let hoverSuppressionWindow: TimeInterval = 0.45
 
@@ -497,101 +499,19 @@ private struct CommandPaletteContentView: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous)
-        VStack(spacing: 0) {
-            HStack(spacing: AetherVisual.s3) {
-                Image(systemName: "magnifyingglass")
-                    .font(.title3)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .accessibilityHidden(true)
-                TextField(AppLocalization.string("Search actions, profiles, pages and nodes"), text: $query)
-                    .textFieldStyle(.plain)
-                    .font(.title3)
-                    .focused($isSearchFocused)
-                    .onSubmit(runSelected)
-                    .onExitCommand(perform: dismiss)
-                    .accessibilityIdentifier("command-palette-field")
-            }
-            .padding(AetherVisual.s4)
-
-            Divider()
-
-            if results.isEmpty {
-                Text(AppLocalization.string("No matching commands"))
-                    .font(.callout)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .frame(maxWidth: .infinity)
-                    .padding(AetherVisual.s6)
-            } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: AetherVisual.sMicro) {
-                            ForEach(Array(results.enumerated()), id: \.element.id) { index, item in
-                                if index == 0 || results[index - 1].kind != item.kind {
-                                    sectionTitle(item.kind)
-                                        .padding(.top, sectionGap(before: index))
-                                }
-                                Button {
-                                    selection = index
-                                    runItem(item)
-                                } label: {
-                                    CommandPaletteRow(
-                                        item: item,
-                                        isSelected: selection == index && item.isEnabled
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(!item.isEnabled)
-                                .id(item.id)
-                                .onHover { hovering in
-                                    guard hovering,
-                                          item.isEnabled,
-                                          Date().timeIntervalSince(lastKeyboardNavigationAt) > Self.hoverSuppressionWindow
-                                    else {
-                                        return
-                                    }
-                                    selection = index
-                                }
-                            }
-                        }
-                        .padding(AetherVisual.s2)
-                    }
-                    .frame(maxHeight: 320)
-                    .onChange(of: selection) { _, newValue in
-                        guard let newValue, results.indices.contains(newValue) else { return }
-                        withAnimation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion)) {
-                            proxy.scrollTo(results[newValue].id)
-                        }
-                    }
+        Group {
+            if #available(macOS 26, *), !reduceTransparency {
+                GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
+                    paletteStack
                 }
+            } else {
+                paletteStack
             }
-
-            Divider()
-
-            HStack(spacing: AetherVisual.s4) {
-                shortcutHint("↑↓", AppLocalization.string("Select"))
-                shortcutHint("↩", AppLocalization.string("Run"))
-                shortcutHint("esc", AppLocalization.string("Close"))
-                Spacer()
-            }
-            .font(.caption)
-            .foregroundStyle(AetherVisual.secondaryText)
-            .padding(.horizontal, AetherVisual.s4)
-            .padding(.vertical, AetherVisual.s2)
         }
         .frame(maxWidth: 560)
-        .background {
-            if reduceTransparency {
-                shape.fill(Color(nsColor: .windowBackgroundColor))
-            } else {
-                Color.clear
-                    .aetherGlass(in: shape)
-            }
-        }
-        .overlay {
-            shape.strokeBorder(AetherVisual.panelStroke, lineWidth: 1)
-        }
         .focusSection()
+        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isSearchFocused)
+        .animation(AetherVisual.animation(AetherVisual.liquidPinchSpring, reduceMotion: reduceMotion), value: query.isEmpty)
         .onAppear {
             isSearchFocused = true
             clampAndSkipDisabledSelection(in: results)
@@ -617,6 +537,196 @@ private struct CommandPaletteContentView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("command-palette")
+    }
+
+    private var paletteStack: some View {
+        VStack(spacing: AetherVisual.glassMinimumSpacing) {
+            searchCapsuleRow
+            resultsShell
+        }
+    }
+
+    private var searchCapsuleRow: some View {
+        let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        return HStack(spacing: AetherVisual.glassMinimumSpacing) {
+            searchCapsule
+            if !query.isEmpty {
+                clearSearchButton
+                    .transition(
+                        shouldReduceMotion
+                            ? .opacity
+                            : .scale(scale: 0.45).combined(with: .opacity)
+                    )
+            }
+        }
+    }
+
+    private var searchCapsule: some View {
+        let base = HStack(spacing: AetherVisual.s3) {
+            Image(systemName: "magnifyingglass")
+                .font(.title3)
+                .foregroundStyle(AetherVisual.secondaryText)
+                .accessibilityHidden(true)
+            TextField(AppLocalization.string("Search actions, profiles, pages and nodes"), text: $query)
+                .textFieldStyle(.plain)
+                .font(.title3)
+                .focused($isSearchFocused)
+                .onSubmit(runSelected)
+                .onExitCommand(perform: dismiss)
+                .accessibilityIdentifier("command-palette-field")
+        }
+        .padding(.horizontal, AetherVisual.s4)
+        .frame(minHeight: AetherVisual.controlHeightProminent)
+        .contentShape(Capsule())
+        .background {
+            if reduceTransparency {
+                Capsule().fill(AetherVisual.panelFill)
+            } else {
+                Color.clear.aetherGlass(in: Capsule(), interactive: true)
+            }
+        }
+        .overlay {
+            Capsule()
+                .stroke(
+                    isSearchFocused
+                        ? AetherVisual.liquidAccentBlue.opacity(AetherVisual.focusRingOpacity)
+                        : AetherVisual.cardStroke,
+                    lineWidth: isSearchFocused ? AetherVisual.focusRingWidth : AetherVisual.glassFallbackHairlineWidth
+                )
+        }
+
+        return Group {
+            if #available(macOS 26, *), !reduceTransparency {
+                base.glassEffectID("command-palette-search", in: glassNamespace)
+            } else {
+                base
+            }
+        }
+    }
+
+    private var clearSearchButton: some View {
+        let button = Button {
+            query = ""
+        } label: {
+            Image(systemName: "xmark")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AetherVisual.secondaryText)
+                .frame(width: AetherVisual.controlHeightCompact, height: AetherVisual.controlHeightCompact)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .background {
+            if reduceTransparency {
+                Circle().fill(AetherVisual.panelFill)
+            } else {
+                Color.clear.aetherGlass(in: Circle(), interactive: true)
+            }
+        }
+        .overlay {
+            if reduceTransparency {
+                Circle().stroke(AetherVisual.cardStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
+            }
+        }
+        .onHover { isClearHovered = $0 }
+        .aetherLiquidSpring(isPressed: false, isHovered: isClearHovered)
+        .help(AppLocalization.string("Clear"))
+        .accessibilityLabel(AppLocalization.string("Clear"))
+
+        return Group {
+            if #available(macOS 26, *), !reduceTransparency {
+                button.glassEffectID("command-palette-clear", in: glassNamespace)
+            } else {
+                button
+            }
+        }
+    }
+
+    private var resultsShell: some View {
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous)
+        let listWellShape = RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+
+        return VStack(spacing: 0) {
+            Group {
+                if results.isEmpty {
+                    Text(AppLocalization.string("No matching commands"))
+                        .font(.callout)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .frame(maxWidth: .infinity)
+                        .padding(AetherVisual.s6)
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+                                ForEach(Array(results.enumerated()), id: \.element.id) { index, item in
+                                    if index == 0 || results[index - 1].kind != item.kind {
+                                        sectionTitle(item.kind)
+                                            .padding(.top, sectionGap(before: index))
+                                    }
+                                    Button {
+                                        selection = index
+                                        runItem(item)
+                                    } label: {
+                                        CommandPaletteRow(
+                                            item: item,
+                                            isSelected: selection == index && item.isEnabled
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(!item.isEnabled)
+                                    .id(item.id)
+                                    .onHover { hovering in
+                                        guard hovering,
+                                              item.isEnabled,
+                                              Date().timeIntervalSince(lastKeyboardNavigationAt) > Self.hoverSuppressionWindow
+                                        else {
+                                            return
+                                        }
+                                        selection = index
+                                    }
+                                }
+                            }
+                            .padding(AetherVisual.s2)
+                        }
+                        .frame(maxHeight: 320)
+                        .onChange(of: selection) { _, newValue in
+                            guard let newValue, results.indices.contains(newValue) else { return }
+                            withAnimation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion)) {
+                                proxy.scrollTo(results[newValue].id)
+                            }
+                        }
+                    }
+                }
+            }
+            .background(AetherVisual.panelFill, in: listWellShape)
+            .overlay {
+                listWellShape.strokeBorder(AetherVisual.cardStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
+            }
+            .padding(AetherVisual.s2)
+
+            Divider()
+
+            HStack(spacing: AetherVisual.s4) {
+                shortcutHint("↑↓", AppLocalization.string("Select"))
+                shortcutHint("↩", AppLocalization.string("Run"))
+                shortcutHint("esc", AppLocalization.string("Close"))
+                Spacer()
+            }
+            .font(.caption)
+            .foregroundStyle(AetherVisual.secondaryText)
+            .padding(.horizontal, AetherVisual.s4)
+            .padding(.vertical, AetherVisual.s2)
+        }
+        .background {
+            if reduceTransparency {
+                shape.fill(AetherVisual.panelFill)
+            } else {
+                Color.clear
+                    .aetherGlass(in: shape)
+            }
+        }
+        .overlay {
+            shape.strokeBorder(AetherVisual.panelStroke, lineWidth: 1)
+        }
     }
 
     private func moveSelection(step: Int) {

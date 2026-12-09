@@ -41,65 +41,14 @@ struct EmptyProfileOnboardingCard: View {
                 Spacer()
             }
 
-            AetherFlowLayout(spacing: AetherVisual.s3) {
-                Button {
-                    onAddSubscription()
-                } label: {
-                    HStack(spacing: AetherVisual.sCompact) {
-                        Image(systemName: "link.badge.plus")
-                            .font(.body.weight(.semibold))
-                        Text(AppLocalization.string("Add Subscription…"))
-                            .font(.body.weight(.semibold))
-                    }
-                    .padding(.horizontal, AetherVisual.s1)
-                }
-                .aetherButton(prominent: true)
-                .controlSize(.large)
-                .disabled(!tunnel.canImportOrAddProfile)
-                .help(importLockReason ?? "")
-                .accessibilityIdentifier("onboarding-add-subscription-button")
-
-                Button {
-                    onImportProfile()
-                } label: {
-                    HStack(spacing: AetherVisual.sCompact) {
-                        Image(systemName: "square.and.arrow.down")
-                            .font(.body.weight(.medium))
-                        Text(AppLocalization.string("Import Profile…"))
-                            .font(.body.weight(.medium))
-                    }
-                }
-                .aetherButton()
-                .controlSize(.large)
-                .disabled(!tunnel.canImportOrAddProfile)
-                .help(importLockReason ?? "")
-                .accessibilityIdentifier("onboarding-import-profile-button")
-
-                if let onCloudSync {
-                    Button {
-                        onCloudSync()
-                    } label: {
-                        HStack(spacing: AetherVisual.sCompact) {
-                            Image(systemName: "icloud")
-                                .font(.body.weight(.medium))
-                            Text(AppLocalization.string("iCloud Sync…"))
-                                .font(.body.weight(.medium))
-                        }
-                    }
-                    .aetherButton()
-                    .controlSize(.large)
-                    .disabled(isCloudSyncBusy)
-                    .help(isCloudSyncBusy ? (importLockReason ?? "") : "")
-                    .accessibilityIdentifier("onboarding-icloud-sync-button")
-                }
-            }
+            onboardingActions
 
             Divider()
 
             HStack(spacing: AetherVisual.s2) {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.caption)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(AetherVisual.liquidAccentBlue)
                 Text(AppLocalization.string("Supports Clash YAML/Meta, sing-box JSON, Surge .conf/.sgmodule, Stash .stoverride, and share links with automatic latency testing."))
                     .font(.caption)
                     .foregroundStyle(AetherVisual.secondaryText)
@@ -111,6 +60,66 @@ struct EmptyProfileOnboardingCard: View {
         .aetherPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("empty-profile-onboarding-card")
+    }
+
+    @ViewBuilder
+    private var onboardingActions: some View {
+        let buttons = AetherFlowLayout(spacing: AetherVisual.s3) {
+            Button {
+                onAddSubscription()
+            } label: {
+                HStack(spacing: AetherVisual.sCompact) {
+                    Image(systemName: "link.badge.plus")
+                        .font(.body.weight(.semibold))
+                    Text(AppLocalization.string("Add Subscription…"))
+                        .font(.body.weight(.semibold))
+                }
+            }
+            .buttonStyle(.aetherGlassProminent(tier: .prominent))
+            .disabled(!tunnel.canImportOrAddProfile)
+            .help(importLockReason ?? "")
+            .accessibilityIdentifier("onboarding-add-subscription-button")
+
+            Button {
+                onImportProfile()
+            } label: {
+                HStack(spacing: AetherVisual.sCompact) {
+                    Image(systemName: "square.and.arrow.down")
+                        .font(.body.weight(.medium))
+                    Text(AppLocalization.string("Import Profile…"))
+                        .font(.body.weight(.medium))
+                }
+            }
+            .buttonStyle(.aetherGlassCapsule(tier: .regular))
+            .disabled(!tunnel.canImportOrAddProfile)
+            .help(importLockReason ?? "")
+            .accessibilityIdentifier("onboarding-import-profile-button")
+
+            if let onCloudSync {
+                Button {
+                    onCloudSync()
+                } label: {
+                    HStack(spacing: AetherVisual.sCompact) {
+                        Image(systemName: "icloud")
+                            .font(.body.weight(.medium))
+                        Text(AppLocalization.string("iCloud Sync…"))
+                            .font(.body.weight(.medium))
+                    }
+                }
+                .buttonStyle(.aetherGlassCapsule(tier: .regular))
+                .disabled(isCloudSyncBusy)
+                .help(isCloudSyncBusy ? (importLockReason ?? "") : "")
+                .accessibilityIdentifier("onboarding-icloud-sync-button")
+            }
+        }
+
+        if #available(macOS 26, *) {
+            GlassEffectContainer(spacing: AetherVisual.s3) {
+                buttons
+            }
+        } else {
+            buttons
+        }
     }
 }
 
@@ -150,10 +159,7 @@ struct ExternalSubscriptionConfirmationSheet: View {
             }
             .padding(AetherVisual.s4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                AetherVisual.subtleFill,
-                in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius)
-            )
+            .aetherPanel()
 
             Label(
                 AppLocalization.string("If you continue, AetherRoute will make one HTTPS request, validate the size and contents, store the subscription in encrypted profile storage, and activate it."),
@@ -189,7 +195,7 @@ struct ExternalSubscriptionConfirmationSheet: View {
                 AetherInlineMessage(text: errorMessage)
             }
 
-            HStack {
+            HStack(spacing: AetherVisual.glassMinimumSpacing) {
                 Spacer()
                 Button(AppLocalization.string("Cancel"), role: .cancel) {
                     downloadTask?.cancel()
@@ -198,6 +204,7 @@ struct ExternalSubscriptionConfirmationSheet: View {
                     tunnel.cancelExternalSubscriptionImport()
                     dismiss()
                 }
+                .buttonStyle(.aetherGlassCapsule(tier: .regular))
                 .keyboardShortcut(.cancelAction)
                 Button {
                     guard !isBusy else { return }
@@ -225,7 +232,7 @@ struct ExternalSubscriptionConfirmationSheet: View {
                         isWorking: isBusy
                     )
                 }
-                .aetherButton(prominent: true)
+                .buttonStyle(.aetherGlassProminent(tier: .regular))
                 .keyboardShortcut(.defaultAction)
                 .disabled(
                     !tunnel.canImportOrAddProfileRegardlessOfPrivacy
@@ -236,6 +243,7 @@ struct ExternalSubscriptionConfirmationSheet: View {
         }
         .padding(AetherVisual.dialogPadding)
         .aetherSheetFrame()
+        .aetherStageBackground()
         .interactiveDismissDisabled(isBusy)
         .onAppear {
             errorMessage = nil
@@ -262,23 +270,7 @@ struct ExternalEcosystemModulesSheet: View {
                 subtitle: AppLocalization.string("Import Surge (.sgmodule) and Stash (.stoverride) modules to apply rules, hosts, MITM hostnames, and rewrites."),
                 tint: AppSection.profiles.tileColor
             ) {
-                HStack(spacing: AetherVisual.s2) {
-                    Button {
-                        isFileImporterPresented = true
-                    } label: {
-                        Label(AppLocalization.string("Import Module…"), systemImage: "square.and.arrow.down")
-                    }
-                    .aetherButton(prominent: true)
-                    .controlSize(.small)
-                    .accessibilityIdentifier("ecosystem-import-module-button")
-
-                    Button(AppLocalization.string("Done")) {
-                        dismiss()
-                    }
-                    .aetherButton()
-                    .controlSize(.small)
-                    .keyboardShortcut(.defaultAction)
-                }
+                headerActions
             }
 
             if let message = ecosystem.statusMessage {
@@ -368,6 +360,7 @@ struct ExternalEcosystemModulesSheet: View {
         }
         .padding(AetherVisual.dialogPadding)
         .aetherLargeSheetFrame()
+        .aetherStageBackground()
         .fileImporter(
             isPresented: $isFileImporterPresented,
             allowedContentTypes: [.plainText, .data],
@@ -376,6 +369,33 @@ struct ExternalEcosystemModulesSheet: View {
             if case let .success(urls) = result, let url = urls.first {
                 _ = ecosystem.importModuleFile(from: url)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var headerActions: some View {
+        let buttons = HStack(spacing: AetherVisual.glassMinimumSpacing) {
+            Button {
+                isFileImporterPresented = true
+            } label: {
+                Label(AppLocalization.string("Import Module…"), systemImage: "square.and.arrow.down")
+            }
+            .buttonStyle(.aetherGlassProminent(tier: .compact))
+            .accessibilityIdentifier("ecosystem-import-module-button")
+
+            Button(AppLocalization.string("Done")) {
+                dismiss()
+            }
+            .buttonStyle(.aetherGlassCapsule(tier: .compact))
+            .keyboardShortcut(.defaultAction)
+        }
+
+        if #available(macOS 26, *) {
+            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
+                buttons
+            }
+        } else {
+            buttons
         }
     }
 }
@@ -398,8 +418,7 @@ struct ImportMigrationReportSheet: View {
                 Button(AppLocalization.string("Done")) {
                     onDismiss()
                 }
-                .aetherButton(prominent: true)
-                .controlSize(.small)
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .keyboardShortcut(.defaultAction)
             }
 
@@ -452,6 +471,7 @@ struct ImportMigrationReportSheet: View {
         }
         .padding(AetherVisual.dialogPadding)
         .aetherSheetFrame()
+        .aetherStageBackground()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("import-migration-report-sheet")
     }

@@ -129,11 +129,11 @@ struct TrafficStatisticsSheet: View {
             }
             .contentMargins(.vertical, AetherVisual.s2, for: .scrollContent)
 
-            HStack {
+            HStack(spacing: AetherVisual.glassMinimumSpacing) {
                 Button(AppLocalization.string("Clear Statistics…"), role: .destructive) {
                     isClearConfirmationPresented = true
                 }
-                .aetherButton()
+                .buttonStyle(.aetherGlassCapsule(tier: .regular))
                 .disabled(statistics.ledger.days.isEmpty)
                 .accessibilityIdentifier("traffic-statistics-clear")
                 .confirmationDialog(
@@ -152,16 +152,16 @@ struct TrafficStatisticsSheet: View {
                         )
                     )
                 }
-                Spacer()
+                Spacer(minLength: AetherVisual.glassMinimumSpacing)
                 Button(AppLocalization.string("Done")) { dismiss() }
-                    .aetherButton(prominent: true)
+                    .buttonStyle(.aetherGlassProminent(tier: .regular))
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("traffic-statistics-done")
             }
-            .controlSize(.large)
         }
         .padding(AetherVisual.dialogPadding)
         .aetherLargeSheetFrame()
+        .aetherStageBackground()
         .onAppear { tunnel.loadTrafficLedgerIfNeeded() }
         .onExitCommand {
             if !isClearConfirmationPresented {
@@ -299,7 +299,7 @@ private struct StatisticsRow: View {
                     .fill(AetherVisual.neutralFill)
                     .overlay(alignment: .leading) {
                         Capsule()
-                            .fill(Color.accentColor)
+                            .fill(AetherVisual.liquidAccentBlue)
                             .scaleEffect(x: share.isFinite ? min(1, max(0, share)) : 0, y: 1, anchor: .leading)
                     }
                     .clipShape(Capsule())

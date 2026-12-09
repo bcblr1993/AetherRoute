@@ -139,71 +139,7 @@ struct MITMHTTPWorkbenchSheet: View {
                 subtitle: AppLocalization.string("Inspect decrypted MITM HTTP captures, replay requests, and export HAR 1.2 logs."),
                 tint: AppSection.connections.tileColor
             ) {
-                HStack(spacing: AetherVisual.s2) {
-                    Button {
-                        isPaused.toggle()
-                    } label: {
-                        Label(
-                            AppLocalization.string(isPaused ? "Resume" : "Pause"),
-                            systemImage: isPaused ? "play.fill" : "pause.fill"
-                        )
-                    }
-                    .aetherButton()
-                    .controlSize(.small)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .disabled(!tunnel.isConnected || !tunnel.mitmConfiguration.isEnabled)
-                    .accessibilityIdentifier("mitm-workbench-pause")
-
-                    Button {
-                        Task { await refreshOnce() }
-                    } label: {
-                        Label(AppLocalization.string("Refresh"), systemImage: "arrow.clockwise")
-                    }
-                    .aetherButton()
-                    .controlSize(.small)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .disabled(isRefreshing || !tunnel.isConnected || !tunnel.mitmConfiguration.isEnabled)
-                    .accessibilityIdentifier("mitm-workbench-refresh")
-
-                    Button {
-                        controller.clearCaptures()
-                        selectedCaptureID = nil
-                        statusMessage = AppLocalization.string("Cleared captured HTTP traffic.")
-                        statusIsWarningOrError = false
-                    } label: {
-                        Label(AppLocalization.string("Clear"), systemImage: "trash")
-                    }
-                    .aetherButton()
-                    .controlSize(.small)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .disabled(captures.isEmpty)
-                    .accessibilityIdentifier("mitm-workbench-clear")
-
-                    Button {
-                        Task { await exportHAR() }
-                    } label: {
-                        Label(AppLocalization.string("Export HAR…"), systemImage: "square.and.arrow.up")
-                    }
-                    .aetherButton()
-                    .controlSize(.small)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .disabled(filteredCaptures.isEmpty)
-                    .accessibilityIdentifier("mitm-workbench-export-har")
-
-                    Button(AppLocalization.string("Done")) {
-                        dismiss()
-                    }
-                    .aetherButton(prominent: true)
-                    .controlSize(.small)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("mitm-workbench-done")
-                }
+                headerActionStrip
             }
 
             HStack(spacing: AetherVisual.s3) {
@@ -272,7 +208,7 @@ struct MITMHTTPWorkbenchSheet: View {
                     Button(AppLocalization.string("Clear Filters")) {
                         searchText = ""
                     }
-                    .aetherButton()
+                    .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -287,6 +223,7 @@ struct MITMHTTPWorkbenchSheet: View {
         }
         .padding(AetherVisual.dialogPadding)
         .aetherLargeSheetFrame(minWidth: AetherVisual.windowMinWidth)
+        .aetherStageBackground()
         .task(id: pollingKey) {
             await runPollLoop()
         }
@@ -299,6 +236,78 @@ struct MITMHTTPWorkbenchSheet: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mitm-http-workbench-sheet")
+    }
+
+    @ViewBuilder
+    private var headerActionStrip: some View {
+        let buttons = HStack(spacing: AetherVisual.glassMinimumSpacing) {
+            Button {
+                isPaused.toggle()
+            } label: {
+                Label(
+                    AppLocalization.string(isPaused ? "Resume" : "Pause"),
+                    systemImage: isPaused ? "play.fill" : "pause.fill"
+                )
+            }
+            .buttonStyle(.aetherGlassCapsule(tier: .compact))
+            .lineLimit(1)
+            .fixedSize()
+            .disabled(!tunnel.isConnected || !tunnel.mitmConfiguration.isEnabled)
+            .accessibilityIdentifier("mitm-workbench-pause")
+
+            Button {
+                Task { await refreshOnce() }
+            } label: {
+                Label(AppLocalization.string("Refresh"), systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.aetherGlassCapsule(tier: .compact))
+            .lineLimit(1)
+            .fixedSize()
+            .disabled(isRefreshing || !tunnel.isConnected || !tunnel.mitmConfiguration.isEnabled)
+            .accessibilityIdentifier("mitm-workbench-refresh")
+
+            Button {
+                controller.clearCaptures()
+                selectedCaptureID = nil
+                statusMessage = AppLocalization.string("Cleared captured HTTP traffic.")
+                statusIsWarningOrError = false
+            } label: {
+                Label(AppLocalization.string("Clear"), systemImage: "trash")
+            }
+            .buttonStyle(.aetherGlassCapsule(tier: .compact))
+            .lineLimit(1)
+            .fixedSize()
+            .disabled(captures.isEmpty)
+            .accessibilityIdentifier("mitm-workbench-clear")
+
+            Button {
+                Task { await exportHAR() }
+            } label: {
+                Label(AppLocalization.string("Export HAR…"), systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(.aetherGlassCapsule(tier: .compact))
+            .lineLimit(1)
+            .fixedSize()
+            .disabled(filteredCaptures.isEmpty)
+            .accessibilityIdentifier("mitm-workbench-export-har")
+
+            Button(AppLocalization.string("Done")) {
+                dismiss()
+            }
+            .buttonStyle(.aetherGlassProminent(tier: .compact))
+            .lineLimit(1)
+            .fixedSize()
+            .keyboardShortcut(.defaultAction)
+            .accessibilityIdentifier("mitm-workbench-done")
+        }
+
+        if #available(macOS 26, *) {
+            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
+                buttons
+            }
+        } else {
+            buttons
+        }
     }
 
     private var pollingStatusBadge: some View {

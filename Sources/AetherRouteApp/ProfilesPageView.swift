@@ -116,6 +116,7 @@ struct ProfilesView: View {
             .aetherPageContent(.wide)
             .aetherAnimation(AetherVisual.gentleSpring, value: tunnel.profileMessage)
         }
+        .aetherStageBackground()
         .onChange(of: tunnel.profiles.count) { _, newCount in
             if newCount <= Self.searchThreshold && !searchText.isEmpty {
                 searchText = ""
@@ -335,7 +336,7 @@ struct ProfilesView: View {
                         isWorking: tunnel.isRefreshingSubscription
                     )
                 }
-                .aetherButton()
+                .buttonStyle(.aetherGlassCapsule(tier: .regular))
                 .fixedSize()
                 .disabled(!tunnel.canRefreshAnySubscription || tunnel.isRefreshingSubscription)
                 .help(
@@ -408,8 +409,9 @@ struct ProfilesView: View {
                     // The page's main action keeps its name in the toolbar.
                     .labelStyle(.titleAndIcon)
             }
+            .menuStyle(.button)
             .menuIndicator(.visible)
-            .aetherButton(prominent: true)
+            .buttonStyle(.aetherGlassProminent(tier: .regular))
             .fixedSize()
             .accessibilityIdentifier("profiles-add-menu")
 
@@ -455,8 +457,9 @@ struct ProfilesView: View {
                 // half its height.
                 Label(AppLocalization.string("More"), systemImage: "ellipsis.circle")
             }
+            .menuStyle(.button)
             .menuIndicator(.hidden)
-            .aetherButton()
+            .buttonStyle(.aetherGlassCapsule(tier: .regular))
             .fixedSize()
             .accessibilityLabel(AppLocalization.string("More"))
             .accessibilityIdentifier("profiles-more-menu")
@@ -1161,16 +1164,17 @@ private struct ManagedProfileRowHoverModifier: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
         content
+            .background(AetherVisual.panelFill, in: shape)
             .background(
                 isActive
                     ? AetherVisual.selectionFill
-                    : (isHovered ? AetherVisual.cardFill : AetherVisual.panelFill),
+                    : (isHovered ? AetherVisual.cardFill : Color.clear),
                 in: shape
             )
             .overlay {
                 if isActive {
                     shape.strokeBorder(
-                        Color.accentColor,
+                        AetherVisual.liquidAccentBlue,
                         lineWidth: AetherVisual.proxyNodeSelectedBorderWidth
                     )
                 } else {
@@ -1231,17 +1235,17 @@ private struct ManagedProfileRow: View {
                         if isActive && !isActivating {
                             HStack(spacing: AetherVisual.s1) {
                                 Circle()
-                                    .fill(Color.accentColor)
+                                    .fill(AetherVisual.liquidAccentBlue)
                                     .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                                     .accessibilityHidden(true)
                                 Text(AppLocalization.string("Current profile"))
                                     .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(AetherReadableTint(color: .accentColor))
+                                    .foregroundStyle(AetherReadableTint(color: AetherVisual.liquidAccentBlue))
                                     .lineLimit(1)
                             }
                             .padding(.horizontal, AetherVisual.pillHorizontalPadding)
                             .padding(.vertical, AetherVisual.sMicro)
-                            .background(AetherVisual.tintFill(.accentColor), in: Capsule())
+                            .background(AetherVisual.tintFill(AetherVisual.liquidAccentBlue), in: Capsule())
                             .fixedSize()
                             .transition(.opacity)
                             .accessibilityElement(children: .combine)
@@ -1817,11 +1821,12 @@ private struct ProfileRenameSheet: View {
             if let errorMessage {
                 AetherInlineMessage(text: errorMessage)
             }
-            HStack {
+            HStack(spacing: AetherVisual.glassMinimumSpacing) {
                 // Cancel and the primary action share the trailing edge, as in
                 // every macOS sheet.
                 Spacer()
                 Button(AppLocalization.string("Cancel"), role: .cancel) { requestsCancel = true }
+                    .buttonStyle(.aetherGlassCapsule(tier: .regular))
                     .keyboardShortcut(.cancelAction)
                     .disabled(isSaving)
                 Button {
@@ -1844,7 +1849,7 @@ private struct ProfileRenameSheet: View {
                         isWorking: isSaving
                     )
                 }
-                .aetherButton(prominent: true)
+                .buttonStyle(.aetherGlassProminent(tier: .regular))
                 .keyboardShortcut(.defaultAction)
                 .disabled(
                     name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1854,6 +1859,7 @@ private struct ProfileRenameSheet: View {
         }
         .padding(AetherVisual.dialogPadding)
         .aetherSheetFrame()
+        .aetherStageBackground()
         .disabled(isSaving)
         .modifier(DiscardChangesModifier(isDirty: name != profile.profile.name, isSaving: isSaving, requested: $requestsCancel))
     }
@@ -1927,7 +1933,7 @@ struct SubscriptionEditorSheet: View {
             .foregroundStyle(AetherVisual.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
 
-            HStack {
+            HStack(spacing: AetherVisual.glassMinimumSpacing) {
                 // Cancel and the primary action share the trailing edge, as in
                 // every macOS sheet.
                 Spacer()
@@ -1940,6 +1946,7 @@ struct SubscriptionEditorSheet: View {
                         requestsCancel = true
                     }
                 }
+                .buttonStyle(.aetherGlassCapsule(tier: .regular))
                 .keyboardShortcut(.cancelAction)
                 Button {
                     errorMessage = nil
@@ -1962,7 +1969,7 @@ struct SubscriptionEditorSheet: View {
                         isWorking: tunnel.isRefreshingSubscription
                     )
                 }
-                .aetherButton(prominent: true)
+                .buttonStyle(.aetherGlassProminent(tier: .regular))
                 .keyboardShortcut(.defaultAction)
                 .disabled(
                     urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1974,6 +1981,7 @@ struct SubscriptionEditorSheet: View {
         }
         .padding(AetherVisual.dialogPadding)
         .aetherSheetFrame()
+        .aetherStageBackground()
         .modifier(DiscardChangesModifier(isDirty: !urlText.isEmpty, isSaving: tunnel.isRefreshingSubscription, requested: $requestsCancel))
         .onAppear {
             tunnel.clearProfileMessage()
@@ -2084,11 +2092,12 @@ private struct EditSubscriptionURLSheet: View {
             .foregroundStyle(AetherVisual.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
 
-            HStack {
+            HStack(spacing: AetherVisual.glassMinimumSpacing) {
                 Spacer()
                 Button(AppLocalization.string("Cancel"), role: .cancel) {
                     requestsCancel = true
                 }
+                .buttonStyle(.aetherGlassCapsule(tier: .regular))
                 .keyboardShortcut(.cancelAction)
                 .disabled(isSaving)
                 Button {
@@ -2099,7 +2108,7 @@ private struct EditSubscriptionURLSheet: View {
                         isWorking: isSaving
                     )
                 }
-                .aetherButton(prominent: true)
+                .buttonStyle(.aetherGlassProminent(tier: .regular))
                 .keyboardShortcut(.defaultAction)
                 .disabled(
                     trimmedURL.isEmpty
@@ -2114,6 +2123,7 @@ private struct EditSubscriptionURLSheet: View {
         }
         .padding(AetherVisual.dialogPadding)
         .aetherSheetFrame()
+        .aetherStageBackground()
         .disabled(isSaving)
         .modifier(DiscardChangesModifier(isDirty: isDirty, isSaving: isSaving, requested: $requestsCancel))
         .onAppear {
@@ -2408,7 +2418,7 @@ struct SubscriptionUsageLine: View {
 
     private func tint(for alert: SubscriptionUsageAlert) -> Color {
         switch alert {
-        case .none: .accentColor
+        case .none: AetherVisual.liquidAccentBlue
         case .low, .expiring: .orange
         case .exhausted, .expired: .red
         }
@@ -2746,12 +2756,12 @@ private struct MergeProfilesSheet: View {
                     .accessibilityIdentifier("merge-profiles-error-message")
             }
 
-            HStack {
+            HStack(spacing: AetherVisual.glassMinimumSpacing) {
                 Spacer()
                 Button(AppLocalization.string("Cancel"), role: .cancel) {
                     requestsCancel = true
                 }
-                .aetherButton()
+                .buttonStyle(.aetherGlassCapsule(tier: .regular))
                 .keyboardShortcut(.cancelAction)
                 .disabled(isSaving)
                 Button {
@@ -2779,15 +2789,15 @@ private struct MergeProfilesSheet: View {
                         isWorking: isSaving
                     )
                 }
-                .aetherButton(prominent: true)
+                .buttonStyle(.aetherGlassProminent(tier: .regular))
                 .keyboardShortcut(.defaultAction)
                 .disabled(selectedIDs.count < 2 || isSaving || !tunnel.canActivateProfile)
                 .accessibilityIdentifier("confirm-merge-profiles")
             }
-            .controlSize(.large)
         }
         .padding(AetherVisual.dialogPadding)
         .aetherLargeSheetFrame()
+        .aetherStageBackground()
         .disabled(isSaving)
         .interactiveDismissDisabled(isSaving)
         .modifier(DiscardChangesModifier(isDirty: hasChanges, isSaving: isSaving, requested: $requestsCancel))
@@ -3061,12 +3071,12 @@ private struct GlobalOverrideSheet: View {
                 }
             }
 
-            HStack {
+            HStack(spacing: AetherVisual.glassMinimumSpacing) {
                 Spacer()
                 Button(AppLocalization.string("Cancel"), role: .cancel) {
                     requestsCancel = true
                 }
-                .aetherButton()
+                .buttonStyle(.aetherGlassCapsule(tier: .regular))
                 .keyboardShortcut(.cancelAction)
                 .disabled(isSaving)
                 Button {
@@ -3074,15 +3084,15 @@ private struct GlobalOverrideSheet: View {
                 } label: {
                     AetherProgressButtonLabel(AppLocalization.string("Save"), isWorking: isSaving)
                 }
-                .aetherButton(prominent: true)
+                .buttonStyle(.aetherGlassProminent(tier: .regular))
                 .keyboardShortcut(.defaultAction)
                 .disabled(isSaving)
                 .accessibilityIdentifier("save-global-override-button")
             }
-            .controlSize(.large)
         }
         .padding(AetherVisual.dialogPadding)
         .aetherLargeSheetFrame()
+        .aetherStageBackground()
         .disabled(isSaving)
         .interactiveDismissDisabled(isSaving)
         .modifier(DiscardChangesModifier(isDirty: hasChanges, isSaving: isSaving, requested: $requestsCancel))
