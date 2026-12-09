@@ -15,6 +15,14 @@ extension AetherVisual {
     static let disclosure = Animation.spring(response: 0.3, dampingFraction: 0.88)
     /// A switch knob travelling to its other side.
     static let switchToggle = Animation.spring(response: 0.3, dampingFraction: 0.72)
+    /// Decoupled press spring (ω = 16 rad/s, ζ = 0.60) for crisp tactile confirmation.
+    static let liquidPressSpring = Animation.spring(response: 0.39, dampingFraction: 0.60)
+    /// Decoupled hover X-axis impulse spring (ω = 17 rad/s, ζ = 0.42).
+    static let liquidHoverSpringX = Animation.spring(response: 0.37, dampingFraction: 0.42)
+    /// Decoupled hover Y-axis settle spring (ω = 12 rad/s, ζ = 0.34) for organic liquid wobble.
+    static let liquidHoverSpringY = Animation.spring(response: 0.52, dampingFraction: 0.34)
+    /// Pinch-out and optical lens expansion spring (ω = 15 rad/s, ζ = 0.72).
+    static let liquidPinchSpring = Animation.spring(response: 0.32, dampingFraction: 0.72)
     /// The one repeating attention cue: the menu bar's "new version" badge.
     static let attentionPulse = Animation.easeInOut(duration: 1.2).repeatForever(autoreverses: true)
 
@@ -67,6 +75,29 @@ private struct AetherAnimationModifier<Value: Equatable>: ViewModifier {
     }
 }
 
+private struct AetherLiquidSpringModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    let isPressed: Bool
+    let isHovered: Bool
+
+    func body(content: Content) -> some View {
+        let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        let activePressed = isEnabled && isPressed && !shouldReduceMotion
+        let activeHovered = isEnabled && !isPressed && isHovered && !shouldReduceMotion
+        let scaleX: CGFloat = activePressed ? 0.97 : (activeHovered ? 1.018 : 1.0)
+        let scaleY: CGFloat = activePressed ? 0.97 : (activeHovered ? 1.014 : 1.0)
+        let animX: Animation? = shouldReduceMotion ? nil : (activePressed ? AetherVisual.liquidPressSpring : AetherVisual.liquidHoverSpringX)
+        let animY: Animation? = shouldReduceMotion ? nil : (activePressed ? AetherVisual.liquidPressSpring : AetherVisual.liquidHoverSpringY)
+
+        content
+            .scaleEffect(x: scaleX, y: 1.0)
+            .animation(animX, value: scaleX)
+            .scaleEffect(x: 1.0, y: scaleY)
+            .animation(animY, value: scaleY)
+    }
+}
+
 private struct AetherNumericValueModifier<Value: Equatable>: ViewModifier {
     let value: Value
     let countsDown: Bool
@@ -87,6 +118,12 @@ extension View {
     /// `accessibilityReduceMotion` environment as well as the UI review override.
     func aetherAnimation<Value: Equatable>(_ animation: Animation, value: Value) -> some View {
         modifier(AetherAnimationModifier(animation: animation, value: value))
+    }
+
+    /// Applies decoupled X/Y liquid spring physics for press and hover impulses,
+    /// collapsing cleanly when Reduce Motion is active.
+    func aetherLiquidSpring(isPressed: Bool, isHovered: Bool = false) -> some View {
+        modifier(AetherLiquidSpringModifier(isPressed: isPressed, isHovered: isHovered))
     }
 
     /// Marks an event-driven numeric value (counts, measured results) so

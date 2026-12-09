@@ -47,6 +47,8 @@ struct MacUISmoothnessAndPolishTests {
         try testV350FlagshipRedesignAndIconSyncGuards(rootURL: rootURL)
         try testV351OverviewPopoverAndLayoutRefactorGuards(rootURL: rootURL)
         try testV352ProxiesPopoverAndProfilesBeautificationGuards(rootURL: rootURL)
+        try testWave1LiquidGlassTokensAndMotionGuards(rootURL: rootURL)
+        testWave1LiquidGlassPrimitivesRenderAndLayout()
 
         print("All MacUISmoothnessAndPolishTests passed.")
     }
@@ -3816,6 +3818,195 @@ struct MacUISmoothnessAndPolishTests {
             v.isEmpty,
             "v3.5.2 proxies popover & profiles beautification guard failures (\(v.count)):\n - "
                 + v.joined(separator: "\n - ")
+        )
+    }
+
+    // MARK: - Wave 1 Liquid Glass Design Tokens, Decoupled X/Y Motion & Control Primitives
+
+    @MainActor
+    private static func testWave1LiquidGlassTokensAndMotionGuards(rootURL: URL) throws {
+        let visualSys = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteVisualSystem.swift")
+        let motion = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherMotion.swift")
+
+        // 1. Strict Geometry height tiers (32 / 40 / 48) and 8pt minimum glass spacing.
+        precondition(AetherVisual.controlHeightCompact == 32, "controlHeightCompact must be 32pt")
+        precondition(AetherVisual.controlHeightRegular == 40, "controlHeightRegular must be 40pt")
+        precondition(AetherVisual.controlHeightProminent == 48, "controlHeightProminent must be 48pt")
+        precondition(AetherVisual.glassMinimumSpacing == 8, "glassMinimumSpacing must be 8pt")
+
+        // 2. Light / Dark dynamic palette & matte canvas tokens.
+        @MainActor
+        func resolveSRGB(_ color: Color, appearanceName: NSAppearance.Name) -> (r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) {
+            let appearance = NSAppearance(named: appearanceName)!
+            var resolved: NSColor = .clear
+            appearance.performAsCurrentDrawingAppearance {
+                let ns = NSColor(color)
+                resolved = ns.usingColorSpace(.sRGB) ?? ns
+            }
+            return (resolved.redComponent, resolved.greenComponent, resolved.blueComponent, resolved.alphaComponent)
+        }
+
+        func assertApprox(_ actual: CGFloat, _ expected255: CGFloat, _ label: String) {
+            let expected = expected255 / 255.0
+            precondition(
+                abs(actual - expected) < 0.02,
+                "\(label): expected ~\(expected) (\(expected255)/255), got \(actual)"
+            )
+        }
+
+        let lightStage = resolveSRGB(AetherVisual.stageCanvasBackground, appearanceName: .aqua)
+        assertApprox(lightStage.r, 239, "stageCanvasBackground light R (#EFEFF4)")
+        assertApprox(lightStage.g, 239, "stageCanvasBackground light G (#EFEFF4)")
+        assertApprox(lightStage.b, 244, "stageCanvasBackground light B (#EFEFF4)")
+
+        let darkStage = resolveSRGB(AetherVisual.stageCanvasBackground, appearanceName: .darkAqua)
+        precondition(darkStage.r < 0.25 && darkStage.g < 0.25 && darkStage.b < 0.25, "stageCanvasBackground dark must be dark grouped canvas, got \(darkStage)")
+
+        let lightPanel = resolveSRGB(AetherVisual.panelFill, appearanceName: .aqua)
+        assertApprox(lightPanel.r, 255, "panelFill light R (#FFFFFF)")
+        assertApprox(lightPanel.g, 255, "panelFill light G (#FFFFFF)")
+        assertApprox(lightPanel.b, 255, "panelFill light B (#FFFFFF)")
+        precondition(lightPanel.a >= 0.99, "panelFill light must be crisp opaque #FFFFFF")
+
+        let darkPanel = resolveSRGB(AetherVisual.panelFill, appearanceName: .darkAqua)
+        precondition(
+            darkPanel.r > darkStage.r + 0.02 && darkPanel.r < 0.35,
+            "panelFill dark must be elevated dark surface above stageCanvasBackground (stage=\(darkStage.r), panel=\(darkPanel.r))"
+        )
+
+        let lightBlue = resolveSRGB(AetherVisual.liquidAccentBlue, appearanceName: .aqua)
+        assertApprox(lightBlue.r, 50, "liquidAccentBlue light R (#3291FF)")
+        assertApprox(lightBlue.g, 145, "liquidAccentBlue light G (#3291FF)")
+        assertApprox(lightBlue.b, 255, "liquidAccentBlue light B (#3291FF)")
+
+        let darkBlue = resolveSRGB(AetherVisual.liquidAccentBlue, appearanceName: .darkAqua)
+        assertApprox(darkBlue.r, 10, "liquidAccentBlue dark R (#0A84FF)")
+        assertApprox(darkBlue.g, 132, "liquidAccentBlue dark G (#0A84FF)")
+        assertApprox(darkBlue.b, 255, "liquidAccentBlue dark B (#0A84FF)")
+
+        let lightGreen = resolveSRGB(AetherVisual.liquidConnectedGreen, appearanceName: .aqua)
+        assertApprox(lightGreen.r, 52, "liquidConnectedGreen light R (#34C759)")
+        assertApprox(lightGreen.g, 199, "liquidConnectedGreen light G (#34C759)")
+        assertApprox(lightGreen.b, 89, "liquidConnectedGreen light B (#34C759)")
+
+        let darkGreen = resolveSRGB(AetherVisual.liquidConnectedGreen, appearanceName: .darkAqua)
+        assertApprox(darkGreen.r, 48, "liquidConnectedGreen dark R (#30D158)")
+        assertApprox(darkGreen.g, 209, "liquidConnectedGreen dark G (#30D158)")
+        assertApprox(darkGreen.b, 88, "liquidConnectedGreen dark B (#30D158)")
+
+        // 3. Decoupled X/Y liquid spring tokens & modifiers in AetherMotion.swift.
+        let _: Animation = AetherVisual.liquidPressSpring
+        let _: Animation = AetherVisual.liquidHoverSpringX
+        let _: Animation = AetherVisual.liquidHoverSpringY
+        let _: Animation = AetherVisual.liquidPinchSpring
+
+        precondition(motion.contains("liquidPressSpring"), "AetherMotion.swift must define liquidPressSpring")
+        precondition(motion.contains("liquidHoverSpringX"), "AetherMotion.swift must define liquidHoverSpringX")
+        precondition(motion.contains("liquidHoverSpringY"), "AetherMotion.swift must define liquidHoverSpringY")
+        precondition(motion.contains("liquidPinchSpring"), "AetherMotion.swift must define liquidPinchSpring")
+        precondition(motion.contains("func aetherLiquidSpring("), "AetherMotion.swift must define aetherLiquidSpring(isPressed:isHovered:)")
+        precondition(motion.contains("isReduceMotionEffective"), "AetherMotion.swift liquid spring must respect AetherVisual.isReduceMotionEffective")
+        precondition(motion.contains("scaleEffect(x:"), "AetherMotion.swift liquid spring must drive independent X/Y scale animations")
+
+        // 4. Liquid Glass control primitives structural guards in AetherRouteVisualSystem.swift.
+        if let glassSlice = swiftBraceBlock(in: visualSys, from: "func aetherGlass<") {
+            precondition(glassSlice.contains("#available(macOS 26, *)"), "aetherGlass must gate native glassEffect on #available(macOS 26, *)")
+            precondition(glassSlice.contains("glassEffect("), "aetherGlass must use native glassEffect on macOS 26+")
+            precondition(glassSlice.contains(".regularMaterial"), "aetherGlass must keep .regularMaterial macOS 15 fallback")
+            precondition(
+                glassSlice.contains("glassSpecularStroke") || glassSlice.contains("AetherGlassSpecularStroke"),
+                "aetherGlass macOS 15 fallback must include specular top highlight hairline"
+            )
+        } else {
+            preconditionFailure("Could not locate aetherGlass in AetherRouteVisualSystem.swift")
+        }
+
+        if let searchSlice = swiftBraceBlock(in: visualSys, from: "struct AetherSearchField") {
+            precondition(searchSlice.contains("GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing)"), "AetherSearchField must wrap pinch-out controls in GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) on macOS 26+")
+            precondition(searchSlice.contains("AetherVisual.glassMinimumSpacing"), "AetherSearchField must space clear button at AetherVisual.glassMinimumSpacing (8pt)")
+            precondition(searchSlice.contains("AetherVisual.controlHeightCompact"), "AetherSearchField must size field and detached circular clear button to 32pt (controlHeightCompact)")
+            precondition(searchSlice.contains(".onExitCommand"), "AetherSearchField must preserve Escape (.onExitCommand) to clear")
+            precondition(searchSlice.contains("aetherAccessibilityIdentifier("), "AetherSearchField must preserve aetherAccessibilityIdentifier")
+            precondition(searchSlice.contains("accessibilityLabel("), "AetherSearchField must preserve accessibilityLabel")
+        } else {
+            preconditionFailure("Could not locate AetherSearchField in AetherRouteVisualSystem.swift")
+        }
+
+        if let sliderSlice = swiftBraceBlock(in: visualSys, from: "struct AetherLensSlider") {
+            precondition(!sliderSlice.contains("Canvas("), "AetherLensSlider must be pure SwiftUI with zero Canvas allocation")
+            precondition(!sliderSlice.contains("Metal") && !sliderSlice.contains("MTK"), "AetherLensSlider must have zero Metal allocation")
+            precondition(sliderSlice.contains("liquidAccentBlue"), "AetherLensSlider must fill active track with AetherVisual.liquidAccentBlue")
+            precondition(sliderSlice.contains("isReduceMotionEffective"), "AetherLensSlider must respect AetherVisual.isReduceMotionEffective")
+            precondition(sliderSlice.contains("aetherGlass("), "AetherLensSlider thumb must use Liquid Glass optical lens styling")
+        } else {
+            preconditionFailure("Could not locate AetherLensSlider in AetherRouteVisualSystem.swift")
+        }
+
+        precondition(visualSys.contains("struct AetherGlassProminentButtonStyle"), "AetherRouteVisualSystem.swift must define AetherGlassProminentButtonStyle")
+        precondition(visualSys.contains("static var aetherGlassProminent"), "AetherRouteVisualSystem.swift must expose .aetherGlassProminent")
+        precondition(visualSys.contains("struct AetherStageBackgroundModifier"), "AetherRouteVisualSystem.swift must define AetherStageBackgroundModifier")
+        precondition(visualSys.contains("func aetherStageBackground()"), "AetherRouteVisualSystem.swift must expose .aetherStageBackground()")
+        precondition(!visualSys.contains(".shadow("), "AetherRouteVisualSystem.swift must never use .shadow(")
+    }
+
+    @MainActor
+    private static func testWave1LiquidGlassPrimitivesRenderAndLayout() {
+        @MainActor
+        func verifyFiniteHosting<Content: View>(_ view: Content, widths: [CGFloat], name: String) {
+            let host = NSHostingView(rootView: view)
+            for width in widths {
+                host.frame = NSRect(x: 0, y: 0, width: width, height: 80)
+                host.layoutSubtreeIfNeeded()
+                let fitting = host.fittingSize
+                precondition(
+                    fitting.width.isFinite && fitting.height.isFinite && fitting.width >= 0 && fitting.height >= 0,
+                    "\(name) produced invalid fitting size \(fitting) at width \(width)"
+                )
+            }
+        }
+
+        // Exercise AetherControlTier heights and AetherSearchField in empty and non-empty (pinch-out clear button) states.
+        precondition(AetherControlTier.compact.height == 32, "Compact tier must be 32pt")
+        precondition(AetherControlTier.regular.height == 40, "Regular tier must be 40pt")
+        precondition(AetherControlTier.prominent.height == 48, "Prominent tier must be 48pt")
+
+        verifyFiniteHosting(
+            AetherSearchField(text: .constant(""), prompt: "Search", accessibilityIdentifier: "test-search-empty"),
+            widths: [0, 140, 220],
+            name: "AetherSearchField(empty)"
+        )
+        verifyFiniteHosting(
+            AetherSearchField(text: .constant("hk-node"), prompt: "Search", accessibilityIdentifier: "test-search-active"),
+            widths: [0, 140, 220],
+            name: "AetherSearchField(nonEmpty)"
+        )
+
+        let sliderHost = NSHostingView(rootView: AetherLensSlider(value: .constant(0.42), in: 0...1, accessibilityLabel: "Threshold"))
+        sliderHost.frame = NSRect(x: 0, y: 0, width: 220, height: 60)
+        sliderHost.layoutSubtreeIfNeeded()
+        precondition(
+            abs(sliderHost.fittingSize.height - AetherVisual.controlHeightCompact) <= 1.0,
+            "AetherLensSlider fitting height must match controlHeightCompact (32pt), got \(sliderHost.fittingSize.height)"
+        )
+
+        // Exercise AetherLensSlider, prominent/capsule glass buttons across all three tiers, liquid spring, and stage background.
+        verifyFiniteHosting(
+            VStack(spacing: AetherVisual.s2) {
+                AetherLensSlider(value: .constant(0.42), in: 0...1, accessibilityLabel: "Threshold")
+                Button(action: {}) { Text(verbatim: "Compact") }
+                    .buttonStyle(.aetherGlassCapsule)
+                Button(action: {}) { Text(verbatim: "Capsule Regular") }
+                    .buttonStyle(.aetherGlassCapsule(tier: .regular))
+                Button(action: {}) { Text(verbatim: "Regular") }
+                    .buttonStyle(.aetherGlassProminent)
+                Button(action: {}) { Text(verbatim: "Prominent") }
+                    .buttonStyle(.aetherGlassProminent(tier: .prominent))
+                Text(verbatim: "Spring")
+                    .aetherLiquidSpring(isPressed: false, isHovered: true)
+            }
+            .aetherStageBackground(),
+            widths: [160, 320],
+            name: "Wave1PrimitivesContainer"
         )
     }
 }

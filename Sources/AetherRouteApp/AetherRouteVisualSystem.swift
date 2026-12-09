@@ -22,6 +22,13 @@ enum AetherVisual {
     static let s5: CGFloat = 20
     static let s6: CGFloat = 24
 
+    // Strict Liquid Glass control height tiers and minimum glass spacing.
+    static let controlHeightCompact: CGFloat = 32
+    static let controlHeightRegular: CGFloat = 40
+    static let controlHeightProminent: CGFloat = 48
+    /// Adjacent independent Liquid Glass controls must maintain >= 8pt spacing.
+    static let glassMinimumSpacing: CGFloat = s2
+
     // Radii, smallest to largest. A card is always a `panelRadius` surface
     // (`aetherPanel()`); anything drawn inside a card uses `cardRadius` or
     // smaller so nested corners stay concentric.
@@ -58,14 +65,59 @@ enum AetherVisual {
     static let localProfileTint = Color.orange
     static let iCloudTint = Color.blue
 
+    /// Matte stage canvas behind content cards (`#EFEFF4` in Light Mode,
+    /// `#1C1C1E` grouped dark canvas in Dark Mode).
+    static let stageCanvasBackground = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherStageCanvasBackground")) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if isDark {
+                return NSColor(srgbRed: 28.0 / 255.0, green: 28.0 / 255.0, blue: 30.0 / 255.0, alpha: 1.0)
+            }
+            return NSColor(srgbRed: 239.0 / 255.0, green: 239.0 / 255.0, blue: 244.0 / 255.0, alpha: 1.0)
+        }
+    )
+
+    /// Primary interactive Liquid Glass accent (`#3291FF` Light, `#0A84FF` Dark).
+    static let liquidAccentBlue = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherLiquidAccentBlue")) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if isDark {
+                return NSColor(srgbRed: 10.0 / 255.0, green: 132.0 / 255.0, blue: 1.0, alpha: 1.0)
+            }
+            return NSColor(srgbRed: 50.0 / 255.0, green: 145.0 / 255.0, blue: 1.0, alpha: 1.0)
+        }
+    )
+
+    /// Connected semantic accent (`#34C759` Light, `#30D158` Dark).
+    static let liquidConnectedGreen = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherLiquidConnectedGreen")) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if isDark {
+                return NSColor(srgbRed: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0, alpha: 1.0)
+            }
+            return NSColor(srgbRed: 52.0 / 255.0, green: 199.0 / 255.0, blue: 89.0 / 255.0, alpha: 1.0)
+        }
+    )
+
     /// The outer surface of every top-level panel (`.aetherPanel()`). Content
     /// does not sit on Liquid Glass: Apple reserves glass for the navigation and
     /// control layer (sidebar, toolbars, floating panels), and glass cards with
-    /// glass buttons on them stacked glass on glass (1.5.1). A system fill,
-    /// so it follows light, dark and Increase Contrast like grouped forms.
-    static let panelFill = Color(nsColor: .quaternarySystemFill)
+    /// glass buttons on them stacked glass on glass (1.5.1). Crisp `#FFFFFF`
+    /// in Light Mode and elevated `#2C2C2E` in Dark Mode, with Increase Contrast
+    /// enforced by `AetherPanelStrokeStyle`.
+    static let panelFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherPanelFill")) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if isDark {
+                return NSColor(srgbRed: 44.0 / 255.0, green: 44.0 / 255.0, blue: 46.0 / 255.0, alpha: 1.0)
+            }
+            return NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+        }
+    )
     /// 1pt inner specular hairline on `.aetherPanel()`.
     static let panelStroke = AetherPanelStrokeStyle()
+    /// Specular top highlight hairline for Liquid Glass fallbacks on macOS 15.
+    static let glassSpecularStroke = AetherGlassSpecularStrokeStyle()
     /// Nested card surface inside `.aetherPanel()` (or standalone compact
     /// bars), differentiated from `panelFill` so nested cards pop cleanly.
     static let cardFill = Color(nsColor: .tertiarySystemFill)
@@ -189,6 +241,22 @@ enum AetherVisual {
     /// The drawn connection switch: its track when off, its knob's edge.
     static let switchOffTrack = Color.secondary.opacity(0.32)
     static let switchKnobEdge = Color.black.opacity(0.12)
+
+    /// Liquid Glass control surface opacities, strokes, and `AetherLensSlider` geometry.
+    static func prominentGlassFill(_ tint: Color) -> Color { tint.opacity(0.84) }
+    static let sliderTrackHeight: CGFloat = 6
+    static let sliderThumbRestWidth: CGFloat = 22
+    static let sliderThumbRestHeight: CGFloat = 18
+    static let sliderThumbLensWidth: CGFloat = 36
+    static let sliderThumbLensHeight: CGFloat = 26
+    static let sliderThumbRestFill = Color.white.opacity(0.92)
+    static let sliderLensTint = Color.white.opacity(0.28)
+    static let prominentGlassPressedOpacity: Double = 0.88
+    static let glassPressedOpacity: Double = 0.85
+    static let disabledControlOpacity: Double = 0.45
+    static let focusRingOpacity: Double = 0.65
+    static let glassFallbackHairlineWidth: CGFloat = 0.75
+    static let focusRingWidth: CGFloat = 1.5
 
     // MARK: - Motion
     //
@@ -476,18 +544,43 @@ private struct AetherPanelModifier: ViewModifier {
     }
 }
 
+struct AetherStageBackgroundModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(AetherVisual.stageCanvasBackground)
+    }
+}
+
 extension View {
+    /// Applies the matte stage canvas background (`#EFEFF4` in Light Mode,
+    /// grouped dark canvas in Dark Mode) beneath content cards.
+    func aetherStageBackground() -> some View {
+        modifier(AetherStageBackgroundModifier())
+    }
+
     /// System Liquid Glass from macOS 26, so every surface follows the
     /// person's Liquid Glass setting (clear or tinted) and Reduce
     /// Transparency exactly as Apple's own apps do. Earlier systems get the
-    /// closest material with a hairline edge.
+    /// closest material with a specular top highlight hairline.
     @ViewBuilder
     func aetherGlass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         if #available(macOS 26, *) {
             glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
         } else {
-            background(.regularMaterial, in: shape)
-                .overlay { shape.stroke(Color(nsColor: .separatorColor), lineWidth: 0.5) }
+            background {
+                ZStack {
+                    shape.fill(.regularMaterial)
+                    if let tint {
+                        shape.fill(AetherVisual.tintFill(tint))
+                    }
+                }
+            }
+            .overlay {
+                shape.stroke(
+                    AetherVisual.glassSpecularStroke,
+                    lineWidth: AetherVisual.glassFallbackHairlineWidth
+                )
+            }
         }
     }
 
@@ -1295,18 +1388,60 @@ extension View {
     }
 }
 
-/// The one search field style used by every page: magnifier, clear button,
-/// and Escape to clear. Pages previously mixed a toolbar `.searchable` (which
-/// was invisible because the window hides its toolbar) with plain text fields.
+/// The one search field style used by every page: magnifier, pinch-out clear
+/// button, and Escape to clear. Pages previously mixed a toolbar `.searchable`
+/// (which was invisible because the window hides its toolbar) with plain text
+/// fields.
 struct AetherSearchField: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var text: String
     let prompt: String
     var accessibilityIdentifier: String?
     @FocusState private var isFocused: Bool
+    @State private var isClearHovered = false
+    @Namespace private var glassNamespace
+
+    init(
+        text: Binding<String>,
+        prompt: String,
+        accessibilityIdentifier: String? = nil
+    ) {
+        self._text = text
+        self.prompt = prompt
+        self.accessibilityIdentifier = accessibilityIdentifier
+    }
 
     var body: some View {
-        HStack(spacing: AetherVisual.sCompact) {
+        Group {
+            if #available(macOS 26, *) {
+                GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
+                    searchRow
+                }
+            } else {
+                searchRow
+            }
+        }
+        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isFocused)
+        .animation(AetherVisual.animation(AetherVisual.liquidPinchSpring, reduceMotion: reduceMotion), value: text.isEmpty)
+    }
+
+    private var searchRow: some View {
+        let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        return HStack(spacing: AetherVisual.glassMinimumSpacing) {
+            fieldCapsule
+            if !text.isEmpty {
+                clearButton
+                    .transition(
+                        shouldReduceMotion
+                            ? .opacity
+                            : .scale(scale: 0.45).combined(with: .opacity)
+                    )
+            }
+        }
+    }
+
+    private var fieldCapsule: some View {
+        let capsuleContent = HStack(spacing: AetherVisual.sCompact) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(AetherVisual.secondaryText)
                 .accessibilityHidden(true)
@@ -1317,32 +1452,193 @@ struct AetherSearchField: View {
                 // The prompt is only a placeholder; give the field its name.
                 .accessibilityLabel(prompt)
                 .aetherAccessibilityIdentifier(accessibilityIdentifier)
-            if !text.isEmpty {
-                Button {
-                    text = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(AetherVisual.tertiaryText)
-                }
-                .buttonStyle(.plain)
-                .help(AppLocalization.string("Clear"))
-                .accessibilityLabel(AppLocalization.string("Clear"))
-                .transition(.opacity)
-            }
         }
-        // A capsule, the shape of search fields from macOS 26 on.
         .padding(.horizontal, AetherVisual.s3)
-        .padding(.vertical, AetherVisual.sCompact)
-        .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+        .frame(minHeight: AetherVisual.controlHeightCompact)
+        .contentShape(Capsule())
+        .aetherGlass(in: Capsule(), interactive: true)
         .overlay {
             Capsule()
                 .stroke(
-                    isFocused ? Color.accentColor.opacity(0.6) : Color(nsColor: .separatorColor),
-                    lineWidth: isFocused ? 1.5 : 0.5
+                    isFocused ? AetherVisual.liquidAccentBlue.opacity(AetherVisual.focusRingOpacity) : Color.clear,
+                    lineWidth: isFocused ? AetherVisual.focusRingWidth : 0
                 )
         }
-        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isFocused)
-        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: text.isEmpty)
+
+        return Group {
+            if #available(macOS 26, *) {
+                capsuleContent
+                    .glassEffectID("search-field", in: glassNamespace)
+            } else {
+                capsuleContent
+            }
+        }
+    }
+
+    private var clearButton: some View {
+        let button = Button {
+            text = ""
+        } label: {
+            Image(systemName: "xmark")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AetherVisual.secondaryText)
+                .frame(width: AetherVisual.controlHeightCompact, height: AetherVisual.controlHeightCompact)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .aetherGlass(in: Circle(), interactive: true)
+        .onHover { isClearHovered = $0 }
+        .aetherLiquidSpring(isPressed: false, isHovered: isClearHovered)
+        .help(AppLocalization.string("Clear"))
+        .accessibilityLabel(AppLocalization.string("Clear"))
+
+        return Group {
+            if #available(macOS 26, *) {
+                button
+                    .glassEffectID("search-clear", in: glassNamespace)
+            } else {
+                button
+            }
+        }
+    }
+}
+
+/// Pure SwiftUI capsule slider with a `#3291FF` / `#0A84FF` filled track and a
+/// white specular glass thumb that expands into a translucent optical lens
+/// capsule while held or dragged. Zero Metal or Canvas allocation.
+struct AetherLensSlider: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var step: Double? = nil
+    var accessibilityLabel: String? = nil
+    var accessibilityIdentifier: String? = nil
+
+    @State private var isDragging = false
+    @State private var isHovered = false
+
+    init(
+        value: Binding<Double>,
+        in range: ClosedRange<Double> = 0...1,
+        step: Double? = nil,
+        accessibilityLabel: String? = nil,
+        accessibilityIdentifier: String? = nil
+    ) {
+        self._value = value
+        self.range = range
+        self.step = step
+        self.accessibilityLabel = accessibilityLabel
+        self.accessibilityIdentifier = accessibilityIdentifier
+    }
+
+    private var normalizedFraction: Double {
+        let span = range.upperBound - range.lowerBound
+        guard span > 0 else { return 0 }
+        let clamped = min(max(value, range.lowerBound), range.upperBound)
+        return (clamped - range.lowerBound) / span
+    }
+
+    var body: some View {
+        let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        let activeLens = isEnabled && isDragging && !shouldReduceMotion
+        let thumbWidth = activeLens ? AetherVisual.sliderThumbLensWidth : AetherVisual.sliderThumbRestWidth
+        let thumbHeight = activeLens ? AetherVisual.sliderThumbLensHeight : AetherVisual.sliderThumbRestHeight
+
+        GeometryReader { proxy in
+            let totalWidth = max(proxy.size.width, thumbWidth)
+            let travelWidth = max(0, totalWidth - thumbWidth)
+            let thumbOffset = CGFloat(normalizedFraction) * travelWidth
+            let fillWidth = min(totalWidth, thumbOffset + thumbWidth * 0.5)
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(AetherVisual.neutralFill)
+                    .frame(height: AetherVisual.sliderTrackHeight)
+
+                Capsule()
+                    .fill(AetherVisual.liquidAccentBlue)
+                    .frame(width: max(AetherVisual.sliderTrackHeight, fillWidth), height: AetherVisual.sliderTrackHeight)
+
+                thumbView(width: thumbWidth, height: thumbHeight, activeLens: activeLens)
+                    .offset(x: thumbOffset)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { gesture in
+                        guard isEnabled else { return }
+                        if !isDragging {
+                            isDragging = true
+                        }
+                        updateValue(for: gesture.location.x, totalWidth: totalWidth, thumbWidth: thumbWidth)
+                    }
+                    .onEnded { _ in
+                        isDragging = false
+                    }
+            )
+        }
+        .frame(height: AetherVisual.controlHeightCompact)
+        .onHover { isHovered = $0 }
+        .opacity(isEnabled ? 1 : AetherVisual.disabledControlOpacity)
+        .animation(AetherVisual.animation(AetherVisual.liquidPinchSpring, reduceMotion: reduceMotion), value: isDragging)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: accessibilityLabel ?? ""))
+        .accessibilityValue(Text(verbatim: "\(Int((normalizedFraction * 100).rounded()))%"))
+        .accessibilityAdjustableAction { direction in
+            guard isEnabled else { return }
+            let span = range.upperBound - range.lowerBound
+            let delta = step ?? max(span / 20, 0.01)
+            switch direction {
+            case .increment:
+                value = clampedAndStepped(value + delta)
+            case .decrement:
+                value = clampedAndStepped(value - delta)
+            @unknown default:
+                break
+            }
+        }
+        .aetherAccessibilityIdentifier(accessibilityIdentifier)
+    }
+
+    @ViewBuilder
+    private func thumbView(width: CGFloat, height: CGFloat, activeLens: Bool) -> some View {
+        let shape = Capsule()
+        Group {
+            if activeLens {
+                shape
+                    .fill(Color.clear)
+                    .aetherGlass(in: shape, tint: AetherVisual.sliderLensTint, interactive: true)
+                    .overlay {
+                        shape.stroke(AetherVisual.glassSpecularStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
+                    }
+            } else {
+                shape
+                    .fill(AetherVisual.sliderThumbRestFill)
+                    .aetherGlass(in: shape, tint: AetherVisual.sliderLensTint, interactive: true)
+                    .overlay {
+                        shape.stroke(AetherVisual.switchKnobEdge, lineWidth: AetherVisual.glassFallbackHairlineWidth)
+                    }
+            }
+        }
+        .frame(width: width, height: height)
+        .aetherLiquidSpring(isPressed: false, isHovered: isHovered && !isDragging)
+    }
+
+    private func updateValue(for locationX: CGFloat, totalWidth: CGFloat, thumbWidth: CGFloat) {
+        let travelWidth = max(1, totalWidth - thumbWidth)
+        let rawFraction = (locationX - thumbWidth * 0.5) / travelWidth
+        let clampedFraction = min(max(Double(rawFraction), 0), 1)
+        let rawValue = range.lowerBound + clampedFraction * (range.upperBound - range.lowerBound)
+        value = clampedAndStepped(rawValue)
+    }
+
+    private func clampedAndStepped(_ candidate: Double) -> Double {
+        let clamped = min(max(candidate, range.lowerBound), range.upperBound)
+        guard let step, step > 0 else { return clamped }
+        let steps = ((clamped - range.lowerBound) / step).rounded()
+        return min(max(range.lowerBound + steps * step, range.lowerBound), range.upperBound)
     }
 }
 
@@ -1716,37 +2012,130 @@ struct AetherRegionCode: View {
     }
 }
 
+/// Strict Liquid Glass control height tiers (32 / 40 / 48pt).
+enum AetherControlTier: Sendable {
+    case compact
+    case regular
+    case prominent
+
+    var height: CGFloat {
+        switch self {
+        case .compact: AetherVisual.controlHeightCompact
+        case .regular: AetherVisual.controlHeightRegular
+        case .prominent: AetherVisual.controlHeightProminent
+        }
+    }
+
+    var horizontalPadding: CGFloat {
+        switch self {
+        case .compact: AetherVisual.s3 + AetherVisual.sMicro
+        case .regular: AetherVisual.s4
+        case .prominent: AetherVisual.s5
+        }
+    }
+}
+
 /// A capsule of system glass with full-contrast text. The menu bar panel
 /// never activates the app, and AppKit draws its own buttons there as if
 /// disabled; this keeps them reading as live controls.
 struct AetherGlassCapsuleButtonStyle: ButtonStyle {
+    var tier: AetherControlTier = .compact
+
     func makeBody(configuration: Configuration) -> some View {
-        AetherGlassCapsuleLabel(configuration: configuration)
+        AetherGlassCapsuleLabel(configuration: configuration, tier: tier)
     }
 }
 
 private struct AetherGlassCapsuleLabel: View {
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
     let configuration: ButtonStyleConfiguration
+    let tier: AetherControlTier
 
     var body: some View {
-        let shouldReduceMotion = reduceMotion || AetherVisual.isReduceMotionForced
+        let isPressed = isEnabled && configuration.isPressed
         configuration.label
-            .font(.callout.weight(.medium))
+            .font(tier == .prominent ? .body.weight(.medium) : .callout.weight(.medium))
             .foregroundStyle(.primary)
-            .padding(.horizontal, AetherVisual.s3 + AetherVisual.sMicro)
-            .frame(minHeight: 32)
+            .padding(.horizontal, tier.horizontalPadding)
+            .frame(minHeight: tier.height)
             .contentShape(Capsule())
             .aetherGlass(in: Capsule(), interactive: true)
-            .scaleEffect(!shouldReduceMotion && isEnabled && configuration.isPressed ? 0.97 : 1)
-            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
-            .animation(AetherVisual.animation(AetherVisual.pressFeedback, reduceMotion: reduceMotion), value: configuration.isPressed)
+            .onHover { isHovered = $0 }
+            .aetherLiquidSpring(isPressed: isPressed, isHovered: isHovered)
+            .opacity(isEnabled ? (isPressed ? AetherVisual.glassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
     }
 }
 
 extension ButtonStyle where Self == AetherGlassCapsuleButtonStyle {
     static var aetherGlassCapsule: AetherGlassCapsuleButtonStyle { AetherGlassCapsuleButtonStyle() }
+    static func aetherGlassCapsule(tier: AetherControlTier) -> AetherGlassCapsuleButtonStyle {
+        AetherGlassCapsuleButtonStyle(tier: tier)
+    }
+}
+
+/// Translucent `#3291FF` / `#0A84FF` Liquid Glass primary CTA button supporting
+/// 32 / 40 / 48pt height tiers and decoupled X/Y liquid spring physics.
+struct AetherGlassProminentButtonStyle: ButtonStyle {
+    var tier: AetherControlTier = .regular
+    var tint: Color = AetherVisual.liquidAccentBlue
+
+    func makeBody(configuration: Configuration) -> some View {
+        AetherGlassProminentLabel(configuration: configuration, tier: tier, tint: tint)
+    }
+}
+
+private struct AetherGlassProminentLabel: View {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+    let configuration: ButtonStyleConfiguration
+    let tier: AetherControlTier
+    let tint: Color
+
+    var body: some View {
+        let isPressed = isEnabled && configuration.isPressed
+        configuration.label
+            .font(tier == .prominent ? .body.weight(.semibold) : .callout.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, tier.horizontalPadding)
+            .frame(minHeight: tier.height)
+            .contentShape(Capsule())
+            .modifier(AetherProminentGlassSurfaceModifier(tint: tint))
+            .onHover { isHovered = $0 }
+            .aetherLiquidSpring(isPressed: isPressed, isHovered: isHovered)
+            .opacity(isEnabled ? (isPressed ? AetherVisual.prominentGlassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
+    }
+}
+
+private struct AetherProminentGlassSurfaceModifier: ViewModifier {
+    let tint: Color
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.aetherGlass(in: Capsule(), tint: tint, interactive: true)
+        } else {
+            content
+                .background {
+                    ZStack {
+                        Capsule().fill(.regularMaterial)
+                        Capsule().fill(AetherVisual.prominentGlassFill(tint))
+                    }
+                }
+                .overlay {
+                    Capsule().stroke(AetherVisual.glassSpecularStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
+                }
+        }
+    }
+}
+
+extension ButtonStyle where Self == AetherGlassProminentButtonStyle {
+    static var aetherGlassProminent: AetherGlassProminentButtonStyle { AetherGlassProminentButtonStyle() }
+    static func aetherGlassProminent(
+        tier: AetherControlTier = .regular,
+        tint: Color = AetherVisual.liquidAccentBlue
+    ) -> AetherGlassProminentButtonStyle {
+        AetherGlassProminentButtonStyle(tier: tier, tint: tint)
+    }
 }
 
 /// Download and upload over the last 30 seconds.
@@ -2217,6 +2606,30 @@ struct AetherReadableTint: ShapeStyle {
         return environment.colorScheme == .dark
             ? color.mix(with: .white, by: increased ? 0.72 : 0.6)
             : color.mix(with: .black, by: increased ? 0.68 : 0.55)
+    }
+}
+
+struct AetherGlassSpecularStrokeStyle: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> LinearGradient {
+        let increased = environment.colorSchemeContrast == .increased
+        if environment.colorScheme == .dark {
+            return LinearGradient(
+                stops: [
+                    .init(color: Color.white.opacity(increased ? 0.34 : 0.16), location: 0.0),
+                    .init(color: Color.white.opacity(increased ? 0.16 : 0.06), location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        return LinearGradient(
+            stops: [
+                .init(color: Color.white.opacity(increased ? 0.96 : 0.88), location: 0.0),
+                .init(color: Color.black.opacity(increased ? 0.18 : 0.06), location: 1.0),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
     }
 }
 
