@@ -30,6 +30,40 @@ struct AetherReadableTint: ShapeStyle {
     func resolve(in environment: EnvironmentValues) -> Color { color }
 }
 
+enum AetherControlTier {
+    case regular
+    case compact
+    case inline
+}
+
+struct AetherCompactLiquidSwitchToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration)
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+    }
+}
+
+struct AetherGlassProminentButtonStyle: ButtonStyle {
+    let tier: AetherControlTier
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, AetherVisual.s3)
+            .frame(minHeight: tier == .inline ? 26 : 32)
+    }
+}
+
+extension ButtonStyle where Self == AetherGlassProminentButtonStyle {
+    static func aetherGlassProminent(
+        tier: AetherControlTier = .regular,
+        tint: Color = .blue
+    ) -> AetherGlassProminentButtonStyle {
+        AetherGlassProminentButtonStyle(tier: tier, tint: tint)
+    }
+}
+
 @MainActor
 final class MenuBarTrafficController {
     static let shared = MenuBarTrafficController()
