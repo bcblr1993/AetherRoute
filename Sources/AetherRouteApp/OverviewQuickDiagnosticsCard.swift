@@ -25,7 +25,7 @@ struct OverviewQuickDiagnosticsCard: View {
         let _ = locale
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+                withAnimation(AetherVisual.animation(AetherVisual.accordionExpandSpring, reduceMotion: reduceMotion)) {
                     isExpanded.toggle()
                 }
             } label: {
@@ -64,7 +64,7 @@ struct OverviewQuickDiagnosticsCard: View {
             if isExpanded {
                 Divider()
                 expandedContent
-                    .transition(.opacity)
+                    .transition(AetherVisual.accordionExpand(reduceMotion: reduceMotion))
             }
         }
         .aetherPanel()

@@ -787,6 +787,7 @@ struct SupportDiagnosticsView: View {
                     ) {
                         triggerDiagnostics()
                     }
+                    .aetherButton()
                     .lineLimit(1)
                     .fixedSize()
                     .accessibilityIdentifier(diagnosticsEngine.report == nil ? "run-diagnostics" : "rerun-diagnostics")
@@ -814,6 +815,7 @@ struct SupportDiagnosticsView: View {
                     Button(AppLocalization.string("Show…")) {
                         modalState.activeSheet = .inventory
                     }
+                    .aetherButton()
                     .lineLimit(1)
                     .fixedSize()
                     .accessibilityIdentifier("show-node-inventory")
@@ -831,6 +833,7 @@ struct SupportDiagnosticsView: View {
                 Button(AppLocalization.string("View Logs…")) {
                     modalState.activeSheet = .logs
                 }
+                .aetherButton()
                 .lineLimit(1)
                 .fixedSize()
                 .accessibilityIdentifier("view-logs")
@@ -854,6 +857,7 @@ struct SupportDiagnosticsView: View {
                         isWorking: isCreatingReport
                     )
                 }
+                .aetherButton()
                 .lineLimit(1)
                 .fixedSize()
                 .disabled(isCreatingReport)

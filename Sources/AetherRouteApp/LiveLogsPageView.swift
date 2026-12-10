@@ -37,7 +37,7 @@ struct LiveLogsPageView: View {
 
     @ViewBuilder
     private var streamActions: some View {
-        Button {
+        let pauseButton = Button {
             store.isPaused.toggle()
         } label: {
             Label(
@@ -47,8 +47,13 @@ struct LiveLogsPageView: View {
                 systemImage: store.isPaused ? "play.fill" : "pause.fill"
             )
         }
-        .aetherButton(prominent: store.isPaused)
-        .tint(store.isPaused ? .orange : nil)
+        Group {
+            if store.isPaused {
+                pauseButton.buttonStyle(.aetherGlassProminent(tier: .compact, tint: .orange))
+            } else {
+                pauseButton.buttonStyle(.aetherGlassCapsule(tier: .compact))
+            }
+        }
         .fixedSize()
         .accessibilityIdentifier("live-logs-pause-button")
 
@@ -59,7 +64,7 @@ struct LiveLogsPageView: View {
         } label: {
             Label(AppLocalization.string("Copy"), systemImage: "doc.on.doc")
         }
-        .aetherButton()
+        .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .fixedSize()
         .disabled(store.filteredEntries.isEmpty)
 
@@ -68,7 +73,7 @@ struct LiveLogsPageView: View {
         } label: {
             Label(AppLocalization.string("Export…"), systemImage: "square.and.arrow.up")
         }
-        .aetherButton()
+        .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .fixedSize()
         .disabled(store.filteredEntries.isEmpty)
         .accessibilityIdentifier("live-logs-export-button")
@@ -78,7 +83,7 @@ struct LiveLogsPageView: View {
         } label: {
             Label(AppLocalization.string("Clear"), systemImage: "trash")
         }
-        .aetherButton()
+        .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .fixedSize()
         .disabled(store.entries.isEmpty)
         .accessibilityIdentifier("live-logs-clear-button")
@@ -143,7 +148,7 @@ struct LiveLogsPageView: View {
                 .contentShape(Capsule())
                 .modifier(LiveLogFilterChipSurfaceModifier(isSelected: isSelected, tint: tint))
         }
-        .buttonStyle(.aetherPressable)
+        .buttonStyle(.aetherLiquidChip)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -177,6 +182,7 @@ struct LiveLogsPageView: View {
                         }
                         .padding(AetherVisual.s4)
                     }
+                    .scrollIndicators(.hidden)
                     .onChange(of: displayed.last?.id) { _, lastID in
                         guard store.autoScroll, !store.isPaused, let lastID else { return }
                         proxy.scrollTo(lastID, anchor: .bottom)

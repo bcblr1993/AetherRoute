@@ -45,8 +45,12 @@ LARGE_MAX_MS=${AETHERROUTE_PERF_LARGE_MAX_MS:-300}
 # the standalone System Proxy engine (AetherRouteFlowCoreBridge &
 # AetherRouteTransparentProxySupport), while retaining JavaScriptCore, the 7th
 # Live Logs sidebar page, and Phase 3 MITM/Ecosystem/AppleScript modules.
-MEMORY_MEDIAN_MB=${AETHERROUTE_PERF_MEMORY_MEDIAN_MB:-94}
-MEMORY_MAX_MB=${AETHERROUTE_PERF_MEMORY_MAX_MB:-112}
+# Adjusted by +4 / +5 MB (+4.3% / +4.5%, <= 5% maintainer-approved headroom)
+# to 98 / 117 MB for the hardware behind-window frosted glass (NSVisualEffectView),
+# translucent Liquid Glass `.aetherPanel()`, and 7-style GPU CoreAnimation ambient
+# atmosphere system, remaining within 3.6.0's 98 / 118 MB with growth still capped at +8 MB.
+MEMORY_MEDIAN_MB=${AETHERROUTE_PERF_MEMORY_MEDIAN_MB:-98}
+MEMORY_MAX_MB=${AETHERROUTE_PERF_MEMORY_MAX_MB:-117}
 # Growth between the second and the last quarter of a run, in MB. A budget
 # can be met by a slow leak for five minutes; a rising tail cannot hide.
 MEMORY_GROWTH_MB=${AETHERROUTE_PERF_MEMORY_GROWTH_MB:-8}

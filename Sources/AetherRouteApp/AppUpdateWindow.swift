@@ -991,8 +991,7 @@ private struct AppUpdateWindowView: View {
                         Text(AppLocalization.string("Automatically download and install future updates"))
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
+                    .toggleStyle(AetherCompactLiquidSwitchToggleStyle())
                     .font(.footnote)
                     .foregroundStyle(UpdateReadableTextStyle.secondary)
 
@@ -1266,7 +1265,7 @@ private struct AppUpdateWindowView: View {
                 ) {
                     model.triggerPrimaryAction()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .lineLimit(1)
                 .fixedSize()
                 .keyboardShortcut(.defaultAction)
@@ -1282,7 +1281,7 @@ private struct AppUpdateWindowView: View {
                 Button(AppLocalization.string("Continue in Background")) {
                     model.triggerPrimaryAction()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .lineLimit(1)
                 .fixedSize()
 
@@ -1294,7 +1293,7 @@ private struct AppUpdateWindowView: View {
                     Button(AppLocalization.string("Retry Relaunch")) {
                         model.triggerPrimaryAction()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.aetherGlassProminent(tier: .compact))
                     .lineLimit(1)
                     .fixedSize()
                     .keyboardShortcut(.defaultAction)
@@ -1311,7 +1310,7 @@ private struct AppUpdateWindowView: View {
                 Button(AppLocalization.string("Restart & Update")) {
                     model.triggerPrimaryAction()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .lineLimit(1)
                 .fixedSize()
                 .keyboardShortcut(.defaultAction)
@@ -1320,7 +1319,7 @@ private struct AppUpdateWindowView: View {
                 Button(AppLocalization.string("Done")) {
                     model.triggerPrimaryAction()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .lineLimit(1)
                 .fixedSize()
                 .keyboardShortcut(.defaultAction)

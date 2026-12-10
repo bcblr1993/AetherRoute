@@ -830,22 +830,27 @@ struct ContentView: View {
     private var detail: some View {
         let section = selectedSection ?? .overview
         let pageTransition = AnyTransition.asymmetric(insertion: .opacity, removal: .identity)
-        return VStack(spacing: 0) {
-            if let availableVersion = updater.availability.availableVersion,
-               availableVersion != dismissedUpdateVersion {
-                UpdateAvailableBannerView(
-                    version: availableVersion,
-                    onUpdate: {
-                        updater.checkForUpdates()
-                    },
-                    onDismiss: {
-                        dismissedUpdateVersion = availableVersion
-                    }
-                )
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
+        return ZStack {
+            AetherWindowFrostedBackdropView()
+                .ignoresSafeArea()
+            AetherAtmosphereBackdropView()
+                .ignoresSafeArea()
 
-            ZStack {
+            VStack(spacing: 0) {
+                if let availableVersion = updater.availability.availableVersion,
+                   availableVersion != dismissedUpdateVersion {
+                    UpdateAvailableBannerView(
+                        version: availableVersion,
+                        onUpdate: {
+                            updater.checkForUpdates()
+                        },
+                        onDismiss: {
+                            dismissedUpdateVersion = availableVersion
+                        }
+                    )
+                    .transition(AetherVisual.toastArrive(reduceMotion: reduceMotion))
+                }
+
                 Group {
                     switch section {
                     case .overview:
@@ -883,6 +888,9 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .animation(AetherVisual.animation(AetherVisual.pageFade, reduceMotion: reduceMotion), value: section)
             }
+            .overlay(alignment: .bottom) {
+                AetherAtmosphereGroundView(showForWinter: false)
+            }
         }
         .onChange(of: tunnel.activeProfileID) { _, _ in
             pageDrafts.resetForProfileChange()
@@ -892,8 +900,8 @@ struct ContentView: View {
                 pageDrafts.resetForDisconnect()
             }
         }
-        .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: updater.availability.availableVersion)
-        .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: dismissedUpdateVersion)
+        .animation(AetherVisual.animation(AetherVisual.toastArriveSpring, reduceMotion: reduceMotion), value: updater.availability.availableVersion)
+        .animation(AetherVisual.animation(AetherVisual.toastArriveSpring, reduceMotion: reduceMotion), value: dismissedUpdateVersion)
         .navigationTitle(section.title)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(section.subtitle)
@@ -1154,10 +1162,11 @@ private struct ConnectionSwitchBody: View {
     var body: some View {
         let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
         let activePressed = isEnabled && isPressed
+        let activeLensKnob = activePressed && !shouldReduceMotion
         let trackWidth: CGFloat = isCompact ? 54 : 68
         let trackHeight: CGFloat = isCompact ? AetherVisual.controlHeightCompact : AetherVisual.controlHeightRegular
         let knobDiameter = trackHeight - AetherVisual.switchKnobInset * 2
-        let knobWidth = (activePressed && !shouldReduceMotion) ? knobDiameter * 1.24 : knobDiameter
+        let knobWidth = activeLensKnob ? knobDiameter * 1.28 : knobDiameter
 
         ZStack(alignment: isOn ? .trailing : .leading) {
             Capsule()
@@ -1170,11 +1179,24 @@ private struct ConnectionSwitchBody: View {
                         )
                 }
 
+            if isOn {
+                Capsule()
+                    .fill(AetherVisual.switchOnIndicator)
+                    .frame(width: 2, height: trackHeight * 0.30)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, isCompact ? AetherVisual.s3 : AetherVisual.s4)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+
             Capsule()
-                .fill(AetherVisual.sliderThumbRestFill)
+                .fill(activeLensKnob ? AetherVisual.switchPressedLensFill : AetherVisual.sliderThumbRestFill)
                 .overlay {
                     Capsule()
-                        .strokeBorder(AetherVisual.switchKnobEdge, lineWidth: 0.5)
+                        .strokeBorder(
+                            activeLensKnob ? AnyShapeStyle(AetherVisual.glassSpecularStroke) : AnyShapeStyle(AetherVisual.switchKnobEdge),
+                            lineWidth: activeLensKnob ? 0.75 : 0.5
+                        )
                 }
                 .frame(width: knobWidth, height: knobDiameter)
                 .padding(AetherVisual.switchKnobInset)
@@ -1275,6 +1297,7 @@ private struct OverviewView: View {
             .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: needsOnboarding)
             .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: showsTraffic)
         }
+        .scrollIndicators(.hidden)
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .subscriptionEditor:
@@ -1392,13 +1415,14 @@ private struct OverviewView: View {
             )
             OverviewRowDivider()
             OverviewExitRow()
+            Spacer(minLength: 0)
             OverviewRowDivider()
             OverviewLocalProxyFooterRow(
                 httpPort: tunnel.localProxySettings.httpPort,
                 socksPort: tunnel.localProxySettings.socksPort
             )
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .aetherPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("overview-controls-panel")
@@ -1533,12 +1557,12 @@ private struct OverviewBentoTwoColumnLayout: Layout {
             subviews[0].place(
                 at: CGPoint(x: bounds.minX, y: bounds.minY),
                 anchor: .topLeading,
-                proposal: ProposedViewSize(width: cache.leadingWidth, height: cache.leftHeight)
+                proposal: ProposedViewSize(width: cache.leadingWidth, height: cache.rowHeight)
             )
             subviews[1].place(
                 at: CGPoint(x: bounds.minX + cache.leadingWidth + spacing, y: bounds.minY),
                 anchor: .topLeading,
-                proposal: ProposedViewSize(width: cache.trailingWidth, height: cache.rightHeight)
+                proposal: ProposedViewSize(width: cache.trailingWidth, height: cache.rowHeight)
             )
             return
         }
@@ -1710,6 +1734,7 @@ private struct ConnectionHero: View {
                 ConnectionSwitch()
                     .fixedSize()
             }
+            .frame(minHeight: AetherVisual.overviewHeroMedallionSize)
             if let nextStep {
                 Label {
                     Text(nextStep)
@@ -1747,6 +1772,13 @@ private struct ConnectionHero: View {
             in: RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous)
         )
         .aetherPanel()
+        .overlay(alignment: .top) {
+            AetherHeroTopSnowRidgeView()
+                .offset(y: AetherVisual.atmosphereHeroSnowOffset)
+        }
+        .overlay {
+            AetherHeroCornerAccentView()
+        }
         .overlay(alignment: .top) {
             if phase.isTransitional {
                 ConnectionLuminousBar()
@@ -1908,6 +1940,8 @@ private struct HeroRouteCheckCapsule: View {
     @Environment(\.locale) private var locale
     @ObservedObject var latencyStore: ProxyLatencyStore
     @State private var isHovered = false
+    @State private var confirmBounce = false
+    @State private var confirmBounceTask: Task<Void, Never>?
 
     var body: some View {
         let _ = locale
@@ -1934,6 +1968,7 @@ private struct HeroRouteCheckCapsule: View {
                     Image(systemName: symbol(quality))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(foregroundTint(quality))
+                        .aetherSymbolReplaceTransition(reduceMotion: effectiveReduceMotion)
                         .accessibilityHidden(true)
                 }
 
@@ -1971,14 +2006,30 @@ private struct HeroRouteCheckCapsule: View {
         }
         .buttonStyle(.aetherPressable)
         .disabled(isChecking)
+        .scaleEffect(confirmBounce && !effectiveReduceMotion ? 1.045 : 1.0)
         .onHover { hovering in
             isHovered = hovering
         }
         .help(helpTooltip(quality, isChecking: isChecking))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("overview-diagnose-button")
-        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: effectiveReduceMotion), value: quality)
-        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: effectiveReduceMotion), value: isChecking)
+        .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: effectiveReduceMotion), value: quality)
+        .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: effectiveReduceMotion), value: isChecking)
+        .animation(AetherVisual.animation(AetherVisual.confirmPulseSpring, reduceMotion: effectiveReduceMotion), value: confirmBounce)
+        .onChange(of: quality) { oldValue, newValue in
+            guard !effectiveReduceMotion, newValue == .verified, oldValue != .verified else { return }
+            confirmBounceTask?.cancel()
+            confirmBounce = true
+            confirmBounceTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(260))
+                guard !Task.isCancelled else { return }
+                confirmBounce = false
+            }
+        }
+        .onDisappear {
+            confirmBounceTask?.cancel()
+            confirmBounceTask = nil
+        }
     }
 
     private var activeLatencyText: String? {
@@ -2121,6 +2172,9 @@ struct ConnectionMedallion: View {
     var size: CGFloat = ConnectionMedallion.heroSize
     @State private var celebrationNonce = 0
     @State private var failureNonce = 0
+    @State private var rippleVisible = false
+    @State private var rippleExpanded = false
+    @State private var rippleTask: Task<Void, Never>?
 
     init(
         phase: Phase,
@@ -2153,16 +2207,6 @@ struct ConnectionMedallion: View {
             : .zero
 
         ZStack {
-            if phase != .disconnected {
-                Circle()
-                    .fill(AetherVisual.medallionHaloGradient(for: phase.color, radius: size * 0.72))
-                    .frame(width: size * 1.44, height: size * 1.44)
-                    .allowsHitTesting(false)
-            }
-            Circle()
-                .strokeBorder(AetherVisual.tintBorder(phase.color), lineWidth: 1)
-                .padding(-haloOutset)
-                .opacity(phase == .disconnected ? 0 : 0.75)
             Circle()
                 .fill(phase.color.gradient)
                 .overlay {
@@ -2193,18 +2237,47 @@ struct ConnectionMedallion: View {
                     options: .repeating,
                     isActive: !effectiveReduceMotion && (phase == .connecting || phase == .recovering)
                 )
-            if phase.isTransitional {
-                TimelineView(.animation(paused: effectiveReduceMotion)) { context in
-                    Circle()
-                        .trim(from: 0, to: 0.28)
-                        .stroke(phase.color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .padding(-haloOutset)
-                        .rotationEffect(.degrees(angle(at: context.date)))
-                }
-                .transition(.opacity)
-            }
         }
         .frame(width: size, height: size)
+        .background {
+            ZStack {
+                if rippleVisible {
+                    Circle()
+                        .strokeBorder(
+                            AetherVisual.atmosphereRippleStroke(phase.color),
+                            lineWidth: AetherVisual.atmosphereRippleStrokeWidth
+                        )
+                        .scaleEffect(rippleExpanded ? 1.55 : 0.96)
+                        .opacity(rippleExpanded ? 0 : 0.72)
+                        .animation(AetherVisual.animation(AetherVisual.medallionRipple, reduceMotion: reduceMotion), value: rippleExpanded)
+                }
+                if phase != .disconnected {
+                    Circle()
+                        .fill(AetherVisual.medallionHaloGradient(for: phase.color, radius: size * 0.72))
+                        .frame(width: size * 1.44, height: size * 1.44)
+                }
+            }
+            .allowsHitTesting(false)
+        }
+        .overlay {
+            ZStack {
+                Circle()
+                    .strokeBorder(AetherVisual.tintBorder(phase.color), lineWidth: 1)
+                    .padding(-haloOutset)
+                    .opacity(phase == .disconnected ? 0 : 0.75)
+                if phase.isTransitional {
+                    TimelineView(.animation(paused: effectiveReduceMotion)) { context in
+                        Circle()
+                            .trim(from: 0, to: 0.28)
+                            .stroke(phase.color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            .padding(-haloOutset)
+                            .rotationEffect(.degrees(angle(at: context.date)))
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .allowsHitTesting(false)
+        }
         .overlay(alignment: .bottomTrailing) {
             if phase == .failed {
                 MedallionCornerBadge(
@@ -2229,10 +2302,23 @@ struct ConnectionMedallion: View {
             guard !AetherVisual.isReduceMotionEffective(reduceMotion) else { return }
             if newPhase == .connected && oldPhase != .connected {
                 celebrationNonce &+= 1
+                rippleTask?.cancel()
+                rippleVisible = true
+                rippleExpanded = false
+                rippleTask = Task { @MainActor in
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    rippleExpanded = true
+                    try? await Task.sleep(for: .milliseconds(760))
+                    guard !Task.isCancelled else { return }
+                    rippleVisible = false
+                    rippleExpanded = false
+                }
             } else if newPhase == .failed && oldPhase != .failed {
                 failureNonce &+= 1
             }
         }
+        .onDisappear { rippleTask?.cancel() }
         .onChange(of: menuBarIconController.currentIcon) { _, _ in
             guard !AetherVisual.isReduceMotionEffective(reduceMotion),
                   menuBarIconController.syncInAppIcons else { return }
@@ -2396,8 +2482,7 @@ private struct OverviewLocalProxyFooterRow: View {
                 NSPasteboard.general.clearContents()
                 return NSPasteboard.general.setString(copyURLString, forType: .string)
             }
-            .aetherButton()
-            .controlSize(.small)
+            .buttonStyle(.aetherGlassCapsule(tier: .compact))
             .lineLimit(1)
             .fixedSize()
             .accessibilityIdentifier("overview-copy-local-proxy")
@@ -3449,12 +3534,14 @@ struct NetworkEngineSegmentedControl: NSViewRepresentable {
             target: context.coordinator,
             action: #selector(Coordinator.selectionChanged(_:))
         )
+        control.installLiquidGlassCell()
         configure(control)
         return control
     }
 
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
         context.coordinator.selection = $selection
+        control.installLiquidGlassCell()
         configure(control, context: context)
     }
 
@@ -3463,7 +3550,8 @@ struct NetworkEngineSegmentedControl: NSViewRepresentable {
         nsView control: NSSegmentedControl,
         context: Context
     ) -> CGSize? {
-        let height = control.intrinsicContentSize.height
+        let intrinsicHeight = control.intrinsicContentSize.height
+        let height = marksSelection ? max(intrinsicHeight, 26) : max(intrinsicHeight, AetherVisual.controlHeightCompact)
         let titles = NetworkEngineMode.allCases.map(title)
         let targetSize = Self.resolvedControlSize(context.environment.controlSize)
         if marksSelection {
@@ -3473,7 +3561,7 @@ struct NetworkEngineSegmentedControl: NSViewRepresentable {
                     controlSize: targetSize,
                     dynamicTypeSize: context.environment.dynamicTypeSize
                 )
-            } + NSSegmentedControl.selectionDotReservedWidth
+            }
             return CGSize(width: proportionalWidth, height: height)
         }
         let segmentWidth = AetherSegmentedPicker<NetworkEngineMode>.measureSegmentWidth(
@@ -3517,7 +3605,9 @@ struct NetworkEngineSegmentedControl: NSViewRepresentable {
             control.isEnabled = isEnabled
         }
         if marksSelection {
-            control.markSelectedSegment()
+            for index in 0..<modes.count where control.image(forSegment: index) != nil {
+                control.setImage(nil, forSegment: index)
+            }
         } else if fillsWidth {
             for index in 0..<modes.count where control.width(forSegment: index) != 0 {
                 control.setWidth(0, forSegment: index)
@@ -3564,9 +3654,6 @@ struct NetworkEngineSegmentedControl: NSViewRepresentable {
         @MainActor @objc func selectionChanged(_ sender: NSSegmentedControl) {
             let modes = NetworkEngineMode.allCases
             guard modes.indices.contains(sender.selectedSegment) else { return }
-            if (0..<sender.segmentCount).contains(where: { sender.image(forSegment: $0) != nil }) {
-                sender.markSelectedSegment()
-            }
             selection.wrappedValue = modes[sender.selectedSegment]
         }
     }
@@ -3592,12 +3679,14 @@ struct RoutingModeSegmentedControl: NSViewRepresentable {
             target: context.coordinator,
             action: #selector(Coordinator.selectionChanged(_:))
         )
+        control.installLiquidGlassCell()
         configure(control)
         return control
     }
 
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
         context.coordinator.selection = $selection
+        control.installLiquidGlassCell()
         configure(control, context: context)
     }
 
@@ -3606,7 +3695,8 @@ struct RoutingModeSegmentedControl: NSViewRepresentable {
         nsView control: NSSegmentedControl,
         context: Context
     ) -> CGSize? {
-        let height = control.intrinsicContentSize.height
+        let intrinsicHeight = control.intrinsicContentSize.height
+        let height = marksSelection ? max(intrinsicHeight, 26) : max(intrinsicHeight, AetherVisual.controlHeightCompact)
         let titles = RoutingMode.allCases.map(\.localizedTitle)
         let targetSize = Self.resolvedControlSize(context.environment.controlSize)
         if marksSelection {
@@ -3616,7 +3706,7 @@ struct RoutingModeSegmentedControl: NSViewRepresentable {
                     controlSize: targetSize,
                     dynamicTypeSize: context.environment.dynamicTypeSize
                 )
-            } + NSSegmentedControl.selectionDotReservedWidth
+            }
             return CGSize(width: proportionalWidth, height: height)
         }
         let segmentWidth = AetherSegmentedPicker<RoutingMode>.measureSegmentWidth(
@@ -3656,7 +3746,9 @@ struct RoutingModeSegmentedControl: NSViewRepresentable {
             control.isEnabled = isEnabled
         }
         if marksSelection {
-            control.markSelectedSegment()
+            for index in 0..<modes.count where control.image(forSegment: index) != nil {
+                control.setImage(nil, forSegment: index)
+            }
         } else if fillsWidth {
             for index in 0..<modes.count where control.width(forSegment: index) != 0 {
                 control.setWidth(0, forSegment: index)
@@ -3703,9 +3795,6 @@ struct RoutingModeSegmentedControl: NSViewRepresentable {
         @MainActor @objc func selectionChanged(_ sender: NSSegmentedControl) {
             let modes = RoutingMode.allCases
             guard modes.indices.contains(sender.selectedSegment) else { return }
-            if (0..<sender.segmentCount).contains(where: { sender.image(forSegment: $0) != nil }) {
-                sender.markSelectedSegment()
-            }
             selection.wrappedValue = modes[sender.selectedSegment]
         }
     }
@@ -4025,6 +4114,7 @@ private struct TrafficCard: View {
         let _ = locale
         VStack(alignment: .leading, spacing: AetherVisual.s2) {
             trafficSection
+            Spacer(minLength: 0)
             if let subscriptionUsage {
                 Divider()
                 SubscriptionUsageLine(usage: subscriptionUsage)
@@ -4033,7 +4123,7 @@ private struct TrafficCard: View {
             memoryStatusStrip
         }
         .padding(AetherVisual.cardPadding)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .aetherPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("overview-traffic")
@@ -4112,15 +4202,22 @@ private struct TrafficCard: View {
                 LiveTrafficHistoryGraph(model: telemetry, isRealtime: isRealtime, isBackground: isBackground)
                     .transition(.opacity)
             } else {
-                Text(AppLocalization.string("Once connected, live download and upload curves appear here."))
-                    .font(.subheadline)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .frame(maxWidth: .infinity, minHeight: AetherVisual.trafficChartHeight)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-                            .strokeBorder(Color(nsColor: .separatorColor), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    }
-                    .transition(.opacity)
+                VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                    Text(AppLocalization.string("Once connected, live download and upload curves appear here."))
+                        .font(.subheadline)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .frame(maxWidth: .infinity)
+                    .frame(height: AetherVisual.trafficChartHeight)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                                .strokeBorder(Color(nsColor: .separatorColor), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        }
+                    Text(AppLocalization.string("30 s ago"))
+                        .font(.caption)
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+                .transition(.opacity)
             }
         }
     }
@@ -4376,7 +4473,9 @@ private struct OverviewTrafficAreaChart: View {
     let windowDuration: TimeInterval
     var height: CGFloat = AetherVisual.trafficChartHeight
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoverX: CGFloat?
+    @State private var tipPulse = false
 
     fileprivate struct VisiblePoint {
         let xFraction: CGFloat
@@ -4462,6 +4561,7 @@ private struct OverviewTrafficAreaChart: View {
 
     var body: some View {
         let prepared = prepareVisibleSeries()
+        let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
         ZStack(alignment: .topLeading) {
             GridLinesShape()
                 .stroke(AetherVisual.trafficGridLine, style: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
@@ -4469,43 +4569,73 @@ private struct OverviewTrafficAreaChart: View {
                 .stroke(AetherVisual.cardStroke, lineWidth: 0.5)
 
             if prepared.points.count > 1 {
-                SeriesPathShape(
-                    points: prepared.points,
-                    isDownload: true,
-                    scaleMax: prepared.scaleMax,
-                    closedArea: true
-                )
-                .fill(AetherVisual.trafficDownloadAreaGradient)
+                ZStack {
+                    SeriesPathShape(
+                        points: prepared.points,
+                        isDownload: true,
+                        scaleMax: prepared.scaleMax,
+                        closedArea: true
+                    )
+                    .fill(AetherVisual.trafficDownloadAreaGradient)
 
-                SeriesPathShape(
-                    points: prepared.points,
-                    isDownload: true,
-                    scaleMax: prepared.scaleMax,
-                    closedArea: false
-                )
-                .stroke(
-                    Color.cyan,
-                    style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
-                )
+                    SeriesPathShape(
+                        points: prepared.points,
+                        isDownload: true,
+                        scaleMax: prepared.scaleMax,
+                        closedArea: false
+                    )
+                    .stroke(
+                        AetherVisual.trafficDownloadGlowStroke,
+                        style: StrokeStyle(lineWidth: 5.0, lineCap: .round, lineJoin: .round)
+                    )
 
-                SeriesPathShape(
-                    points: prepared.points,
-                    isDownload: false,
-                    scaleMax: prepared.scaleMax,
-                    closedArea: true
-                )
-                .fill(AetherVisual.trafficUploadAreaGradient)
+                    SeriesPathShape(
+                        points: prepared.points,
+                        isDownload: true,
+                        scaleMax: prepared.scaleMax,
+                        closedArea: false
+                    )
+                    .stroke(
+                        AetherVisual.trafficDownloadStrokeGradient,
+                        style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+                    )
 
-                SeriesPathShape(
-                    points: prepared.points,
-                    isDownload: false,
-                    scaleMax: prepared.scaleMax,
-                    closedArea: false
-                )
-                .stroke(
-                    Color.purple,
-                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-                )
+                    SeriesPathShape(
+                        points: prepared.points,
+                        isDownload: false,
+                        scaleMax: prepared.scaleMax,
+                        closedArea: true
+                    )
+                    .fill(AetherVisual.trafficUploadAreaGradient)
+
+                    SeriesPathShape(
+                        points: prepared.points,
+                        isDownload: false,
+                        scaleMax: prepared.scaleMax,
+                        closedArea: false
+                    )
+                    .stroke(
+                        AetherVisual.trafficUploadGlowStroke,
+                        style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round)
+                    )
+
+                    SeriesPathShape(
+                        points: prepared.points,
+                        isDownload: false,
+                        scaleMax: prepared.scaleMax,
+                        closedArea: false
+                    )
+                    .stroke(
+                        AetherVisual.trafficUploadStrokeGradient,
+                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+                    )
+                }
+                .mask(AetherVisual.trafficEdgeFadeMask)
+
+                scaleTickOverlay(scaleMax: prepared.scaleMax)
+
+                liveTipBeaconOverlay(points: prepared.points, scaleMax: prepared.scaleMax)
+                    .opacity(hoverX == nil ? 1 : 0)
             }
 
             if let rawX = hoverX, prepared.points.count > 1 {
@@ -4522,12 +4652,12 @@ private struct OverviewTrafficAreaChart: View {
                         ZStack(alignment: .topLeading) {
                             VerticalCrosshairShape(x: readout.x)
                                 .stroke(
-                                    AetherVisual.trafficCrosshair,
+                                    AetherVisual.trafficCrosshairGradient,
                                     style: StrokeStyle(lineWidth: 1, dash: [3, 2])
                                 )
-                            hoverMarkerDot(color: .cyan)
+                            hoverMarkerDot(color: AetherVisual.trafficDownloadTipColor)
                                 .position(x: readout.x, y: readout.downloadY)
-                            hoverMarkerDot(color: .purple)
+                            hoverMarkerDot(color: AetherVisual.trafficUploadTipColor)
                                 .position(x: readout.x, y: readout.uploadY)
                             hoverReadoutPill(readout)
                                 .offset(x: clampedPillX(for: readout.x, chartWidth: chartWidth), y: AetherVisual.s1)
@@ -4535,6 +4665,7 @@ private struct OverviewTrafficAreaChart: View {
                     }
                 }
                 .allowsHitTesting(false)
+                .transition(.opacity)
             }
         }
         .frame(height: height)
@@ -4547,7 +4678,76 @@ private struct OverviewTrafficAreaChart: View {
                 hoverX = nil
             }
         }
+        .onAppear {
+            tipPulse = !shouldReduceMotion
+        }
+        .onChange(of: reduceMotion) { _, _ in
+            tipPulse = !AetherVisual.isReduceMotionEffective(reduceMotion)
+        }
+        .animation(
+            shouldReduceMotion ? nil : AetherVisual.animation(AetherVisual.attentionPulse, reduceMotion: reduceMotion),
+            value: tipPulse
+        )
+        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: hoverX != nil)
         .accessibilityHidden(true)
+    }
+
+    private func scaleTickOverlay(scaleMax: Double) -> some View {
+        Text(verbatim: formattedRate(UInt64(max(0, scaleMax))))
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(AetherVisual.tertiaryText)
+            .padding(.top, AetherVisual.sMicro)
+            .allowsHitTesting(false)
+    }
+
+    private func liveTipBeaconOverlay(points: [VisiblePoint], scaleMax: Double) -> some View {
+        GeometryReader { proxy in
+            if proxy.size.width > 0, proxy.size.height > 0 {
+                let downloadTip = OverviewTrafficAreaChart.buildPoints(
+                    from: points,
+                    isDownload: true,
+                    maxVal: scaleMax,
+                    width: proxy.size.width,
+                    height: proxy.size.height
+                ).last
+                let uploadTip = OverviewTrafficAreaChart.buildPoints(
+                    from: points,
+                    isDownload: false,
+                    maxVal: scaleMax,
+                    width: proxy.size.width,
+                    height: proxy.size.height
+                ).last
+                ZStack(alignment: .topLeading) {
+                    if let uploadTip {
+                        liveTipBeacon(color: AetherVisual.trafficUploadTipColor)
+                            .position(x: uploadTip.x, y: uploadTip.y)
+                    }
+                    if let downloadTip {
+                        liveTipBeacon(color: AetherVisual.trafficDownloadTipColor)
+                            .position(x: downloadTip.x, y: downloadTip.y)
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func liveTipBeacon(color: Color) -> some View {
+        let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        return ZStack {
+            Circle()
+                .fill(AetherVisual.trafficLiveTipHalo(for: color))
+                .frame(width: AetherVisual.trafficTipHaloSize, height: AetherVisual.trafficTipHaloSize)
+                .scaleEffect(shouldReduceMotion ? 1.0 : (tipPulse ? 1.28 : 0.92))
+                .opacity(shouldReduceMotion ? 0.65 : (tipPulse ? 0.36 : 0.84))
+            Circle()
+                .fill(color)
+                .frame(width: AetherVisual.trafficTipCoreSize, height: AetherVisual.trafficTipCoreSize)
+                .overlay {
+                    Circle()
+                        .strokeBorder(AetherVisual.glassSpecularStroke, lineWidth: 0.75)
+                }
+        }
     }
 
     private func hoverMarkerDot(color: Color) -> some View {
@@ -4606,12 +4806,12 @@ private struct OverviewTrafficAreaChart: View {
         .padding(.horizontal, AetherVisual.s2)
         .padding(.vertical, AetherVisual.s1)
         .background(
-            AetherVisual.cardFill,
+            AetherVisual.controlGlassFill,
             in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
         )
         .overlay {
             RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
-                .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+                .strokeBorder(AetherVisual.glassSpecularStroke, lineWidth: 0.75)
         }
     }
 
@@ -4649,8 +4849,9 @@ private struct OverviewTrafficAreaChart: View {
         height: CGFloat
     ) -> HoverReadout? {
         guard points.count > 1, width > 0 else { return nil }
-        let clampedX = max(0, min(width, rawX))
-        let targetFraction = clampedX / width
+        let plotWidth = max(1, width - AetherVisual.trafficRightInset)
+        let clampedX = max(0, min(plotWidth, rawX))
+        let targetFraction = clampedX / plotWidth
         let targetAge = (1.0 - Double(targetFraction)) * windowDuration
 
         let downloadRate: Double
@@ -4700,10 +4901,11 @@ private struct OverviewTrafficAreaChart: View {
         height: CGFloat
     ) -> [CGPoint] {
         let usableHeight = max(1, height - 6)
+        let plotWidth = max(1, width - AetherVisual.trafficRightInset)
         var raw: [CGPoint] = []
         raw.reserveCapacity(points.count + 2)
         for point in points {
-            let x = max(0, min(width, point.xFraction * width))
+            let x = max(0, min(plotWidth, point.xFraction * plotWidth))
             let val = isDownload ? point.download : point.upload
             let y = height - CGFloat(min(val / maxVal, 1.0)) * usableHeight - 3
             raw.append(CGPoint(x: x, y: y))
@@ -4725,9 +4927,6 @@ private struct OverviewTrafficAreaChart: View {
             } else {
                 result.append(p)
             }
-        }
-        if let last = result.last, last.x < width {
-            result.append(CGPoint(x: width, y: last.y))
         }
         return result
     }
@@ -4827,7 +5026,8 @@ struct UpdateAvailableBannerView: View {
         }
         .padding(.horizontal, AetherVisual.s4)
         .padding(.vertical, AetherVisual.s3)
-        .background(AetherVisual.cardFill)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(AetherVisual.glassPanelFill)
         .overlay(alignment: .bottom) {
             Divider()
         }
@@ -4863,7 +5063,9 @@ struct UpdateAvailableBannerView: View {
             Text(AppLocalization.string("A new version is ready with improvements and bug fixes."))
                 .font(.caption)
                 .foregroundStyle(AetherVisual.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var trailingActions: some View {
@@ -4871,8 +5073,7 @@ struct UpdateAvailableBannerView: View {
             Button(AppLocalization.string("Update Now")) {
                 onUpdate()
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
+            .buttonStyle(.aetherGlassProminent(tier: .compact))
 
             Button {
                 onDismiss()
@@ -4883,7 +5084,7 @@ struct UpdateAvailableBannerView: View {
                     .frame(width: AetherVisual.iconButtonSize, height: AetherVisual.iconButtonSize)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.aetherLiquidChip)
             .help(AppLocalization.string("Dismiss for this version"))
             .accessibilityLabel(AppLocalization.string("Dismiss for this version"))
         }

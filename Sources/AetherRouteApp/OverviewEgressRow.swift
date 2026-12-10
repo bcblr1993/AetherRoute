@@ -62,7 +62,7 @@ private struct OverviewEgressRowContent: View {
             if isExpanded, tunnel.isConnected {
                 Divider()
                 expandedDrawer(for: report)
-                    .transition(.opacity)
+                    .transition(AetherVisual.accordionExpand(reduceMotion: reduceMotion))
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
@@ -86,7 +86,7 @@ private struct OverviewEgressRowContent: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("overview-egress-row")
-        .aetherAnimation(AetherVisual.gentleSpring, value: isExpanded)
+        .aetherAnimation(AetherVisual.accordionExpandSpring, value: isExpanded)
         .aetherAnimation(AetherVisual.gentleSpring, value: egressStore.isProbing)
         .onChange(of: isExpanded) { _, expanded in
             if !expanded {
@@ -190,8 +190,7 @@ private struct OverviewEgressRowContent: View {
                     } label: {
                         Text(AppLocalization.string("Recheck"))
                     }
-                    .aetherButton()
-                    .controlSize(.small)
+                    .buttonStyle(.aetherGlassCapsule(tier: .compact))
                     .lineLimit(1)
                     .fixedSize()
                     .accessibilityIdentifier("overview-egress-check-button")
@@ -225,8 +224,7 @@ private struct OverviewEgressRowContent: View {
                 } label: {
                     Text(AppLocalization.string("Retry"))
                 }
-                .aetherButton()
-                .controlSize(.small)
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .lineLimit(1)
                 .fixedSize()
                 .accessibilityIdentifier("overview-egress-check-button")
@@ -244,8 +242,7 @@ private struct OverviewEgressRowContent: View {
                 } label: {
                     Text(AppLocalization.string("Check"))
                 }
-                .aetherButton()
-                .controlSize(.small)
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .lineLimit(1)
                 .fixedSize()
                 .accessibilityIdentifier("overview-egress-check-button")

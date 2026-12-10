@@ -38,7 +38,7 @@ struct ProfileSwitcherMenu: View {
             }
             .frame(maxWidth: AetherVisual.searchFieldWidth, alignment: .leading)
         }
-        .aetherButton()
+        .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .fixedSize()
         .help(Text(verbatim: activeHelpText))
         .accessibilityLabel(AppLocalization.string("Profile"))

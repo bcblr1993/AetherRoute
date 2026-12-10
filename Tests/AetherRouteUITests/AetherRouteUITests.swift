@@ -27,17 +27,19 @@ final class AetherRouteUITests: XCTestCase {
         ]
         for row in rows {
             let fields = row.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-            XCTAssertTrue((10...13).contains(fields.count), "Unexpected case field count (\(fields.count)) in: \(row)")
-            guard (10...13).contains(fields.count) else { return }
+            XCTAssertTrue((10...14).contains(fields.count), "Unexpected case field count (\(fields.count)) in: \(row)")
+            guard (10...14).contains(fields.count) else { return }
             let surface = fields.count > 10 && !fields[10].isEmpty ? fields[10] : "main"
             let reviewProfile = fields.count > 11 && !fields[11].isEmpty && fields[11] != "-" ? fields[11] : nil
             let menuBarIcon = fields.count > 12 && !fields[12].isEmpty && fields[12] != "-" ? fields[12] : nil
+            let atmosphere = fields.count > 13 && !fields[13].isEmpty && fields[13] != "-" ? fields[13] : nil
             let isPanel = surface == "panel"
             let app = launchReviewApp(
                 appearance: fields[2], state: fields[5], privacyPending: fields[7] == "pending",
                 engine: fields[6], language: fields[1], windowSize: fields[4],
-                expandedText: fields[8] == "expanded", section: fields[3],
-                reviewProfile: reviewProfile, panel: isPanel, menuBarIcon: menuBarIcon
+                expandedText: fields[8] == "expanded", reduceMotion: atmosphere == nil,
+                section: fields[3], reviewProfile: reviewProfile, panel: isPanel,
+                menuBarIcon: menuBarIcon, atmosphere: atmosphere
             )
             defer { app.terminate() }
             let window: XCUIElement
@@ -45,7 +47,7 @@ final class AetherRouteUITests: XCTestCase {
                 window = app.windows["main"].exists ? app.windows["main"] : app.windows.firstMatch
                 XCTAssertTrue(window.waitForExistence(timeout: 5),
                     "Screenshot panel case did not appear: \(fields[0]).")
-                Thread.sleep(forTimeInterval: 0.4)
+                Thread.sleep(forTimeInterval: atmosphere != nil ? 0.5 : 0.4)
             } else if fields[9] == "-" {
                 window = mainProductWindow(in: app)
                 let destination = fields[7] == "pending"
@@ -53,13 +55,13 @@ final class AetherRouteUITests: XCTestCase {
                     : app.descendants(matching: .any)[fields[3] + "-page"]
                 XCTAssertTrue(destination.waitForExistence(timeout: 5),
                     "Screenshot case did not reach its requested page: \(fields[0]).")
-                Thread.sleep(forTimeInterval: 0.3)
+                Thread.sleep(forTimeInterval: atmosphere != nil ? 0.5 : 0.3)
             } else {
                 let labels = fields[1] == "zh-Hans" ? chineseLabels : tabLabels
                 let label = try XCTUnwrap(labels[fields[9]])
                 openSettings(in: app, tabLabel: label)
                 window = app.windows["com_apple_SwiftUI_Settings_window"]
-                Thread.sleep(forTimeInterval: 0.3)
+                Thread.sleep(forTimeInterval: atmosphere != nil ? 0.5 : 0.3)
             }
             XCTAssertTrue(window.waitForExistence(timeout: 5))
             let attachment = XCTAttachment(screenshot: window.screenshot())
@@ -4470,7 +4472,8 @@ final class AetherRouteUITests: XCTestCase {
         panel: Bool = false,
         menuBarIcon: String? = nil,
         populatedEgress: Bool = false,
-        routeQuality: String? = nil
+        routeQuality: String? = nil,
+        atmosphere: String? = nil
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["AETHERROUTE_UI_REVIEW"] = state
@@ -4485,6 +4488,9 @@ final class AetherRouteUITests: XCTestCase {
         }
         if let routeQuality {
             app.launchEnvironment["AETHERROUTE_UI_REVIEW_ROUTE_QUALITY"] = routeQuality
+        }
+        if let atmosphere {
+            app.launchEnvironment["AETHERROUTE_UI_REVIEW_ATMOSPHERE"] = atmosphere
         }
         if let networkSetup {
             app.launchEnvironment["AETHERROUTE_UI_REVIEW_SETUP"] = networkSetup

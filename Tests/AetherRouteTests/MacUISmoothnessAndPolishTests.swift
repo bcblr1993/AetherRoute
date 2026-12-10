@@ -2672,8 +2672,8 @@ struct MacUISmoothnessAndPolishTests {
         }
         if let localProxySlice = slice(in: aetherApp, from: "private var localProxySection: some View", maxChars: 4_000),
            let allowLANSlice = slice(in: localProxySlice, from: "Text(AppLocalization.string(\"Allow LAN connections\"))", maxChars: 1_200) {
-            if !allowLANSlice.contains(".toggleStyle(.switch)") {
-                v.append("[UI-AUDIT-TOGGLE-LABELS] AetherRouteApp.localProxySection Allow LAN toggle must explicitly set .toggleStyle(.switch)")
+            if !allowLANSlice.contains(".toggleStyle(AetherCompactLiquidSwitchToggleStyle())") {
+                v.append("[UI-AUDIT-TOGGLE-LABELS] AetherRouteApp.localProxySection Allow LAN toggle must explicitly set .toggleStyle(AetherCompactLiquidSwitchToggleStyle())")
             }
         } else {
             v.append("[UI-AUDIT-TOGGLE-LABELS] Could not locate Allow LAN toggle in AetherRouteApp.localProxySection")
@@ -3338,10 +3338,9 @@ struct MacUISmoothnessAndPolishTests {
             v.append("[V351-HERO-INPLACE-CHECK] \"overview-diagnose-button\" must never jump to Settings via openSettings()")
         }
 
-        // 2. [V351-POPOVER-NO-STRETCH]: ProfileSwitcherMenu (overviewRowBody) and OverviewExitRow present floating
-        //    .popover( overlays instead of inline accordion expansion inside controlsSection, controlsSection does NOT
-        //    apply .frame(maxWidth: .infinity, maxHeight: .infinity, and OverviewBentoTwoColumnLayout.placeSubviews
-        //    places each column with its own measured natural height rather than forcing cache.rowHeight onto the shorter column.
+        // 2. [V351-POPOVER-NO-STRETCH / EQUAL-HEIGHT BENTO]: ProfileSwitcherMenu (overviewRowBody) and OverviewExitRow present floating
+        //    .popover( overlays instead of inline accordion expansion inside controlsSection, controlsSection & TrafficCard stretch to fill
+        //    the shared row height cleanly without accordion drift, and OverviewBentoTwoColumnLayout.placeSubviews aligns both columns to cache.rowHeight.
         if let overviewRowBodyBlock = swiftBraceBlock(
             in: profileSwitcher,
             from: "private var overviewRowBody: some View",
@@ -3379,18 +3378,25 @@ struct MacUISmoothnessAndPolishTests {
             extraTailChars: 300
         )
         if let controlsBlock {
-            if containsRegex(controlsBlock, #"\.frame\([^)]*maxWidth:\s*\.infinity[^)]*maxHeight:\s*\.infinity"#)
-                || controlsBlock.contains("maxHeight: .infinity") {
-                v.append("[V351-POPOVER-NO-STRETCH] OverviewView.controlsSection must NOT apply maxHeight: .infinity")
+            if !controlsBlock.contains("maxHeight: .infinity") {
+                v.append("[V351-EQUAL-HEIGHT-BENTO] OverviewView.controlsSection must apply maxHeight: .infinity for equal-height Bento alignment")
             }
         } else {
             v.append("[V351-POPOVER-NO-STRETCH] Could not locate OverviewView.controlsSection in ContentView.swift")
         }
 
+        if let trafficBlock = swiftBraceBlock(in: contentView, from: "private struct TrafficCard: View") {
+            if !trafficBlock.contains("maxHeight: .infinity") {
+                v.append("[V351-EQUAL-HEIGHT-BENTO] TrafficCard must apply maxHeight: .infinity for equal-height Bento alignment")
+            }
+        } else {
+            v.append("[V351-EQUAL-HEIGHT-BENTO] Could not locate TrafficCard in ContentView.swift")
+        }
+
         if let bentoBlock = swiftBraceBlock(in: contentView, from: "private struct OverviewBentoTwoColumnLayout"),
            let placeBlock = swiftBraceBlock(in: bentoBlock, from: "func placeSubviews(") {
-            if placeBlock.contains("height: cache.rowHeight") {
-                v.append("[V351-POPOVER-NO-STRETCH] OverviewBentoTwoColumnLayout.placeSubviews must place each column with its own natural height instead of forcing cache.rowHeight")
+            if !placeBlock.contains("height: cache.rowHeight") {
+                v.append("[V351-EQUAL-HEIGHT-BENTO] OverviewBentoTwoColumnLayout.placeSubviews must place both columns with height: cache.rowHeight for equal-height alignment")
             }
         } else {
             v.append("[V351-POPOVER-NO-STRETCH] Could not locate OverviewBentoTwoColumnLayout.placeSubviews in ContentView.swift")
@@ -3590,6 +3596,7 @@ struct MacUISmoothnessAndPolishTests {
             let hasElevatedSelectionSurface = groupTabBlock.contains("AetherVisual.cardFill")
                 || groupTabBlock.contains("AetherVisual.selectionFill")
                 || groupTabBlock.contains("AetherVisual.panelFill")
+                || groupTabBlock.contains("AetherVisual.controlGlassFill")
             if duplicatesNodeSelectedBorder || !hasElevatedSelectionSurface {
                 v.append("[V352-PROXIES-GROUP-DOCK-TOOLBAR] ProxyGroupTabButton must distinguish group selection via an elevated pill surface without duplicating AetherVisual.proxyNodeSelectedBorderWidth")
             }

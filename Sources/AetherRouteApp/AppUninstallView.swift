@@ -12,6 +12,7 @@ struct AppUninstallSection: View {
             Button(role: .destructive, action: onRequestUninstall) {
                 Label(AppLocalization.string("Uninstall AetherRoute…"), systemImage: "trash")
             }
+            .aetherButton()
             .accessibilityIdentifier("about-uninstall")
         } footer: {
             Text(AppLocalization.string("Removes the network extensions and their configurations, which moving the app to the Trash leaves behind."))

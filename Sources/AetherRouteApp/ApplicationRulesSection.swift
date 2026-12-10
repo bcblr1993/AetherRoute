@@ -343,8 +343,7 @@ private struct ApplicationRuleRow: View {
                     }
                 }
             )) { EmptyView() }
-            .toggleStyle(.switch)
-            .controlSize(.small)
+            .toggleStyle(AetherCompactLiquidSwitchToggleStyle())
             .labelsHidden()
             .disabled(isBusy)
             .accessibilityLabel(Text(name))

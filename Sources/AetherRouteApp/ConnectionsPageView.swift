@@ -730,8 +730,9 @@ private struct ConnectionsBodyView: View {
                     : "line.3.horizontal.decrease.circle"
             )
         }
+        .menuStyle(.button)
         .menuIndicator(.visible)
-        .aetherButton()
+        .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .fixedSize()
         .help(AppLocalization.string("Group and sort connections"))
         .accessibilityIdentifier("connections-view-menu")
@@ -741,7 +742,7 @@ private struct ConnectionsBodyView: View {
         } label: {
             Label(AppLocalization.string("HTTP Captures"), systemImage: "doc.text.magnifyingglass")
         }
-        .aetherButton()
+        .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .fixedSize()
         .help(AppLocalization.string("Inspect decrypted MITM HTTP captures, replay requests, and export HAR"))
         .accessibilityIdentifier("connections-http-captures-button")
@@ -753,7 +754,7 @@ private struct ConnectionsBodyView: View {
         // The symbol alone keeps the header on one line in the smallest
         // window; the name stays in the tooltip and for VoiceOver, and
         // a paused list turns the button orange so it never passes for live.
-        Button {
+        let pauseButton = Button {
             if drafts.pausedConnections == nil {
                 drafts.pausedConnections = telemetry.snapshot.connections
                 drafts.pausedAt = .now
@@ -764,10 +765,15 @@ private struct ConnectionsBodyView: View {
         } label: {
             pauseButtonLabel
         }
+        Group {
+            if drafts.pausedConnections != nil {
+                pauseButton.buttonStyle(.aetherGlassProminent(tier: .compact, tint: .orange))
+            } else {
+                pauseButton.buttonStyle(.aetherGlassCapsule(tier: .compact))
+            }
+        }
         .help(AppLocalization.string(drafts.pausedConnections == nil ? "Pause list" : "Resume list"))
         .disabled(drafts.showsRecentlyClosed || (!tunnel.isConnected && drafts.pausedConnections == nil))
-        .tint(drafts.pausedConnections == nil ? nil : .orange)
-        .aetherButton(prominent: drafts.pausedConnections != nil)
         .accessibilityIdentifier("connections-pause-button")
 
         ConnectionsMoreMenuButton(
@@ -899,7 +905,7 @@ private struct ConnectionsClearRecentlyClosedButton: View {
             } label: {
                 Label(AppLocalization.string("Clear"), systemImage: "trash")
             }
-            .aetherButton()
+            .buttonStyle(.aetherGlassCapsule(tier: .compact))
             .fixedSize()
             .help(AppLocalization.string("Clear recently closed connections"))
             .accessibilityIdentifier("connections-clear-recently-closed")
@@ -936,8 +942,9 @@ private struct ConnectionsMoreMenuButton: View {
             // button half their height.
             Label(AppLocalization.string("More"), systemImage: "ellipsis.circle")
         }
+        .menuStyle(.button)
         .menuIndicator(.hidden)
-        .aetherButton()
+        .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .fixedSize()
         .help(AppLocalization.string("Close all active connections or disconnect"))
         .accessibilityIdentifier("connections-more-menu")
@@ -1464,8 +1471,7 @@ private struct ConnectionsListSection: View {
                     .font(.caption)
                     .lineLimit(1)
                 }
-                .menuStyle(.button)
-                .controlSize(.small)
+                .aetherButton()
                 .fixedSize()
             }
 
@@ -1507,8 +1513,7 @@ private struct ConnectionsListSection: View {
                     Label(AppLocalization.string("Export"), systemImage: "square.and.arrow.up")
                         .font(.caption)
                 }
-                .menuStyle(.button)
-                .controlSize(.small)
+                .aetherButton()
                 .fixedSize()
                 .accessibilityIdentifier("connections-export-menu")
             }
@@ -1532,7 +1537,7 @@ private struct ConnectionsListSection: View {
                     in: Capsule()
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.aetherLiquidChip)
     }
 
     private func exportConnections(_ rows: [ConnectionTableItem], asJSON: Bool) {

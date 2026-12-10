@@ -116,6 +116,7 @@ struct ProfilesView: View {
             .aetherPageContent(.wide)
             .aetherAnimation(AetherVisual.gentleSpring, value: tunnel.profileMessage)
         }
+        .scrollIndicators(.hidden)
         .onChange(of: tunnel.profiles.count) { _, newCount in
             if newCount <= Self.searchThreshold && !searchText.isEmpty {
                 searchText = ""
@@ -335,7 +336,7 @@ struct ProfilesView: View {
                         isWorking: tunnel.isRefreshingSubscription
                     )
                 }
-                .buttonStyle(.aetherGlassCapsule(tier: .regular))
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .fixedSize()
                 .disabled(!tunnel.canRefreshAnySubscription || tunnel.isRefreshingSubscription)
                 .help(
@@ -410,7 +411,7 @@ struct ProfilesView: View {
             }
             .menuStyle(.button)
             .menuIndicator(.visible)
-            .buttonStyle(.aetherGlassProminent(tier: .regular))
+            .buttonStyle(.aetherGlassProminent(tier: .compact))
             .fixedSize()
             .accessibilityIdentifier("profiles-add-menu")
 
@@ -458,7 +459,7 @@ struct ProfilesView: View {
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
-            .buttonStyle(.aetherGlassCapsule(tier: .regular))
+            .buttonStyle(.aetherGlassCapsule(tier: .compact))
             .fixedSize()
             .accessibilityLabel(AppLocalization.string("More"))
             .accessibilityIdentifier("profiles-more-menu")
@@ -1166,7 +1167,7 @@ private struct ManagedProfileRowHoverModifier: ViewModifier {
             .background(
                 isActive
                     ? AetherVisual.selectionFill
-                    : (isHovered ? AetherVisual.cardFill : AetherVisual.panelFill),
+                    : (isHovered ? AetherVisual.cardFill : AetherVisual.glassPanelFill),
                 in: shape
             )
             .overlay {

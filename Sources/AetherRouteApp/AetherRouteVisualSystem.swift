@@ -23,6 +23,7 @@ enum AetherVisual {
     static let s6: CGFloat = 24
 
     // Strict Liquid Glass control height tiers and minimum glass spacing.
+    static let controlHeightInline: CGFloat = 26
     static let controlHeightCompact: CGFloat = 32
     static let controlHeightRegular: CGFloat = 40
     static let controlHeightProminent: CGFloat = 48
@@ -51,6 +52,22 @@ enum AetherVisual {
     static let proxyNodeSelectedBorderWidth: CGFloat = 1.5
     /// Selected border width for an active proxy group tab in the inset dock.
     static let groupTabSelectedBorderWidth: CGFloat = 1
+    /// Atmosphere layer heights and corner accent dimensions.
+    static let atmosphereGroundHeight: CGFloat = 18
+    static let atmosphereMenuBarGroundHeight: CGFloat = 18
+    static let atmosphereHeroSnowHeight: CGFloat = 16
+    static let atmosphereHeroSnowOffset: CGFloat = -13
+    static let atmosphereCornerWidth: CGFloat = 136
+    static let atmosphereCornerHeight: CGFloat = 82
+    static let atmosphereWinterCornerSize: CGFloat = 96
+    static let atmosphereSwatchHeight: CGFloat = 44
+    static let atmosphereSwatchRadius: CGFloat = cardRadius
+    static let atmosphereSwatchBorderWidth: CGFloat = 1.5
+    static let atmosphereFrameInterval: TimeInterval = 1.0 / 15.0
+    static let atmosphereHairlineWidth: CGFloat = 0.85
+    static let atmosphereFrostRimWidth: CGFloat = 1.05
+    static let atmosphereFrostStrokeWidth: CGFloat = 0.75
+    static let atmosphereRippleStrokeWidth: CGFloat = 2
     /// Every top-level card.
     static let panelRadius: CGFloat = 18
     /// Glass groups on compact surfaces: the menu bar panel and the
@@ -73,6 +90,8 @@ enum AetherVisual {
     private static let liquidConnectedGreenDark = NSColor(srgbRed: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0, alpha: 1.0)
     private static let panelFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
     private static let panelFillDark = NSColor(srgbRed: 44.0 / 255.0, green: 44.0 / 255.0, blue: 46.0 / 255.0, alpha: 1.0)
+    private static let glassPanelFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.74)
+    private static let glassPanelFillDark = NSColor(srgbRed: 42.0 / 255.0, green: 46.0 / 255.0, blue: 54.0 / 255.0, alpha: 0.58)
     private static let controlGlassFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.78)
     private static let controlGlassFillDark = NSColor(srgbRed: 58.0 / 255.0, green: 58.0 / 255.0, blue: 60.0 / 255.0, alpha: 0.78)
 
@@ -109,6 +128,14 @@ enum AetherVisual {
     static let panelFill = Color(
         nsColor: NSColor(name: NSColor.Name("AetherPanelFill")) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? panelFillDark : panelFillLight
+        }
+    )
+    /// Translucent Liquid Glass surface for `.aetherPanel()` when Reduce Transparency
+    /// is off, allowing behind-window frost and ambient atmosphere to show softly through
+    /// top-level panels while preserving crisp legibility.
+    static let glassPanelFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherGlassPanelFill")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? glassPanelFillDark : glassPanelFillLight
         }
     )
     /// 1pt inner specular hairline on `.aetherPanel()`.
@@ -198,8 +225,9 @@ enum AetherVisual {
     /// Vertical cyan/teal area fill for the live RX (download) traffic curve.
     static let trafficDownloadAreaGradient = LinearGradient(
         stops: [
-            .init(color: Color.cyan.opacity(0.28), location: 0.0),
-            .init(color: Color.teal.opacity(0.10), location: 0.58),
+            .init(color: Color.cyan.opacity(0.32), location: 0.0),
+            .init(color: Color.cyan.opacity(0.16), location: 0.32),
+            .init(color: Color.teal.opacity(0.06), location: 0.68),
             .init(color: Color.cyan.opacity(0.0), location: 1.0),
         ],
         startPoint: .top,
@@ -209,18 +237,86 @@ enum AetherVisual {
     /// Vertical indigo/purple area fill for the live TX (upload) traffic curve.
     static let trafficUploadAreaGradient = LinearGradient(
         stops: [
-            .init(color: Color.purple.opacity(0.22), location: 0.0),
-            .init(color: Color.indigo.opacity(0.08), location: 0.58),
+            .init(color: Color.purple.opacity(0.24), location: 0.0),
+            .init(color: Color.purple.opacity(0.12), location: 0.32),
+            .init(color: Color.indigo.opacity(0.04), location: 0.68),
             .init(color: Color.purple.opacity(0.0), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
     )
 
+    /// Horizontal luminous stroke gradient peaking at the live RX leading edge.
+    static let trafficDownloadStrokeGradient = LinearGradient(
+        stops: [
+            .init(color: Color.cyan.opacity(0.42), location: 0.0),
+            .init(color: Color.cyan.opacity(0.88), location: 0.56),
+            .init(color: Color.cyan, location: 1.0),
+        ],
+        startPoint: .leading,
+        endPoint: .trailing
+    )
+
+    /// Horizontal luminous stroke gradient peaking at the live TX leading edge.
+    static let trafficUploadStrokeGradient = LinearGradient(
+        stops: [
+            .init(color: Color.purple.opacity(0.36), location: 0.0),
+            .init(color: Color.purple.opacity(0.84), location: 0.56),
+            .init(color: Color.purple, location: 1.0),
+        ],
+        startPoint: .leading,
+        endPoint: .trailing
+    )
+
+    /// Soft specular companion stroke underneath the crisp RX curve (no blur pass).
+    static let trafficDownloadGlowStroke = Color.cyan.opacity(0.22)
+    /// Soft specular companion stroke underneath the crisp TX curve (no blur pass).
+    static let trafficUploadGlowStroke = Color.purple.opacity(0.18)
+    static let trafficDownloadTipColor = Color.cyan
+    static let trafficUploadTipColor = Color.purple
+    static let trafficTipCoreSize: CGFloat = 6
+    static let trafficTipHaloSize: CGFloat = 14
+    static let trafficRightInset: CGFloat = 6
+
+    /// Radial beacon halo centered on a live traffic curve leading tip.
+    static func trafficLiveTipHalo(for color: Color) -> RadialGradient {
+        RadialGradient(
+            stops: [
+                .init(color: color.opacity(0.42), location: 0.0),
+                .init(color: color.opacity(0.14), location: 0.52),
+                .init(color: .clear, location: 1.0),
+            ],
+            center: .center,
+            startRadius: 1,
+            endRadius: trafficTipHaloSize * 0.5
+        )
+    }
+
     /// Subtle horizontal dashed reference line color in live traffic charts.
-    static let trafficGridLine = Color(nsColor: .separatorColor).opacity(0.55)
+    static let trafficGridLine = Color(nsColor: .separatorColor).opacity(0.38)
     /// Crisp vertical hover crosshair line color in live traffic charts.
     static let trafficCrosshair = Color.primary.opacity(0.28)
+    /// Tapered vertical crosshair gradient fading smoothly into chart top and bottom.
+    static let trafficCrosshairGradient = LinearGradient(
+        stops: [
+            .init(color: .clear, location: 0.0),
+            .init(color: Color.primary.opacity(0.32), location: 0.16),
+            .init(color: Color.primary.opacity(0.32), location: 0.86),
+            .init(color: .clear, location: 1.0),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    /// Soft left-edge fade mask keeping live traffic tips at the right edge 100% opaque.
+    static let trafficEdgeFadeMask = LinearGradient(
+        stops: [
+            .init(color: .clear, location: 0.0),
+            .init(color: .white, location: 0.05),
+            .init(color: .white, location: 1.0),
+        ],
+        startPoint: .leading,
+        endPoint: .trailing
+    )
 
     // Fills, weakest to strongest. Every drawn background picks one of
     // these instead of its own opacity.
@@ -244,12 +340,29 @@ enum AetherVisual {
     static let scrimFill = Color.black.opacity(0.20)
     /// Secondary text on a row drawn with the accent selection.
     static let selectedSecondaryText = Color.white.opacity(0.82)
-    /// The drawn connection switch: its track when off, its knob's edge.
+    /// The drawn connection switch: its track when off, its knob's edge, on-indicator, and pressed lens fill.
     static let switchOffTrack = Color.secondary.opacity(0.32)
     static let switchKnobEdge = Color.black.opacity(0.12)
+    static let switchOnIndicator = Color.white.opacity(0.72)
+    static let switchPressedLensFill = Color.white.opacity(0.46)
+    static let confirmTintBorder = Color.green.opacity(0.48)
+
+    /// Zero-blur soft ambient radial glow beneath prominent Liquid Glass CTA pills.
+    static func prominentAmbientHalo(for tint: Color) -> RadialGradient {
+        RadialGradient(
+            stops: [
+                .init(color: tint.opacity(0.14), location: 0.0),
+                .init(color: tint.opacity(0.04), location: 0.55),
+                .init(color: Color.clear, location: 1.0),
+            ],
+            center: .center,
+            startRadius: 4,
+            endRadius: 44
+        )
+    }
 
     /// Liquid Glass control surface opacities, strokes, and `AetherLensSlider` geometry.
-    static func prominentGlassFill(_ tint: Color) -> Color { tint.opacity(0.84) }
+    static func prominentGlassFill(_ tint: Color) -> Color { tint.opacity(0.95) }
     static let sliderTrackHeight: CGFloat = 6
     static let sliderThumbRestWidth: CGFloat = 22
     static let sliderThumbRestHeight: CGFloat = 18
@@ -540,10 +653,12 @@ struct ConnectionLuminousBar: View {
 }
 
 private struct AetherPanelModifier: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous)
         content
-            .background(AetherVisual.panelFill, in: shape)
+            .background(reduceTransparency ? AetherVisual.panelFill : AetherVisual.glassPanelFill, in: shape)
             .overlay {
                 shape.strokeBorder(AetherVisual.panelStroke, lineWidth: 1)
             }
@@ -554,6 +669,49 @@ struct AetherStageBackgroundModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(AetherVisual.stageCanvasBackground)
+    }
+}
+
+/// Hardware-composited native macOS behind-window frosted glass (`NSVisualEffectView`
+/// with `.behindWindow` blending). Falls back automatically when Reduce Transparency is enabled.
+struct AetherWindowFrostedBackdropView: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        if !reduceTransparency {
+            WindowFrostedBackdropRepresentable()
+                .equatable()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct WindowFrostedBackdropRepresentable: NSViewRepresentable, Equatable {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        true
+    }
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.material = .hudWindow
+        view.state = .followsWindowActiveState
+        view.isEmphasized = false
+        view.layerContentsRedrawPolicy = .never
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        if nsView.blendingMode != .behindWindow {
+            nsView.blendingMode = .behindWindow
+        }
+        if nsView.material != .hudWindow {
+            nsView.material = .hudWindow
+        }
+        if nsView.state != .followsWindowActiveState {
+            nsView.state = .followsWindowActiveState
+        }
     }
 }
 
@@ -614,15 +772,16 @@ extension View {
             }
     }
 
-    /// A button in page or sheet content: the system bordered styles, which
-    /// macOS 26 already draws in its new shape. Glass buttons are for the
-    /// control layer; on a card they stacked glass on glass (1.5.1).
+    /// A button in page or sheet content: unified onto the compact inline Liquid Glass
+    /// pill style so cards, sheets, and popovers share the same translucent grammar.
     @ViewBuilder
     func aetherButton(prominent: Bool = false) -> some View {
         if prominent {
-            buttonStyle(.borderedProminent)
+            self.menuStyle(.button)
+                .buttonStyle(.aetherGlassProminent(tier: .inline))
         } else {
-            buttonStyle(.bordered)
+            self.menuStyle(.button)
+                .buttonStyle(.aetherGlassCapsule(tier: .inline))
         }
     }
 }
@@ -1447,15 +1606,21 @@ struct AetherSearchField: View {
 
     private var searchRow: some View {
         let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        let pinchTransition: AnyTransition = shouldReduceMotion
+            ? .opacity
+            : .asymmetric(
+                insertion: .scale(scale: 0.35, anchor: .leading)
+                    .combined(with: .move(edge: .leading))
+                    .combined(with: .opacity),
+                removal: .scale(scale: 0.35, anchor: .leading)
+                    .combined(with: .move(edge: .leading))
+                    .combined(with: .opacity)
+            )
         return HStack(spacing: AetherVisual.glassMinimumSpacing) {
             fieldCapsule
             if !text.isEmpty {
                 clearButton
-                    .transition(
-                        shouldReduceMotion
-                            ? .opacity
-                            : .scale(scale: 0.45).combined(with: .opacity)
-                    )
+                    .transition(pinchTransition)
             }
         }
     }
@@ -1498,10 +1663,30 @@ struct AetherSearchField: View {
                 .frame(width: AetherVisual.controlHeightCompact, height: AetherVisual.controlHeightCompact)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
-        .aetherControlGlass(in: Circle())
+        .buttonStyle(AetherPinchClearButtonStyle())
         .help(AppLocalization.string("Clear"))
         .accessibilityLabel(AppLocalization.string("Clear"))
+    }
+
+    private struct AetherPinchClearButtonStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            AetherPinchClearButtonLabel(configuration: configuration)
+        }
+    }
+
+    private struct AetherPinchClearButtonLabel: View {
+        @Environment(\.isEnabled) private var isEnabled
+        let configuration: ButtonStyleConfiguration
+        @State private var isHovered = false
+
+        var body: some View {
+            let isPressed = isEnabled && configuration.isPressed
+            configuration.label
+                .aetherControlGlass(in: Circle())
+                .onHover { isHovered = $0 }
+                .aetherLiquidSpring(isPressed: isPressed, isHovered: isHovered, tracksHover: true)
+                .opacity(isEnabled ? (isPressed ? AetherVisual.glassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
+        }
     }
 }
 
@@ -2014,14 +2199,16 @@ struct AetherRegionCode: View {
     }
 }
 
-/// Strict Liquid Glass control height tiers (32 / 40 / 48pt).
+/// Strict Liquid Glass control height tiers (26pt inline / 32pt compact / 40pt regular / 48pt prominent).
 enum AetherControlTier: Sendable {
+    case inline
     case compact
     case regular
     case prominent
 
     var height: CGFloat {
         switch self {
+        case .inline: AetherVisual.controlHeightInline
         case .compact: AetherVisual.controlHeightCompact
         case .regular: AetherVisual.controlHeightRegular
         case .prominent: AetherVisual.controlHeightProminent
@@ -2030,6 +2217,7 @@ enum AetherControlTier: Sendable {
 
     var horizontalPadding: CGFloat {
         switch self {
+        case .inline: AetherVisual.s3
         case .compact: AetherVisual.s3 + AetherVisual.sMicro
         case .regular: AetherVisual.s4
         case .prominent: AetherVisual.s5
@@ -2052,18 +2240,31 @@ private struct AetherGlassCapsuleLabel: View {
     @Environment(\.isEnabled) private var isEnabled
     let configuration: ButtonStyleConfiguration
     let tier: AetherControlTier
+    @State private var isHovered = false
 
     var body: some View {
         let isPressed = isEnabled && configuration.isPressed
+        let foreground: AnyShapeStyle = configuration.role == .destructive
+            ? AnyShapeStyle(AetherReadableTint(color: .red))
+            : AnyShapeStyle(.primary)
         configuration.label
-            .font(tier == .prominent ? .body.weight(.medium) : .callout.weight(.medium))
-            .foregroundStyle(.primary)
+            .font(labelFont)
+            .foregroundStyle(foreground)
             .padding(.horizontal, tier.horizontalPadding)
             .frame(minHeight: tier.height)
             .contentShape(Capsule())
             .aetherControlGlass(in: Capsule())
-            .aetherLiquidSpring(isPressed: isPressed, isHovered: false, tracksHover: false)
+            .onHover { isHovered = $0 }
+            .aetherLiquidSpring(isPressed: isPressed, isHovered: isHovered, tracksHover: true)
             .opacity(isEnabled ? (isPressed ? AetherVisual.glassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
+    }
+
+    private var labelFont: Font {
+        switch tier {
+        case .inline: .subheadline.weight(.medium)
+        case .compact, .regular: .callout.weight(.medium)
+        case .prominent: .body.weight(.medium)
+        }
     }
 }
 
@@ -2075,7 +2276,7 @@ extension ButtonStyle where Self == AetherGlassCapsuleButtonStyle {
 }
 
 /// Translucent `#3291FF` / `#0A84FF` Liquid Glass primary CTA button supporting
-/// 32 / 40 / 48pt height tiers and decoupled X/Y liquid spring physics.
+/// 26 / 32 / 40 / 48pt height tiers and decoupled X/Y liquid spring physics.
 struct AetherGlassProminentButtonStyle: ButtonStyle {
     var tier: AetherControlTier = .regular
     var tint: Color = AetherVisual.liquidAccentBlue
@@ -2090,18 +2291,31 @@ private struct AetherGlassProminentLabel: View {
     let configuration: ButtonStyleConfiguration
     let tier: AetherControlTier
     let tint: Color
+    @State private var isHovered = false
 
     var body: some View {
         let isPressed = isEnabled && configuration.isPressed
+        let resolvedTint = configuration.role == .destructive && tint == AetherVisual.liquidAccentBlue
+            ? Color.red
+            : tint
         configuration.label
-            .font(tier == .prominent ? .body.weight(.semibold) : .callout.weight(.semibold))
+            .font(labelFont)
             .foregroundStyle(.white)
             .padding(.horizontal, tier.horizontalPadding)
             .frame(minHeight: tier.height)
             .contentShape(Capsule())
-            .modifier(AetherProminentGlassSurfaceModifier(tint: tint))
-            .aetherLiquidSpring(isPressed: isPressed, isHovered: false, tracksHover: false)
+            .modifier(AetherProminentGlassSurfaceModifier(tint: resolvedTint))
+            .onHover { isHovered = $0 }
+            .aetherLiquidSpring(isPressed: isPressed, isHovered: isHovered, tracksHover: true)
             .opacity(isEnabled ? (isPressed ? AetherVisual.prominentGlassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
+    }
+
+    private var labelFont: Font {
+        switch tier {
+        case .inline: .subheadline.weight(.semibold)
+        case .compact, .regular: .callout.weight(.semibold)
+        case .prominent: .body.weight(.semibold)
+        }
     }
 }
 
@@ -2109,7 +2323,16 @@ private struct AetherProminentGlassSurfaceModifier: ViewModifier {
     let tint: Color
 
     func body(content: Content) -> some View {
-        content.aetherControlGlass(in: Capsule(), tint: tint, prominent: true)
+        content
+            .background {
+                Capsule()
+                    .fill(AetherVisual.prominentAmbientHalo(for: tint))
+                    .padding(.horizontal, -AetherVisual.s1)
+                    .padding(.top, AetherVisual.sMicro)
+                    .padding(.bottom, -AetherVisual.sMicro)
+                    .allowsHitTesting(false)
+            }
+            .aetherControlGlass(in: Capsule(), tint: tint, prominent: true)
     }
 }
 
@@ -2465,6 +2688,7 @@ struct AetherGlassFormStyle: FormStyle {
                 stack.aetherPageContent(.reading)
             }
         }
+        .scrollIndicators(.hidden)
         .toggleStyle(AetherRowToggleStyle())
         .labeledContentStyle(AetherRowLabeledContentStyle())
     }
@@ -2534,9 +2758,7 @@ struct AetherRowToggleStyle: ToggleStyle {
                         .foregroundStyle(isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(AetherVisual.secondaryText))
                         .opacity(isEnabled ? 1 : 0.5)
                     Spacer(minLength: AetherVisual.s3)
-                    Toggle(isOn: configuration.$isOn) { EmptyView() }
-                        .toggleStyle(.switch)
-                        .labelsHidden()
+                    AetherRowLiquidSwitchVisual(isOn: configuration.$isOn, isEnabled: isEnabled)
                         .accessibilityHidden(true)
                 }
                 // The whole row toggles, so a click on the label works too (and the
@@ -2554,9 +2776,124 @@ struct AetherRowToggleStyle: ToggleStyle {
                         .labelsHidden()
                 }
             } else {
-                Toggle(isOn: configuration.$isOn) { EmptyView() }
-                    .labelsHidden()
-                    .toggleStyle(.switch)
+                AetherRowLiquidSwitchVisual(isOn: configuration.$isOn, isEnabled: isEnabled)
+                    .accessibilityRepresentation {
+                        Toggle(isOn: configuration.$isOn) { configuration.label }
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                    }
+            }
+        }
+    }
+}
+
+/// Compact Liquid Glass switch used inside Settings/Form rows with an ON-state
+/// hairline indicator and optical refraction lens knob on press.
+private struct AetherRowLiquidSwitchVisual: View {
+    @Binding var isOn: Bool
+    let isEnabled: Bool
+
+    var body: some View {
+        Button {
+            guard isEnabled else { return }
+            isOn.toggle()
+        } label: {
+            EmptyView()
+        }
+        .buttonStyle(LiquidSwitchButtonStyle(isOn: isOn, isEnabled: isEnabled))
+        .disabled(!isEnabled)
+    }
+
+    private struct LiquidSwitchButtonStyle: ButtonStyle {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        let isOn: Bool
+        let isEnabled: Bool
+
+        private static let trackWidth: CGFloat = 38
+        private static let trackHeight: CGFloat = 22
+        private static let knobDiameter: CGFloat = 18
+
+        func makeBody(configuration: Configuration) -> some View {
+            let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+            let pressed = configuration.isPressed && isEnabled
+            let activeLens = pressed && !shouldReduceMotion
+            let knobWidth: CGFloat = activeLens ? Self.knobDiameter + 4 : Self.knobDiameter
+            let trackInset = (Self.trackHeight - Self.knobDiameter) * 0.5
+            let knobOffsetX = (Self.trackWidth - Self.knobDiameter - trackInset * 2) * 0.5
+
+            ZStack {
+                Capsule()
+                    .fill(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary.opacity(0.24)))
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(
+                                isOn ? AnyShapeStyle(AetherVisual.glassSpecularStroke) : AnyShapeStyle(AetherVisual.controlGlassOuterStroke),
+                                lineWidth: 0.75
+                            )
+                    }
+
+                if isOn {
+                    Capsule()
+                        .fill(AetherVisual.switchOnIndicator)
+                        .frame(width: 1.5, height: Self.trackHeight * 0.34)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, AetherVisual.s2 + 1)
+                        .allowsHitTesting(false)
+                }
+
+                Capsule()
+                    .fill(activeLens ? AetherVisual.switchPressedLensFill : AetherVisual.sliderThumbRestFill)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(
+                                activeLens ? AnyShapeStyle(AetherVisual.glassSpecularStroke) : AnyShapeStyle(AetherVisual.switchKnobEdge),
+                                lineWidth: activeLens ? 0.75 : 0.5
+                            )
+                    }
+                    .frame(width: knobWidth, height: Self.knobDiameter)
+                    .offset(x: isOn ? knobOffsetX : -knobOffsetX)
+            }
+            .frame(width: Self.trackWidth, height: Self.trackHeight)
+            .opacity(isEnabled ? 1.0 : 0.5)
+            .animation(AetherVisual.animation(AetherVisual.switchToggle, reduceMotion: reduceMotion), value: isOn)
+            .animation(AetherVisual.animation(AetherVisual.liquidPressSpring, reduceMotion: reduceMotion), value: pressed)
+        }
+    }
+}
+
+/// Standalone compact Liquid Glass switch style for inline toggles (custom rules,
+/// presets, updater options) so no visible AppKit system switch remains in UI.
+struct AetherCompactLiquidSwitchToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        CompactSwitchBody(configuration: configuration)
+    }
+
+    private struct CompactSwitchBody: View {
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.labelsVisibility) private var labelsVisibility
+        let configuration: Configuration
+
+        var body: some View {
+            if labelsVisibility != .hidden {
+                HStack(spacing: AetherVisual.s2) {
+                    AetherRowLiquidSwitchVisual(isOn: configuration.$isOn, isEnabled: isEnabled)
+                        .accessibilityHidden(true)
+                    configuration.label
+                        .foregroundStyle(isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(AetherVisual.secondaryText))
+                        .opacity(isEnabled ? 1 : 0.5)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard isEnabled else { return }
+                    configuration.isOn.toggle()
+                }
+                .accessibilityRepresentation {
+                    Toggle(isOn: configuration.$isOn) { configuration.label }
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+            } else {
+                AetherRowLiquidSwitchVisual(isOn: configuration.$isOn, isEnabled: isEnabled)
                     .accessibilityRepresentation {
                         Toggle(isOn: configuration.$isOn) { configuration.label }
                             .toggleStyle(.switch)
@@ -2642,17 +2979,17 @@ struct AetherGlassSpecularStrokeStyle: ShapeStyle {
 struct AetherPanelStrokeStyle: ShapeStyle {
     private static let darkStandard = LinearGradient(
         stops: [
-            .init(color: Color.white.opacity(0.14), location: 0.0),
-            .init(color: Color.white.opacity(0.08), location: 0.35),
-            .init(color: Color.white.opacity(0.055), location: 1.0),
+            .init(color: Color.white.opacity(0.28), location: 0.0),
+            .init(color: Color.white.opacity(0.11), location: 0.30),
+            .init(color: Color.white.opacity(0.065), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
     )
     private static let darkIncreased = LinearGradient(
         stops: [
-            .init(color: Color.white.opacity(0.30), location: 0.0),
-            .init(color: Color.white.opacity(0.22), location: 0.35),
+            .init(color: Color.white.opacity(0.36), location: 0.0),
+            .init(color: Color.white.opacity(0.24), location: 0.35),
             .init(color: Color.white.opacity(0.18), location: 1.0),
         ],
         startPoint: .top,
@@ -2660,9 +2997,9 @@ struct AetherPanelStrokeStyle: ShapeStyle {
     )
     private static let lightStandard = LinearGradient(
         stops: [
-            .init(color: Color.primary.opacity(0.06), location: 0.0),
-            .init(color: Color.primary.opacity(0.08), location: 0.5),
-            .init(color: Color.primary.opacity(0.105), location: 1.0),
+            .init(color: Color.white.opacity(0.92), location: 0.0),
+            .init(color: Color.white.opacity(0.35), location: 0.25),
+            .init(color: Color.black.opacity(0.08), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
@@ -2718,5 +3055,485 @@ struct AetherTextStyle: ShapeStyle {
             return Color(white: min(1.0, dark + (increased ? 0.12 : 0.0)))
         }
         return Color(white: max(0.0, light - (increased ? 0.14 : 0.0)))
+    }
+}
+
+// MARK: - Liquid Glass AppKit Segmented Cell
+
+/// Custom `NSSegmentedCell` rendering a frosted capsule track and a floating
+/// Liquid Glass selected pill thumb while preserving 100% native `NSSegmentedControl`
+/// storage, keyboard navigation, and accessibility (`radioGroup`).
+final class AetherLiquidGlassSegmentedCell: NSSegmentedCell {
+    private static let trackFillLight = NSColor(srgbRed: 118.0 / 255.0, green: 122.0 / 255.0, blue: 134.0 / 255.0, alpha: 0.13)
+    private static let trackFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.08)
+    private static let trackStrokeLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.08)
+    private static let trackStrokeDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.12)
+    private static let thumbFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.94)
+    private static let thumbStrokeLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.08)
+    private static let thumbTopDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.24)
+    private static let thumbBottomDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.13)
+    private static let thumbRimTopDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.38)
+    private static let thumbRimBotDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.10)
+
+    private var animatedThumbRect: NSRect?
+    private var startThumbRect: NSRect?
+    private var targetThumbRect: NSRect?
+    private var animationStartTime: TimeInterval = 0
+    private var lastObservedSegment: Int = -1
+    nonisolated(unsafe) private var slideTimer: Timer?
+    nonisolated(unsafe) private weak var hostControlView: NSView?
+
+    deinit {
+        slideTimer?.invalidate()
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        let count = segmentCount
+        guard count > 0, cellFrame.width >= 8, cellFrame.height >= 8 else { return }
+        let isDark = controlView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let radius = cellFrame.height * 0.5
+        let trackRect = cellFrame.insetBy(dx: 0.5, dy: 0.5)
+        let trackPath = NSBezierPath(roundedRect: trackRect, xRadius: radius, yRadius: radius)
+
+        (isDark ? Self.trackFillDark : Self.trackFillLight).setFill()
+        trackPath.fill()
+        (isDark ? Self.trackStrokeDark : Self.trackStrokeLight).setStroke()
+        trackPath.lineWidth = 0.75
+        trackPath.stroke()
+
+        var accumulatedX = cellFrame.minX
+        let equalW = cellFrame.width / CGFloat(count)
+        var rects: [NSRect] = []
+        rects.reserveCapacity(count)
+        for index in 0..<count {
+            let explicitW = width(forSegment: index)
+            let w = explicitW > 0 ? explicitW : equalW
+            let r = NSRect(x: accumulatedX, y: cellFrame.minY, width: w, height: cellFrame.height)
+            rects.append(r)
+            accumulatedX += w
+        }
+        if let last = rects.last {
+            let remaining = cellFrame.maxX - last.minX
+            if abs(remaining - last.width) > 0.5 && width(forSegment: count - 1) <= 0 {
+                rects[count - 1].size.width = max(0, remaining)
+            }
+        }
+
+        let currentTargetRect: NSRect? = rects.indices.contains(selectedSegment) ? rects[selectedSegment] : nil
+        if selectedSegment != lastObservedSegment {
+            if lastObservedSegment >= 0,
+               let target = currentTargetRect,
+               !AetherVisual.isReduceMotionForced {
+                let start = animatedThumbRect ?? (rects.indices.contains(lastObservedSegment) ? rects[lastObservedSegment] : target)
+                startThumbRect = start
+                targetThumbRect = target
+                animatedThumbRect = start
+                animationStartTime = ProcessInfo.processInfo.systemUptime
+                hostControlView = controlView
+                slideTimer?.invalidate()
+                let timer = Timer(
+                    timeInterval: 1.0 / 60.0,
+                    target: self,
+                    selector: #selector(stepSlideAnimation(_:)),
+                    userInfo: nil,
+                    repeats: true
+                )
+                slideTimer = timer
+                RunLoop.main.add(timer, forMode: .common)
+            } else {
+                slideTimer?.invalidate()
+                slideTimer = nil
+                startThumbRect = nil
+                targetThumbRect = nil
+                animatedThumbRect = currentTargetRect
+            }
+            lastObservedSegment = selectedSegment
+        } else if let target = currentTargetRect {
+            if slideTimer == nil {
+                animatedThumbRect = target
+            } else {
+                targetThumbRect = target
+            }
+        }
+
+        let dividerInset: CGFloat = cellFrame.height < 28 ? 6 : 7
+        for index in 0..<count {
+            if index > 0 && index != selectedSegment && (index - 1) != selectedSegment {
+                let x = rects[index].minX
+                let divColor = (isDark ? Self.trackStrokeDark : Self.trackStrokeLight).withAlphaComponent(0.75)
+                divColor.setFill()
+                NSRect(x: x - 0.25, y: cellFrame.minY + dividerInset, width: 0.5, height: max(2, cellFrame.height - dividerInset * 2)).fill()
+            }
+        }
+
+        if let thumbFrame = animatedThumbRect ?? currentTargetRect,
+           thumbFrame.width >= 10,
+           thumbFrame.height >= 10 {
+            drawFloatingThumb(in: thumbFrame, cellHeight: cellFrame.height, isDark: isDark)
+        }
+
+        for index in 0..<count {
+            drawSegment(index, inFrame: rects[index], with: controlView)
+        }
+    }
+
+    @objc private func stepSlideAnimation(_ timer: Timer) {
+        let omega = 15.0
+        let zeta = 0.72
+        let duration = 0.34
+        let elapsed = ProcessInfo.processInfo.systemUptime - animationStartTime
+        guard let start = startThumbRect,
+              let target = targetThumbRect,
+              let view = hostControlView else {
+            timer.invalidate()
+            if slideTimer === timer { slideTimer = nil }
+            return
+        }
+        if elapsed >= duration {
+            animatedThumbRect = target
+            startThumbRect = nil
+            targetThumbRect = nil
+            timer.invalidate()
+            if slideTimer === timer { slideTimer = nil }
+        } else {
+            let root = sqrt(1.0 - zeta * zeta)
+            let omegaD = omega * root
+            let decay = exp(-zeta * omega * elapsed)
+            let progress = CGFloat(1.0 - decay * (cos(omegaD * elapsed) + (zeta / root) * sin(omegaD * elapsed)))
+            animatedThumbRect = NSRect(
+                x: start.origin.x + (target.origin.x - start.origin.x) * progress,
+                y: start.origin.y + (target.origin.y - start.origin.y) * progress,
+                width: start.size.width + (target.size.width - start.size.width) * progress,
+                height: start.size.height + (target.size.height - start.size.height) * progress
+            )
+        }
+        MainActor.assumeIsolated {
+            view.needsDisplay = true
+        }
+    }
+
+    private func drawFloatingThumb(in frame: NSRect, cellHeight: CGFloat, isDark: Bool) {
+        let inset: CGFloat = cellHeight < 28 ? 2.0 : 2.5
+        let pillRect = frame.insetBy(dx: inset, dy: inset)
+        guard pillRect.width >= 6, pillRect.height >= 6 else { return }
+        let pillRadius = pillRect.height * 0.5
+        let pillPath = NSBezierPath(roundedRect: pillRect, xRadius: pillRadius, yRadius: pillRadius)
+
+        if isDark {
+            if let grad = NSGradient(starting: Self.thumbTopDark, ending: Self.thumbBottomDark) {
+                grad.draw(in: pillPath, angle: 90)
+            }
+            if let rim = NSGradient(starting: Self.thumbRimTopDark, ending: Self.thumbRimBotDark) {
+                NSGraphicsContext.saveGraphicsState()
+                pillPath.addClip()
+                rim.draw(in: NSRect(x: pillRect.minX, y: pillRect.minY, width: pillRect.width, height: 1.2), angle: 0)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            Self.trackStrokeDark.setStroke()
+            pillPath.lineWidth = 0.75
+            pillPath.stroke()
+        } else {
+            Self.thumbFillLight.setFill()
+            pillPath.fill()
+            Self.thumbStrokeLight.setStroke()
+            pillPath.lineWidth = 0.75
+            pillPath.stroke()
+        }
+    }
+
+    override func drawSegment(_ segment: Int, inFrame frame: NSRect, with controlView: NSView) {
+        let isSelected = (segment == selectedSegment)
+        let isSegEnabled = isEnabled && isEnabled(forSegment: segment)
+
+        let fontSize = max(11.5, NSFont.systemFontSize(for: controlSize) - 0.5)
+        let font = NSFont.systemFont(ofSize: fontSize, weight: isSelected ? .semibold : .medium)
+        let textColor: NSColor = {
+            if !isSegEnabled {
+                return NSColor.tertiaryLabelColor
+            }
+            return isSelected ? NSColor.labelColor : NSColor.secondaryLabelColor
+        }()
+
+        let titleText = label(forSegment: segment) ?? ""
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: textColor,
+        ]
+        let attrStr = NSAttributedString(string: titleText, attributes: attrs)
+        let textSize = attrStr.size()
+        let img = image(forSegment: segment)
+        let imgGap: CGFloat = (img != nil && !titleText.isEmpty) ? 5 : 0
+        let imgW = img?.size.width ?? 0
+        let totalW = min(frame.width - 10, imgW + imgGap + textSize.width)
+        var cursorX = frame.minX + (frame.width - totalW) * 0.5
+
+        if let img {
+            let imgY = frame.minY + (frame.height - img.size.height) * 0.5
+            img.draw(in: NSRect(x: cursorX, y: imgY, width: imgW, height: img.size.height))
+            cursorX += imgW + imgGap
+        }
+
+        let textRect = NSRect(
+            x: cursorX,
+            y: frame.minY + (frame.height - textSize.height) * 0.5 - 0.5,
+            width: max(0, frame.maxX - cursorX - 4),
+            height: textSize.height + 1
+        )
+        attrStr.draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+}
+
+extension NSSegmentedControl {
+    /// Installs `AetherLiquidGlassSegmentedCell` while preserving every segment,
+    /// binding target/action, and accessibility attribute on the existing `NSSegmentedControl`.
+    func installLiquidGlassCell() {
+        guard !(cell is AetherLiquidGlassSegmentedCell) else { return }
+        let savedDistribution = segmentDistribution
+        let glassCell = AetherLiquidGlassSegmentedCell()
+        glassCell.segmentCount = segmentCount
+        glassCell.trackingMode = trackingMode
+        glassCell.controlSize = controlSize
+        glassCell.isEnabled = isEnabled
+        glassCell.target = target
+        glassCell.action = action
+        for index in 0..<segmentCount {
+            glassCell.setLabel(label(forSegment: index) ?? "", forSegment: index)
+            glassCell.setWidth(width(forSegment: index), forSegment: index)
+            glassCell.setImage(image(forSegment: index), forSegment: index)
+            glassCell.setImageScaling(imageScaling(forSegment: index), forSegment: index)
+            glassCell.setToolTip(toolTip(forSegment: index), forSegment: index)
+            glassCell.setEnabled(isEnabled(forSegment: index), forSegment: index)
+        }
+        glassCell.selectedSegment = selectedSegment
+        cell = glassCell
+        segmentDistribution = savedDistribution
+    }
+}
+
+// MARK: - Ambient Atmosphere Palettes
+
+extension AetherVisual {
+    private static func dynamicNSColor(
+        name: String,
+        light: (CGFloat, CGFloat, CGFloat, CGFloat),
+        dark: (CGFloat, CGFloat, CGFloat, CGFloat)
+    ) -> NSColor {
+        let l = NSColor(srgbRed: light.0, green: light.1, blue: light.2, alpha: light.3)
+        let d = NSColor(srgbRed: dark.0, green: dark.1, blue: dark.2, alpha: dark.3)
+        return NSColor(name: NSColor.Name(name)) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? d : l
+        }
+    }
+
+    private static func dynamicSRGB(
+        name: String,
+        light: (CGFloat, CGFloat, CGFloat, CGFloat),
+        dark: (CGFloat, CGFloat, CGFloat, CGFloat)
+    ) -> Color {
+        Color(nsColor: dynamicNSColor(name: name, light: light, dark: dark))
+    }
+
+    static func atmosphereRippleStroke(_ base: Color) -> Color {
+        base.opacity(0.65)
+    }
+
+    static func atmosphereSpecHighlight(_ base: Color) -> Color {
+        base.opacity(0.85)
+    }
+
+    static let atmosphereSoftClear = Color.clear
+
+    struct AtmospherePalette: Sendable {
+        let skyTopNS: NSColor
+        let skyMidNS: NSColor
+        let particlePrimaryNS: NSColor
+        let particleSecondaryNS: NSColor
+        let particleTertiaryNS: NSColor
+        let particleQuaternaryNS: NSColor
+        let groundTopNS: NSColor
+        let groundMidNS: NSColor
+        let groundBottomNS: NSColor
+        let groundRimNS: NSColor
+        let cornerSpecularNS: NSColor
+
+        var particlePrimary: Color { Color(nsColor: particlePrimaryNS) }
+        var particleSecondary: Color { Color(nsColor: particleSecondaryNS) }
+        var particleTertiary: Color { Color(nsColor: particleTertiaryNS) }
+        var particleQuaternary: Color { Color(nsColor: particleQuaternaryNS) }
+        var groundTop: Color { Color(nsColor: groundTopNS) }
+        var groundMid: Color { Color(nsColor: groundMidNS) }
+        var groundBottom: Color { Color(nsColor: groundBottomNS) }
+        var groundRim: Color { Color(nsColor: groundRimNS) }
+        let cornerMist: Color
+        let cornerMistSecondary: Color
+        let cornerStroke: Color
+        var cornerSpecular: Color { Color(nsColor: cornerSpecularNS) }
+        let swatchTop: Color
+        let swatchBottom: Color
+
+        static let winter = AtmospherePalette(
+            skyTopNS: dynamicNSColor(name: "AtmWinterSkyT", light: (0.76, 0.87, 1.0, 0.24), dark: (0.28, 0.50, 0.85, 0.18)),
+            skyMidNS: dynamicNSColor(name: "AtmWinterSkyM", light: (0.86, 0.93, 1.0, 0.10), dark: (0.22, 0.42, 0.72, 0.07)),
+            particlePrimaryNS: dynamicNSColor(name: "AtmWinterP1", light: (0.40, 0.65, 0.96, 0.82), dark: (0.64, 0.83, 1.0, 0.78)),
+            particleSecondaryNS: dynamicNSColor(name: "AtmWinterP2", light: (0.58, 0.78, 0.99, 0.88), dark: (0.88, 0.94, 1.0, 0.85)),
+            particleTertiaryNS: dynamicNSColor(name: "AtmWinterP3", light: (0.82, 0.91, 1.0, 0.94), dark: (1.0, 1.0, 1.0, 0.76)),
+            particleQuaternaryNS: dynamicNSColor(name: "AtmWinterP4", light: (0.72, 0.86, 1.0, 0.62), dark: (0.82, 0.92, 1.0, 0.56)),
+            groundTopNS: dynamicNSColor(name: "AtmWinterGT", light: (0.62, 0.79, 0.98, 0.72), dark: (0.56, 0.80, 1.0, 0.54)),
+            groundMidNS: dynamicNSColor(name: "AtmWinterGM", light: (0.80, 0.90, 1.0, 0.42), dark: (0.42, 0.70, 0.98, 0.24)),
+            groundBottomNS: dynamicNSColor(name: "AtmWinterGB", light: (0.94, 0.97, 1.0, 0.12), dark: (0.26, 0.62, 0.94, 0.04)),
+            groundRimNS: dynamicNSColor(name: "AtmWinterGR", light: (0.46, 0.69, 0.95, 0.84), dark: (0.69, 0.85, 1.0, 0.74)),
+            cornerSpecularNS: NSColor.white.withAlphaComponent(0.85),
+            cornerMist: dynamicSRGB(name: "AtmWinterCM1", light: (0.64, 0.81, 0.99, 0.34), dark: (0.56, 0.78, 1.0, 0.22)),
+            cornerMistSecondary: dynamicSRGB(name: "AtmWinterCM2", light: (0.84, 0.92, 1.0, 0.15), dark: (0.56, 0.78, 1.0, 0.08)),
+            cornerStroke: dynamicSRGB(name: "AtmWinterCS", light: (0.45, 0.68, 0.94, 0.62), dark: (0.68, 0.85, 1.0, 0.56)),
+            swatchTop: dynamicSRGB(name: "AtmWinterSwT", light: (0.91, 0.95, 1.0, 1.0), dark: (0.11, 0.16, 0.24, 1.0)),
+            swatchBottom: dynamicSRGB(name: "AtmWinterSwB", light: (0.76, 0.87, 0.99, 1.0), dark: (0.15, 0.24, 0.36, 1.0))
+        )
+
+        static let prism = AtmospherePalette(
+            skyTopNS: dynamicNSColor(name: "AtmPrismSkyT", light: (0.38, 0.56, 0.98, 0.14), dark: (0.22, 0.42, 0.92, 0.18)),
+            skyMidNS: dynamicNSColor(name: "AtmPrismSkyM", light: (0.68, 0.46, 0.96, 0.08), dark: (0.48, 0.24, 0.78, 0.09)),
+            particlePrimaryNS: dynamicNSColor(name: "AtmPrismP1", light: (0.00, 0.56, 0.92, 0.42), dark: (0.22, 0.80, 1.00, 0.34)),
+            particleSecondaryNS: dynamicNSColor(name: "AtmPrismP2", light: (0.46, 0.28, 0.94, 0.36), dark: (0.58, 0.46, 1.00, 0.30)),
+            particleTertiaryNS: dynamicNSColor(name: "AtmPrismP3", light: (0.86, 0.24, 0.62, 0.30), dark: (0.96, 0.44, 0.78, 0.26)),
+            particleQuaternaryNS: dynamicNSColor(name: "AtmPrismP4", light: (0.22, 0.46, 0.94, 0.82), dark: (0.92, 0.97, 1.00, 0.90)),
+            groundTopNS: dynamicNSColor(name: "AtmPrismGT", light: (0.04, 0.56, 0.92, 0.22), dark: (0.22, 0.80, 1.00, 0.22)),
+            groundMidNS: dynamicNSColor(name: "AtmPrismGM", light: (0.46, 0.28, 0.94, 0.24), dark: (0.58, 0.46, 1.00, 0.24)),
+            groundBottomNS: dynamicNSColor(name: "AtmPrismGB", light: (0.86, 0.24, 0.62, 0.20), dark: (0.96, 0.44, 0.78, 0.20)),
+            groundRimNS: dynamicNSColor(name: "AtmPrismGR", light: (0.34, 0.38, 0.94, 0.66), dark: (0.66, 0.82, 1.00, 0.72)),
+            cornerSpecularNS: dynamicNSColor(name: "AtmPrismCSpec", light: (0.28, 0.48, 0.96, 0.82), dark: (1.0, 1.0, 1.0, 0.92)),
+            cornerMist: dynamicSRGB(name: "AtmPrismCM1", light: (0.28, 0.56, 0.96, 0.24), dark: (0.28, 0.72, 1.00, 0.22)),
+            cornerMistSecondary: dynamicSRGB(name: "AtmPrismCM2", light: (0.76, 0.36, 0.84, 0.14), dark: (0.72, 0.38, 0.94, 0.14)),
+            cornerStroke: dynamicSRGB(name: "AtmPrismCS", light: (0.26, 0.42, 0.92, 0.64), dark: (0.72, 0.86, 1.00, 0.66)),
+            swatchTop: dynamicSRGB(name: "AtmPrismSwT", light: (0.92, 0.95, 1.00, 1.0), dark: (0.09, 0.13, 0.22, 1.0)),
+            swatchBottom: dynamicSRGB(name: "AtmPrismSwB", light: (0.90, 0.85, 0.99, 1.0), dark: (0.17, 0.11, 0.26, 1.0))
+        )
+
+        static let caustics = AtmospherePalette(
+            skyTopNS: dynamicNSColor(name: "AtmCausticsSkyT", light: (0.06, 0.66, 0.88, 0.15), dark: (0.04, 0.44, 0.66, 0.20)),
+            skyMidNS: dynamicNSColor(name: "AtmCausticsSkyM", light: (0.26, 0.78, 0.96, 0.07), dark: (0.06, 0.30, 0.50, 0.08)),
+            particlePrimaryNS: dynamicNSColor(name: "AtmCausticsP1", light: (0.02, 0.54, 0.82, 0.46), dark: (0.16, 0.84, 0.96, 0.42)),
+            particleSecondaryNS: dynamicNSColor(name: "AtmCausticsP2", light: (0.08, 0.48, 0.90, 0.38), dark: (0.26, 0.74, 0.98, 0.36)),
+            particleTertiaryNS: dynamicNSColor(name: "AtmCausticsP3", light: (0.04, 0.64, 0.74, 0.32), dark: (0.58, 0.94, 0.98, 0.34)),
+            particleQuaternaryNS: dynamicNSColor(name: "AtmCausticsP4", light: (0.04, 0.50, 0.84, 0.72), dark: (0.70, 0.96, 1.00, 0.78)),
+            groundTopNS: dynamicNSColor(name: "AtmCausticsGT", light: (0.06, 0.58, 0.86, 0.20), dark: (0.06, 0.66, 0.84, 0.18)),
+            groundMidNS: dynamicNSColor(name: "AtmCausticsGM", light: (0.14, 0.66, 0.92, 0.28), dark: (0.16, 0.80, 0.94, 0.26)),
+            groundBottomNS: dynamicNSColor(name: "AtmCausticsGB", light: (0.04, 0.52, 0.84, 0.34), dark: (0.64, 0.95, 1.00, 0.34)),
+            groundRimNS: dynamicNSColor(name: "AtmCausticsGR", light: (0.04, 0.54, 0.86, 0.64), dark: (0.48, 0.93, 0.99, 0.66)),
+            cornerSpecularNS: dynamicNSColor(name: "AtmCausticsCSpec", light: (0.06, 0.52, 0.86, 0.76), dark: (0.90, 0.99, 1.00, 0.88)),
+            cornerMist: dynamicSRGB(name: "AtmCausticsCM1", light: (0.06, 0.62, 0.88, 0.24), dark: (0.12, 0.80, 0.94, 0.22)),
+            cornerMistSecondary: dynamicSRGB(name: "AtmCausticsCM2", light: (0.24, 0.76, 0.96, 0.13), dark: (0.20, 0.68, 0.96, 0.12)),
+            cornerStroke: dynamicSRGB(name: "AtmCausticsCS", light: (0.04, 0.52, 0.84, 0.60), dark: (0.60, 0.94, 0.99, 0.62)),
+            swatchTop: dynamicSRGB(name: "AtmCausticsSwT", light: (0.89, 0.97, 0.99, 1.0), dark: (0.07, 0.15, 0.22, 1.0)),
+            swatchBottom: dynamicSRGB(name: "AtmCausticsSwB", light: (0.75, 0.91, 0.98, 1.0), dark: (0.09, 0.24, 0.31, 1.0))
+        )
+
+        static let aurora = AtmospherePalette(
+            skyTopNS: dynamicNSColor(name: "AtmAuroraSkyT", light: (0.04, 0.64, 0.52, 0.14), dark: (0.06, 0.54, 0.48, 0.20)),
+            skyMidNS: dynamicNSColor(name: "AtmAuroraSkyM", light: (0.46, 0.34, 0.92, 0.08), dark: (0.34, 0.22, 0.72, 0.10)),
+            particlePrimaryNS: dynamicNSColor(name: "AtmAuroraP1", light: (0.02, 0.60, 0.46, 0.36), dark: (0.18, 0.86, 0.64, 0.38)),
+            particleSecondaryNS: dynamicNSColor(name: "AtmAuroraP2", light: (0.04, 0.54, 0.86, 0.34), dark: (0.22, 0.78, 0.98, 0.36)),
+            particleTertiaryNS: dynamicNSColor(name: "AtmAuroraP3", light: (0.46, 0.28, 0.90, 0.28), dark: (0.66, 0.52, 0.99, 0.32)),
+            particleQuaternaryNS: dynamicNSColor(name: "AtmAuroraP4", light: (0.10, 0.46, 0.80, 0.78), dark: (0.90, 0.97, 1.00, 0.88)),
+            groundTopNS: dynamicNSColor(name: "AtmAuroraGT", light: (0.02, 0.62, 0.48, 0.26), dark: (0.18, 0.86, 0.64, 0.28)),
+            groundMidNS: dynamicNSColor(name: "AtmAuroraGM", light: (0.04, 0.54, 0.86, 0.30), dark: (0.22, 0.78, 0.98, 0.32)),
+            groundBottomNS: dynamicNSColor(name: "AtmAuroraGB", light: (0.46, 0.28, 0.90, 0.24), dark: (0.66, 0.52, 0.99, 0.26)),
+            groundRimNS: dynamicNSColor(name: "AtmAuroraGR", light: (0.04, 0.56, 0.76, 0.68), dark: (0.32, 0.88, 0.86, 0.72)),
+            cornerSpecularNS: dynamicNSColor(name: "AtmAuroraCSpec", light: (0.06, 0.56, 0.72, 0.78), dark: (0.90, 1.00, 0.98, 0.88)),
+            cornerMist: dynamicSRGB(name: "AtmAuroraCM1", light: (0.04, 0.64, 0.52, 0.22), dark: (0.18, 0.84, 0.64, 0.24)),
+            cornerMistSecondary: dynamicSRGB(name: "AtmAuroraCM2", light: (0.46, 0.30, 0.90, 0.14), dark: (0.64, 0.48, 0.98, 0.16)),
+            cornerStroke: dynamicSRGB(name: "AtmAuroraCS", light: (0.04, 0.52, 0.76, 0.60), dark: (0.36, 0.88, 0.96, 0.62)),
+            swatchTop: dynamicSRGB(name: "AtmAuroraSwT", light: (0.88, 0.97, 0.94, 1.0), dark: (0.06, 0.18, 0.17, 1.0)),
+            swatchBottom: dynamicSRGB(name: "AtmAuroraSwB", light: (0.86, 0.88, 0.99, 1.0), dark: (0.14, 0.13, 0.27, 1.0))
+        )
+
+        static let rain = AtmospherePalette(
+            skyTopNS: dynamicNSColor(name: "AtmRainSkyT", light: (0.34, 0.54, 0.84, 0.16), dark: (0.16, 0.30, 0.52, 0.22)),
+            skyMidNS: dynamicNSColor(name: "AtmRainSkyM", light: (0.52, 0.68, 0.90, 0.08), dark: (0.12, 0.22, 0.38, 0.09)),
+            particlePrimaryNS: dynamicNSColor(name: "AtmRainP1", light: (0.20, 0.44, 0.76, 0.64), dark: (0.76, 0.88, 1.00, 0.66)),
+            particleSecondaryNS: dynamicNSColor(name: "AtmRainP2", light: (0.28, 0.52, 0.82, 0.48), dark: (0.62, 0.78, 0.96, 0.50)),
+            particleTertiaryNS: dynamicNSColor(name: "AtmRainP3", light: (0.38, 0.60, 0.88, 0.32), dark: (0.52, 0.68, 0.88, 0.32)),
+            particleQuaternaryNS: dynamicNSColor(name: "AtmRainP4", light: (0.18, 0.42, 0.74, 0.72), dark: (0.82, 0.92, 1.00, 0.76)),
+            groundTopNS: dynamicNSColor(name: "AtmRainGT", light: (0.28, 0.52, 0.82, 0.18), dark: (0.26, 0.46, 0.72, 0.20)),
+            groundMidNS: dynamicNSColor(name: "AtmRainGM", light: (0.38, 0.60, 0.88, 0.26), dark: (0.34, 0.54, 0.80, 0.26)),
+            groundBottomNS: dynamicNSColor(name: "AtmRainGB", light: (0.52, 0.70, 0.94, 0.14), dark: (0.20, 0.36, 0.58, 0.10)),
+            groundRimNS: dynamicNSColor(name: "AtmRainGR", light: (0.20, 0.46, 0.78, 0.64), dark: (0.74, 0.88, 1.00, 0.66)),
+            cornerSpecularNS: dynamicNSColor(name: "AtmRainCSpec", light: (1.00, 1.00, 1.00, 0.96), dark: (1.00, 1.00, 1.00, 0.92)),
+            cornerMist: dynamicSRGB(name: "AtmRainCM1", light: (0.30, 0.54, 0.84, 0.24), dark: (0.30, 0.50, 0.78, 0.22)),
+            cornerMistSecondary: dynamicSRGB(name: "AtmRainCM2", light: (0.52, 0.70, 0.92, 0.12), dark: (0.24, 0.42, 0.68, 0.10)),
+            cornerStroke: dynamicSRGB(name: "AtmRainCS", light: (0.18, 0.42, 0.74, 0.66), dark: (0.76, 0.89, 1.00, 0.64)),
+            swatchTop: dynamicSRGB(name: "AtmRainSwT", light: (0.90, 0.94, 0.98, 1.0), dark: (0.09, 0.13, 0.20, 1.0)),
+            swatchBottom: dynamicSRGB(name: "AtmRainSwB", light: (0.78, 0.86, 0.95, 1.0), dark: (0.14, 0.20, 0.30, 1.0))
+        )
+
+        static let aether = AtmospherePalette(
+            skyTopNS: dynamicNSColor(name: "AtmAetherSkyT", light: (0.14, 0.48, 0.96, 0.14), dark: (0.08, 0.28, 0.68, 0.20)),
+            skyMidNS: dynamicNSColor(name: "AtmAetherSkyM", light: (0.38, 0.68, 0.98, 0.07), dark: (0.06, 0.18, 0.46, 0.08)),
+            particlePrimaryNS: dynamicNSColor(name: "AtmAetherP1", light: (0.08, 0.44, 0.96, 0.80), dark: (0.24, 0.78, 1.00, 0.86)),
+            particleSecondaryNS: dynamicNSColor(name: "AtmAetherP2", light: (0.02, 0.58, 0.86, 0.74), dark: (0.42, 0.66, 1.00, 0.80)),
+            particleTertiaryNS: dynamicNSColor(name: "AtmAetherP3", light: (0.10, 0.46, 0.92, 0.24), dark: (0.40, 0.72, 1.00, 0.26)),
+            particleQuaternaryNS: dynamicNSColor(name: "AtmAetherP4", light: (0.08, 0.44, 0.96, 0.62), dark: (0.62, 0.88, 1.00, 0.74)),
+            groundTopNS: dynamicNSColor(name: "AtmAetherGT", light: (0.10, 0.48, 0.94, 0.18), dark: (0.18, 0.68, 0.96, 0.18)),
+            groundMidNS: dynamicNSColor(name: "AtmAetherGM", light: (0.26, 0.62, 0.98, 0.26), dark: (0.22, 0.50, 0.96, 0.26)),
+            groundBottomNS: dynamicNSColor(name: "AtmAetherGB", light: (0.58, 0.78, 1.00, 0.14), dark: (0.10, 0.24, 0.52, 0.16)),
+            groundRimNS: dynamicNSColor(name: "AtmAetherGR", light: (0.08, 0.44, 0.94, 0.64), dark: (0.44, 0.78, 1.00, 0.68)),
+            cornerSpecularNS: dynamicNSColor(name: "AtmAetherCSpec", light: (0.08, 0.44, 0.96, 0.86), dark: (0.92, 0.98, 1.00, 0.94)),
+            cornerMist: dynamicSRGB(name: "AtmAetherCM1", light: (0.12, 0.48, 0.96, 0.22), dark: (0.18, 0.64, 0.98, 0.22)),
+            cornerMistSecondary: dynamicSRGB(name: "AtmAetherCM2", light: (0.38, 0.68, 0.98, 0.12), dark: (0.30, 0.56, 0.98, 0.12)),
+            cornerStroke: dynamicSRGB(name: "AtmAetherCS", light: (0.08, 0.44, 0.94, 0.60), dark: (0.52, 0.84, 1.00, 0.64)),
+            swatchTop: dynamicSRGB(name: "AtmAetherSwT", light: (0.90, 0.94, 1.00, 1.0), dark: (0.08, 0.12, 0.21, 1.0)),
+            swatchBottom: dynamicSRGB(name: "AtmAetherSwB", light: (0.78, 0.88, 0.99, 1.0), dark: (0.09, 0.19, 0.34, 1.0))
+        )
+
+        static let amber = AtmospherePalette(
+            skyTopNS: dynamicNSColor(name: "AtmAmberSkyT", light: (0.94, 0.66, 0.24, 0.16), dark: (0.56, 0.32, 0.10, 0.20)),
+            skyMidNS: dynamicNSColor(name: "AtmAmberSkyM", light: (0.96, 0.76, 0.44, 0.08), dark: (0.38, 0.22, 0.08, 0.09)),
+            particlePrimaryNS: dynamicNSColor(name: "AtmAmberP1", light: (0.84, 0.48, 0.06, 0.54), dark: (0.99, 0.76, 0.34, 0.62)),
+            particleSecondaryNS: dynamicNSColor(name: "AtmAmberP2", light: (0.88, 0.40, 0.16, 0.46), dark: (0.98, 0.60, 0.36, 0.54)),
+            particleTertiaryNS: dynamicNSColor(name: "AtmAmberP3", light: (0.82, 0.58, 0.14, 0.34), dark: (1.00, 0.86, 0.58, 0.38)),
+            particleQuaternaryNS: dynamicNSColor(name: "AtmAmberP4", light: (0.76, 0.42, 0.04, 0.76), dark: (1.00, 0.92, 0.72, 0.86)),
+            groundTopNS: dynamicNSColor(name: "AtmAmberGT", light: (0.88, 0.58, 0.16, 0.22), dark: (0.94, 0.66, 0.26, 0.22)),
+            groundMidNS: dynamicNSColor(name: "AtmAmberGM", light: (0.94, 0.70, 0.32, 0.26), dark: (0.86, 0.52, 0.20, 0.24)),
+            groundBottomNS: dynamicNSColor(name: "AtmAmberGB", light: (0.98, 0.84, 0.58, 0.14), dark: (0.48, 0.24, 0.08, 0.08)),
+            groundRimNS: dynamicNSColor(name: "AtmAmberGR", light: (0.78, 0.46, 0.06, 0.66), dark: (1.00, 0.82, 0.44, 0.70)),
+            cornerSpecularNS: dynamicNSColor(name: "AtmAmberCSpec", light: (0.78, 0.46, 0.06, 0.80), dark: (1.00, 0.94, 0.80, 0.90)),
+            cornerMist: dynamicSRGB(name: "AtmAmberCM1", light: (0.90, 0.60, 0.18, 0.24), dark: (0.96, 0.68, 0.28, 0.22)),
+            cornerMistSecondary: dynamicSRGB(name: "AtmAmberCM2", light: (0.94, 0.74, 0.42, 0.14), dark: (0.94, 0.54, 0.26, 0.12)),
+            cornerStroke: dynamicSRGB(name: "AtmAmberCS", light: (0.76, 0.44, 0.06, 0.62), dark: (1.00, 0.84, 0.48, 0.64)),
+            swatchTop: dynamicSRGB(name: "AtmAmberSwT", light: (0.99, 0.95, 0.89, 1.0), dark: (0.17, 0.13, 0.09, 1.0)),
+            swatchBottom: dynamicSRGB(name: "AtmAmberSwB", light: (0.97, 0.87, 0.73, 1.0), dark: (0.26, 0.18, 0.11, 1.0))
+        )
+
+        static let none = AtmospherePalette(
+            skyTopNS: .clear,
+            skyMidNS: .clear,
+            particlePrimaryNS: .clear,
+            particleSecondaryNS: .clear,
+            particleTertiaryNS: .clear,
+            particleQuaternaryNS: .clear,
+            groundTopNS: .clear,
+            groundMidNS: .clear,
+            groundBottomNS: .clear,
+            groundRimNS: .clear,
+            cornerSpecularNS: .clear,
+            cornerMist: Color.clear,
+            cornerMistSecondary: Color.clear,
+            cornerStroke: Color.clear,
+            swatchTop: stageCanvasBackground,
+            swatchBottom: panelFill
+        )
+
+        static func forStyle(_ style: AppAtmosphereStyle) -> AtmospherePalette {
+            switch style {
+            case .winter: .winter
+            case .prism: .prism
+            case .caustics: .caustics
+            case .aurora: .aurora
+            case .rain: .rain
+            case .aether: .aether
+            case .amber: .amber
+            case .none: .none
+            }
+        }
     }
 }

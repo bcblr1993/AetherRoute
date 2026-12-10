@@ -107,6 +107,7 @@ private struct DNSContentView: View {
                         .accessibilityLabel(AppLocalization.string("DNS configuration details"))
                         .accessibilityIdentifier("dns-page-content")
                     }
+                    .scrollIndicators(.hidden)
                 }
             } else {
                 ScrollView {
@@ -120,6 +121,7 @@ private struct DNSContentView: View {
                     }
                     .aetherPageContent(.wide)
                 }
+                .scrollIndicators(.hidden)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1066,8 +1068,7 @@ private struct DNSContentView: View {
                                         }
                                     )
                                 ) { EmptyView() }
-                                .toggleStyle(.switch)
-                                .controlSize(.small)
+                                .toggleStyle(AetherCompactLiquidSwitchToggleStyle())
                                 .labelsHidden()
                                 .disabled(isSavingCustomHosts)
                                 .accessibilityLabel(Text(verbatim: mapping.domain))
@@ -1325,7 +1326,7 @@ private struct DNSContentView: View {
                             isWorking: isRunningLookup
                         )
                     }
-                    .buttonStyle(.aetherGlassProminent)
+                    .buttonStyle(.aetherGlassProminent(tier: .regular))
                     .disabled(drafts.lookupQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isRunningLookup)
                     .accessibilityIdentifier("dns-lookup-button")
                 }
@@ -3202,7 +3203,7 @@ private struct RecentDNSQueriesCard: View {
                         }
                         .menuStyle(.button)
                         .menuIndicator(.hidden)
-                        .buttonStyle(.aetherPressable)
+                        .buttonStyle(.aetherLiquidChip)
                         .fixedSize()
                         .help(AppLocalization.string("Create Rule"))
                         .accessibilityLabel(AppLocalization.string("Create Rule"))
@@ -3213,7 +3214,7 @@ private struct RecentDNSQueriesCard: View {
                     } label: {
                         AetherRowIconLabel(symbol: "pin")
                     }
-                    .buttonStyle(.aetherPressable)
+                    .buttonStyle(.aetherLiquidChip)
                     .help(AppLocalization.string("Add to Custom Hosts"))
                     .accessibilityLabel(AppLocalization.string("Add to Custom Hosts"))
 

@@ -234,8 +234,7 @@ private struct ScenarioRulePresetRow: View {
 
             Toggle(title, isOn: enabledBinding)
                 .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                .toggleStyle(AetherCompactLiquidSwitchToggleStyle())
                 .disabled(isBusy)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("scenario-preset-toggle-\(definition.id.rawValue)")

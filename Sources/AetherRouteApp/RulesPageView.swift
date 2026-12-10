@@ -451,6 +451,7 @@ struct RulesView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(AppLocalization.string("Routing rules content"))
             }
+            .scrollIndicators(.hidden)
             .onAppear {
                 rebuildDisplayedProfileRules()
                 if let summary {
@@ -1025,7 +1026,7 @@ struct RulesView: View {
             )
             .labelStyle(.titleAndIcon)
         }
-        .aetherButton()
+        .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .disabled(existing?.isEnabled == true || tunnel.isTransitioning || tunnel.isUpdatingCustomRules)
         .accessibilityIdentifier("block-quic-preset-button")
     }
@@ -2424,10 +2425,7 @@ struct CustomRuleRow: View {
                 get: { rule.isEnabled },
                 set: { _ in onToggle() }
             )) { EmptyView() }
-            // Switches inside a list row are small; labelled rows use
-            // AetherRowToggleStyle at the regular size.
-            .toggleStyle(.switch)
-            .controlSize(.small)
+            .toggleStyle(AetherCompactLiquidSwitchToggleStyle())
             .labelsHidden()
             .disabled(isBusy)
             .accessibilityLabel(AppLocalization.format("Enable rule %@", rule.value))
@@ -3073,7 +3071,7 @@ struct CustomRuleEditorSheet: View {
                                 }
                                 .menuStyle(.button)
                                 .menuIndicator(.hidden)
-                                .buttonStyle(.aetherPressable)
+                                .buttonStyle(.aetherLiquidChip)
                                 .fixedSize()
                                 .help(AppLocalization.string("Choose from profile groups"))
                             }
@@ -3423,8 +3421,7 @@ private struct CustomRuleProviderRow: View {
                 )
             )
             .labelsHidden()
-            .toggleStyle(.switch)
-            .controlSize(.small)
+            .toggleStyle(AetherCompactLiquidSwitchToggleStyle())
             .disabled(isBusy || isRefreshing)
             .accessibilityLabel(AppLocalization.format("Enable rule set %@", provider.name))
 

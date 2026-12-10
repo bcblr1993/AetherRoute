@@ -90,6 +90,7 @@ struct IndependentDistributionView: View {
                 Button(AppLocalization.string("Check Now")) {
                     sparkle.checkForUpdates()
                 }
+                .aetherButton()
                 .lineLimit(1)
                 .fixedSize()
                 .disabled(!sparkle.canCheckOrFocusUpdateSession)

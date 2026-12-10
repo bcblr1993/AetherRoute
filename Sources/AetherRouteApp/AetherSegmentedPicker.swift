@@ -28,6 +28,7 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
             target: context.coordinator,
             action: #selector(Coordinator.selectionChanged(_:))
         )
+        control.installLiquidGlassCell()
         configure(control, context: context)
         return control
     }
@@ -35,6 +36,7 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
         context.coordinator.selection = $selection
         context.coordinator.options = options
+        control.installLiquidGlassCell()
         configure(control, context: context)
     }
 
@@ -45,7 +47,9 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
         nsView control: NSSegmentedControl,
         context: Context
     ) -> CGSize? {
-        let height = control.intrinsicContentSize.height
+        let intrinsicHeight = control.intrinsicContentSize.height
+        let isCompactControl = context.environment.controlSize == .mini || context.environment.controlSize == .small
+        let height = isCompactControl ? intrinsicHeight : max(intrinsicHeight, AetherVisual.controlHeightCompact)
         guard fillsWidth else {
             // The sum of the widths set in `configure`. The control's own
             // intrinsic width lags a width change until the next layout.

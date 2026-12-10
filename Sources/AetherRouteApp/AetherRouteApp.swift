@@ -528,7 +528,7 @@ struct AetherRouteApp: App {
                 .environmentObject(language)
                 .environment(\.locale, language.locale)
         }
-        .windowToolbarStyle(.unifiedCompact(showsTitle: true))
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
     }
 
     private var isMenuPanelReview: Bool {
@@ -823,6 +823,21 @@ private struct MenuBarContent: View {
                 if !isVisible {
                     showingNodes = false
                 }
+            }
+        }
+        .background {
+            if isMenuVisible {
+                AetherAtmosphereBackdropView(isLive: isMenuVisible, isCompact: true)
+            }
+        }
+        .overlay {
+            if isMenuVisible {
+                AetherHeroCornerAccentView()
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if isMenuVisible {
+                AetherAtmosphereGroundView(isLive: isMenuVisible, isCompact: true, showForWinter: true)
             }
         }
         // The menu bar window is already system glass; only Reduce
@@ -1296,26 +1311,6 @@ private struct MenuBarContent: View {
                 )
                 // Keeps trailing edge aligned with the routing control while fitting "Transparent" + selection dot.
                 .frame(minWidth: 168, alignment: .trailing)
-            }
-            rowDivider
-            panelRow(
-                symbol: "globe.badge.chevron.backward",
-                tint: .blue,
-                title: AppLocalization.string("System Proxy")
-            ) {
-                Toggle(
-                    AppLocalization.string("System Proxy"),
-                    isOn: Binding(
-                        get: { tunnel.localProxySettings.setAsSystemProxy },
-                        set: { enabled in
-                            tunnel.setSystemProxyEnabled(enabled)
-                        }
-                    )
-                )
-                .toggleStyle(MenuPopoverSwitchToggleStyle())
-                .labelsHidden()
-                .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine)
-                .accessibilityIdentifier("menu-system-proxy-toggle")
             }
             rowDivider
             panelRow(
@@ -1869,8 +1864,21 @@ private struct MenuPopoverSwitchToggleStyle: ToggleStyle {
                     .fill(isOn ? AetherVisual.liquidConnectedGreen : AetherVisual.switchOffTrack)
                     .frame(width: 32, height: 18)
 
+                if isOn {
+                    Capsule()
+                        .fill(AetherVisual.switchOnIndicator)
+                        .frame(width: 1.5, height: 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, AetherVisual.sCompact)
+                        .allowsHitTesting(false)
+                }
+
                 knobShape
-                    .fill(AetherVisual.sliderThumbRestFill)
+                    .fill(
+                        (isPressed && !shouldReduceMotion)
+                            ? AetherVisual.switchPressedLensFill
+                            : AetherVisual.sliderThumbRestFill
+                    )
                     .aetherGlass(in: knobShape, tint: AetherVisual.sliderLensTint, interactive: true)
                     .overlay {
                         knobShape.strokeBorder(
@@ -3040,6 +3048,34 @@ private struct MenuTrafficAreaSparkline: View {
         }
     }
 
+    private struct SparklineTipShape: Shape {
+        let samples: [Double]
+        let samplePositions: [Double]
+        let maxVal: Double
+
+        func path(in rect: CGRect) -> Path {
+            guard samples.count > 1, rect.width > 0, rect.height > 0 else {
+                return Path()
+            }
+            let points = MenuTrafficAreaSparkline.waveformPoints(
+                samples: samples,
+                samplePositions: samplePositions,
+                width: rect.width,
+                height: rect.height,
+                maxVal: maxVal
+            )
+            guard let tip = points.last else { return Path() }
+            let diameter: CGFloat = 4.5
+            let tipRect = CGRect(
+                x: tip.x - diameter * 0.5,
+                y: tip.y - diameter * 0.5,
+                width: diameter,
+                height: diameter
+            )
+            return Path(ellipseIn: tipRect)
+        }
+    }
+
     var body: some View {
         let maxVal = max(downloadSamples.max() ?? 0, uploadSamples.max() ?? 0, 1024)
         ZStack {
@@ -3048,53 +3084,96 @@ private struct MenuTrafficAreaSparkline: View {
             BaselineShape()
                 .stroke(AetherVisual.cardStroke, lineWidth: 0.5)
 
-            if downloadSamples.count > 1 {
-                SparklineSeriesShape(
-                    samples: downloadSamples,
-                    samplePositions: samplePositions,
-                    maxVal: maxVal,
-                    closedArea: true
-                )
-                .fill(AetherVisual.trafficDownloadAreaGradient)
+            ZStack {
+                if downloadSamples.count > 1 {
+                    SparklineSeriesShape(
+                        samples: downloadSamples,
+                        samplePositions: samplePositions,
+                        maxVal: maxVal,
+                        closedArea: true
+                    )
+                    .fill(AetherVisual.trafficDownloadAreaGradient)
 
-                SparklineSeriesShape(
+                    SparklineSeriesShape(
+                        samples: downloadSamples,
+                        samplePositions: samplePositions,
+                        maxVal: maxVal,
+                        closedArea: false
+                    )
+                    .stroke(
+                        AetherVisual.trafficDownloadGlowStroke,
+                        style: StrokeStyle(lineWidth: 4.0, lineCap: .round, lineJoin: .round)
+                    )
+
+                    SparklineSeriesShape(
+                        samples: downloadSamples,
+                        samplePositions: samplePositions,
+                        maxVal: maxVal,
+                        closedArea: false
+                    )
+                    .stroke(
+                        AetherVisual.trafficDownloadStrokeGradient,
+                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+                    )
+                }
+
+                if uploadSamples.count > 1 {
+                    SparklineSeriesShape(
+                        samples: uploadSamples,
+                        samplePositions: samplePositions,
+                        maxVal: maxVal,
+                        closedArea: true
+                    )
+                    .fill(AetherVisual.trafficUploadAreaGradient)
+
+                    SparklineSeriesShape(
+                        samples: uploadSamples,
+                        samplePositions: samplePositions,
+                        maxVal: maxVal,
+                        closedArea: false
+                    )
+                    .stroke(
+                        AetherVisual.trafficUploadGlowStroke,
+                        style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round)
+                    )
+
+                    SparklineSeriesShape(
+                        samples: uploadSamples,
+                        samplePositions: samplePositions,
+                        maxVal: maxVal,
+                        closedArea: false
+                    )
+                    .stroke(
+                        AetherVisual.trafficUploadStrokeGradient,
+                        style: StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round)
+                    )
+                }
+            }
+            .mask(AetherVisual.trafficEdgeFadeMask)
+
+            if downloadSamples.count > 1 {
+                SparklineTipShape(
                     samples: downloadSamples,
                     samplePositions: samplePositions,
-                    maxVal: maxVal,
-                    closedArea: false
+                    maxVal: maxVal
                 )
-                .stroke(
-                    Color.cyan,
-                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-                )
+                .fill(AetherVisual.trafficDownloadTipColor)
             }
 
             if uploadSamples.count > 1 {
-                SparklineSeriesShape(
+                SparklineTipShape(
                     samples: uploadSamples,
                     samplePositions: samplePositions,
-                    maxVal: maxVal,
-                    closedArea: true
+                    maxVal: maxVal
                 )
-                .fill(AetherVisual.trafficUploadAreaGradient)
-
-                SparklineSeriesShape(
-                    samples: uploadSamples,
-                    samplePositions: samplePositions,
-                    maxVal: maxVal,
-                    closedArea: false
-                )
-                .stroke(
-                    Color.purple,
-                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-                )
+                .fill(AetherVisual.trafficUploadTipColor)
             }
         }
         .frame(height: Self.sparklineHeight)
         .accessibilityHidden(true)
     }
 
-    private static func waveformPoints(
+    nonisolated static func waveformPoints(
         samples: [Double],
         samplePositions: [Double],
         width: CGFloat,
@@ -3103,17 +3182,18 @@ private struct MenuTrafficAreaSparkline: View {
     ) -> [CGPoint] {
         guard !samples.isEmpty else { return [] }
         let count = samples.count
+        let plotWidth = max(1, width - AetherVisual.trafficRightInset)
         var rawPoints: [CGPoint] = []
         rawPoints.reserveCapacity(count)
         let hasPositions = samplePositions.count == count
-        let step = count > 1 ? width / CGFloat(count - 1) : width
+        let step = count > 1 ? plotWidth / CGFloat(count - 1) : plotWidth
         var needsSort = false
         var lastX: CGFloat = -1
 
         for (index, value) in samples.enumerated() {
             let y = height - CGFloat(min(value / maxVal, 1.0)) * (height - 6) - 3
-            let rawX = hasPositions ? CGFloat(samplePositions[index]) * width : CGFloat(index) * step
-            let x = max(0, min(width, rawX))
+            let rawX = hasPositions ? CGFloat(samplePositions[index]) * plotWidth : CGFloat(index) * step
+            let x = max(0, min(plotWidth, rawX))
             if x < lastX { needsSort = true }
             lastX = x
             rawPoints.append(CGPoint(x: x, y: y))
@@ -3140,13 +3220,10 @@ private struct MenuTrafficAreaSparkline: View {
                 result.append(point)
             }
         }
-        if let last = result.last, last.x < width {
-            result.append(CGPoint(x: width, y: last.y))
-        }
         return result
     }
 
-    private static func appendMonotonicCurves(to path: inout Path, points: [CGPoint]) {
+    nonisolated private static func appendMonotonicCurves(to path: inout Path, points: [CGPoint]) {
         guard points.count > 1 else { return }
         for index in 0..<(points.count - 1) {
             let p1 = points[index]
@@ -3193,7 +3270,7 @@ private struct MenuTrafficAreaSparkline: View {
         }
     }
 
-    private static func closedAreaPath(points: [CGPoint], height: CGFloat) -> Path {
+    nonisolated static func closedAreaPath(points: [CGPoint], height: CGFloat) -> Path {
         var path = Path()
         guard points.count > 1 else { return path }
         path.move(to: CGPoint(x: points[0].x, y: height))
@@ -3204,7 +3281,7 @@ private struct MenuTrafficAreaSparkline: View {
         return path
     }
 
-    private static func linePath(points: [CGPoint]) -> Path {
+    nonisolated static func linePath(points: [CGPoint]) -> Path {
         var path = Path()
         guard points.count > 1 else { return path }
         path.move(to: points[0])
@@ -3493,9 +3570,13 @@ private struct SettingsView: View {
         } detail: {
             // No label or identifier of its own: each pane is one scroll view,
             // and wrapper modifiers replaced the pane's identifier.
-            selectedSettings
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .task(id: selectedTab) {
+            ZStack {
+                AetherWindowFrostedBackdropView()
+                    .ignoresSafeArea()
+                selectedSettings
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .task(id: selectedTab) {
                     await Task.yield()
                     guard let selectedTab else { return }
                     UIResponsivenessProbe.rendered(
@@ -3543,7 +3624,7 @@ private struct SettingsView: View {
             // The title names the open pane, as System Settings does.
             WindowChromeSynchronizer(
                 title: (selectedTab ?? .general).titleString,
-                showsTitle: true
+                showsTitle: false
             )
             .id("\(selectedTab?.rawValue ?? "general")-\(language.preference.rawValue)")
             .frame(width: 0, height: 0)
@@ -3860,10 +3941,12 @@ private struct SettingsView: View {
                 )
             }
 
+            AtmosphereSettingsSection()
+
         } header: {
             Text(AppLocalization.string("Appearance"))
         } footer: {
-            Text(AppLocalization.string("Theme changes apply immediately and are remembered next time."))
+            Text(AppLocalization.string("Theme and window atmosphere changes apply immediately and respect Reduce Motion."))
         }
     }
 
@@ -4052,42 +4135,6 @@ private struct SettingsView: View {
             .disabled(!tunnel.canModifyLocalProxySettings)
             .accessibilityIdentifier("local-proxy-toggle")
 
-            Toggle(
-                AppLocalization.string("Set as macOS System Proxy"),
-                isOn: Binding(
-                    get: { tunnel.localProxySettings.setAsSystemProxy },
-                    set: { enabled in
-                        withAnimation(AetherVisual.animation(AetherVisual.disclosure, reduceMotion: reduceMotion)) {
-                            tunnel.setSystemProxyEnabled(enabled)
-                        }
-                    }
-                )
-            )
-            .disabled(!tunnel.canModifySystemProxySettings)
-            .accessibilityIdentifier("local-proxy-system-proxy-toggle")
-
-            if tunnel.localProxySettings.setAsSystemProxy {
-                LabeledContent(AppLocalization.string("System proxy status")) {
-                    Text(
-                        tunnel.isSystemProxyActive
-                            ? AppLocalization.format(
-                                "Active (127.0.0.1:%@ / :%@)",
-                                String(tunnel.localProxySettings.httpPort),
-                                String(tunnel.localProxySettings.socksPort)
-                            )
-                            : AppLocalization.string("Ready (applies automatically when active)")
-                    )
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(tunnel.isSystemProxyActive ? AnyShapeStyle(AetherReadableTint(color: .green)) : AnyShapeStyle(AetherVisual.secondaryText))
-                }
-
-                SystemProxyBypassEditor(
-                    domains: tunnel.localProxySettings.systemProxyBypassDomains,
-                    isDisabled: !tunnel.canModifySystemProxySettings,
-                    onSave: { tunnel.setSystemProxyBypassDomains($0) }
-                )
-            }
-
             HStack(spacing: AetherVisual.s2) {
                 Text(AppLocalization.string("Allow LAN connections"))
                 AetherHelpButton(topic: .allowLAN)
@@ -4108,7 +4155,7 @@ private struct SettingsView: View {
                     )
                 )
                 .labelsHidden()
-                .toggleStyle(.switch)
+                .toggleStyle(AetherCompactLiquidSwitchToggleStyle())
                 .disabled(!tunnel.canModifySystemProxySettings)
                 .accessibilityIdentifier("local-proxy-allow-lan-toggle")
             }
@@ -4181,7 +4228,7 @@ private struct SettingsView: View {
                 Text(
                     !tunnel.canModifyLocalProxySettings
                         ? AppLocalization.string("Disconnect before changing local proxy ports.")
-                        : AppLocalization.string("Enable loopback proxy, System Proxy, or Allow LAN above to customize ports.")
+                        : AppLocalization.string("Enable loopback proxy or Allow LAN above to customize ports.")
                 )
                 .font(.caption)
                 .foregroundStyle(AetherVisual.secondaryText)
@@ -4272,23 +4319,18 @@ private struct SettingsView: View {
 
     private var canEditLocalProxyPorts: Bool {
         (tunnel.localProxySettings.isEnabled
-            || tunnel.localProxySettings.allowLAN
-            || tunnel.localProxySettings.setAsSystemProxy)
+            || tunnel.localProxySettings.allowLAN)
             && tunnel.canModifyLocalProxySettings
     }
 
     private var canCopyLocalProxyEnvironment: Bool {
         tunnel.localProxySettings.isEnabled
             || tunnel.localProxySettings.allowLAN
-            || tunnel.localProxySettings.setAsSystemProxy
     }
 
     private var localProxyDetail: String {
-        if tunnel.localProxySettings.setAsSystemProxy {
-            return AppLocalization.string("Configures macOS HTTP, HTTPS, and SOCKS5 System Proxy (127.0.0.1) across active network services and restores prior settings automatically on disconnect or quit. Works standalone or alongside TUN / Transparent Proxy.")
-        }
         if tunnel.networkEngineMode != .tun {
-            return AppLocalization.string("Runs a standalone local HTTP & SOCKS5 proxy on 127.0.0.1 even outside TUN mode. Optionally enable System Proxy above to route macOS apps automatically.")
+            return AppLocalization.string("Runs a standalone local HTTP & SOCKS5 proxy on 127.0.0.1 for local tools and LAN devices.")
         }
         // TUN already carries Terminal traffic, so the copied environment is
         // rarely needed; say when it still helps instead of implying a step.
@@ -4659,8 +4701,7 @@ struct LatencyTestSettingsControls: View {
                     } label: {
                         Image(systemName: "chevron.down.circle")
                     }
-                    .menuStyle(.button)
-                    .controlSize(.small)
+                    .aetherButton()
                     .fixedSize()
                 }
             }
@@ -5081,8 +5122,7 @@ private struct NetworkAutomationRulesEditor: View {
                             }
                         )
                     ) { EmptyView() }
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+                    .toggleStyle(AetherCompactLiquidSwitchToggleStyle())
                     .labelsHidden()
                     .accessibilityLabel(Text(verbatim: triggerSummary(rule)))
 
@@ -5201,97 +5241,6 @@ private struct NetworkAutomationRulesEditor: View {
             } else {
                 AppLocalization.string("Switch profile")
             }
-        }
-    }
-}
-
-private struct SystemProxyBypassEditor: View {
-    let domains: [String]
-    let isDisabled: Bool
-    let onSave: ([String]) -> Void
-
-    @State private var text = ""
-    @State private var didApply = false
-    @State private var feedbackTask: Task<Void, Never>?
-
-    private var parsedDomains: [String] {
-        text.split(whereSeparator: { $0 == "," || $0 == "\n" || $0 == ";" })
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-    }
-
-    private var isDirty: Bool {
-        parsedDomains != domains
-    }
-
-    private var canResetToDefaults: Bool {
-        domains != LocalProxySettings.defaultSystemProxyBypassDomains
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s2) {
-            HStack(spacing: AetherVisual.s2) {
-                Text(AppLocalization.string("System proxy bypass domains"))
-                    .font(.caption)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                if didApply {
-                    Label(AppLocalization.string("Saved"), systemImage: "checkmark.circle.fill")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(AetherReadableTint(color: .green))
-                }
-                Spacer(minLength: AetherVisual.s2)
-                Button(AppLocalization.string("Reset defaults")) {
-                    onSave(LocalProxySettings.defaultSystemProxyBypassDomains)
-                    showSavedFeedback()
-                }
-                .buttonStyle(.aetherGlassCapsule(tier: .compact))
-                .disabled(isDisabled || !canResetToDefaults)
-            }
-            HStack(spacing: AetherVisual.glassMinimumSpacing) {
-                TextField(
-                    AppLocalization.string("localhost, 127.0.0.1, *.local"),
-                    text: $text
-                )
-                .textFieldStyle(.roundedBorder)
-                .font(.caption.monospaced())
-                .disabled(isDisabled)
-                .onSubmit {
-                    if isDirty && !isDisabled { commit() }
-                }
-                Button(AppLocalization.string("Apply")) {
-                    commit()
-                }
-                .buttonStyle(.aetherGlassProminent(tier: .compact))
-                .disabled(isDisabled || !isDirty)
-            }
-        }
-        .onAppear { syncFromDomains() }
-        .onChange(of: domains) { _, _ in syncFromDomains() }
-        .onDisappear {
-            feedbackTask?.cancel()
-            feedbackTask = nil
-        }
-    }
-
-    private func syncFromDomains() {
-        let joined = domains.joined(separator: ", ")
-        if text != joined {
-            text = joined
-        }
-    }
-
-    private func commit() {
-        onSave(parsedDomains)
-        showSavedFeedback()
-    }
-
-    private func showSavedFeedback() {
-        didApply = true
-        feedbackTask?.cancel()
-        feedbackTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.6))
-            guard !Task.isCancelled else { return }
-            didApply = false
         }
     }
 }
@@ -5483,7 +5432,7 @@ private struct SettingsLANSecuritySection: View {
                 AppLocalization.string("Require LAN proxy authentication (HTTP Basic / SOCKS5)"),
                 isOn: $authEnabled
             )
-            .toggleStyle(.switch)
+            .toggleStyle(AetherCompactLiquidSwitchToggleStyle())
             .accessibilityIdentifier("lan-proxy-auth-toggle")
 
             if authEnabled {
@@ -5508,7 +5457,7 @@ private struct SettingsLANSecuritySection: View {
                 AppLocalization.string("Block lateral access to private LAN / CGNAT / ULA targets"),
                 isOn: $blockPrivateTargets
             )
-            .toggleStyle(.switch)
+            .toggleStyle(AetherCompactLiquidSwitchToggleStyle())
             .accessibilityIdentifier("lan-proxy-block-private-targets-toggle")
 
             VStack(alignment: .leading, spacing: AetherVisual.s1) {
@@ -5690,6 +5639,77 @@ private struct MenuBarIconCell: View {
             return AetherVisual.hoverFill
         }
         return AetherVisual.subtleFill
+    }
+}
+
+private struct AtmosphereSettingsSection: View {
+    @ObservedObject private var atmosphere: AppAtmosphereController
+
+    init(atmosphere: AppAtmosphereController = .shared) {
+        self._atmosphere = ObservedObject(wrappedValue: atmosphere)
+    }
+
+    private let columns = [
+        GridItem(.flexible(), spacing: AetherVisual.s2),
+        GridItem(.flexible(), spacing: AetherVisual.s2),
+        GridItem(.flexible(), spacing: AetherVisual.s2),
+        GridItem(.flexible(), spacing: AetherVisual.s2),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s2) {
+            HStack {
+                Text(AppLocalization.string("Window atmosphere"))
+                Spacer(minLength: AetherVisual.s2)
+                Text(atmosphere.style.localizedTitle)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(AetherVisual.secondaryText)
+            }
+
+            LazyVGrid(columns: columns, spacing: AetherVisual.s2) {
+                ForEach(AppAtmosphereStyle.allCases) { style in
+                    AetherAtmosphereSwatchCard(
+                        style: style,
+                        isSelected: atmosphere.style == style,
+                        action: {
+                            atmosphere.select(style)
+                        }
+                    )
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(AppLocalization.string("Window atmosphere"))
+
+            Text(atmosphere.style.localizedSubtitle)
+                .font(.caption)
+                .foregroundStyle(AetherVisual.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if atmosphere.style.isVisible {
+                HStack(spacing: AetherVisual.s3) {
+                    Text(AppLocalization.string("Atmosphere intensity"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(AetherVisual.secondaryText)
+                    AetherLensSlider(
+                        value: Binding(
+                            get: { atmosphere.intensity },
+                            set: { atmosphere.setIntensity($0) }
+                        ),
+                        in: AppAtmosphereController.intensityRange,
+                        step: 0.05,
+                        accessibilityLabel: AppLocalization.string("Atmosphere intensity"),
+                        accessibilityIdentifier: "atmosphere-intensity-slider"
+                    )
+                    Text(verbatim: "\(Int((atmosphere.intensity * 100).rounded()))%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .frame(minWidth: 36, alignment: .trailing)
+                        .aetherLiveValue()
+                }
+                .padding(.top, AetherVisual.s1)
+            }
+        }
+        .padding(.vertical, AetherVisual.s1)
     }
 }
 

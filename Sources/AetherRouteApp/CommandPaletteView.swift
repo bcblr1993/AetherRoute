@@ -203,18 +203,6 @@ struct CommandPaletteView: View {
             ))
         }
         items.append(CommandPaletteItem(
-            id: "action.toggle-system-proxy",
-            kind: .action,
-            title: tunnel.localProxySettings.setAsSystemProxy
-                ? AppLocalization.string("Disable System Proxy")
-                : AppLocalization.string("Enable System Proxy"),
-            subtitle: AppLocalization.string("macOS System Proxy"),
-            symbol: "globe.badge.chevron.backward",
-            isCurrent: tunnel.localProxySettings.setAsSystemProxy,
-            isEnabled: !tunnel.isTransitioning && !tunnel.isSwitchingNetworkEngine,
-            perform: { tunnel.setSystemProxyEnabled(!tunnel.localProxySettings.setAsSystemProxy) }
-        ))
-        items.append(CommandPaletteItem(
             id: "action.toggle-allow-lan",
             kind: .action,
             title: tunnel.localProxySettings.allowLAN
@@ -548,15 +536,21 @@ private struct CommandPaletteContentView: View {
 
     private var searchCapsuleRow: some View {
         let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        let pinchTransition: AnyTransition = shouldReduceMotion
+            ? .opacity
+            : .asymmetric(
+                insertion: .scale(scale: 0.35, anchor: .leading)
+                    .combined(with: .move(edge: .leading))
+                    .combined(with: .opacity),
+                removal: .scale(scale: 0.35, anchor: .leading)
+                    .combined(with: .move(edge: .leading))
+                    .combined(with: .opacity)
+            )
         return HStack(spacing: AetherVisual.glassMinimumSpacing) {
             searchCapsule
             if !query.isEmpty {
                 clearSearchButton
-                    .transition(
-                        shouldReduceMotion
-                            ? .opacity
-                            : .scale(scale: 0.45).combined(with: .opacity)
-                    )
+                    .transition(pinchTransition)
             }
         }
     }
@@ -614,21 +608,8 @@ private struct CommandPaletteContentView: View {
                 .frame(width: AetherVisual.controlHeightCompact, height: AetherVisual.controlHeightCompact)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
-        .background {
-            if reduceTransparency {
-                Circle().fill(AetherVisual.panelFill)
-            } else {
-                Color.clear.aetherGlass(in: Circle(), interactive: true)
-            }
-        }
-        .overlay {
-            if reduceTransparency {
-                Circle().stroke(AetherVisual.cardStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
-            }
-        }
+        .buttonStyle(CommandPaletteClearButtonStyle(reduceTransparency: reduceTransparency, isHovered: isClearHovered))
         .onHover { isClearHovered = $0 }
-        .aetherLiquidSpring(isPressed: false, isHovered: isClearHovered)
         .help(AppLocalization.string("Clear"))
         .accessibilityLabel(AppLocalization.string("Clear"))
 
@@ -775,5 +756,44 @@ private struct CommandPaletteContentView: View {
                 .background(AetherVisual.neutralFill, in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius))
             Text(title)
         }
+    }
+}
+
+private struct CommandPaletteClearButtonStyle: ButtonStyle {
+    let reduceTransparency: Bool
+    let isHovered: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        CommandPaletteClearButtonLabel(
+            configuration: configuration,
+            reduceTransparency: reduceTransparency,
+            isHovered: isHovered
+        )
+    }
+}
+
+private struct CommandPaletteClearButtonLabel: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let configuration: ButtonStyleConfiguration
+    let reduceTransparency: Bool
+    let isHovered: Bool
+
+    var body: some View {
+        let isPressed = isEnabled && configuration.isPressed
+        configuration.label
+            .background {
+                if reduceTransparency {
+                    Circle().fill(AetherVisual.panelFill)
+                } else {
+                    Color.clear.aetherGlass(in: Circle(), interactive: true)
+                }
+            }
+            .overlay {
+                if reduceTransparency {
+                    Circle().stroke(AetherVisual.cardStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
+                }
+            }
+            .aetherLiquidSpring(isPressed: isPressed, isHovered: isHovered, tracksHover: true)
+            .opacity(isEnabled ? (isPressed ? AetherVisual.glassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
     }
 }

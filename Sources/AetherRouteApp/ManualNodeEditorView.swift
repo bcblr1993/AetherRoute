@@ -339,12 +339,15 @@ struct ManualNodeEditorSheet: View {
                 SecureField(AppLocalization.string("Password"), text: $node.password)
                     .fieldRow("Password")
             case .tuic:
-                Picker(AppLocalization.string("TUIC version"), selection: tuicVersionSelection) {
-                    Text(AppLocalization.string("v5 (UUID + Password)")).tag(5)
-                    Text(AppLocalization.string("v4 (Token)")).tag(4)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("manual-node-tuic-version")
+                AetherSegmentedPicker(
+                    selection: tuicVersionSelection,
+                    options: [
+                        .init(value: 5, title: AppLocalization.string("v5 (UUID + Password)")),
+                        .init(value: 4, title: AppLocalization.string("v4 (Token)")),
+                    ],
+                    accessibilityLabel: AppLocalization.string("TUIC version"),
+                    accessibilityIdentifier: "manual-node-tuic-version"
+                )
                 .fieldRow("TUIC version", maxWidth: nil)
                 if isTUICv4 {
                     SecureField(AppLocalization.string("TUIC v4 token"), text: $node.tuicToken)

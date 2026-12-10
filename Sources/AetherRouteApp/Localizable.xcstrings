@@ -4478,6 +4478,22 @@
         }
       }
     },
+    "Atmosphere intensity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atmosphere intensity"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "氛围浓度"
+          }
+        }
+      }
+    },
     "Attention": {
       "localizations": {
         "zh-Hans": {
@@ -11432,6 +11448,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "复制 Shell 命令或 PAC 脚本前请先启用本地代理。"
+          }
+        }
+      }
+    },
+    "Enable loopback proxy or Allow LAN above to customize ports.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先在上方开启回环代理或“允许局域网连接”，再自定义端口。"
           }
         }
       }
@@ -26995,6 +27021,16 @@
         }
       }
     },
+    "Runs a standalone local HTTP & SOCKS5 proxy on 127.0.0.1 for local tools and LAN devices.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 127.0.0.1 运行独立本地 HTTP / SOCKS5 代理，可供本机命令行工具及局域网设备按需接入。"
+          }
+        }
+      }
+    },
     "Runs a standalone local HTTP & SOCKS5 proxy on 127.0.0.1 even outside TUN mode. Optionally enable System Proxy above to route macOS apps automatically.": {
       "extractionState": "manual",
       "localizations": {
@@ -37187,6 +37223,186 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择“跟随配置”表示沿用配置文件中的设置。"
+          }
+        }
+      }
+    },
+    "Chromatic glass bevels, sweeping refractive rays, and diamond light glints": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "棱镜色散光棱、对角折射玻璃流光与四角星芒晶光"
+          }
+        }
+      }
+    },
+    "Delicate orbital guide arcs, telemetry comet pulses, and optical corner dials": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "极细星轨光环、高精光纤彗星脉冲与双角精密光学刻度"
+          }
+        }
+      }
+    },
+    "Fine oblique glass rain streaks, subtle sill ripples, and corner dew beads": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "三层细密斜向玻璃雨丝、底缘微漪与卡片双角折射水珠"
+          }
+        }
+      }
+    },
+    "Glass Rain": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "玻璃细雨"
+          }
+        }
+      }
+    },
+    "Liquid glass meniscus, expanding ripple rings, and rising micro-bubbles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卡片液态弯月高光、清透扩张水波纹与轻盈上浮微泡"
+          }
+        }
+      }
+    },
+    "Liquid Ripple": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "液态水光"
+          }
+        }
+      }
+    },
+    "Luminous silk aurora ribbons, glowing ridge edges, and polar starlight": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高透亮边丝绒极光带、冰川镜面微光与双角星图星芒"
+          }
+        }
+      }
+    },
+    "Off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        }
+      }
+    },
+    "Orbital Pulse": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "星轨光脉"
+          }
+        }
+      }
+    },
+    "Pale-blue snow dust, bottom drift ridge, and corner frost needles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浅蓝细雪微尘缓落、底部有机薄雪棱线与卡片边角冰晶细丝（默认）"
+          }
+        }
+      }
+    },
+    "Prism Glass": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "棱镜流光"
+          }
+        }
+      }
+    },
+    "Pure clean canvas without ambient backdrop effects": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保持纯净无氛围背景"
+          }
+        }
+      }
+    },
+    "Silk Aurora": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丝绒极光"
+          }
+        }
+      }
+    },
+    "Theme and window atmosphere changes apply immediately and respect Reduce Motion.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主题与窗口氛围更改会立即生效，并自动遵循系统“减弱动态效果”设置。"
+          }
+        }
+      }
+    },
+    "Warm Amber": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "琥珀微光"
+          }
+        }
+      }
+    },
+    "Warm champagne depth bokeh, soft golden edge sheen, and fine dust filigree": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暖金香槟焦外散景光斑、琥珀柔光顶棱与微尘光晕"
+          }
+        }
+      }
+    },
+    "Window atmosphere": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "窗口氛围"
+          }
+        }
+      }
+    },
+    "Winter Snow": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "冬日静雪"
           }
         }
       }

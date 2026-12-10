@@ -42,6 +42,7 @@ struct PrivacyDisclosureView: View {
                 Button(AppLocalization.string("Show…")) {
                     showsCommitments = true
                 }
+                .aetherButton()
                 .accessibilityIdentifier("privacy-commitments-show")
             }
             .padding(.vertical, AetherVisual.sMicro)

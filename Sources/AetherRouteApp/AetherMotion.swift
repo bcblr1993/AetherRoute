@@ -16,13 +16,21 @@ extension AetherVisual {
     /// A switch knob travelling to its other side.
     static let switchToggle = Animation.spring(response: 0.3, dampingFraction: 0.72)
     /// Decoupled press spring (ω = 16 rad/s, ζ = 0.60) for crisp tactile confirmation.
-    static let liquidPressSpring = Animation.spring(response: 0.39, dampingFraction: 0.60)
+    static let liquidPressSpring = Animation.spring(response: 0.28, dampingFraction: 0.60)
     /// Decoupled hover X-axis impulse spring (ω = 17 rad/s, ζ = 0.42).
     static let liquidHoverSpringX = Animation.spring(response: 0.37, dampingFraction: 0.42)
     /// Decoupled hover Y-axis settle spring (ω = 12 rad/s, ζ = 0.34) for organic liquid wobble.
     static let liquidHoverSpringY = Animation.spring(response: 0.52, dampingFraction: 0.34)
     /// Pinch-out and optical lens expansion spring (ω = 15 rad/s, ζ = 0.72).
     static let liquidPinchSpring = Animation.spring(response: 0.32, dampingFraction: 0.72)
+    /// Elastic accordion disclosure spring (GlassAccordion Expand tempo).
+    static let accordionExpandSpring = Animation.spring(response: 0.34, dampingFraction: 0.78)
+    /// Soft float-in spring for inline update/status banners (GlassToaster Arrive tempo).
+    static let toastArriveSpring = Animation.spring(response: 0.32, dampingFraction: 0.80)
+    /// Confirmation pulse spring for verified/copied capsule feedback.
+    static let confirmPulseSpring = Animation.spring(response: 0.30, dampingFraction: 0.52)
+    /// Single-shot expanding ring ripple when ConnectionMedallion enters connected state.
+    static let medallionRipple = Animation.easeOut(duration: 0.72)
     /// The one repeating attention cue: the menu bar's "new version" badge.
     static let attentionPulse = Animation.easeInOut(duration: 1.2).repeatForever(autoreverses: true)
 
@@ -38,6 +46,32 @@ extension AetherVisual {
         .asymmetric(
             insertion: .opacity.combined(with: .move(edge: .top)),
             removal: .opacity
+        )
+    }
+
+    @MainActor static func accordionExpand(reduceMotion: Bool) -> AnyTransition {
+        if isReduceMotionEffective(reduceMotion) {
+            return .opacity
+        }
+        return .asymmetric(
+            insertion: .opacity
+                .combined(with: .scale(scale: 0.985, anchor: .top))
+                .combined(with: .move(edge: .top)),
+            removal: .opacity
+                .combined(with: .scale(scale: 0.99, anchor: .top))
+        )
+    }
+
+    @MainActor static func toastArrive(reduceMotion: Bool) -> AnyTransition {
+        if isReduceMotionEffective(reduceMotion) {
+            return .opacity
+        }
+        return .asymmetric(
+            insertion: .opacity
+                .combined(with: .scale(scale: 0.96, anchor: .top))
+                .combined(with: .move(edge: .top)),
+            removal: .opacity
+                .combined(with: .move(edge: .top))
         )
     }
 }
@@ -60,6 +94,62 @@ struct AetherPressableButtonStyle: ButtonStyle {
 
 extension ButtonStyle where Self == AetherPressableButtonStyle {
     static var aetherPressable: AetherPressableButtonStyle { AetherPressableButtonStyle() }
+}
+
+/// Interactive chip button style with Liquid Glass hover swell and tactile press
+/// compression, collapsing cleanly when Reduce Motion is active.
+struct AetherLiquidChipButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        ChipBody(configuration: configuration, reduceMotion: reduceMotion, isEnabled: isEnabled)
+    }
+
+    private struct ChipBody: View {
+        let configuration: Configuration
+        let reduceMotion: Bool
+        let isEnabled: Bool
+        @State private var isHovered = false
+
+        var body: some View {
+            let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+            let pressed = configuration.isPressed && isEnabled
+            let hovered = isHovered && isEnabled && !pressed
+            let scaleX: CGFloat = shouldReduceMotion ? 1.0 : (pressed ? 0.96 : (hovered ? 1.022 : 1.0))
+            let scaleY: CGFloat = shouldReduceMotion ? 1.0 : (pressed ? 0.96 : (hovered ? 1.016 : 1.0))
+
+            configuration.label
+                .scaleEffect(x: scaleX, y: 1.0)
+                .animation(
+                    AetherVisual.animation(
+                        pressed ? AetherVisual.liquidPressSpring : AetherVisual.liquidHoverSpringX,
+                        reduceMotion: reduceMotion
+                    ),
+                    value: scaleX
+                )
+                .scaleEffect(x: 1.0, y: scaleY)
+                .animation(
+                    AetherVisual.animation(
+                        pressed ? AetherVisual.liquidPressSpring : AetherVisual.liquidHoverSpringY,
+                        reduceMotion: reduceMotion
+                    ),
+                    value: scaleY
+                )
+                .opacity(isEnabled ? (pressed ? 0.86 : 1.0) : 0.55)
+                .animation(
+                    AetherVisual.animation(AetherVisual.pressFeedback, reduceMotion: reduceMotion),
+                    value: pressed
+                )
+                .onHover { hovering in
+                    isHovered = hovering
+                }
+        }
+    }
+}
+
+extension ButtonStyle where Self == AetherLiquidChipButtonStyle {
+    static var aetherLiquidChip: AetherLiquidChipButtonStyle { AetherLiquidChipButtonStyle() }
 }
 
 private struct AetherAnimationModifier<Value: Equatable>: ViewModifier {
@@ -222,7 +312,9 @@ struct AetherCopyButton: View {
                     .foregroundStyle(didCopy ? AnyShapeStyle(AetherReadableTint(color: .green)) : AnyShapeStyle(ForegroundStyle()))
             }
         }
+        .scaleEffect(didCopy && !shouldReduceMotion ? 1.03 : 1.0)
         .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: didCopy)
+        .animation(AetherVisual.animation(AetherVisual.confirmPulseSpring, reduceMotion: reduceMotion), value: didCopy)
         .onDisappear { resetTask?.cancel() }
     }
 }
