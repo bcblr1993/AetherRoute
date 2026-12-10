@@ -33,6 +33,27 @@ public struct NodeRegion: Equatable, Sendable {
         return resolved
     }
 
+    /// Resolves a known region or synthesizes a regional-indicator flag directly
+    /// from a two-letter ISO country code (normalizing `"GB"` to `"UK"`).
+    public static func fromCountryCode(_ rawCode: String) -> NodeRegion? {
+        let normalized = rawCode
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+        guard normalized.unicodeScalars.count == 2,
+              normalized.unicodeScalars.allSatisfy({ $0.value >= 0x41 && $0.value <= 0x5A }) else {
+            return nil
+        }
+        if let entry = catalog.first(where: { $0.region.code == normalized || $0.aliasCodes.contains(normalized) }) {
+            return entry.region
+        }
+        let flag = String(
+            String.UnicodeScalarView(
+                normalized.unicodeScalars.compactMap { Unicode.Scalar(0x1F1E6 + ($0.value - 0x41)) }
+            )
+        )
+        return NodeRegion(code: normalized, flag: flag)
+    }
+
     private static let capacityAndRateUnits: Set<String> = [
         "B", "KB", "MB", "GB", "TB", "PB",
         "KIB", "MIB", "GIB", "TIB", "PIB",
@@ -256,13 +277,15 @@ public struct NodeRegion: Equatable, Sendable {
         _ code: String,
         _ flag: String,
         aliases: [String] = [],
+        includeCodeAsLatinWord: Bool = true,
         latin: [String],
         cjk: [String]
     ) -> Entry {
-        Entry(
+        let baseCodes = includeCodeAsLatinWord ? ([code] + aliases) : aliases
+        return Entry(
             region: NodeRegion(code: code, flag: flag),
             aliasCodes: aliases,
-            latinNames: ([code] + aliases + latin).map {
+            latinNames: (baseCodes + latin).map {
                 $0.split(separator: " ").map { $0.uppercased() }
             },
             cjkNames: cjk
@@ -272,14 +295,46 @@ public struct NodeRegion: Equatable, Sendable {
     private static let catalog: [Entry] = [
         entry("HK", "🇭🇰", latin: ["Hong Kong", "HongKong"], cjk: ["香港"]),
         entry("JP", "🇯🇵", latin: ["Japan", "Tokyo", "Osaka"], cjk: ["日本", "东京", "大阪"]),
-        entry("US", "🇺🇸", aliases: ["USA"], latin: ["United States", "America", "Los Angeles", "San Jose", "Seattle"], cjk: ["美国", "硅谷", "洛杉矶", "圣何塞", "西雅图"]),
+        entry("US", "🇺🇸", aliases: ["USA"], latin: ["United States", "America", "Los Angeles", "San Jose", "Seattle", "Silicon Valley", "New York", "Dallas", "Chicago", "Miami"], cjk: ["美国", "硅谷", "洛杉矶", "圣何塞", "西雅图", "纽约", "达拉斯", "芝加哥"]),
         entry("SG", "🇸🇬", latin: ["Singapore"], cjk: ["新加坡", "狮城"]),
-        entry("TW", "🇹🇼", latin: ["Taiwan", "Taipei"], cjk: ["台湾", "台北"]),
-        entry("KR", "🇰🇷", latin: ["Korea", "Seoul"], cjk: ["韩国", "首尔"]),
+        entry("TW", "🇹🇼", latin: ["Taiwan", "Taipei"], cjk: ["台湾", "台北", "新北", "高雄"]),
+        entry("KR", "🇰🇷", latin: ["Korea", "Seoul", "Chuncheon"], cjk: ["韩国", "首尔", "春川"]),
         entry("UK", "🇬🇧", aliases: ["GB"], latin: ["United Kingdom", "Britain", "London"], cjk: ["英国", "伦敦"]),
-        entry("DE", "🇩🇪", latin: ["Germany", "Frankfurt"], cjk: ["德国", "法兰克福"]),
+        entry("DE", "🇩🇪", latin: ["Germany", "Frankfurt", "Berlin"], cjk: ["德国", "法兰克福", "柏林"]),
         entry("FR", "🇫🇷", latin: ["France", "Paris"], cjk: ["法国", "巴黎"]),
-        entry("CA", "🇨🇦", latin: ["Canada", "Toronto"], cjk: ["加拿大", "多伦多"]),
-        entry("AU", "🇦🇺", latin: ["Australia", "Sydney"], cjk: ["澳大利亚", "澳洲", "悉尼"]),
+        entry("CA", "🇨🇦", latin: ["Canada", "Toronto", "Vancouver", "Montreal"], cjk: ["加拿大", "多伦多", "温哥华", "蒙特利尔"]),
+        entry("AU", "🇦🇺", latin: ["Australia", "Sydney", "Melbourne"], cjk: ["澳大利亚", "澳洲", "悉尼", "墨尔本"]),
+        entry("NL", "🇳🇱", latin: ["Netherlands", "Holland", "Amsterdam"], cjk: ["荷兰", "阿姆斯特丹"]),
+        entry("CH", "🇨🇭", latin: ["Switzerland", "Zurich", "Geneva"], cjk: ["瑞士", "苏黎世", "日内瓦"]),
+        entry("SE", "🇸🇪", latin: ["Sweden", "Stockholm"], cjk: ["瑞典", "斯德哥尔摩"]),
+        entry("NO", "🇳🇴", includeCodeAsLatinWord: false, latin: ["Norway", "Oslo"], cjk: ["挪威", "奥斯陆"]),
+        entry("FI", "🇫🇮", latin: ["Finland", "Helsinki"], cjk: ["芬兰", "赫尔辛基"]),
+        entry("DK", "🇩🇰", latin: ["Denmark", "Copenhagen"], cjk: ["丹麦", "哥本哈根"]),
+        entry("IE", "🇮🇪", includeCodeAsLatinWord: false, latin: ["Ireland", "Dublin"], cjk: ["爱尔兰", "都柏林"]),
+        entry("IT", "🇮🇹", includeCodeAsLatinWord: false, latin: ["Italy", "Milan", "Rome"], cjk: ["意大利", "米兰", "罗马"]),
+        entry("ES", "🇪🇸", includeCodeAsLatinWord: false, latin: ["Spain", "Madrid", "Barcelona"], cjk: ["西班牙", "马德里", "巴塞罗那"]),
+        entry("PT", "🇵🇹", includeCodeAsLatinWord: false, latin: ["Portugal", "Lisbon"], cjk: ["葡萄牙", "里斯本"]),
+        entry("PL", "🇵🇱", latin: ["Poland", "Warsaw"], cjk: ["波兰", "华沙"]),
+        entry("AT", "🇦🇹", includeCodeAsLatinWord: false, latin: ["Austria", "Vienna"], cjk: ["奥地利", "维也纳"]),
+        entry("BE", "🇧🇪", includeCodeAsLatinWord: false, latin: ["Belgium", "Brussels"], cjk: ["比利时", "布鲁塞尔"]),
+        entry("RU", "🇷🇺", latin: ["Russia", "Moscow"], cjk: ["俄罗斯", "莫斯科"]),
+        entry("UA", "🇺🇦", latin: ["Ukraine", "Kyiv"], cjk: ["乌克兰", "基辅"]),
+        entry("TR", "🇹🇷", latin: ["Turkey", "Istanbul"], cjk: ["土耳其", "伊斯坦布尔"]),
+        entry("IN", "🇮🇳", includeCodeAsLatinWord: false, latin: ["India", "Mumbai", "Bangalore"], cjk: ["印度", "孟买", "班加罗尔"]),
+        entry("MY", "🇲🇾", includeCodeAsLatinWord: false, latin: ["Malaysia", "Kuala Lumpur"], cjk: ["马来西亚", "吉隆坡"]),
+        entry("TH", "🇹🇭", latin: ["Thailand", "Bangkok"], cjk: ["泰国", "曼谷"]),
+        entry("VN", "🇻🇳", latin: ["Vietnam", "Ho Chi Minh", "Hanoi"], cjk: ["越南", "胡志明", "河内"]),
+        entry("PH", "🇵🇭", latin: ["Philippines", "Manila"], cjk: ["菲律宾", "马尼拉"]),
+        entry("ID", "🇮🇩", includeCodeAsLatinWord: false, latin: ["Indonesia", "Jakarta"], cjk: ["印度尼西亚", "印尼", "雅加达"]),
+        entry("AE", "🇦🇪", aliases: ["UAE"], latin: ["Dubai", "Abu Dhabi"], cjk: ["阿联酋", "迪拜"]),
+        entry("IL", "🇮🇱", includeCodeAsLatinWord: false, latin: ["Israel", "Tel Aviv"], cjk: ["以色列", "特拉维夫"]),
+        entry("ZA", "🇿🇦", latin: ["South Africa", "Johannesburg"], cjk: ["南非", "约翰内斯堡"]),
+        entry("BR", "🇧🇷", latin: ["Brazil", "Sao Paulo"], cjk: ["巴西", "圣保罗"]),
+        entry("AR", "🇦🇷", includeCodeAsLatinWord: false, latin: ["Argentina", "Buenos Aires"], cjk: ["阿根廷", "布宜诺斯艾利斯"]),
+        entry("CL", "🇨🇱", includeCodeAsLatinWord: false, latin: ["Chile", "Santiago"], cjk: ["智利", "圣地亚哥"]),
+        entry("MX", "🇲🇽", latin: ["Mexico", "Mexico City"], cjk: ["墨西哥", "墨西哥城"]),
+        entry("NZ", "🇳🇿", latin: ["New Zealand", "Auckland"], cjk: ["新西兰", "奥克兰"]),
+        entry("MO", "🇲🇴", latin: ["Macau", "Macao"], cjk: ["澳门"]),
+        entry("CN", "🇨🇳", includeCodeAsLatinWord: false, latin: ["China", "Beijing", "Shanghai", "Shenzhen", "Guangzhou"], cjk: ["中国", "北京", "上海", "深圳", "广州"]),
     ]
 }

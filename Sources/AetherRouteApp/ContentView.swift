@@ -227,6 +227,7 @@ extension EnvironmentValues {
 struct ContentView: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @EnvironmentObject private var language: AppLanguageController
+    @ObservedObject private var appearance = AppAppearanceController.shared
     @Environment(\.openSettings) private var openSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -309,7 +310,7 @@ struct ContentView: View {
         .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: tunnel.isNetworkSetupRequired)
         .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: tunnel.hasAcceptedPrivacyDisclosure)
         .environment(\.locale, language.locale)
-        .preferredColorScheme(uiReviewColorScheme)
+        .preferredColorScheme(uiReviewColorScheme ?? appearance.preference.colorScheme)
         .environment(\.dynamicTypeSize, effectiveDynamicTypeSize)
         .overlay(alignment: .topLeading) {
             WindowChromeSynchronizer(
@@ -1163,8 +1164,8 @@ private struct ConnectionSwitchBody: View {
         let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
         let activePressed = isEnabled && isPressed
         let activeLensKnob = activePressed && !shouldReduceMotion
-        let trackWidth: CGFloat = isCompact ? 54 : 68
-        let trackHeight: CGFloat = isCompact ? AetherVisual.controlHeightCompact : AetherVisual.controlHeightRegular
+        let trackWidth: CGFloat = isCompact ? 46 : 54
+        let trackHeight: CGFloat = isCompact ? 28 : AetherVisual.controlHeightCompact
         let knobDiameter = trackHeight - AetherVisual.switchKnobInset * 2
         let knobWidth = activeLensKnob ? knobDiameter * 1.28 : knobDiameter
 
@@ -1184,7 +1185,7 @@ private struct ConnectionSwitchBody: View {
                     .fill(AetherVisual.switchOnIndicator)
                     .frame(width: 2, height: trackHeight * 0.30)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, isCompact ? AetherVisual.s3 : AetherVisual.s4)
+                    .padding(.leading, isCompact ? 10 : AetherVisual.s3)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -1767,6 +1768,10 @@ private struct ConnectionHero: View {
         .frame(maxWidth: .infinity)
         // The state colour as a top-leading ambient wash over the card, which
         // the readable grey on it was measured against (strongSecondaryText).
+        .background {
+            AetherHeroCornerAccentView()
+                .clipShape(RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous))
+        }
         .background(
             heroAmbientWash,
             in: RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous)
@@ -1775,9 +1780,6 @@ private struct ConnectionHero: View {
         .overlay(alignment: .top) {
             AetherHeroTopSnowRidgeView()
                 .offset(y: AetherVisual.atmosphereHeroSnowOffset)
-        }
-        .overlay {
-            AetherHeroCornerAccentView()
         }
         .overlay(alignment: .top) {
             if phase.isTransitional {
@@ -1882,6 +1884,10 @@ private struct ConnectionHero: View {
             }
         } else if tunnel.state == .disconnected, tunnel.activeProfile != nil {
             Text(AppLocalization.string("Traffic uses the normal network. Turn on the switch to connect."))
+        } else if tunnel.state == .connecting,
+                  !tunnel.isSwitchingNetworkEngine,
+                  !tunnel.systemExtensionApprovalRequired {
+            Text(verbatim: "\(tunnel.statusDetail) · \(AppLocalization.string("You can cancel safely while readiness checks are running."))")
         } else {
             Text(tunnel.statusDetail)
         }
@@ -1900,21 +1906,11 @@ private struct ConnectionHero: View {
         return switch tunnel.state {
         case .privacyConsentRequired:
             AppLocalization.string("Review the privacy disclosure to unlock connection controls.")
-        case .loading:
-            AppLocalization.string("AetherRoute is preparing the local extension configuration.")
         case .disconnected where tunnel.activeProfile == nil:
             AppLocalization.string("Import or select a profile before connecting.")
-        case .connecting:
-            AppLocalization.string("You can cancel safely while readiness checks are running.")
-        case .recovering:
-            nil
-        case .connected where tunnel.isAutomaticRouteRecovering:
-            nil
-        case .disconnecting:
-            AppLocalization.string("Wait while the normal network path is restored.")
         case .failed:
             AppLocalization.string("Retry once, then review the active profile and diagnostics.")
-        case .disconnected, .connected:
+        case .loading, .connecting, .recovering, .disconnecting, .disconnected, .connected:
             nil
         }
     }

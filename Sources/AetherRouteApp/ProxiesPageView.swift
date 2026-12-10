@@ -1165,7 +1165,7 @@ private final class ActiveProxyGroupListModel: ObservableObject {
     @Published private(set) var allMembersCount: Int = 0
     @Published private(set) var hasTestableMembers: Bool = false
     @Published private(set) var resolvedSelectedMember: String?
-    @Published private(set) var availableRegions: [(code: String, flag: String)] = []
+    @Published private(set) var availableRegions: [NodeRegion] = []
     @Published private(set) var availableProtocols: [String] = []
 
     private weak var latencyStore: ProxyLatencyStore?
@@ -1303,14 +1303,14 @@ private final class ActiveProxyGroupListModel: ObservableObject {
                 : ordered
 
             // Collect dynamic Region & Protocol facets from the current group members
-            var regionOrder: [(code: String, flag: String)] = []
+            var regionOrder: [NodeRegion] = []
             var seenRegions = Set<String>()
             var protoOrder: [String] = []
             var seenProtos = Set<String>()
             for member in allMembers {
                 if let region = NodeRegion.resolve(from: member),
                    seenRegions.insert(region.code).inserted {
-                    regionOrder.append((code: region.code, flag: region.flag))
+                    regionOrder.append(region)
                 }
                 if let protoLabel = resolvedTypeLabels[member],
                    !protoLabel.isEmpty,
@@ -1965,7 +1965,7 @@ private struct ActiveProxyGroupView: View {
                 }
                 ForEach(listModel.availableRegions.prefix(12), id: \.code) { region in
                     facetChip(
-                        title: region.code,
+                        title: AetherRegionFlag.filterChipTitle(for: region),
                         isSelected: selectedRegionCode == region.code
                     ) {
                         selectedRegionCode = (selectedRegionCode == region.code) ? nil : region.code
@@ -3417,14 +3417,14 @@ private struct ProxyNodeRow: View {
         if isRowHighlighted {
             return AetherVisual.selectionFill
         }
-        return isHovered ? AetherVisual.cardFill : AetherVisual.glassPanelFill
+        return isHovered ? AetherVisual.glassPanelHoverFill : AetherVisual.glassPanelFill
     }
 
     private var listRowFill: Color {
         if isRowHighlighted {
             return AetherVisual.selectionFill
         }
-        return isHovered ? AetherVisual.cardFill : AetherVisual.glassPanelFill
+        return isHovered ? AetherVisual.glassPanelHoverFill : AetherVisual.glassPanelFill
     }
 }
 

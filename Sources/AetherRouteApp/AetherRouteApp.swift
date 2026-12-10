@@ -447,7 +447,7 @@ struct AetherRouteApp: App {
     @ObservedObject private var updater = SparkleUpdaterController.shared
 
     init() {
-        _appearance = StateObject(wrappedValue: AppAppearanceController())
+        _appearance = StateObject(wrappedValue: AppAppearanceController.shared)
         let dockVisibility = AppDockVisibilityController.shared
         _dockVisibility = StateObject(wrappedValue: dockVisibility)
         menuBarIconController = AppMenuBarIconController.shared
@@ -501,7 +501,9 @@ struct AetherRouteApp: App {
             MenuBarContent(telemetry: tunnel.telemetryViewModel)
                 .environmentObject(tunnel)
                 .environmentObject(language)
+                .environmentObject(appearance)
                 .environment(\.locale, language.locale)
+                .preferredColorScheme(appearance.preference.colorScheme)
                 .id(language.preference)
         } label: {
             MenuBarStatusItemView(
@@ -549,7 +551,11 @@ struct AetherRouteApp: App {
                         // Render the actual popover in an isolated review window so
                         // UI tools can exercise it without touching the host tunnel.
                         MenuBarContent(telemetry: tunnel.telemetryViewModel)
-                            .preferredColorScheme(ProcessInfo.processInfo.environment["AETHERROUTE_UI_REVIEW_APPEARANCE"] == "dark" ? .dark : .light)
+                            .preferredColorScheme(
+                                ProcessInfo.processInfo.environment["AETHERROUTE_UI_REVIEW_APPEARANCE"].map {
+                                    $0 == "dark" ? .dark : .light
+                                } ?? appearance.preference.colorScheme
+                            )
                             .fixedSize(horizontal: true, vertical: true)
                     } else {
                         ContentView()
@@ -562,6 +568,7 @@ struct AetherRouteApp: App {
             .environmentObject(tunnel)
             .environmentObject(runtimeEnvironment)
             .environmentObject(language)
+            .environmentObject(appearance)
             .environment(\.locale, language.locale)
         }
         .defaultSize(
@@ -790,6 +797,7 @@ private final class MenuBarVisibilityTrackerView: NSView {
 private struct MenuBarContent: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @EnvironmentObject private var language: AppLanguageController
+    @ObservedObject private var appearance = AppAppearanceController.shared
     @ObservedObject private var detachedPanel = DetachedMenuPanelController.shared
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
@@ -827,17 +835,13 @@ private struct MenuBarContent: View {
         }
         .background {
             if isMenuVisible {
-                AetherAtmosphereBackdropView(isLive: isMenuVisible, isCompact: true)
-            }
-        }
-        .overlay {
-            if isMenuVisible {
-                AetherHeroCornerAccentView()
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if isMenuVisible {
-                AetherAtmosphereGroundView(isLive: isMenuVisible, isCompact: true, showForWinter: true)
+                ZStack(alignment: .bottom) {
+                    AetherAtmosphereBackdropView(isLive: isMenuVisible, isCompact: true)
+                    AetherHeroCornerAccentView()
+                        .opacity(0.55)
+                    AetherAtmosphereGroundView(isLive: isMenuVisible, isCompact: true, showForWinter: true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
             }
         }
         // The menu bar window is already system glass; only Reduce
@@ -878,6 +882,21 @@ private struct MenuBarContent: View {
             copyFeedbackTask = nil
             showingNodes = false
         }
+        .preferredColorScheme(menuReviewColorScheme ?? appearance.preference.colorScheme)
+    }
+
+    private var menuReviewColorScheme: ColorScheme? {
+#if DEBUG || AETHERROUTE_UI_RESPONSIVENESS
+        switch ProcessInfo.processInfo.environment[
+            "AETHERROUTE_UI_REVIEW_APPEARANCE"
+        ] {
+        case "light": .light
+        case "dark": .dark
+        default: nil
+        }
+#else
+        nil
+#endif
     }
 
     private var availableMenuMaxHeight: CGFloat {
@@ -1074,6 +1093,7 @@ private struct MenuBarContent: View {
             }
 
             footer
+                .padding(.bottom, AetherVisual.sCompact)
         }
         .padding(AetherVisual.s3)
         .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: tunnel.isConnected)
@@ -1166,7 +1186,7 @@ private struct MenuBarContent: View {
                     .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: tunnel.compactStatusTitle)
                 headerSubtitle
                     .font(.caption)
-                    .foregroundStyle(AetherVisual.secondaryText)
+                    .foregroundStyle(AetherVisual.strongSecondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -1179,7 +1199,9 @@ private struct MenuBarContent: View {
                     )
                     .environmentObject(tunnel)
                     .environmentObject(language)
+                    .environmentObject(appearance)
                     .environment(\.locale, language.locale)
+                    .preferredColorScheme(appearance.preference.colorScheme)
                     .id(language.preference)
                 }
             } label: {
@@ -1365,8 +1387,7 @@ private struct MenuBarContent: View {
                                 .font(.caption.weight(.medium))
                                 .frame(maxWidth: .infinity)
                         }
-                        .aetherButton()
-                        .controlSize(.small)
+                        .buttonStyle(MenuInlineActionButtonStyle(isDestructive: false))
                         .disabled(!tunnel.canRefreshSubscription(id: activeID))
                         .accessibilityIdentifier("menu-refresh-subscription-button")
                     }
@@ -1378,13 +1399,12 @@ private struct MenuBarContent: View {
                                 .font(.caption.weight(.medium))
                                 .frame(maxWidth: .infinity)
                         }
-                        .aetherButton()
-                        .controlSize(.small)
+                        .buttonStyle(MenuInlineActionButtonStyle(isDestructive: true))
                         .accessibilityIdentifier("menu-close-all-connections-button")
                     }
                 }
-                .padding(.horizontal, AetherVisual.s3)
-                .padding(.vertical, AetherVisual.s2)
+                .padding(.horizontal, AetherVisual.s2)
+                .padding(.vertical, AetherVisual.s1)
             }
             if let proxyMessage = tunnel.localProxySettingsMessage {
                 Text(verbatim: proxyMessage)
@@ -1545,13 +1565,14 @@ private struct MenuBarContent: View {
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.aetherGlassCapsule)
+            .buttonStyle(.aetherGlassCapsule(surfaceFill: AetherVisual.popoverControlFill))
             if tunnel.effectiveRoutingMode != .direct, let group = activeMenuExitGroup {
                 MenuGroupSpeedTestButton(
                     groupName: group.name,
                     latencyStore: tunnel.latencyStore,
                     fillsWidth: false,
                     isDisabled: group.members.isEmpty,
+                    surfaceFill: AetherVisual.popoverControlFill,
                     accessibilityIdentifier: "menu-proxy-speedtest-button",
                     action: {
                         Task { await tunnel.testProxyLatency(group: group.name) }
@@ -1650,7 +1671,7 @@ private struct MenuBarContent: View {
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
-            .buttonStyle(.aetherGlassCapsule)
+            .buttonStyle(.aetherGlassCapsule(surfaceFill: AetherVisual.popoverControlFill))
             .fixedSize()
             .accessibilityLabel(AppLocalization.string("More"))
         }
@@ -2775,6 +2796,7 @@ private struct MenuGroupSpeedTestButton: View {
     @ObservedObject var latencyStore: ProxyLatencyStore
     let fillsWidth: Bool
     var isDisabled: Bool = false
+    var surfaceFill: Color? = nil
     let accessibilityIdentifier: String
     let action: () -> Void
     var onCancel: (() -> Void)? = nil
@@ -2804,7 +2826,7 @@ private struct MenuGroupSpeedTestButton: View {
             }
             .frame(maxWidth: fillsWidth ? .infinity : nil)
         }
-        .buttonStyle(.aetherGlassCapsule)
+        .buttonStyle(.aetherGlassCapsule(surfaceFill: surfaceFill))
         .disabled((isTesting && !canCancel) || (!isTesting && isDisabled))
         .help(
             canCancel
@@ -2820,16 +2842,58 @@ private struct MenuGroupSpeedTestButton: View {
     }
 }
 
-private extension View {
-    /// Matte content cards inside the menu bar popover and detached floating
-    /// panel (`#FFFFFF` Light / `#2C2C2E` Dark) sit crisply on the Liquid Glass
-    /// surface without stacking glass-on-glass blur.
-    func menuPopoverCard(cornerRadius: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return background(AetherVisual.panelFill, in: shape)
-            .overlay {
-                shape.strokeBorder(AetherVisual.panelStroke, lineWidth: 1)
+private struct MenuInlineActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    let isDestructive: Bool
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isPressed = isEnabled && configuration.isPressed
+        let fill: Color = {
+            guard isEnabled else { return .clear }
+            if isHovered || isPressed {
+                return isDestructive ? AetherVisual.tintWash(.red) : AetherVisual.hoverFill
             }
+            return .clear
+        }()
+        let foreground: AnyShapeStyle = {
+            if isDestructive && (isHovered || isPressed) {
+                return AnyShapeStyle(AetherReadableTint(color: .red))
+            }
+            return AnyShapeStyle(AetherVisual.secondaryText)
+        }()
+
+        configuration.label
+            .foregroundStyle(foreground)
+            .padding(.horizontal, AetherVisual.s2)
+            .frame(minHeight: AetherVisual.controlHeightInline + AetherVisual.sMicro)
+            .background(fill, in: RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous))
+            .onHover { isHovered = $0 }
+            .opacity(isEnabled ? (isPressed ? AetherVisual.glassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
+    }
+}
+
+private struct MenuPopoverCardModifier: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .background(reduceTransparency ? AetherVisual.panelFill : AetherVisual.popoverCardFill, in: shape)
+            .overlay {
+                shape.strokeBorder(AetherVisual.panelStroke, lineWidth: 0.75)
+            }
+    }
+}
+
+private extension View {
+    /// Translucent card surface inside the menu bar popover and detached
+    /// floating panel so behind-window vibrancy flows smoothly across groups
+    /// without stacking nested heavy blurs.
+    func menuPopoverCard(cornerRadius: CGFloat) -> some View {
+        modifier(MenuPopoverCardModifier(cornerRadius: cornerRadius))
     }
 }
 
@@ -3630,7 +3694,7 @@ private struct SettingsView: View {
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
         }
-        .preferredColorScheme(uiReviewColorScheme)
+        .preferredColorScheme(uiReviewColorScheme ?? appearance.preference.colorScheme)
     }
 
     @ViewBuilder

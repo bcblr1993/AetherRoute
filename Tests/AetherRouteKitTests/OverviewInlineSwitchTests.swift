@@ -406,4 +406,36 @@ final class OverviewInlineSwitchTests: XCTestCase {
         let runtimeErrors = String(data: runErr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         XCTAssertEqual(run.terminationStatus, 0, "OverviewExitDrawerPolicy harness failed:\n\(runtimeErrors)")
     }
+
+    func testConnectionHeroTransitionalStatesStaySingleRow() throws {
+        let contentView = try readSource("Sources/AetherRouteApp/ContentView.swift")
+        let heroBlock = try XCTUnwrap(
+            sliceBetween(startMarker: "private struct ConnectionHero: View", endMarker: "private struct HeroRouteCheckCapsule", in: contentView),
+            "Could not locate ConnectionHero in ContentView.swift"
+        )
+        let nextStepBlock = try XCTUnwrap(
+            sliceBetween(startMarker: "private var nextStep: String?", endMarker: "private var nextStepSymbol", in: heroBlock),
+            "Could not locate ConnectionHero.nextStep in ContentView.swift"
+        )
+        for disallowedHint in [
+            "You can cancel safely while readiness checks are running.",
+            "Wait while the normal network path is restored.",
+            "AetherRoute is preparing the local extension configuration."
+        ] {
+            XCTAssertFalse(
+                nextStepBlock.contains(disallowedHint),
+                "ConnectionHero.nextStep must return nil during transitional states instead of rendering a second row ('\(disallowedHint)')"
+            )
+        }
+
+        let subtitleBlock = try XCTUnwrap(
+            sliceBetween(startMarker: "private var heroSubtitle: some View", endMarker: "private var nextStep: String?", in: heroBlock),
+            "Could not locate ConnectionHero.heroSubtitle in ContentView.swift"
+        )
+        XCTAssertTrue(
+            subtitleBlock.contains("tunnel.state == .connecting")
+                && subtitleBlock.contains("You can cancel safely while readiness checks are running."),
+            "ConnectionHero.heroSubtitle must display cancel-safety guidance inline while connecting"
+        )
+    }
 }

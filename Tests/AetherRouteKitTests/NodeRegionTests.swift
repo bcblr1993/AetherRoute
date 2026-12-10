@@ -42,10 +42,57 @@ struct NodeRegionTests {
             ("美国洛杉矶", "US"),
             ("法兰克福", "DE"),
             ("澳洲悉尼", "AU"),
+            ("Netherlands Amsterdam", "NL"),
+            ("瑞士苏黎世", "CH"),
+            ("土耳其伊斯坦布尔", "TR"),
+            ("马来西亚吉隆坡", "MY"),
+            ("印度孟买", "IN"),
+            ("意大利米兰", "IT"),
+            ("西班牙马德里", "ES"),
+            ("俄罗斯莫斯科", "RU"),
+            ("巴西圣保罗", "BR"),
+            ("阿联酋迪拜", "AE"),
+            ("新西兰奥克兰", "NZ"),
+            ("澳门 01", "MO"),
+            ("中国上海", "CN"),
+            ("越南胡志明", "VN"),
+            ("泰国曼谷", "TH"),
+            ("菲律宾马尼拉", "PH"),
+            ("印尼雅加达", "ID"),
         ]
     )
     func namedRegionsResolve(name: String, code: String) {
         #expect(NodeRegion.resolve(from: name)?.code == code)
+    }
+
+    @Test(
+        "ambiguous English/proxy tokens do not falsely match newly added country codes",
+        arguments: [
+            "My Server",
+            "In Use",
+            "No.1",
+            "Client ID",
+            "PT Download",
+            "CN2 GIA",
+            "AR-01",
+            "IT Office",
+            "At Home",
+            "Be Fast",
+            "CL-01",
+            "IEPL 01",
+        ]
+    )
+    func ambiguousProxyTokensDoNotMatchCountryCodes(name: String) {
+        #expect(NodeRegion.resolve(from: name) == nil)
+    }
+
+    @Test("fromCountryCode normalizes ISO codes and synthesizes flags")
+    func fromCountryCodeResolves() {
+        #expect(NodeRegion.fromCountryCode("NL") == NodeRegion(code: "NL", flag: "🇳🇱"))
+        #expect(NodeRegion.fromCountryCode("gb") == NodeRegion(code: "UK", flag: "🇬🇧"))
+        #expect(NodeRegion.fromCountryCode("IS") == NodeRegion(code: "IS", flag: "🇮🇸"))
+        #expect(NodeRegion.fromCountryCode("") == nil)
+        #expect(NodeRegion.fromCountryCode("123") == nil)
     }
 
     @Test("a flag written into the name wins over words in it")
@@ -55,11 +102,14 @@ struct NodeRegionTests {
         #expect(NodeRegion.resolve(from: "🇬🇧 01")?.flag == "🇬🇧")
     }
 
-    @Test("an embedded flag outside the catalog keeps its own region")
+    @Test("an embedded flag keeps its own region even outside the catalog")
     func uncataloguedFlag() {
         let region = NodeRegion.resolve(from: "🇳🇱 Amsterdam")
         #expect(region?.code == "NL")
         #expect(region?.flag == "🇳🇱")
+        let iceland = NodeRegion.resolve(from: "🇮🇸 Reykjavik")
+        #expect(iceland?.code == "IS")
+        #expect(iceland?.flag == "🇮🇸")
     }
 
     @Test("node search matches name, protocol, and resolved region aliases across languages")

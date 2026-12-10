@@ -299,8 +299,9 @@ private struct OverviewEgressRowContent: View {
                 let normalizedCode = identity.countryCode?
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                     .uppercased()
-                if let region = (normalizedCode ?? identity.countryName).flatMap(AetherRegionFlag.region(for:)) {
-                    AetherRegionCode(name: region.code, reservesSlot: false)
+                if let region = normalizedCode.flatMap(AetherRegionFlag.region(forCountryCode:))
+                    ?? identity.countryName.flatMap(AetherRegionFlag.region(for:)) {
+                    AetherRegionCode(countryCode: region.code, showsCodeWithFlag: true, reservesSlot: false)
                 } else if let normalizedCode, !normalizedCode.isEmpty {
                     Text(verbatim: normalizedCode)
                         .font(.system(.caption2, design: .rounded, weight: .bold))
@@ -592,12 +593,18 @@ private struct OverviewEgressRowContent: View {
                     .joined(separator: " · ")
                 return place.isEmpty ? (identity.countryCode ?? AppLocalization.string("Not fetched")) : place
             }()
-            Text(verbatim: locationText)
-                .font(.caption)
-                .foregroundStyle(AetherVisual.secondaryText)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .help(Text(verbatim: locationText))
+            HStack(spacing: AetherVisual.s1) {
+                if let code = identity?.countryCode,
+                   AetherRegionFlag.region(forCountryCode: code) != nil {
+                    AetherRegionCode(countryCode: code, showsCodeWithFlag: false, reservesSlot: false)
+                }
+                Text(verbatim: locationText)
+                    .font(.caption)
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(Text(verbatim: locationText))
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(AetherVisual.s3)

@@ -1,4 +1,6 @@
 import AetherRouteKit
+import CoreGraphics
+import CoreText
 import SwiftUI
 
 enum AetherVisual {
@@ -90,10 +92,20 @@ enum AetherVisual {
     private static let liquidConnectedGreenDark = NSColor(srgbRed: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0, alpha: 1.0)
     private static let panelFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
     private static let panelFillDark = NSColor(srgbRed: 44.0 / 255.0, green: 44.0 / 255.0, blue: 46.0 / 255.0, alpha: 1.0)
-    private static let glassPanelFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.74)
-    private static let glassPanelFillDark = NSColor(srgbRed: 42.0 / 255.0, green: 46.0 / 255.0, blue: 54.0 / 255.0, alpha: 0.58)
-    private static let controlGlassFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.78)
-    private static let controlGlassFillDark = NSColor(srgbRed: 58.0 / 255.0, green: 58.0 / 255.0, blue: 60.0 / 255.0, alpha: 0.78)
+    private static let glassPanelFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.64)
+    private static let glassPanelFillDark = NSColor(srgbRed: 42.0 / 255.0, green: 46.0 / 255.0, blue: 54.0 / 255.0, alpha: 0.46)
+    private static let glassPanelHoverFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.78)
+    private static let glassPanelHoverFillDark = NSColor(srgbRed: 56.0 / 255.0, green: 62.0 / 255.0, blue: 74.0 / 255.0, alpha: 0.60)
+    private static let popoverCardFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.64)
+    private static let popoverCardFillDark = NSColor(srgbRed: 26.0 / 255.0, green: 30.0 / 255.0, blue: 38.0 / 255.0, alpha: 0.44)
+    private static let controlGlassFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.76)
+    private static let controlGlassFillDark = NSColor(srgbRed: 68.0 / 255.0, green: 74.0 / 255.0, blue: 88.0 / 255.0, alpha: 0.52)
+    private static let popoverControlFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.72)
+    private static let popoverControlFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.14)
+    private static let windowBackdropTintLight = NSColor(srgbRed: 244.0 / 255.0, green: 247.0 / 255.0, blue: 252.0 / 255.0, alpha: 0.44)
+    private static let windowBackdropTintDark = NSColor(srgbRed: 18.0 / 255.0, green: 21.0 / 255.0, blue: 28.0 / 255.0, alpha: 0.48)
+    private static let cardFillLight = NSColor(srgbRed: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0, alpha: 0.038)
+    private static let cardFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.055)
 
     /// Matte stage canvas behind content cards (`#EFEFF4` in Light Mode,
     /// `#1C1C1E` grouped dark canvas in Dark Mode). Shared directly with
@@ -138,22 +150,51 @@ enum AetherVisual {
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? glassPanelFillDark : glassPanelFillLight
         }
     )
+    /// Elevated translucent glass fill on card hover (`white @ 0.78` Light, `slate @ 0.60` Dark).
+    static let glassPanelHoverFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherGlassPanelHoverFill")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? glassPanelHoverFillDark : glassPanelHoverFillLight
+        }
+    )
+    /// Airy translucent card surface for menu bar popover & detached floating panel cards.
+    static let popoverCardFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherPopoverCardFill")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? popoverCardFillDark : popoverCardFillLight
+        }
+    )
+    /// Soft translucent veil layered over WindowServer's `.underWindowBackground` material
+    /// so main-window content cards pop cleanly while retaining behind-window depth.
+    static let windowBackdropTint = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherWindowBackdropTint")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? windowBackdropTintDark : windowBackdropTintLight
+        }
+    )
     /// 1pt inner specular hairline on `.aetherPanel()`.
     static let panelStroke = AetherPanelStrokeStyle()
     /// Specular top highlight hairline for Liquid Glass fallbacks on macOS 15.
     static let glassSpecularStroke = AetherGlassSpecularStrokeStyle()
     /// Zero-backdrop-capture translucent surface fill for page-embedded Liquid Glass
-    /// controls (`rgba(255, 255, 255, 0.78)` Light, `rgba(58, 58, 60, 0.78)` Dark).
+    /// controls (`white @ 0.76` Light, slate `@ 0.52` Dark).
     static let controlGlassFill = Color(
         nsColor: NSColor(name: NSColor.Name("AetherControlGlassFill")) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? controlGlassFillDark : controlGlassFillLight
         }
     )
+    /// Lighter airy glass pill fill for footer capsules inside the system-glass menu bar popover.
+    static let popoverControlFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherPopoverControlFill")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? popoverControlFillDark : popoverControlFillLight
+        }
+    )
     /// Crisp outer hairline for zero-backdrop-capture control glass surfaces.
     static let controlGlassOuterStroke = Color(nsColor: .separatorColor)
     /// Nested card surface inside `.aetherPanel()` (or standalone compact
-    /// bars), differentiated from `panelFill` so nested cards pop cleanly.
-    static let cardFill = Color(nsColor: .tertiarySystemFill)
+    /// bars), differentiated from `glassPanelFill` so nested cards pop cleanly.
+    static let cardFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherCardFill")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? cardFillDark : cardFillLight
+        }
+    )
     /// 0.5pt hairline border for nested cards (`cardFill`).
     static let cardStroke = Color(nsColor: .separatorColor)
 
@@ -679,10 +720,13 @@ struct AetherWindowFrostedBackdropView: View {
 
     var body: some View {
         if !reduceTransparency {
-            WindowFrostedBackdropRepresentable()
-                .equatable()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            ZStack {
+                WindowFrostedBackdropRepresentable()
+                    .equatable()
+                AetherVisual.windowBackdropTint
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 }
@@ -695,8 +739,8 @@ private struct WindowFrostedBackdropRepresentable: NSViewRepresentable, Equatabl
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
         view.blendingMode = .behindWindow
-        view.material = .hudWindow
-        view.state = .followsWindowActiveState
+        view.material = .underWindowBackground
+        view.state = .active
         view.isEmphasized = false
         view.layerContentsRedrawPolicy = .never
         return view
@@ -706,11 +750,11 @@ private struct WindowFrostedBackdropRepresentable: NSViewRepresentable, Equatabl
         if nsView.blendingMode != .behindWindow {
             nsView.blendingMode = .behindWindow
         }
-        if nsView.material != .hudWindow {
-            nsView.material = .hudWindow
+        if nsView.material != .underWindowBackground {
+            nsView.material = .underWindowBackground
         }
-        if nsView.state != .followsWindowActiveState {
-            nsView.state = .followsWindowActiveState
+        if nsView.state != .active {
+            nsView.state = .active
         }
     }
 }
@@ -755,13 +799,14 @@ extension View {
     func aetherControlGlass<S: InsettableShape>(
         in shape: S,
         tint: Color? = nil,
-        prominent: Bool = false
+        prominent: Bool = false,
+        surfaceFill: Color? = nil
     ) -> some View {
         let resolvedFill: Color = {
             if let tint {
                 return prominent ? AetherVisual.prominentGlassFill(tint) : AetherVisual.tintFill(tint)
             }
-            return AetherVisual.controlGlassFill
+            return surfaceFill ?? AetherVisual.controlGlassFill
         }()
         background(resolvedFill, in: shape)
             .overlay {
@@ -2171,26 +2216,153 @@ public struct AetherStatusBeacon: View {
 /// `NodeRegion` so they can be unit tested; an unrecognized name yields `nil`
 /// rather than a placeholder region.
 enum AetherRegionFlag {
+    private static let renderabilityLock = NSLock()
+    nonisolated(unsafe) private static var renderabilityCache: [String: Bool] = [:]
+
     static func region(for name: String) -> NodeRegion? {
         NodeRegion.resolve(from: name)
     }
+
+    static func region(forCountryCode code: String) -> NodeRegion? {
+        NodeRegion.fromCountryCode(code)
+    }
+
+    static func displayableFlag(for region: NodeRegion) -> String? {
+        displayableFlag(code: region.code, flag: region.flag)
+    }
+
+    static func displayableFlag(code _: String, flag: String) -> String? {
+        guard !flag.isEmpty else { return nil }
+        if let cached = renderabilityLock.withLock({ renderabilityCache[flag] }) {
+            return cached ? flag : nil
+        }
+        let renderable = isSystemFlagRenderable(flag)
+        renderabilityLock.withLock {
+            renderabilityCache[flag] = renderable
+        }
+        return renderable ? flag : nil
+    }
+
+    static func filterChipTitle(for region: NodeRegion) -> String {
+        filterChipTitle(code: region.code, flag: region.flag)
+    }
+
+    static func filterChipTitle(code: String, flag: String) -> String {
+        guard let displayable = displayableFlag(code: code, flag: flag) else {
+            return code
+        }
+        return "\(displayable) \(code)"
+    }
+
+    static func nameAlreadyDisplaysFlag(_ name: String, flag: String) -> Bool {
+        guard !flag.isEmpty else { return false }
+        return name.trimmingCharacters(in: .whitespaces).hasPrefix(flag)
+    }
+
+    /// Verifies that AppleColorEmoji renders `flag` as a single full-color ligature
+    /// glyph rather than a monochrome missing-region tofu box or split indicator letters.
+    private static func isSystemFlagRenderable(_ flag: String) -> Bool {
+        let font = CTFontCreateWithName("AppleColorEmoji" as CFString, 14, nil)
+        guard let attr = CFAttributedStringCreate(
+            nil,
+            flag as CFString,
+            [kCTFontAttributeName: font] as CFDictionary
+        ) else {
+            return false
+        }
+        let line = CTLineCreateWithAttributedString(attr)
+        guard let runs = CTLineGetGlyphRuns(line) as? [CTRun] else { return false }
+        let totalGlyphs = runs.reduce(0) { $0 + CTRunGetGlyphCount($1) }
+        guard totalGlyphs == 1 else { return false }
+
+        let size = 16
+        var buffer = [UInt8](repeating: 0, count: size * size * 4)
+        guard let ctx = CGContext(
+            data: &buffer,
+            width: size,
+            height: size,
+            bitsPerComponent: 8,
+            bytesPerRow: size * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return false
+        }
+        ctx.textPosition = CGPoint(x: 1, y: 2)
+        CTLineDraw(line, ctx)
+
+        var maxChroma = 0
+        var uniqueColors = Set<UInt32>()
+        for offset in stride(from: 0, to: buffer.count, by: 4) where buffer[offset + 3] > 20 {
+            let red = Int(buffer[offset])
+            let green = Int(buffer[offset + 1])
+            let blue = Int(buffer[offset + 2])
+            let chroma = max(abs(red - green), max(abs(green - blue), abs(red - blue)))
+            if chroma > maxChroma {
+                maxChroma = chroma
+            }
+            let packed = (UInt32(red) << 16) | (UInt32(green) << 8) | UInt32(blue)
+            uniqueColors.insert(packed)
+        }
+        return maxChroma > 24 && uniqueColors.count > 8
+    }
 }
 
-/// The region a node's name states, as a short code such as "SG". Text,
-/// not a flag, so it reads the same in every font and on every glass tint.
-/// Rows reserve the slot for unrecognised names so the names line up.
+/// The region a node's name or country code states, rendered as a crisp native
+/// flag emoji when the system font draws a full-color glyph, or falling back
+/// cleanly to the rounded ISO code pill (never a tofu box).
 struct AetherRegionCode: View {
     let name: String
-    var reservesSlot = true
+    let explicitRegion: NodeRegion?
+    var reservesSlot: Bool = true
+    var showsCodeWithFlag: Bool = false
+
+    init(name: String, reservesSlot: Bool = true, showsCodeWithFlag: Bool = false) {
+        self.name = name
+        self.explicitRegion = nil
+        self.reservesSlot = reservesSlot
+        self.showsCodeWithFlag = showsCodeWithFlag
+    }
+
+    init(countryCode: String, showsCodeWithFlag: Bool = true, reservesSlot: Bool = false) {
+        self.name = countryCode
+        self.explicitRegion = AetherRegionFlag.region(forCountryCode: countryCode)
+        self.reservesSlot = reservesSlot
+        self.showsCodeWithFlag = showsCodeWithFlag
+    }
 
     var body: some View {
+        let resolved = explicitRegion ?? AetherRegionFlag.region(for: name)
         Group {
-            if let region = AetherRegionFlag.region(for: name) {
-                Text(verbatim: region.code)
-                    .font(.system(.caption2, design: .rounded, weight: .bold))
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .frame(width: 26, height: 18)
-                    .background(AetherVisual.neutralFill, in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
+            if let region = resolved {
+                if let flag = AetherRegionFlag.displayableFlag(for: region) {
+                    if !showsCodeWithFlag,
+                       explicitRegion == nil,
+                       AetherRegionFlag.nameAlreadyDisplaysFlag(name, flag: flag) {
+                        EmptyView()
+                    } else if showsCodeWithFlag {
+                        HStack(spacing: AetherVisual.s1) {
+                            Text(verbatim: flag)
+                                .font(.system(size: 13))
+                            Text(verbatim: region.code)
+                                .font(.system(.caption2, design: .rounded, weight: .bold))
+                                .foregroundStyle(AetherVisual.secondaryText)
+                        }
+                        .padding(.horizontal, AetherVisual.sCompact)
+                        .frame(height: 18)
+                        .background(AetherVisual.neutralFill, in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
+                    } else {
+                        Text(verbatim: flag)
+                            .font(.system(size: 15))
+                            .frame(width: reservesSlot ? 26 : 20, height: 18, alignment: .center)
+                    }
+                } else {
+                    Text(verbatim: region.code)
+                        .font(.system(.caption2, design: .rounded, weight: .bold))
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .frame(width: 26, height: 18)
+                        .background(AetherVisual.neutralFill, in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
+                }
             } else if reservesSlot {
                 Color.clear.frame(width: 26, height: 18)
             }
@@ -2230,9 +2402,10 @@ enum AetherControlTier: Sendable {
 /// disabled; this keeps them reading as live controls.
 struct AetherGlassCapsuleButtonStyle: ButtonStyle {
     var tier: AetherControlTier = .compact
+    var surfaceFill: Color? = nil
 
     func makeBody(configuration: Configuration) -> some View {
-        AetherGlassCapsuleLabel(configuration: configuration, tier: tier)
+        AetherGlassCapsuleLabel(configuration: configuration, tier: tier, surfaceFill: surfaceFill)
     }
 }
 
@@ -2240,6 +2413,7 @@ private struct AetherGlassCapsuleLabel: View {
     @Environment(\.isEnabled) private var isEnabled
     let configuration: ButtonStyleConfiguration
     let tier: AetherControlTier
+    let surfaceFill: Color?
     @State private var isHovered = false
 
     var body: some View {
@@ -2253,7 +2427,7 @@ private struct AetherGlassCapsuleLabel: View {
             .padding(.horizontal, tier.horizontalPadding)
             .frame(minHeight: tier.height)
             .contentShape(Capsule())
-            .aetherControlGlass(in: Capsule())
+            .aetherControlGlass(in: Capsule(), surfaceFill: surfaceFill)
             .onHover { isHovered = $0 }
             .aetherLiquidSpring(isPressed: isPressed, isHovered: isHovered, tracksHover: true)
             .opacity(isEnabled ? (isPressed ? AetherVisual.glassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
@@ -2272,6 +2446,9 @@ extension ButtonStyle where Self == AetherGlassCapsuleButtonStyle {
     static var aetherGlassCapsule: AetherGlassCapsuleButtonStyle { AetherGlassCapsuleButtonStyle() }
     static func aetherGlassCapsule(tier: AetherControlTier) -> AetherGlassCapsuleButtonStyle {
         AetherGlassCapsuleButtonStyle(tier: tier)
+    }
+    static func aetherGlassCapsule(tier: AetherControlTier = .compact, surfaceFill: Color?) -> AetherGlassCapsuleButtonStyle {
+        AetherGlassCapsuleButtonStyle(tier: tier, surfaceFill: surfaceFill)
     }
 }
 
@@ -2997,9 +3174,9 @@ struct AetherPanelStrokeStyle: ShapeStyle {
     )
     private static let lightStandard = LinearGradient(
         stops: [
-            .init(color: Color.white.opacity(0.92), location: 0.0),
-            .init(color: Color.white.opacity(0.35), location: 0.25),
-            .init(color: Color.black.opacity(0.08), location: 1.0),
+            .init(color: Color.white.opacity(0.95), location: 0.0),
+            .init(color: Color.black.opacity(0.06), location: 0.22),
+            .init(color: Color.black.opacity(0.13), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
@@ -3378,14 +3555,14 @@ extension AetherVisual {
             particleSecondaryNS: dynamicNSColor(name: "AtmWinterP2", light: (0.58, 0.78, 0.99, 0.88), dark: (0.88, 0.94, 1.0, 0.85)),
             particleTertiaryNS: dynamicNSColor(name: "AtmWinterP3", light: (0.82, 0.91, 1.0, 0.94), dark: (1.0, 1.0, 1.0, 0.76)),
             particleQuaternaryNS: dynamicNSColor(name: "AtmWinterP4", light: (0.72, 0.86, 1.0, 0.62), dark: (0.82, 0.92, 1.0, 0.56)),
-            groundTopNS: dynamicNSColor(name: "AtmWinterGT", light: (0.62, 0.79, 0.98, 0.72), dark: (0.56, 0.80, 1.0, 0.54)),
-            groundMidNS: dynamicNSColor(name: "AtmWinterGM", light: (0.80, 0.90, 1.0, 0.42), dark: (0.42, 0.70, 0.98, 0.24)),
-            groundBottomNS: dynamicNSColor(name: "AtmWinterGB", light: (0.94, 0.97, 1.0, 0.12), dark: (0.26, 0.62, 0.94, 0.04)),
-            groundRimNS: dynamicNSColor(name: "AtmWinterGR", light: (0.46, 0.69, 0.95, 0.84), dark: (0.69, 0.85, 1.0, 0.74)),
+            groundTopNS: dynamicNSColor(name: "AtmWinterGT", light: (0.62, 0.79, 0.98, 0.56), dark: (0.56, 0.80, 1.0, 0.54)),
+            groundMidNS: dynamicNSColor(name: "AtmWinterGM", light: (0.80, 0.90, 1.0, 0.34), dark: (0.42, 0.70, 0.98, 0.24)),
+            groundBottomNS: dynamicNSColor(name: "AtmWinterGB", light: (0.94, 0.97, 1.0, 0.10), dark: (0.26, 0.62, 0.94, 0.04)),
+            groundRimNS: dynamicNSColor(name: "AtmWinterGR", light: (0.46, 0.69, 0.95, 0.62), dark: (0.69, 0.85, 1.0, 0.74)),
             cornerSpecularNS: NSColor.white.withAlphaComponent(0.85),
-            cornerMist: dynamicSRGB(name: "AtmWinterCM1", light: (0.64, 0.81, 0.99, 0.34), dark: (0.56, 0.78, 1.0, 0.22)),
-            cornerMistSecondary: dynamicSRGB(name: "AtmWinterCM2", light: (0.84, 0.92, 1.0, 0.15), dark: (0.56, 0.78, 1.0, 0.08)),
-            cornerStroke: dynamicSRGB(name: "AtmWinterCS", light: (0.45, 0.68, 0.94, 0.62), dark: (0.68, 0.85, 1.0, 0.56)),
+            cornerMist: dynamicSRGB(name: "AtmWinterCM1", light: (0.64, 0.81, 0.99, 0.22), dark: (0.56, 0.78, 1.0, 0.22)),
+            cornerMistSecondary: dynamicSRGB(name: "AtmWinterCM2", light: (0.84, 0.92, 1.0, 0.09), dark: (0.56, 0.78, 1.0, 0.08)),
+            cornerStroke: dynamicSRGB(name: "AtmWinterCS", light: (0.45, 0.68, 0.94, 0.42), dark: (0.68, 0.85, 1.0, 0.56)),
             swatchTop: dynamicSRGB(name: "AtmWinterSwT", light: (0.91, 0.95, 1.0, 1.0), dark: (0.11, 0.16, 0.24, 1.0)),
             swatchBottom: dynamicSRGB(name: "AtmWinterSwB", light: (0.76, 0.87, 0.99, 1.0), dark: (0.15, 0.24, 0.36, 1.0))
         )

@@ -70,12 +70,12 @@ struct EmptyProfileOnboardingCard: View {
             } label: {
                 HStack(spacing: AetherVisual.sCompact) {
                     Image(systemName: "link.badge.plus")
-                        .font(.body.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                     Text(AppLocalization.string("Add Subscription…"))
-                        .font(.body.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                 }
             }
-            .buttonStyle(.aetherGlassProminent(tier: .prominent))
+            .buttonStyle(.aetherGlassProminent(tier: .compact))
             .disabled(!tunnel.canImportOrAddProfile)
             .help(importLockReason ?? "")
             .accessibilityIdentifier("onboarding-add-subscription-button")
@@ -85,12 +85,12 @@ struct EmptyProfileOnboardingCard: View {
             } label: {
                 HStack(spacing: AetherVisual.sCompact) {
                     Image(systemName: "square.and.arrow.down")
-                        .font(.body.weight(.medium))
+                        .font(.subheadline.weight(.medium))
                     Text(AppLocalization.string("Import Profile…"))
-                        .font(.body.weight(.medium))
+                        .font(.subheadline.weight(.medium))
                 }
             }
-            .buttonStyle(.aetherGlassCapsule(tier: .regular))
+            .buttonStyle(.aetherGlassCapsule(tier: .compact))
             .disabled(!tunnel.canImportOrAddProfile)
             .help(importLockReason ?? "")
             .accessibilityIdentifier("onboarding-import-profile-button")
@@ -101,12 +101,12 @@ struct EmptyProfileOnboardingCard: View {
                 } label: {
                     HStack(spacing: AetherVisual.sCompact) {
                         Image(systemName: "icloud")
-                            .font(.body.weight(.medium))
+                            .font(.subheadline.weight(.medium))
                         Text(AppLocalization.string("iCloud Sync…"))
-                            .font(.body.weight(.medium))
+                            .font(.subheadline.weight(.medium))
                     }
                 }
-                .buttonStyle(.aetherGlassCapsule(tier: .regular))
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .disabled(isCloudSyncBusy)
                 .help(isCloudSyncBusy ? (importLockReason ?? "") : "")
                 .accessibilityIdentifier("onboarding-icloud-sync-button")

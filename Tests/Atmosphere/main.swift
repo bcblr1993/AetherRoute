@@ -171,13 +171,58 @@ struct AtmosphereTests {
 
         let lightGlass = resolveSRGB(AetherVisual.glassPanelFill, appearanceName: .aqua)
         precondition(
-            (0.65...0.86).contains(lightGlass.a),
-            "glassPanelFill light alpha must be translucent (~0.74), got \(lightGlass.a)"
+            (0.58...0.72).contains(lightGlass.a),
+            "glassPanelFill light alpha must be translucent (~0.64), got \(lightGlass.a)"
         )
         let darkGlass = resolveSRGB(AetherVisual.glassPanelFill, appearanceName: .darkAqua)
         precondition(
-            (0.48...0.72).contains(darkGlass.a),
-            "glassPanelFill dark alpha must be translucent (~0.58), got \(darkGlass.a)"
+            (0.40...0.56).contains(darkGlass.a),
+            "glassPanelFill dark alpha must be translucent (~0.46), got \(darkGlass.a)"
+        )
+        let lightHoverGlass = resolveSRGB(AetherVisual.glassPanelHoverFill, appearanceName: .aqua)
+        precondition(
+            (0.72...0.86).contains(lightHoverGlass.a) && lightHoverGlass.a > lightGlass.a,
+            "glassPanelHoverFill light alpha must lift above glassPanelFill (~0.78), got \(lightHoverGlass.a)"
+        )
+        let darkHoverGlass = resolveSRGB(AetherVisual.glassPanelHoverFill, appearanceName: .darkAqua)
+        precondition(
+            (0.54...0.70).contains(darkHoverGlass.a) && darkHoverGlass.a > darkGlass.a,
+            "glassPanelHoverFill dark alpha must lift above glassPanelFill (~0.60), got \(darkHoverGlass.a)"
+        )
+        let lightPopoverCard = resolveSRGB(AetherVisual.popoverCardFill, appearanceName: .aqua)
+        precondition(
+            (0.55...0.74).contains(lightPopoverCard.a),
+            "popoverCardFill light alpha must be translucent (~0.64), got \(lightPopoverCard.a)"
+        )
+        let darkPopoverCard = resolveSRGB(AetherVisual.popoverCardFill, appearanceName: .darkAqua)
+        precondition(
+            (0.36...0.56).contains(darkPopoverCard.a),
+            "popoverCardFill dark alpha must be translucent (~0.44), got \(darkPopoverCard.a)"
+        )
+        let lightPopoverControl = resolveSRGB(AetherVisual.popoverControlFill, appearanceName: .aqua)
+        precondition(
+            (0.62...0.82).contains(lightPopoverControl.a),
+            "popoverControlFill light alpha must be translucent (~0.72), got \(lightPopoverControl.a)"
+        )
+        let darkPopoverControl = resolveSRGB(AetherVisual.popoverControlFill, appearanceName: .darkAqua)
+        precondition(
+            (0.10...0.26).contains(darkPopoverControl.a),
+            "popoverControlFill dark alpha must be airy translucent (~0.14), got \(darkPopoverControl.a)"
+        )
+        let lightBackdropTint = resolveSRGB(AetherVisual.windowBackdropTint, appearanceName: .aqua)
+        precondition(
+            (0.30...0.56).contains(lightBackdropTint.a),
+            "windowBackdropTint light alpha must gently veil behind-window frost (~0.44), got \(lightBackdropTint.a)"
+        )
+        let darkBackdropTint = resolveSRGB(AetherVisual.windowBackdropTint, appearanceName: .darkAqua)
+        precondition(
+            (0.34...0.60).contains(darkBackdropTint.a),
+            "windowBackdropTint dark alpha must gently veil behind-window frost (~0.48), got \(darkBackdropTint.a)"
+        )
+        let winterLightStroke = resolveSRGB(AetherVisual.AtmospherePalette.winter.cornerStroke, appearanceName: .aqua)
+        precondition(
+            (0.28...0.50).contains(winterLightStroke.a),
+            "winter light cornerStroke alpha must be delicate (~0.42), got \(winterLightStroke.a)"
         )
         precondition(
             AetherVisual.atmosphereWinterCornerSize >= 92,
@@ -283,6 +328,7 @@ struct AtmosphereTests {
         let connectionsSrc = try String(contentsOf: appDir.appendingPathComponent("ConnectionsPageView.swift"), encoding: .utf8)
         let rulesSrc = try String(contentsOf: appDir.appendingPathComponent("RulesPageView.swift"), encoding: .utf8)
         let profilesSrc = try String(contentsOf: appDir.appendingPathComponent("ProfilesPageView.swift"), encoding: .utf8)
+        let profilesOnboardingSrc = try String(contentsOf: appDir.appendingPathComponent("ProfilesOnboardingAndImportViews.swift"), encoding: .utf8)
         let proxiesSrc = try String(contentsOf: appDir.appendingPathComponent("ProxiesPageView.swift"), encoding: .utf8)
         let switcherSrc = try String(contentsOf: appDir.appendingPathComponent("ProfileSwitcherMenu.swift"), encoding: .utf8)
         let diagSrc = try String(contentsOf: appDir.appendingPathComponent("SupportDiagnosticsView.swift"), encoding: .utf8)
@@ -291,12 +337,21 @@ struct AtmosphereTests {
         let privacySrc = try String(contentsOf: appDir.appendingPathComponent("PrivacyDisclosureView.swift"), encoding: .utf8)
         let dnsSrc = try String(contentsOf: appDir.appendingPathComponent("DNSPageView.swift"), encoding: .utf8)
         let quickDiagSrc = try String(contentsOf: appDir.appendingPathComponent("OverviewQuickDiagnosticsCard.swift"), encoding: .utf8)
+        let appUpdateSrc = try String(contentsOf: appDir.appendingPathComponent("AppUpdateWindow.swift"), encoding: .utf8)
+        let mitmRulesSrc = try String(contentsOf: appDir.appendingPathComponent("MITMRulesSheet.swift"), encoding: .utf8)
+        let mitmWorkbenchSrc = try String(contentsOf: appDir.appendingPathComponent("MITMHTTPWorkbenchSheet.swift"), encoding: .utf8)
+        let licensesSrc = try String(contentsOf: appDir.appendingPathComponent("ThirdPartyLicensesView.swift"), encoding: .utf8)
+        let appearanceSrc = try String(contentsOf: appDir.appendingPathComponent("AppAppearanceController.swift"), encoding: .utf8)
+        let detachedPanelSrc = try String(contentsOf: appDir.appendingPathComponent("DetachedMenuPanelController.swift"), encoding: .utf8)
 
         precondition(
             visualSysSrc.contains("struct AetherWindowFrostedBackdropView")
                 && visualSysSrc.contains(".behindWindow")
+                && visualSysSrc.contains(".underWindowBackground")
+                && visualSysSrc.contains("view.state = .active")
+                && visualSysSrc.contains("windowBackdropTint")
                 && visualSysSrc.contains("accessibilityReduceTransparency"),
-            "AetherRouteVisualSystem.swift must define AetherWindowFrostedBackdropView using .behindWindow and accessibilityReduceTransparency fallback"
+            "AetherRouteVisualSystem.swift must define AetherWindowFrostedBackdropView using .behindWindow + .underWindowBackground + .active + windowBackdropTint and accessibilityReduceTransparency fallback"
         )
         precondition(
             visualSysSrc.contains("class AetherLiquidGlassSegmentedCell")
@@ -370,6 +425,16 @@ struct AtmosphereTests {
         }
         let heroSrc = String(contentSrc[heroStart.upperBound..<heroEnd.lowerBound])
         precondition(heroSrc.contains("AetherHeroCornerAccentView("), "ConnectionHero must mount AetherHeroCornerAccentView")
+        if let cornerRange = heroSrc.range(of: "AetherHeroCornerAccentView("),
+           let panelRange = heroSrc.range(of: ".aetherPanel()") {
+            precondition(
+                cornerRange.lowerBound < panelRange.lowerBound
+                    && !heroSrc.contains(".overlay {\n            AetherHeroCornerAccentView()"),
+                "ConnectionHero must mount AetherHeroCornerAccentView inside .background before .aetherPanel() so prism rays stay behind interactive controls"
+            )
+        } else {
+            preconditionFailure("Could not locate AetherHeroCornerAccentView and .aetherPanel() in ConnectionHero")
+        }
         precondition(heroSrc.contains("AetherHeroTopSnowRidgeView("), "ConnectionHero must mount AetherHeroTopSnowRidgeView")
         precondition(
             contentSrc.contains("installLiquidGlassCell()"),
@@ -410,11 +475,65 @@ struct AtmosphereTests {
             preconditionFailure("Could not locate MenuBarContent")
         }
         let mbSrc = String(appSrc[mbStart.upperBound..<mbEnd.lowerBound])
+        guard let mbBodyStart = mbSrc.range(of: "var body: some View"),
+              let mbReadyStart = mbSrc.range(of: "private var availableMenuMaxHeight", range: mbBodyStart.upperBound..<mbSrc.endIndex) else {
+            preconditionFailure("Could not locate MenuBarContent.body")
+        }
+        let mbBodySrc = String(mbSrc[mbBodyStart.upperBound..<mbReadyStart.lowerBound])
         precondition(
             mbSrc.contains("if isMenuVisible")
                 && mbSrc.contains("AetherAtmosphereBackdropView(isLive: isMenuVisible")
                 && mbSrc.contains("AetherAtmosphereGroundView(isLive: isMenuVisible"),
             "MenuBarContent must gate atmosphere views inside if isMenuVisible"
+        )
+        precondition(
+            mbBodySrc.contains(".background {\n            if isMenuVisible {\n                ZStack")
+                && mbBodySrc.contains("AetherHeroCornerAccentView()")
+                && mbBodySrc.contains("AetherAtmosphereGroundView(isLive: isMenuVisible")
+                && !mbBodySrc.contains(".overlay(alignment: .bottom) {\n            if isMenuVisible {\n                AetherAtmosphereGroundView")
+                && !mbBodySrc.contains(".overlay {\n            if isMenuVisible {\n                AetherHeroCornerAccentView()"),
+            "MenuBarContent must mount both AetherHeroCornerAccentView and AetherAtmosphereGroundView inside .background behind interactive controls rather than overlapping footer buttons in .overlay"
+        )
+        precondition(
+            appearanceSrc.contains("static let shared = AppAppearanceController()")
+                && appearanceSrc.contains("var colorScheme: ColorScheme?")
+                && appearanceSrc.contains("func apply(to window: NSWindow)")
+                && appearanceSrc.contains("for window in NSApplication.shared.windows"),
+            "AppAppearanceController must expose shared singleton, ColorScheme mapping, and window-level appearance synchronization"
+        )
+        precondition(
+            detachedPanelSrc.contains("AppAppearanceController.shared.apply(to: targetPanel)"),
+            "DetachedMenuPanelController must synchronize the floating panel NSWindow appearance on presentation"
+        )
+        precondition(
+            appSrc.contains("MenuBarExtra {")
+                && appSrc.contains(".preferredColorScheme(appearance.preference.colorScheme)")
+                && mbBodySrc.contains("appearance.preference.colorScheme"),
+            "MenuBarExtra and detached MenuBarContent must subscribe to appearance.preference.colorScheme"
+        )
+        precondition(
+            appSrc.contains("func menuPopoverCard(cornerRadius: CGFloat)")
+                && appSrc.contains("MenuPopoverCardModifier")
+                && appSrc.contains("AetherVisual.popoverCardFill"),
+            "MenuBarContent.menuPopoverCard must use translucent AetherVisual.popoverCardFill with accessibilityReduceTransparency fallback"
+        )
+        guard let mbHeaderStart = appSrc.range(of: "private var header: some View"),
+              let mbHeaderEnd = appSrc.range(of: "private var headerSubtitle: some View", range: mbHeaderStart.upperBound..<appSrc.endIndex) else {
+            preconditionFailure("Could not locate MenuBarContent.header")
+        }
+        let mbHeaderSrc = String(appSrc[mbHeaderStart.upperBound..<mbHeaderEnd.lowerBound])
+        precondition(
+            mbHeaderSrc.contains("AetherVisual.strongSecondaryText"),
+            "MenuBarContent.header must render headerSubtitle with AetherVisual.strongSecondaryText for legible contrast over translucent glass"
+        )
+        guard let closeAllRange = appSrc.range(of: "menu-close-all-connections-button") else {
+            preconditionFailure("Could not locate menu-close-all-connections-button")
+        }
+        let closeAllStart = appSrc.index(closeAllRange.lowerBound, offsetBy: -min(360, appSrc.distance(from: appSrc.startIndex, to: closeAllRange.lowerBound)))
+        let closeAllSlice = String(appSrc[closeAllStart..<closeAllRange.upperBound])
+        precondition(
+            closeAllSlice.contains("MenuInlineActionButtonStyle") && !closeAllSlice.contains(".aetherButton("),
+            "menu-close-all-connections-button must use borderless MenuInlineActionButtonStyle instead of nested .aetherButton() strokes"
         )
 
         guard let appSettingsStart = appSrc.range(of: "private var appearanceSettings: some View"),
@@ -500,8 +619,11 @@ struct AtmosphereTests {
         precondition(
             switchSrc.contains("AetherVisual.switchOnIndicator")
                 && switchSrc.contains("AetherVisual.switchPressedLensFill")
+                && switchSrc.contains("let trackWidth: CGFloat = isCompact ? 46 : 54")
+                && switchSrc.contains("let trackHeight: CGFloat = isCompact ? 28 : AetherVisual.controlHeightCompact")
+                && switchSrc.contains(".padding(.leading, isCompact ? 10 : AetherVisual.s3)")
                 && !contentSrc.contains(".aetherGlass("),
-            "ConnectionSwitchBody must render switchOnIndicator and switchPressedLensFill without .aetherGlass( in ContentView.swift"
+            "ConnectionSwitchBody must render refined 54x32 / 46x28 switch proportions with switchOnIndicator and switchPressedLensFill without .aetherGlass( in ContentView.swift"
         )
 
         guard let localProxyStart = contentSrc.range(of: "private struct OverviewLocalProxyFooterRow"),
@@ -831,6 +953,33 @@ struct AtmosphereTests {
             "ProfilesPageView header buttons must align on tier: .compact (32pt)"
         )
 
+        guard let profEmptyStart = profilesSrc.range(of: "private var emptyOnboardingSection: some View"),
+              let profEmptyEnd = profilesSrc.range(of: "private var filteredProfiles: [ManagedProfile]", range: profEmptyStart.upperBound..<profilesSrc.endIndex) else {
+            preconditionFailure("Could not locate ProfilesPageView.emptyOnboardingSection / onboardingOptionTile")
+        }
+        let profEmptySlice = String(profilesSrc[profEmptyStart.upperBound..<profEmptyEnd.lowerBound])
+        precondition(
+            profEmptySlice.contains("repeating: GridItem(.flexible(")
+                && profEmptySlice.contains("count: 3")
+                && !profEmptySlice.contains(".adaptive(")
+                && profEmptySlice.contains("AetherVisual.cardStroke")
+                && !profEmptySlice.contains("Color(nsColor: .separatorColor)"),
+            "ProfilesPageView emptyOnboardingSection must use a 3-column flexible LazyVGrid and AetherVisual.cardStroke"
+        )
+
+        guard let onboardActionsStart = profilesOnboardingSrc.range(of: "private var onboardingActions: some View"),
+              let onboardActionsEnd = profilesOnboardingSrc.range(of: "struct ExternalSubscriptionConfirmationSheet", range: onboardActionsStart.upperBound..<profilesOnboardingSrc.endIndex) else {
+            preconditionFailure("Could not locate EmptyProfileOnboardingCard.onboardingActions")
+        }
+        let onboardActionsSlice = String(profilesOnboardingSrc[onboardActionsStart.upperBound..<onboardActionsEnd.lowerBound])
+        precondition(
+            onboardActionsSlice.contains(".buttonStyle(.aetherGlassProminent(tier: .compact))")
+                && onboardActionsSlice.contains(".buttonStyle(.aetherGlassCapsule(tier: .compact))")
+                && !onboardActionsSlice.contains("tier: .prominent")
+                && !onboardActionsSlice.contains("tier: .regular"),
+            "EmptyProfileOnboardingCard onboardingActions must align all 3 buttons on compact (32pt) height"
+        )
+
         precondition(
             switcherSrc.contains("toolbarPillBody")
                 && switcherSrc.contains(".buttonStyle(.aetherGlassCapsule(tier: .compact))"),
@@ -961,8 +1110,10 @@ struct AtmosphereTests {
         }
         let facetSlice = String(proxiesSrc[facetStart.upperBound..<facetEnd.lowerBound])
         precondition(
-            !facetSlice.contains("region.flag") && facetSlice.contains("Divider()"),
-            "ProxiesPageView facetFilterChipStrip must omit broken region.flag emoji and separate region/protocol chips"
+            !facetSlice.contains("region.flag")
+                && facetSlice.contains("AetherRegionFlag.filterChipTitle(")
+                && facetSlice.contains("Divider()"),
+            "ProxiesPageView facetFilterChipStrip must use tofu-safe AetherRegionFlag.filterChipTitle( without raw region.flag and separate region/protocol chips"
         )
         guard let activeGroupStart = proxiesSrc.range(of: "private struct ActiveProxyGroupView"),
               let activeScrollStart = proxiesSrc.range(of: "proxy-node-scroll", range: activeGroupStart.upperBound..<proxiesSrc.endIndex) else {
@@ -1046,9 +1197,54 @@ struct AtmosphereTests {
         }
         let profHoverSlice = String(profilesSrc[profHoverStart.upperBound..<profilesSrc.index(profHoverStart.upperBound, offsetBy: min(650, profilesSrc.distance(from: profHoverStart.upperBound, to: profilesSrc.endIndex)))])
         precondition(
-            profHoverSlice.contains("AetherVisual.glassPanelFill"),
-            "ProfilesPageView row cards must use translucent AetherVisual.glassPanelFill"
+            profHoverSlice.contains("AetherVisual.glassPanelFill")
+                && profHoverSlice.contains("AetherVisual.glassPanelHoverFill")
+                && !profHoverSlice.contains("AetherVisual.cardFill"),
+            "ProfilesPageView row cards must lift with AetherVisual.glassPanelHoverFill on hover instead of recessed AetherVisual.cardFill"
         )
+        guard let proxyHoverStart = proxiesSrc.range(of: "private var cardFill: Color"),
+              let proxyHoverEnd = proxiesSrc.range(of: "private struct OptionalChainedProxyActionModifier", range: proxyHoverStart.upperBound..<proxiesSrc.endIndex) else {
+            preconditionFailure("Could not locate ProxiesPageView cardFill / listRowFill")
+        }
+        let proxyHoverSlice = String(proxiesSrc[proxyHoverStart.upperBound..<proxyHoverEnd.lowerBound])
+        precondition(
+            proxyHoverSlice.contains("AetherVisual.glassPanelHoverFill") && !proxyHoverSlice.contains("AetherVisual.cardFill"),
+            "ProxiesPageView node cards and list rows must lift with AetherVisual.glassPanelHoverFill on hover instead of recessed AetherVisual.cardFill"
+        )
+        guard let paletteResultsStart = paletteSrc.range(of: "private var resultsShell: some View"),
+              let paletteResultsEnd = paletteSrc.range(of: "private func moveSelection", range: paletteResultsStart.upperBound..<paletteSrc.endIndex) else {
+            preconditionFailure("Could not locate CommandPaletteView.resultsShell")
+        }
+        let paletteResultsSlice = String(paletteSrc[paletteResultsStart.upperBound..<paletteResultsEnd.lowerBound])
+        precondition(
+            paletteResultsSlice.contains(".background(reduceTransparency ? AetherVisual.panelFill : AetherVisual.popoverCardFill, in: listWellShape)"),
+            "CommandPaletteView resultsShell list well must use translucent AetherVisual.popoverCardFill with accessibilityReduceTransparency fallback"
+        )
+        guard let outletCellStart = connectionsSrc.range(of: "private struct ConnectionOutletCell: View"),
+              let outletCellEnd = connectionsSrc.range(of: "private struct ConnectionTrafficCell", range: outletCellStart.upperBound..<connectionsSrc.endIndex) else {
+            preconditionFailure("Could not locate ConnectionOutletCell in ConnectionsPageView.swift")
+        }
+        let outletCellSlice = String(connectionsSrc[outletCellStart.upperBound..<outletCellEnd.lowerBound])
+        precondition(
+            outletCellSlice.contains("AetherRegionCode(") && outletCellSlice.contains("case let .proxied("),
+            "ConnectionsPageView ConnectionOutletCell must render AetherRegionCode flags for proxied outlet nodes"
+        )
+        precondition(
+            appUpdateSrc.contains("AetherWindowFrostedBackdropView()")
+                && appUpdateSrc.contains("AetherVisual.glassPanelFill")
+                && appUpdateSrc.contains("accessibilityReduceTransparency"),
+            "AppUpdateWindowView must use AetherWindowFrostedBackdropView and AetherVisual.glassPanelFill with accessibilityReduceTransparency fallback"
+        )
+        for (fileName, fileSrc) in [
+            ("MITMRulesSheet.swift", mitmRulesSrc),
+            ("MITMHTTPWorkbenchSheet.swift", mitmWorkbenchSrc),
+            ("ThirdPartyLicensesView.swift", licensesSrc)
+        ] {
+            precondition(
+                !fileSrc.contains("Color(nsColor: .textBackgroundColor)") && fileSrc.contains("AetherVisual.cardFill"),
+                "\(fileName) must replace legacy opaque textBackgroundColor wells with AetherVisual.cardFill"
+            )
+        }
         guard let chipFillStart = proxiesSrc.range(of: "private var chipFill: Color") else {
             preconditionFailure("Could not locate chipFill in ProxiesPageView.swift")
         }

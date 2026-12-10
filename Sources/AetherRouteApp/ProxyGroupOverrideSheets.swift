@@ -2340,9 +2340,9 @@ extension Error {
 }
 
 extension ProfileOverrideSuggestions.Region {
-    /// The flag to draw, or nothing where macOS draws a placeholder box
-    /// instead of the flag (Taiwan, on Macs set to mainland China).
+    /// The flag to draw, or empty when the current system font renders a
+    /// monochrome tofu placeholder instead of a full-color flag glyph.
     var displayFlag: String {
-        code == "TW" ? "" : flag
+        AetherRegionFlag.displayableFlag(code: code, flag: flag) ?? ""
     }
 }

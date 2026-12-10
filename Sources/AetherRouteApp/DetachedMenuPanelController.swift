@@ -87,6 +87,7 @@ final class DetachedMenuPanelController: NSObject, ObservableObject, NSWindowDel
             )
         }
 
+        AppAppearanceController.shared.apply(to: targetPanel)
         targetPanel.orderFront(nil)
         isPinned = true
     }

@@ -374,7 +374,7 @@ private struct ComponentLicenseDetail: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(AetherVisual.s6)
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(AetherVisual.cardFill)
     }
 
     private var header: some View {

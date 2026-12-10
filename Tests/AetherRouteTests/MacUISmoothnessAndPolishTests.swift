@@ -3163,6 +3163,27 @@ struct MacUISmoothnessAndPolishTests {
             if !heroBlock.contains(".lineLimit(1)") {
                 v.append("[V350-OVERVIEW-BENTO] ConnectionHero must keep its status/subtitle strip single-row with .lineLimit(1)")
             }
+            if let nextStepBlock = swiftBraceBlock(in: heroBlock, from: "private var nextStep") {
+                for disallowedHint in [
+                    "You can cancel safely while readiness checks are running.",
+                    "Wait while the normal network path is restored.",
+                    "AetherRoute is preparing the local extension configuration."
+                ] {
+                    if nextStepBlock.contains(disallowedHint) {
+                        v.append("[V350-OVERVIEW-BENTO] ConnectionHero.nextStep must return nil for transitional states instead of emitting '\(disallowedHint)' (prevents hero height jump)")
+                    }
+                }
+            } else {
+                v.append("[V350-OVERVIEW-BENTO] Could not locate ConnectionHero.nextStep in ContentView.swift")
+            }
+            if let subtitleBlock = swiftBraceBlock(in: heroBlock, from: "private var heroSubtitle") {
+                if !subtitleBlock.contains("tunnel.state == .connecting")
+                    || !subtitleBlock.contains("You can cancel safely while readiness checks are running.") {
+                    v.append("[V350-OVERVIEW-BENTO] ConnectionHero.heroSubtitle must surface cancel-safety guidance inline while tunnel.state == .connecting")
+                }
+            } else {
+                v.append("[V350-OVERVIEW-BENTO] Could not locate ConnectionHero.heroSubtitle in ContentView.swift")
+            }
         } else {
             v.append("[V350-OVERVIEW-BENTO] Could not locate ConnectionHero in ContentView.swift")
         }
@@ -4051,6 +4072,40 @@ struct MacUISmoothnessAndPolishTests {
             .aetherStageBackground(),
             widths: [160, 320],
             name: "Wave1PrimitivesContainer"
+        )
+
+        // Exercise AetherRegionFlag tofu safety and AetherRegionCode rendering across flag, fallback, embedded-flag dedupe, and pill modes.
+        precondition(
+            AetherRegionFlag.displayableFlag(code: "HK", flag: "🇭🇰") == "🇭🇰",
+            "HK flag must be detected as renderable on macOS"
+        )
+        precondition(
+            AetherRegionFlag.displayableFlag(code: "XX", flag: "🇽🇽") == nil,
+            "Invalid regional indicator XX must fall back to nil (tofu protection)"
+        )
+        precondition(
+            AetherRegionFlag.filterChipTitle(code: "HK", flag: "🇭🇰") == "🇭🇰 HK",
+            "Filter chip title for HK must include flag prefix"
+        )
+        precondition(
+            AetherRegionFlag.filterChipTitle(code: "XX", flag: "🇽🇽") == "XX",
+            "Filter chip title for unrenderable flag must omit tofu glyph"
+        )
+        precondition(
+            AetherRegionFlag.nameAlreadyDisplaysFlag("🇭🇰 香港 01", flag: "🇭🇰") == true
+                && AetherRegionFlag.nameAlreadyDisplaysFlag("Hong Kong 01", flag: "🇭🇰") == false,
+            "AetherRegionFlag.nameAlreadyDisplaysFlag must avoid duplicate leading flags"
+        )
+        verifyFiniteHosting(
+            HStack(spacing: AetherVisual.s2) {
+                AetherRegionCode(name: "Hong Kong 02")
+                AetherRegionCode(name: "Taipei 01")
+                AetherRegionCode(name: "🇭🇰 香港 01")
+                AetherRegionCode(countryCode: "KR", showsCodeWithFlag: true)
+                AetherRegionCode(name: "Balanced")
+            },
+            widths: [120, 260],
+            name: "AetherRegionCodeVariants"
         )
     }
 }

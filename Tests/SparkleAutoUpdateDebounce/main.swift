@@ -18,10 +18,16 @@ enum AetherVisual {
     static let controlRadius: CGFloat = 6
     static let cardRadius: CGFloat = 10
     static let panelFill = Color(nsColor: .quaternarySystemFill)
+    static let glassPanelFill = Color(nsColor: .quaternarySystemFill)
+    static let panelStroke = Color(nsColor: .separatorColor)
     static let cardFill = Color(nsColor: .tertiarySystemFill)
     static let cardStroke = Color(nsColor: .separatorColor)
     static func tintFill(_ tint: Color) -> Color { tint.opacity(0.14) }
     static func tintWash(_ tint: Color) -> Color { tint.opacity(0.10) }
+}
+
+struct AetherWindowFrostedBackdropView: View {
+    var body: some View { Color(nsColor: .windowBackgroundColor) }
 }
 
 struct AetherReadableTint: ShapeStyle {

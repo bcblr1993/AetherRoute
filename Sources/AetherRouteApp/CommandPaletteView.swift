@@ -678,7 +678,7 @@ private struct CommandPaletteContentView: View {
                     }
                 }
             }
-            .background(AetherVisual.panelFill, in: listWellShape)
+            .background(reduceTransparency ? AetherVisual.panelFill : AetherVisual.popoverCardFill, in: listWellShape)
             .overlay {
                 listWellShape.strokeBorder(AetherVisual.cardStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
             }

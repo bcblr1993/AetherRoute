@@ -543,9 +543,10 @@ struct ProfilesView: View {
             }
 
             LazyVGrid(
-                columns: [
-                    GridItem(.adaptive(minimum: 180, maximum: 280), spacing: AetherVisual.s4, alignment: .top)
-                ],
+                columns: Array(
+                    repeating: GridItem(.flexible(minimum: 150), spacing: AetherVisual.s4, alignment: .top),
+                    count: 3
+                ),
                 alignment: .center,
                 spacing: AetherVisual.s4
             ) {
@@ -642,7 +643,7 @@ struct ProfilesView: View {
             )
             .overlay {
                 RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
+                    .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
             }
         }
         .buttonStyle(.aetherPressable)
@@ -1167,7 +1168,7 @@ private struct ManagedProfileRowHoverModifier: ViewModifier {
             .background(
                 isActive
                     ? AetherVisual.selectionFill
-                    : (isHovered ? AetherVisual.cardFill : AetherVisual.glassPanelFill),
+                    : (isHovered ? AetherVisual.glassPanelHoverFill : AetherVisual.glassPanelFill),
                 in: shape
             )
             .overlay {

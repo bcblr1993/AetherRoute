@@ -604,7 +604,7 @@ struct MITMHTTPWorkbenchSheet: View {
                         .padding(AetherVisual.s2)
                         .frame(height: 88)
                         .background(
-                            Color(nsColor: .textBackgroundColor),
+                            AetherVisual.cardFill,
                             in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
                         )
                         .overlay(
@@ -623,7 +623,7 @@ struct MITMHTTPWorkbenchSheet: View {
                         .padding(AetherVisual.s2)
                         .frame(height: 88)
                         .background(
-                            Color(nsColor: .textBackgroundColor),
+                            AetherVisual.cardFill,
                             in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
                         )
                         .overlay(
@@ -839,7 +839,11 @@ struct MITMHTTPWorkbenchSheet: View {
                                     .scrollContentBackground(.hidden)
                                     .padding(AetherVisual.s2)
                                     .frame(height: 80)
-                                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius))
+                                    .background(AetherVisual.cardFill, in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                                            .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+                                    }
                                 Text(AppLocalization.string("Body"))
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(AetherVisual.secondaryText)
@@ -848,7 +852,11 @@ struct MITMHTTPWorkbenchSheet: View {
                                     .scrollContentBackground(.hidden)
                                     .padding(AetherVisual.s2)
                                     .frame(height: 100)
-                                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius))
+                                    .background(AetherVisual.cardFill, in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                                            .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+                                    }
                             }
                         }
                         .padding(AetherVisual.s3)

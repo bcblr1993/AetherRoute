@@ -895,7 +895,7 @@ struct MITMRulesSheet: View {
                     .padding(AetherVisual.s2)
                     .frame(minHeight: AetherVisual.placeholderMinHeight, maxHeight: .infinity)
                     .background(
-                        Color(nsColor: .textBackgroundColor),
+                        AetherVisual.cardFill,
                         in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
                     )
                     .overlay(

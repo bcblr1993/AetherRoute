@@ -771,6 +771,7 @@ private struct UpdateReadableTextStyle: ShapeStyle {
 }
 
 private struct AppUpdateWindowView: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ObservedObject var model: AppUpdateSessionModel
     var locale: Locale = AppLocalization.currentLocale
 
@@ -801,7 +802,11 @@ private struct AppUpdateWindowView: View {
 
     private var windowBackground: some View {
         ZStack(alignment: .top) {
-            Color(nsColor: .windowBackgroundColor)
+            if reduceTransparency {
+                Color(nsColor: .windowBackgroundColor)
+            } else {
+                AetherWindowFrostedBackdropView()
+            }
             RadialGradient(
                 colors: [
                     AetherVisual.tintWash(AetherVisual.portalLight),
@@ -1341,12 +1346,12 @@ private struct AppUpdateWindowView: View {
 
     private var cardBackground: some View {
         RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-            .fill(AetherVisual.panelFill)
+            .fill(reduceTransparency ? AetherVisual.panelFill : AetherVisual.glassPanelFill)
     }
 
     private var cardBorder: some View {
         RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-            .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+            .strokeBorder(AetherVisual.panelStroke, lineWidth: 1)
     }
 
     private var showsVerificationBadge: Bool {

@@ -2433,7 +2433,12 @@ private struct ConnectionOutletCell: View {
         let currentOutlet = outlet
         let title = currentOutlet.localizedTitle
         HStack(spacing: AetherVisual.s2) {
-            AetherIconTile(symbol: outletSymbol(for: currentOutlet), color: outletTint(for: currentOutlet), size: AetherVisual.iconTileSize)
+            if case let .proxied(nodeName) = currentOutlet,
+               AetherRegionFlag.region(for: nodeName) != nil {
+                AetherRegionCode(name: nodeName, reservesSlot: false)
+            } else {
+                AetherIconTile(symbol: outletSymbol(for: currentOutlet), color: outletTint(for: currentOutlet), size: AetherVisual.iconTileSize)
+            }
             Text(title)
                 .font(.body.weight(.medium))
                 .foregroundStyle(.primary)
