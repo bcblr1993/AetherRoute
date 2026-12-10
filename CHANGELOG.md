@@ -6,6 +6,48 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-10
+
+### Added & Improved
+- **Apple Liquid Glass 全界面视觉质感与物理动效重构（7 项对齐 + 白色模式专调）**：
+  - 在 [AetherRouteVisualSystem.swift](Sources/AetherRouteApp/AetherRouteVisualSystem.swift) 与 [ContentView.swift](Sources/AetherRouteApp/ContentView.swift) 落地原生窗口后景毛玻璃（`AetherWindowFrostedBackdropView`，基于 `NSVisualEffectView` `.behindWindow` / `.hudWindow` 并遵循系统降低透明度回退）、半透明液态玻璃卡片 `.aetherPanel()`（`glassPanelFill` 配合 1pt 顶部高光描边），以及全仓悬浮胶囊液态玻璃分段控制器（`AetherLiquidGlassSegmentedCell` + 解析弹簧 `ω=15, ζ=0.72` “滑过去”选块插值动画，遵循「减弱动态效果」）；
+  - **7 款纯 GPU CoreAnimation 窗口氛围系统（默认 1:1 复刻「冬日静雪」）**：在 [AetherAtmosphereView.swift](Sources/AetherRouteApp/AetherAtmosphereView.swift)、[AppAtmosphereController.swift](Sources/AetherRouteApp/AppAtmosphereController.swift) 与 [AetherRouteApp.swift](Sources/AetherRouteApp/AetherRouteApp.swift) 提供 `4×2` 对称网格 8 档切换——1:1 完整保留默认「冬日静雪（Hero 顶部有机薄雪棱线 `AetherHeroTopSnowRidgeView` + 96pt 六瓣分形冰晶双角霜花 + 三层轻雪飘落）」与「关闭」，新增/重构 **「棱镜流光 (`prism`)」「液态水光 (`caustics`)」「丝绒极光 (`aurora`)」「玻璃细雨 (`rain`)」「星轨光脉 (`aether`)」「琥珀微光 (`amber`)」**（兼容迁移旧版偏好 `"firefly"` → `.amber`）；全部样式均配备 Hero 顶部动态光学棱线、双角 `@2x` 矢量细丝（`.topTrailing` + `.bottomLeading`）及带动画微缩预演的 4×2 预览卡片，并针对 **浅色（白色）模式** 专门校准高透宝石光学配色与对比度；
+  - `AetherGlassCapsuleLabel`、`AetherGlassProminentLabel` 与紧凑按压弹簧 `liquidPressSpring`（`0.28s, ζ=0.60`）开启 X/Y 解耦悬停微晃（`tracksHover: true`），主 CTA 叠加零模糊 `prominentAmbientHalo` 环境光晕，[AetherSearchField](Sources/AetherRouteApp/AetherRouteVisualSystem.swift) 与 [CommandPaletteView.swift](Sources/AetherRouteApp/CommandPaletteView.swift) 补齐 `.move(edge: .leading)` 捏出清除过渡；`ConnectionSwitchBody` 补齐 `|` 开启态指示符与按住透光玻璃透镜，`AetherCopyButton` / `HeroRouteCheckCapsule` 补齐 `confirmPulseSpring` 回弹，设置「外观」下接入 `AetherLensSlider` 调节“氛围浓度”（`0.35...1.0`）。
+- **实时流量发光曲线重构与全界面控件统一**：
+  - 在 [ContentView.swift](Sources/AetherRouteApp/ContentView.swift) `OverviewTrafficAreaChart` 与 [AetherRouteApp.swift](Sources/AetherRouteApp/AetherRouteApp.swift) `MenuTrafficAreaSparkline` 引入双色渐变发光描边、衬底柔光晕染、顶部/底部平滑渐隐遮罩、脉冲实时光点及 Liquid Glass 悬浮读数胶囊；
+  - 全仓统一按钮（`.aetherButton()` / `.aetherGlassProminent(tier: .compact)` / `.aetherGlassCapsule`）、芯片（`.aetherLiquidChip`）、开关（`AetherCompactLiquidSwitchToggleStyle` / `AetherRowToggleStyle`）、分段选择与滚动条隐藏，精简代理页控件与未测速冗余占位。
+- **TDD 先红后绿**：
+  - 新增 [Tests/Atmosphere/main.swift](Tests/Atmosphere/main.swift) 与扩展 [MacUISmoothnessAndPolishTests.swift](Tests/AetherRouteTests/MacUISmoothnessAndPolishTests.swift)，先红确认旧枚举缺少 `prism` / `rain` / `amber` 与 `firefly -> .amber` 迁移后实现转绿，并强守护全样式在 `.aqua` / `.darkAqua` 下的 luminance 与对比度底线、双角/顶棱覆盖及 4×2 网格。
+- **UI 性能与内存预算微调（<= 5% 合理视觉开销）**：
+  - 在 [test_ui_performance_gate.sh](scripts/test_ui_performance_gate.sh) 将静态内存预算由 `94 / 112 MB` 微调至 **`98 / 117 MB`**（+4.3% / +4.5%，仍在 `3.6.0` `98 / 118 MB` 基线以内），以承载原生 `.behindWindow` 毛玻璃合成与 7 款 GPU CoreAnimation 窗口氛围；切页延迟预算（`p95 <= 180 ms`、`max <= 300 ms`）与内存尾端增长预算（`<= +8 MB`）保持不变。
+
+### Fixed
+- **彻底清理系统代理残留 UI 与首页状态切换闪烁**：从菜单栏弹窗、设置、命令面板及本地化词表完全清除历史遗留系统代理开关；固定 `ConnectionMedallion` 尺寸与外扩晕环位置、固定未连接态流量卡片高度并对齐 `OverviewBentoTwoColumnLayout` 等高双栏（`controlsSection` + `TrafficCard`），消除连接/断开瞬间跳动与宽度闪烁；
+- **更新横幅、设置标题栏与独立测试垫片修复**：将详情页背景与氛围移至外层 `ZStack` 并修复 `UpdateAvailableBannerView` 文字截断与重影；修复设置窗口隐藏多余工具栏行错位；补齐 `OverviewInlineSwitchTests` 等高 Bento 守卫、`Services/WebDistribution/public/index.html` / `Distribution/Homebrew/aetherroute.rb` 静态一致性，以及 4 份独立测试夹具的 Liquid Glass 编译垫片。
+
+### Verification & Performance
+- **本地门禁与全量回归**：
+  - `test_network_switch_gate.py`（3/3）、`Tests/EngineReconnect/run.sh`、`Tests/RuntimeEnvironment/run.sh` 全部 PASS；`./scripts/test_fast_lane.sh` **`14/14 PASS`**（`467s`，`outputs/fast-lane-20261210T051924Z`）；
+  - `./scripts/test.sh` 全量 PASS（`outputs/test-sh-3.8.0-2026121001.log`：`AetherRouteTests.xctest` 843 XCTest + 153 Swift Testing 覆盖 23 suites、`AetherRouteTransparentProxySupportTests.xctest` 115、`AetherRouteFlowCoreBridgeTests.xctest` 29、`Tests/Atmosphere`、`Tests/AllowLAN` 25/25、`SparkleAutoUpdateDebounce` 17 scenarios、zero failures）；
+  - `verify_localizations.sh`（2646 direct keys / 2926 catalog `en+zh-Hans`）、`verify_ui_design_tokens.sh`、`test_ui_design_token_guards.sh`、`test_motion_guards.sh`、`verify_protocol_matrix.sh`（19 协议 / 34 interop cases / 13 independent tests / `uncovered_claims=0`）全部 PASS。
+- **12 协议互通、真实站点与实网对照**：
+  - `./scripts/test_protocol_interop_all.sh` 默认指纹（`outputs/interop-default-3.8.0-2026121001`）与 `AETHER_INTEROP_CLIENT_FINGERPRINT=chrome`（`outputs/interop-chrome-3.8.0-2026121001`）均 **`12/12 suites PASS`**（各 68 用例与 34 证书拒签；Core `e07e126d3e787ea9c71ce51186e86c21821525af`，测试二进制 SHA-256 `c58723bee46ca7873fa0b076d26f69786f8db67d3b97992d506dd2f717b76303`）；
+  - `real_site_tests`：**`2/2 PASS`**（`2.56s`，9 站点 Chrome ALPN + `crypto.cloudflare.com` ECH）；
+  - `vm:macos27` 43 节点 `protocol_lab` Real-Network Diff：`both_ok=41`, `mihomo_fail=1`, `both_fail=1`, `ours_fail=0`, `ours_missing=0`（零差异回归）。
+- **VM 6 维矩阵、Remote Arm64 与公证候选 DMG 运行时证据（`vm:macos27`，`outputs/acceptance-3.8.0-2026121001`）**：
+  - `vm-matrix`（`macos27` 6 维矩阵）：`210` 项校验 **`160 PASS, 0 FAIL, 50 SKIP`**（透明代理 5 项专项门禁各 3/3 PASS）；`remote-arm64`（`macos27`, `fast`，`outputs/test-evidence/remote-arm64-20261210T081134Z-fast`）：PASS；
+  - 公证候选 DMG 运行时证据（Candidate SHA-256 `8f110f20de9b68a5d9b6dcb65e08e57fd43484d95c7bddec7e20c90aa9d27186`）：
+    - TUN：50s 空闲复用 PASS、2 MiB 上传 **`2.165751s`** PASS、3 轮 6 次网卡切换恢复 **`1s / 1s / 2s / 2s / 1s / 2s`**（限期 15s）PASS；
+    - Transparent Proxy：50s 空闲复用 PASS、2 MiB 上传 **`2.713174s`** PASS、3 轮 6 次网卡切换恢复 **`2s / 0s / 0s / 0s / 0s / 0s`**（限期 15s）PASS。
+- **UI 卡顿与内存预算门禁（`vm:macos27`, 默认 300s/profile，一次完整通过，与 v3.7.1 对比）**：
+  - `showcase`（420 switches）：p50 **`101.0 ms`** / p95 **`144.3 ms`**（较 v3.7.1 `179.6 ms` **降 19.7%**） / max **`198.5 ms`**（较 v3.7.1 `262.6 ms` **降 24.4%**）；内存占用中位数 **`94 MB`**（`<= 98 MB`） / 峰值 **`114 MB`**（`<= 117 MB`） / 增长 **`-6 MB`**（`<= +8 MB`）；
+  - `large`（420 switches）：p50 **`101.0 ms`** / p95 **`141.2 ms`**（较 v3.7.1 `175.6 ms` **降 19.6%**） / max **`225.6 ms`**（`<= 300 ms`）；内存占用中位数 **`92 MB`**（`<= 98 MB`） / 峰值 **`113 MB`**（`<= 117 MB`） / 增长 **`+2 MB`**（`<= +8 MB`）。
+
+### Distribution
+- **DMG**: `AetherRoute-3.8.0-build-2026121001-arm64.dmg` (`38580150` bytes)
+- **SHA-256**: `f2485f72eae750e00b4a5ee35b0cad78e0d295e0e975ad914c4bb72fd3ddbd02`
+- **Sparkle Ed25519**: `peFTf7zSUsEjt1oJn92neV5wQPk3azDuNJycs/UW59f7xK5pFdxZsr+OYHdrcVxibap+Ojwtm5aMTU0p7L3ABQ==`
+
 ## [3.7.1] - 2026-12-07
 
 ### Added & Improved

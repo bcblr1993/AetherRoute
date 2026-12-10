@@ -6,12 +6,12 @@
         <description>Most recent updates for AetherRoute</description>
         <language>en</language>
         <item>
-            <title>Version 3.7.1 (Build 2026120704)</title>
-            <pubDate>Mon, 07 Dec 2026 21:33:02 +0800</pubDate>
-            <sparkle:version>2026120704</sparkle:version>
-            <sparkle:shortVersionString>3.7.1</sparkle:shortVersionString>
+            <title>Version 3.8.0 (Build 2026121001)</title>
+            <pubDate>Thu, 10 Dec 2026 17:10:36 +0800</pubDate>
+            <sparkle:version>2026121001</sparkle:version>
+            <sparkle:shortVersionString>3.8.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.7.1/</sparkle:fullReleaseNotesLink>
+            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.8.0/</sparkle:fullReleaseNotesLink>
             <description xml:lang="en"><![CDATA[
 <style>
   :root {
@@ -120,33 +120,40 @@
 </style>
 
 <div class="release-header">
-  <span class="release-title">AetherRoute 3.7.1 更新要点</span>
-  <span class="release-badge">Build 2026120704 · 正式发布</span>
+  <span class="release-title">AetherRoute 3.8.0 更新要点</span>
+  <span class="release-badge">Build 2026121001 · 正式发布</span>
 </div>
-<p class="summary">聚焦连接自愈稳定性、透明代理流生命周期回收与诊断可观测性升级：新增持续路由失效的非断流 <code>resetNetwork</code> 兜底恢复、post-exchange 服务端半关闭连接快速回收与良性 Open Reset 指标拆离，并补齐扩展控制消息与连接失败的结构化原因日志。</p>
+<p class="summary">全面对齐 Apple macOS Liquid Glass 交互物理与设计质感，重构 7 款纯 GPU CoreAnimation 窗口氛围系统并专调浅色/白色模式光学对比度，升级概览与菜单栏实时流量发光曲线，并彻底清理系统代理残留项与页面切换闪烁，在全功能增强的同时实现切页延迟 p95 大幅下降至 144.3 ms（较 v3.7.1 提速近 20%）。</p>
+<div class="section">
+  <span class="section-tag tag-feature">新增功能</span>
+  <ul>
+    <li><strong>7 款纯 GPU CoreAnimation 窗口氛围系统</strong>：1:1 完整保留默认「冬日静雪」三层轻雪、底部棱线与双角霜花，并全新重构「棱镜流光」「液态水光」「丝绒极光」「玻璃细雨」「星轨光脉」「琥珀微光」与「关闭」8 卡片 4×2 网格；全面适配浅色/白色模式高精度宝石光学着色与深色模式通透玻璃光影，搭配 Hero 顶部动态光棱与双角矢量细丝。</li>
+    <li><strong>Apple Liquid Glass 全界面视觉与交互物理</strong>：新增窗口后景毛玻璃（<code>AetherWindowFrostedBackdropView</code>，支持降低透明度自动回退）、<code>.aetherPanel()</code> 顶部高光液态玻璃卡片、<code>AetherLiquidGlassSegmentedCell</code> 解析弹簧滑动分段控件（<code>ω=15, ζ=0.72</code>）、X/Y 悬停微晃按钮、左向捏出搜索框、<code>|</code> 开启态透镜开关及 <code>AetherLensSlider</code> 氛围浓度调节滑块，且全局遵循系统「减弱动态效果」。</li>
+  </ul>
+</div>
 <div class="section">
   <span class="section-tag tag-improve">体验优化</span>
   <ul>
-    <li><strong>持续路由失效非断流自动重置恢复</strong>：在 <code>AutomaticRouteHealthRecoveryPolicy</code> 新增 <code>ExhaustionAction.resetNetwork</code> 分支，当连续路由健康失败达到 5 次且距上次网卡切换或控制面异常窗口外时，触发带 300 秒冷却的 <code>client.resetNetwork()</code> 静默修复，无需中断当前隧道连接。</li>
-    <li><strong>双向数据交换后的服务端半关闭快速回收</strong>：<code>TCPFlowStateMachine</code> 新增 <code>defaultPostExchangeServerHalfCloseTimeout</code>（5 秒），当服务端在双向收发数据后发起半关闭且缓冲写清零时，提前回收连接句柄并记录 <code>halfCloseReclaimed</code> 计数，减少陈旧流表占用。</li>
-    <li><strong>良性 Open Reset 与真实失败计数拆离</strong>：<code>NetworkExtensionFlowLifecycle.completeOpen</code> 与 <code>DiagnosticAggregator</code> 将客户端 <code>peerReset</code>、<code>aborted</code>、<code>notConnected</code> 拆分为独立的 <code>tcpBenignReset</code> / <code>udpBenignReset</code> 指标，避免掩盖真实的 <code>tcpOpenFailed</code> / <code>udpOpenFailed</code> 异常。</li>
+    <li><strong>实时流量曲线发光重构</strong>：概览主图与菜单栏微图升级渐变发光描边、柔光光晕衬底、顶部/底部平滑渐隐遮罩、脉冲实时光点及 Liquid Glass 悬浮读数胶囊，兼顾轻量 GPU 合成与暗亮主题可读性。</li>
+    <li><strong>全界面按钮、芯片与代理页统一精简</strong>：全应用按钮、筛选胶囊、折叠展开卡片及隐藏滚动条通道样式统一对齐；精简代理页顶部与卡片信息密度，移除未测速冗余曲线与异常地区旗帜展示。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-fix">问题修复</span>
   <ul>
-    <li><strong>扩展控制消息与连接失败结构化原因日志</strong>：<code>PacketTunnelProvider</code> 与 <code>TransparentProxyProvider</code> 在 <code>providerMessage</code> 失败日志中补全具体 <code>request</code> 类型，并将扩展不支持的 <code>flushDNSCache</code>（<code>rejected</code>）响应降级为 <code>response=unsupported</code> 避免误报噪音；同时为 <code>LocalizedConnectionError</code> 补充语义化 <code>reason</code> 字段并落盘至 <code>recordFailure</code> 诊断日志，便于快速定位断流与切换超时原因。</li>
+    <li><strong>首页连接状态切换零闪烁与布局修复</strong>：固定 <code>ConnectionMedallion</code> 外扩晕环尺寸、断开态实时流量卡片固定高度与等高 Bento 双栏（<code>OverviewBentoTwoColumnLayout</code>），彻底消除连接/断开瞬间页面跳动与宽度闪烁；修复更新横幅文字截断及设置窗口标题栏多余工具栏行错位。</li>
+    <li><strong>彻底移除残留系统代理 UI 与独立测试修复</strong>：从菜单栏、本地代理页及命令面板完全清除历史系统代理开关；补齐独立更新弹窗与生命周期测试垫片，全量测试套件与 300s UI 性能门禁一次通过。</li>
   </ul>
 </div>
 <div class="footer-bar">
   <span>已通过 Apple 官方公证 · Ed25519 签名验证</span>
-  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.7.1/" target="_blank">查看网页完整更新日志 ↗</a>
+  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.8.0/" target="_blank">查看网页完整更新日志 ↗</a>
 </div>
             ]]></description>
             <enclosure
-                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.7.1/AetherRoute-3.7.1-build-2026120704-arm64.dmg"
-                sparkle:edSignature="I5AL+fj3vuM/vzTbYQYWHNcuQf2GOXFd/LK8DIr+ESJ553ZhkpMRUAwWkKj3AGLjCxO5/4s97l+wuzg1Y4kXCA=="
-                length="38284801"
+                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.8.0/AetherRoute-3.8.0-build-2026121001-arm64.dmg"
+                sparkle:edSignature="peFTf7zSUsEjt1oJn92neV5wQPk3azDuNJycs/UW59f7xK5pFdxZsr+OYHdrcVxibap+Ojwtm5aMTU0p7L3ABQ=="
+                length="38580150"
                 type="application/octet-stream" />
         </item>
     </channel>
