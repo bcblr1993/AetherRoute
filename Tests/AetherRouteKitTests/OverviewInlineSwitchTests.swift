@@ -61,9 +61,9 @@ final class OverviewInlineSwitchTests: XCTestCase {
             controlsSection.contains(".aetherPanel()") && controlsSection.contains("overview-controls-panel"),
             "controlsSection must render inside an .aetherPanel() card with identifier overview-controls-panel"
         )
-        XCTAssertFalse(
+        XCTAssertTrue(
             controlsSection.contains("maxHeight: .infinity"),
-            "controlsSection must size to its natural height instead of stretching vertically"
+            "controlsSection must apply maxHeight: .infinity for equal-height Bento alignment"
         )
         let modesIndex = try XCTUnwrap(controlsSection.range(of: "OverviewModeRows(")?.lowerBound)
         let profileIndex = try XCTUnwrap(controlsSection.range(of: "ProfileSwitcherMenu(")?.lowerBound)
