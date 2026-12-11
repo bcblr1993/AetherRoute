@@ -1449,6 +1449,7 @@ struct AtmosphereTests {
         let appDir = rootURL.appendingPathComponent("Sources/AetherRouteApp")
         let appSrc = try String(contentsOf: appDir.appendingPathComponent("AetherRouteApp.swift"), encoding: .utf8)
         let visualSysSrc = try String(contentsOf: appDir.appendingPathComponent("AetherRouteVisualSystem.swift"), encoding: .utf8)
+        let transparencySrc = try String(contentsOf: appDir.appendingPathComponent("AppWindowTransparencyController.swift"), encoding: .utf8)
 
         guard let appSettingsStart = appSrc.range(of: "private var appearanceSettings: some View"),
               let appSettingsEnd = appSrc.range(of: "private var dockSettings: some View") else {
@@ -1471,6 +1472,10 @@ struct AtmosphereTests {
             "WindowTransparencySettingsSection must use AetherLensSlider with window-transparency-slider and tier preset buttons"
         )
 
+        precondition(
+            transparencySrc.contains("AetherWindowTransparencyMetrics.backdropBlurAlpha(for: effective) >= 0.999"),
+            "AppWindowTransparencyController.applyWindowBacking must keep main windows opaque whenever backdropBlurAlpha(for: effective) >= 0.999 to avoid extra alpha backing stores at default Frosted transparency"
+        )
         precondition(
             visualSysSrc.contains("struct AetherDynamicSurfaceStyle: ShapeStyle")
                 && visualSysSrc.contains("aetherEffectiveWindowTransparency"),

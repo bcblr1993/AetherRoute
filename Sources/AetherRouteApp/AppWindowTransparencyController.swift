@@ -242,6 +242,7 @@ final class AppWindowTransparencyController: ObservableObject {
 
         let effective = effectiveTransparency
         let shouldBeOpaque = effective <= 0.001
+            || AetherWindowTransparencyMetrics.backdropBlurAlpha(for: effective) >= 0.999
         let targetBackground = shouldBeOpaque ? opaqueBackgroundColor : .clear
         let wasOpaque = window.isOpaque
 
