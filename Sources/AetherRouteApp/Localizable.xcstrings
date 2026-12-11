@@ -37322,7 +37322,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "浅蓝细雪微尘缓落、底部有机薄雪棱线与卡片边角冰晶细丝（默认）"
+            "value": "浅蓝细雪微尘缓落、底部有机薄雪棱线与卡片边角冰晶细丝"
           }
         }
       }
@@ -37342,7 +37342,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保持纯净无氛围背景"
+            "value": "保持纯净无氛围背景（默认）"
           }
         }
       }

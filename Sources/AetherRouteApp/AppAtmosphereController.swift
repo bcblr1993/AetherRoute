@@ -3,9 +3,9 @@ import Foundation
 import SwiftUI
 
 /// Ambient window atmosphere styles available in General -> Appearance.
-/// Default is `.winter` (1:1 Antigravity pale-blue snow dust, bottom snowbank ridge,
-/// and corner frost crystal filigree); users can freely switch between 7 optical
-/// styles or turn the atmosphere off completely.
+/// Default is `.none` (clean canvas with zero ambient effect overlay); users can
+/// freely enable any of the 7 optical styles (including `.winter` 1:1 Antigravity
+/// snow dust, bottom snowbank ridge, and corner frost crystal filigree).
 enum AppAtmosphereStyle: String, CaseIterable, Identifiable, Sendable {
     case winter
     case prism
@@ -16,7 +16,7 @@ enum AppAtmosphereStyle: String, CaseIterable, Identifiable, Sendable {
     case amber
     case none
 
-    static let defaultStyle: AppAtmosphereStyle = .winter
+    static let defaultStyle: AppAtmosphereStyle = .none
 
     var id: String { rawValue }
 

@@ -52,8 +52,8 @@ struct AtmosphereTests {
             "Unexpected AppAtmosphereStyle cases: \(AppAtmosphereStyle.allCases)"
         )
         precondition(
-            AppAtmosphereStyle.defaultStyle == .winter,
-            "Default atmosphere style must be .winter"
+            AppAtmosphereStyle.defaultStyle == .none,
+            "Default atmosphere style must be .none"
         )
         for style in AppAtmosphereStyle.allCases {
             precondition(
@@ -82,7 +82,7 @@ struct AtmosphereTests {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let initial = AppAtmosphereController(defaults: defaults)
-        precondition(initial.style == .winter, "Fresh controller must default to .winter")
+        precondition(initial.style == .none, "Fresh controller must default to .none")
 
         for style in AppAtmosphereStyle.allCases {
             initial.select(style)
@@ -93,7 +93,7 @@ struct AtmosphereTests {
 
         defaults.set("nonexistent-theme-xyz", forKey: AppAtmosphereController.storageKey)
         let fallback = AppAtmosphereController(defaults: defaults)
-        precondition(fallback.style == .winter, "Unknown persisted value must fall back to .winter")
+        precondition(fallback.style == .none, "Unknown persisted value must fall back to .none")
 
         defaults.set("firefly", forKey: AppAtmosphereController.storageKey)
         let migrated = AppAtmosphereController(defaults: defaults)
@@ -343,6 +343,14 @@ struct AtmosphereTests {
         let licensesSrc = try String(contentsOf: appDir.appendingPathComponent("ThirdPartyLicensesView.swift"), encoding: .utf8)
         let appearanceSrc = try String(contentsOf: appDir.appendingPathComponent("AppAppearanceController.swift"), encoding: .utf8)
         let detachedPanelSrc = try String(contentsOf: appDir.appendingPathComponent("DetachedMenuPanelController.swift"), encoding: .utf8)
+        let xcstringsSrc = try String(contentsOf: appDir.appendingPathComponent("Localizable.xcstrings"), encoding: .utf8)
+
+        precondition(
+            xcstringsSrc.contains("\"浅蓝细雪微尘缓落、底部有机薄雪棱线与卡片边角冰晶细丝\"")
+                && !xcstringsSrc.contains("冰晶细丝（默认）")
+                && xcstringsSrc.contains("\"保持纯净无氛围背景（默认）\""),
+            "Localizable.xcstrings must mark .none (Off) rather than .winter as the default atmosphere style"
+        )
 
         precondition(
             visualSysSrc.contains("struct AetherWindowFrostedBackdropView")
