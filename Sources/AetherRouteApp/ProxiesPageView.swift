@@ -598,7 +598,7 @@ struct ProxiesView: View {
             }
         }
         .padding(AetherVisual.sCompact)
-        .background(AetherVisual.glassPanelFill, in: dockShape)
+        .background(AetherVisual.dynamicPanelFill, in: dockShape)
         .overlay {
             dockShape.strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
         }
@@ -1022,11 +1022,11 @@ private struct ProxyGroupTabButton: View {
         }
     }
 
-    private var chipFill: Color {
+    private var chipFill: AnyShapeStyle {
         if isSelected {
-            return AetherVisual.controlGlassFill
+            return AnyShapeStyle(AetherVisual.dynamicControlGlassFill)
         }
-        return isHovered ? AetherVisual.hoverFill : Color.clear
+        return AnyShapeStyle(isHovered ? AetherVisual.hoverFill : Color.clear)
     }
 
     /// Current member (or leaf chain) for the tab; a group with no node yet says
@@ -1618,7 +1618,7 @@ private struct ActiveProxyGroupView: View {
                 .padding(.horizontal, AetherVisual.s3)
                 .padding(.vertical, AetherVisual.sRow)
                 .background(
-                    AetherVisual.glassPanelFill,
+                    AetherVisual.dynamicPanelFill,
                     in: RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
                 )
                 .overlay {
@@ -1865,7 +1865,7 @@ private struct ActiveProxyGroupView: View {
                     }
                     .padding(.horizontal, AetherVisual.s1)
                     .frame(minHeight: AetherVisual.controlHeightCompact)
-                    .background(AetherVisual.controlGlassFill, in: Capsule())
+                    .background(AetherVisual.dynamicControlGlassFill, in: Capsule())
                     .overlay {
                         Capsule()
                             .strokeBorder(AetherVisual.controlGlassOuterStroke, lineWidth: 0.5)
@@ -2001,7 +2001,7 @@ private struct ActiveProxyGroupView: View {
                 .padding(.horizontal, AetherVisual.sRow)
                 .padding(.vertical, AetherVisual.s1)
                 .background(
-                    isSelected ? AetherVisual.liquidAccentBlue : AetherVisual.controlGlassFill,
+                    isSelected ? AnyShapeStyle(AetherVisual.liquidAccentBlue) : AnyShapeStyle(AetherVisual.dynamicControlGlassFill),
                     in: Capsule()
                 )
                 .overlay {
@@ -3413,18 +3413,18 @@ private struct ProxyNodeRow: View {
         .accessibilityIdentifier("proxy-drill-group-\(row.member)")
     }
 
-    private var cardFill: Color {
+    private var cardFill: AnyShapeStyle {
         if isRowHighlighted {
-            return AetherVisual.selectionFill
+            return AnyShapeStyle(AetherVisual.selectionFill)
         }
-        return isHovered ? AetherVisual.glassPanelHoverFill : AetherVisual.glassPanelFill
+        return isHovered ? AnyShapeStyle(AetherVisual.dynamicPanelHoverFill) : AnyShapeStyle(AetherVisual.dynamicPanelFill)
     }
 
-    private var listRowFill: Color {
+    private var listRowFill: AnyShapeStyle {
         if isRowHighlighted {
-            return AetherVisual.selectionFill
+            return AnyShapeStyle(AetherVisual.selectionFill)
         }
-        return isHovered ? AetherVisual.glassPanelHoverFill : AetherVisual.glassPanelFill
+        return isHovered ? AnyShapeStyle(AetherVisual.dynamicPanelHoverFill) : AnyShapeStyle(AetherVisual.dynamicPanelFill)
     }
 }
 

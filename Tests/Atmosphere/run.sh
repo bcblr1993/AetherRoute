@@ -55,6 +55,7 @@ xcrun --sdk macosx swiftc -sdk "$SDK_PATH" -swift-version 6 -warnings-as-errors 
   "$ROOT/Sources/AetherRouteApp/AetherMotion.swift" \
   "$ROOT/Sources/AetherRouteApp/HelpTopics.swift" \
   "$ROOT/Sources/AetherRouteApp/AppAtmosphereController.swift" \
+  "$ROOT/Sources/AetherRouteApp/AppWindowTransparencyController.swift" \
   "$ROOT/Sources/AetherRouteApp/AetherAtmosphereView.swift" \
   "$ROOT/Tests/Atmosphere/main.swift" \
   -o "$TEST_TEMP/atmosphere-tests"

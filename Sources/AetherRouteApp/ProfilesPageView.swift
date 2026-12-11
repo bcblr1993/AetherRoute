@@ -1167,8 +1167,8 @@ private struct ManagedProfileRowHoverModifier: ViewModifier {
         content
             .background(
                 isActive
-                    ? AetherVisual.selectionFill
-                    : (isHovered ? AetherVisual.glassPanelHoverFill : AetherVisual.glassPanelFill),
+                    ? AnyShapeStyle(AetherVisual.selectionFill)
+                    : AnyShapeStyle(isHovered ? AetherVisual.dynamicPanelHoverFill : AetherVisual.dynamicPanelFill),
                 in: shape
             )
             .overlay {

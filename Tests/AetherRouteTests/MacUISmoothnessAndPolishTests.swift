@@ -3618,6 +3618,7 @@ struct MacUISmoothnessAndPolishTests {
                 || groupTabBlock.contains("AetherVisual.selectionFill")
                 || groupTabBlock.contains("AetherVisual.panelFill")
                 || groupTabBlock.contains("AetherVisual.controlGlassFill")
+                || groupTabBlock.contains("AetherVisual.dynamicControlGlassFill")
             if duplicatesNodeSelectedBorder || !hasElevatedSelectionSurface {
                 v.append("[V352-PROXIES-GROUP-DOCK-TOOLBAR] ProxyGroupTabButton must distinguish group selection via an elevated pill surface without duplicating AetherVisual.proxyNodeSelectedBorderWidth")
             }

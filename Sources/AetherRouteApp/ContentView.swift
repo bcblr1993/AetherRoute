@@ -1770,7 +1770,6 @@ private struct ConnectionHero: View {
         // the readable grey on it was measured against (strongSecondaryText).
         .background {
             AetherHeroCornerAccentView()
-                .clipShape(RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous))
         }
         .background(
             heroAmbientWash,
@@ -4802,7 +4801,7 @@ private struct OverviewTrafficAreaChart: View {
         .padding(.horizontal, AetherVisual.s2)
         .padding(.vertical, AetherVisual.s1)
         .background(
-            AetherVisual.controlGlassFill,
+            AetherVisual.dynamicControlGlassFill,
             in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
         )
         .overlay {
@@ -5023,7 +5022,7 @@ struct UpdateAvailableBannerView: View {
         .padding(.horizontal, AetherVisual.s4)
         .padding(.vertical, AetherVisual.s3)
         .fixedSize(horizontal: false, vertical: true)
-        .background(AetherVisual.glassPanelFill)
+        .background(AetherVisual.dynamicPanelFill)
         .overlay(alignment: .bottom) {
             Divider()
         }

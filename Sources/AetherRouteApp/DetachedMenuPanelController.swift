@@ -28,6 +28,7 @@ final class DetachedMenuPanelController: NSObject, ObservableObject, NSWindowDel
             rootView: DetachedMenuPanelSurface {
                 makeContent()
             }
+            .aetherWindowTransparencyRoot()
         )
         let targetPanel: NSPanel
         if let existing = panel {
@@ -131,23 +132,29 @@ final class DetachedMenuPanelController: NSObject, ObservableObject, NSWindowDel
 /// surface with a clean Reduce Transparency fallback.
 private struct DetachedMenuPanelSurface<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.aetherEffectiveWindowTransparency) private var effectiveTransparency
     @ViewBuilder let content: Content
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
+        let isSolid = reduceTransparency || effectiveTransparency <= 0.001
         content
             .padding(.top, AetherVisual.s5)
             .frame(width: AetherVisual.menuBarPopoverWidth)
             .background {
-                if reduceTransparency {
+                if isSolid {
                     shape.fill(AetherVisual.stageCanvasBackground)
                 } else {
                     Color.clear
-                        .aetherGlass(in: shape)
+                        .aetherGlass(
+                            in: shape,
+                            prefersClear: effectiveTransparency >= 0.65,
+                            transparency: effectiveTransparency
+                        )
                 }
             }
             .overlay {
-                if reduceTransparency {
+                if isSolid {
                     shape.strokeBorder(
                         AetherVisual.panelStroke,
                         lineWidth: AetherVisual.glassFallbackHairlineWidth

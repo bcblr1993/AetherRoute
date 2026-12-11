@@ -446,6 +446,7 @@ private struct CommandPaletteRow: View {
 
 private struct CommandPaletteContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.aetherEffectiveWindowTransparency) private var effectiveTransparency
     let results: [CommandPaletteItem]
     @Binding var query: String
     let reduceTransparency: Bool
@@ -487,8 +488,9 @@ private struct CommandPaletteContentView: View {
     }
 
     var body: some View {
+        let isSolid = reduceTransparency || effectiveTransparency <= 0.001
         Group {
-            if #available(macOS 26, *), !reduceTransparency {
+            if #available(macOS 26, *), !isSolid {
                 GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
                     paletteStack
                 }
@@ -573,10 +575,15 @@ private struct CommandPaletteContentView: View {
         .frame(minHeight: AetherVisual.controlHeightProminent)
         .contentShape(Capsule())
         .background {
-            if reduceTransparency {
+            if reduceTransparency || effectiveTransparency <= 0.001 {
                 Capsule().fill(AetherVisual.panelFill)
             } else {
-                Color.clear.aetherGlass(in: Capsule(), interactive: true)
+                Color.clear.aetherGlass(
+                    in: Capsule(),
+                    interactive: true,
+                    prefersClear: effectiveTransparency >= 0.65,
+                    transparency: effectiveTransparency
+                )
             }
         }
         .overlay {
@@ -678,7 +685,7 @@ private struct CommandPaletteContentView: View {
                     }
                 }
             }
-            .background(reduceTransparency ? AetherVisual.panelFill : AetherVisual.popoverCardFill, in: listWellShape)
+            .background(AetherVisual.dynamicPopoverCardFill, in: listWellShape)
             .overlay {
                 listWellShape.strokeBorder(AetherVisual.cardStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
             }
@@ -698,11 +705,15 @@ private struct CommandPaletteContentView: View {
             .padding(.vertical, AetherVisual.s2)
         }
         .background {
-            if reduceTransparency {
+            if reduceTransparency || effectiveTransparency <= 0.001 {
                 shape.fill(AetherVisual.panelFill)
             } else {
                 Color.clear
-                    .aetherGlass(in: shape)
+                    .aetherGlass(
+                        in: shape,
+                        prefersClear: effectiveTransparency >= 0.65,
+                        transparency: effectiveTransparency
+                    )
             }
         }
         .overlay {
@@ -774,22 +785,29 @@ private struct CommandPaletteClearButtonStyle: ButtonStyle {
 
 private struct CommandPaletteClearButtonLabel: View {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.aetherEffectiveWindowTransparency) private var effectiveTransparency
     let configuration: ButtonStyleConfiguration
     let reduceTransparency: Bool
     let isHovered: Bool
 
     var body: some View {
         let isPressed = isEnabled && configuration.isPressed
+        let isSolid = reduceTransparency || effectiveTransparency <= 0.001
         configuration.label
             .background {
-                if reduceTransparency {
+                if isSolid {
                     Circle().fill(AetherVisual.panelFill)
                 } else {
-                    Color.clear.aetherGlass(in: Circle(), interactive: true)
+                    Color.clear.aetherGlass(
+                        in: Circle(),
+                        interactive: true,
+                        prefersClear: effectiveTransparency >= 0.65,
+                        transparency: effectiveTransparency
+                    )
                 }
             }
             .overlay {
-                if reduceTransparency {
+                if isSolid {
                     Circle().stroke(AetherVisual.cardStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
                 }
             }

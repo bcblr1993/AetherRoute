@@ -34,6 +34,9 @@ struct AtmosphereTests {
         testAtmosphereControllerPersistenceAndFallback()
         testAtmospherePalettesAndGeometryRenderAcrossModes()
         try testAtmosphereSourceAndLayoutGuards(rootURL: rootURL)
+        testWindowTransparencyPersistenceAndFallback()
+        testWindowTransparencyOpticalCurvesMonotonicity()
+        try testWindowTransparencySourceAndLayoutGuards(rootURL: rootURL)
 
         print("All AtmosphereTests passed.")
     }
@@ -437,8 +440,9 @@ struct AtmosphereTests {
            let panelRange = heroSrc.range(of: ".aetherPanel()") {
             precondition(
                 cornerRange.lowerBound < panelRange.lowerBound
-                    && !heroSrc.contains(".overlay {\n            AetherHeroCornerAccentView()"),
-                "ConnectionHero must mount AetherHeroCornerAccentView inside .background before .aetherPanel() so prism rays stay behind interactive controls"
+                    && !heroSrc.contains(".overlay {\n            AetherHeroCornerAccentView()")
+                    && !heroSrc.contains("AetherHeroCornerAccentView()\n                .clipShape("),
+                "ConnectionHero must mount AetherHeroCornerAccentView inside .background before .aetherPanel() without offscreen .clipShape masks"
             )
         } else {
             preconditionFailure("Could not locate AetherHeroCornerAccentView and .aetherPanel() in ConnectionHero")
@@ -522,8 +526,8 @@ struct AtmosphereTests {
         precondition(
             appSrc.contains("func menuPopoverCard(cornerRadius: CGFloat)")
                 && appSrc.contains("MenuPopoverCardModifier")
-                && appSrc.contains("AetherVisual.popoverCardFill"),
-            "MenuBarContent.menuPopoverCard must use translucent AetherVisual.popoverCardFill with accessibilityReduceTransparency fallback"
+                && (appSrc.contains("AetherVisual.dynamicPopoverCardFill") || appSrc.contains("AetherVisual.popoverCardFill")),
+            "MenuBarContent.menuPopoverCard must use translucent dynamicPopoverCardFill / popoverCardFill with accessibilityReduceTransparency fallback"
         )
         guard let mbHeaderStart = appSrc.range(of: "private var header: some View"),
               let mbHeaderEnd = appSrc.range(of: "private var headerSubtitle: some View", range: mbHeaderStart.upperBound..<appSrc.endIndex) else {
@@ -807,7 +811,6 @@ struct AtmosphereTests {
             "trafficCrosshairGradient",
             "liveTipBeacon",
             "scaleTickOverlay",
-            "controlGlassFill",
             "glassSpecularStroke"
         ] {
             precondition(
@@ -815,6 +818,10 @@ struct AtmosphereTests {
                 "OverviewTrafficAreaChart must integrate \(chartToken)"
             )
         }
+        precondition(
+            chartSrc.contains("dynamicControlGlassFill") || chartSrc.contains("controlGlassFill"),
+            "OverviewTrafficAreaChart must integrate dynamicControlGlassFill / controlGlassFill"
+        )
         guard let updateBannerCall = contentSrc.range(of: "UpdateAvailableBannerView(") else {
             preconditionFailure("Could not locate UpdateAvailableBannerView in ContentView.swift")
         }
@@ -1130,7 +1137,7 @@ struct AtmosphereTests {
         let activeToolbarSlice = String(proxiesSrc[activeGroupStart.upperBound..<activeScrollStart.lowerBound])
         precondition(
             activeToolbarSlice.contains("AetherVisual.compactPanelRadius")
-                && activeToolbarSlice.contains("AetherVisual.glassPanelFill"),
+                && (activeToolbarSlice.contains("AetherVisual.dynamicPanelFill") || activeToolbarSlice.contains("AetherVisual.glassPanelFill")),
             "ActiveProxyGroupView must group toolbar and filter strip into a unified frosted control bar"
         )
         guard let latencyAccStart = proxiesSrc.range(of: "private struct ProxyNodeLatencyAccessory"),
@@ -1205,19 +1212,19 @@ struct AtmosphereTests {
         }
         let profHoverSlice = String(profilesSrc[profHoverStart.upperBound..<profilesSrc.index(profHoverStart.upperBound, offsetBy: min(650, profilesSrc.distance(from: profHoverStart.upperBound, to: profilesSrc.endIndex)))])
         precondition(
-            profHoverSlice.contains("AetherVisual.glassPanelFill")
-                && profHoverSlice.contains("AetherVisual.glassPanelHoverFill")
+            (profHoverSlice.contains("AetherVisual.dynamicPanelFill") || profHoverSlice.contains("AetherVisual.glassPanelFill"))
+                && (profHoverSlice.contains("AetherVisual.dynamicPanelHoverFill") || profHoverSlice.contains("AetherVisual.glassPanelHoverFill"))
                 && !profHoverSlice.contains("AetherVisual.cardFill"),
-            "ProfilesPageView row cards must lift with AetherVisual.glassPanelHoverFill on hover instead of recessed AetherVisual.cardFill"
+            "ProfilesPageView row cards must lift with dynamicPanelHoverFill / glassPanelHoverFill on hover instead of recessed AetherVisual.cardFill"
         )
-        guard let proxyHoverStart = proxiesSrc.range(of: "private var cardFill: Color"),
+        guard let proxyHoverStart = proxiesSrc.range(of: "private var cardFill:") ?? proxiesSrc.range(of: "private var cardFill: Color"),
               let proxyHoverEnd = proxiesSrc.range(of: "private struct OptionalChainedProxyActionModifier", range: proxyHoverStart.upperBound..<proxiesSrc.endIndex) else {
             preconditionFailure("Could not locate ProxiesPageView cardFill / listRowFill")
         }
         let proxyHoverSlice = String(proxiesSrc[proxyHoverStart.upperBound..<proxyHoverEnd.lowerBound])
         precondition(
-            proxyHoverSlice.contains("AetherVisual.glassPanelHoverFill") && !proxyHoverSlice.contains("AetherVisual.cardFill"),
-            "ProxiesPageView node cards and list rows must lift with AetherVisual.glassPanelHoverFill on hover instead of recessed AetherVisual.cardFill"
+            (proxyHoverSlice.contains("AetherVisual.dynamicPanelHoverFill") || proxyHoverSlice.contains("AetherVisual.glassPanelHoverFill")) && !proxyHoverSlice.contains("AetherVisual.cardFill"),
+            "ProxiesPageView node cards and list rows must lift with dynamicPanelHoverFill / glassPanelHoverFill on hover instead of recessed AetherVisual.cardFill"
         )
         guard let paletteResultsStart = paletteSrc.range(of: "private var resultsShell: some View"),
               let paletteResultsEnd = paletteSrc.range(of: "private func moveSelection", range: paletteResultsStart.upperBound..<paletteSrc.endIndex) else {
@@ -1225,8 +1232,9 @@ struct AtmosphereTests {
         }
         let paletteResultsSlice = String(paletteSrc[paletteResultsStart.upperBound..<paletteResultsEnd.lowerBound])
         precondition(
-            paletteResultsSlice.contains(".background(reduceTransparency ? AetherVisual.panelFill : AetherVisual.popoverCardFill, in: listWellShape)"),
-            "CommandPaletteView resultsShell list well must use translucent AetherVisual.popoverCardFill with accessibilityReduceTransparency fallback"
+            paletteResultsSlice.contains(".background(AetherVisual.dynamicPopoverCardFill, in: listWellShape)")
+                || paletteResultsSlice.contains(".background(reduceTransparency ? AetherVisual.panelFill : AetherVisual.popoverCardFill, in: listWellShape)"),
+            "CommandPaletteView resultsShell list well must use dynamicPopoverCardFill / translucent popoverCardFill with accessibilityReduceTransparency fallback"
         )
         guard let outletCellStart = connectionsSrc.range(of: "private struct ConnectionOutletCell: View"),
               let outletCellEnd = connectionsSrc.range(of: "private struct ConnectionTrafficCell", range: outletCellStart.upperBound..<connectionsSrc.endIndex) else {
@@ -1253,17 +1261,17 @@ struct AtmosphereTests {
                 "\(fileName) must replace legacy opaque textBackgroundColor wells with AetherVisual.cardFill"
             )
         }
-        guard let chipFillStart = proxiesSrc.range(of: "private var chipFill: Color") else {
+        guard let chipFillStart = proxiesSrc.range(of: "private var chipFill:") ?? proxiesSrc.range(of: "private var chipFill: Color") else {
             preconditionFailure("Could not locate chipFill in ProxiesPageView.swift")
         }
-        let chipFillSlice = String(proxiesSrc[chipFillStart.upperBound..<proxiesSrc.index(chipFillStart.upperBound, offsetBy: min(220, proxiesSrc.distance(from: chipFillStart.upperBound, to: proxiesSrc.endIndex)))])
+        let chipFillSlice = String(proxiesSrc[chipFillStart.upperBound..<proxiesSrc.index(chipFillStart.upperBound, offsetBy: min(260, proxiesSrc.distance(from: chipFillStart.upperBound, to: proxiesSrc.endIndex)))])
         precondition(
-            chipFillSlice.contains("AetherVisual.controlGlassFill"),
-            "ProxiesPageView ProxyGroupTabButton selected chipFill must use AetherVisual.controlGlassFill"
+            chipFillSlice.contains("AetherVisual.dynamicControlGlassFill") || chipFillSlice.contains("AetherVisual.controlGlassFill"),
+            "ProxiesPageView ProxyGroupTabButton selected chipFill must use dynamicControlGlassFill / controlGlassFill"
         )
         precondition(
-            updateViewSrc.contains(".background(AetherVisual.glassPanelFill)"),
-            "UpdateAvailableBannerView must use translucent AetherVisual.glassPanelFill"
+            updateViewSrc.contains(".background(AetherVisual.dynamicPanelFill)") || updateViewSrc.contains(".background(AetherVisual.glassPanelFill)"),
+            "UpdateAvailableBannerView must use dynamicPanelFill / translucent glassPanelFill"
         )
         precondition(
             quickDiagSrc.contains("accordionExpandSpring") && quickDiagSrc.contains("AetherVisual.accordionExpand("),
@@ -1273,5 +1281,238 @@ struct AtmosphereTests {
             dnsSrc.contains(".buttonStyle(.aetherLiquidChip)") && rulesSrc.contains(".buttonStyle(.aetherLiquidChip)"),
             "DNSPageView and RulesPageView inline action menus must use .buttonStyle(.aetherLiquidChip)"
         )
+    }
+
+    @MainActor
+    private static func testWindowTransparencyPersistenceAndFallback() {
+        precondition(
+            AppWindowTransparencyController.range == 0.0...1.0,
+            "AppWindowTransparencyController.range must be 0.0...1.0"
+        )
+        precondition(
+            abs(AppWindowTransparencyController.defaultTransparency - 0.35) < 0.0001,
+            "AppWindowTransparencyController.defaultTransparency must be 0.35"
+        )
+        precondition(
+            AppWindowTransparencyController.storageKey == "AetherRouteWindowTransparency",
+            "Unexpected transparency storageKey"
+        )
+
+        let suite = "com.aetherroute.test.window-transparency.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let initial = AppWindowTransparencyController(defaults: defaults)
+        precondition(
+            abs(initial.transparency - 0.35) < 0.0001 && initial.isDefault,
+            "Fresh transparency controller must default to 0.35"
+        )
+        precondition(
+            initial.tier == .frosted,
+            "Fresh transparency controller tier must be .frosted"
+        )
+
+        let expectedTiers: [(Double, AppWindowTransparencyTier)] = [
+            (0.0, .solid),
+            (0.35, .frosted),
+            (0.70, .clear),
+            (1.0, .ultraClear),
+        ]
+        for (value, tier) in expectedTiers {
+            initial.setTransparency(value)
+            precondition(
+                abs(initial.transparency - value) < 0.0001,
+                "setTransparency(\(value)) did not update transparency"
+            )
+            precondition(
+                initial.tier == tier,
+                "Expected tier \(tier) at transparency \(value), got \(initial.tier)"
+            )
+            let reloaded = AppWindowTransparencyController(defaults: defaults)
+            precondition(
+                abs(reloaded.transparency - value) < 0.0001,
+                "Persisted transparency did not reload as \(value)"
+            )
+        }
+
+        initial.setTransparency(-0.5)
+        precondition(abs(initial.transparency - 0.0) < 0.0001, "Low out-of-range must clamp to 0.0")
+        initial.setTransparency(1.8)
+        precondition(abs(initial.transparency - 1.0) < 0.0001, "High out-of-range must clamp to 1.0")
+
+        precondition(
+            abs(initial.effectiveTransparency(reduceTransparency: true) - 0.0) < 0.0001,
+            "Reduce Transparency must force effectiveTransparency to 0.0"
+        )
+        precondition(
+            abs(initial.effectiveTransparency(reduceTransparency: false) - 1.0) < 0.0001,
+            "effectiveTransparency without Reduce Transparency must preserve controller value"
+        )
+
+        initial.resetToDefault()
+        precondition(
+            abs(initial.transparency - 0.35) < 0.0001 && initial.isDefault,
+            "resetToDefault() must restore 0.35"
+        )
+
+        defaults.set("bad", forKey: AppWindowTransparencyController.storageKey)
+        let invalidString = AppWindowTransparencyController(defaults: defaults)
+        precondition(
+            abs(invalidString.transparency - 0.35) < 0.0001,
+            "Invalid stored type must fall back to 0.35"
+        )
+
+        defaults.set(Double.nan, forKey: AppWindowTransparencyController.storageKey)
+        let invalidNaN = AppWindowTransparencyController(defaults: defaults)
+        precondition(
+            abs(invalidNaN.transparency - 0.35) < 0.0001,
+            "NaN stored transparency must fall back to 0.35"
+        )
+
+        defaults.set(Double.infinity, forKey: AppWindowTransparencyController.storageKey)
+        let invalidInf = AppWindowTransparencyController(defaults: defaults)
+        precondition(
+            abs(invalidInf.transparency - 0.35) < 0.0001,
+            "Infinite stored transparency must fall back to 0.35"
+        )
+    }
+
+    private static func testWindowTransparencyOpticalCurvesMonotonicity() {
+        let samples: [Double] = [0.0, 0.15, 0.35, 0.55, 0.70, 0.85, 1.0]
+
+        precondition(abs(AetherWindowTransparencyMetrics.backdropBlurAlpha(for: 0.0) - 0.0) < 0.0001)
+        precondition(abs(AetherWindowTransparencyMetrics.backdropBlurAlpha(for: 0.35) - 1.0) < 0.0001)
+        let blur70 = AetherWindowTransparencyMetrics.backdropBlurAlpha(for: 0.70)
+        let blur100 = AetherWindowTransparencyMetrics.backdropBlurAlpha(for: 1.0)
+        precondition(
+            blur70 < 1.0 && blur100 < blur70 && (0.10...0.18).contains(blur100) && abs(blur100 - 0.14) < 0.0001,
+            "backdropBlurAlpha must strictly decrease 0.35->0.70->1.0 and end at 0.14"
+        )
+
+        precondition(abs(AetherWindowTransparencyMetrics.sidebarBlurAlpha(for: 0.35) - 1.0) < 0.0001)
+        precondition(abs(AetherWindowTransparencyMetrics.sidebarBlurAlpha(for: 1.0) - 0.20) < 0.0001)
+
+        for isDark in [false, true] {
+            var prevTint = Double.infinity
+            var prevPanel = Double.infinity
+            var prevHover = Double.infinity
+            var prevPopover = Double.infinity
+            var prevControl = Double.infinity
+            var prevPopoverControl = Double.infinity
+
+            for t in samples {
+                let tint = AetherWindowTransparencyMetrics.windowBackdropTintAlpha(for: t, isDark: isDark)
+                let panel = AetherWindowTransparencyMetrics.panelFillAlpha(for: t, isDark: isDark)
+                let hover = AetherWindowTransparencyMetrics.panelHoverFillAlpha(for: t, isDark: isDark)
+                let popover = AetherWindowTransparencyMetrics.popoverCardFillAlpha(for: t, isDark: isDark)
+                let control = AetherWindowTransparencyMetrics.controlGlassFillAlpha(for: t, isDark: isDark)
+                let popoverControl = AetherWindowTransparencyMetrics.popoverControlFillAlpha(for: t, isDark: isDark)
+
+                precondition(tint <= prevTint + 1e-9, "windowBackdropTintAlpha must be non-increasing")
+                precondition(panel <= prevPanel + 1e-9, "panelFillAlpha must be non-increasing")
+                precondition(hover <= prevHover + 1e-9, "panelHoverFillAlpha must be non-increasing")
+                precondition(popover <= prevPopover + 1e-9, "popoverCardFillAlpha must be non-increasing")
+                precondition(control <= prevControl + 1e-9, "controlGlassFillAlpha must be non-increasing")
+                precondition(popoverControl <= prevPopoverControl + 1e-9, "popoverControlFillAlpha must be non-increasing")
+
+                prevTint = tint
+                prevPanel = panel
+                prevHover = hover
+                prevPopover = popover
+                prevControl = control
+                prevPopoverControl = popoverControl
+            }
+
+            precondition(abs(AetherWindowTransparencyMetrics.windowBackdropTintAlpha(for: 0.35, isDark: isDark) - (isDark ? 0.48 : 0.44)) < 0.0001)
+            precondition(abs(AetherWindowTransparencyMetrics.panelFillAlpha(for: 0.35, isDark: isDark) - (isDark ? 0.46 : 0.64)) < 0.0001)
+            precondition(abs(AetherWindowTransparencyMetrics.panelHoverFillAlpha(for: 0.35, isDark: isDark) - (isDark ? 0.60 : 0.78)) < 0.0001)
+            precondition(abs(AetherWindowTransparencyMetrics.popoverCardFillAlpha(for: 0.35, isDark: isDark) - (isDark ? 0.44 : 0.64)) < 0.0001)
+            precondition(abs(AetherWindowTransparencyMetrics.controlGlassFillAlpha(for: 0.35, isDark: isDark) - (isDark ? 0.52 : 0.76)) < 0.0001)
+            precondition(abs(AetherWindowTransparencyMetrics.popoverControlFillAlpha(for: 0.35, isDark: isDark) - (isDark ? 0.14 : 0.72)) < 0.0001)
+
+            let panel100 = AetherWindowTransparencyMetrics.panelFillAlpha(for: 1.0, isDark: isDark)
+            let tint100 = AetherWindowTransparencyMetrics.windowBackdropTintAlpha(for: 1.0, isDark: isDark)
+            precondition((0.08...0.16).contains(panel100), "100% panelFillAlpha out of range: \(panel100)")
+            precondition((0.03...0.08).contains(tint100), "100% windowBackdropTintAlpha out of range: \(tint100)")
+        }
+
+        precondition(abs(AetherWindowTransparencyMetrics.panelStrokeBoost(for: 0.0)) < 0.0001)
+        precondition(abs(AetherWindowTransparencyMetrics.panelStrokeBoost(for: 0.35)) < 0.0001)
+        precondition(AetherWindowTransparencyMetrics.panelStrokeBoost(for: 1.0) > 0.0)
+        precondition(abs(AetherWindowTransparencyMetrics.secondaryTextContrastBoost(for: 0.0)) < 0.0001)
+        precondition(abs(AetherWindowTransparencyMetrics.secondaryTextContrastBoost(for: 0.35)) < 0.0001)
+        precondition(AetherWindowTransparencyMetrics.secondaryTextContrastBoost(for: 1.0) > 0.0)
+    }
+
+    @MainActor
+    private static func testWindowTransparencySourceAndLayoutGuards(rootURL: URL) throws {
+        let appDir = rootURL.appendingPathComponent("Sources/AetherRouteApp")
+        let appSrc = try String(contentsOf: appDir.appendingPathComponent("AetherRouteApp.swift"), encoding: .utf8)
+        let visualSysSrc = try String(contentsOf: appDir.appendingPathComponent("AetherRouteVisualSystem.swift"), encoding: .utf8)
+
+        guard let appSettingsStart = appSrc.range(of: "private var appearanceSettings: some View"),
+              let appSettingsEnd = appSrc.range(of: "private var dockSettings: some View") else {
+            preconditionFailure("Could not locate SettingsView.appearanceSettings")
+        }
+        let appSettingsSrc = String(appSrc[appSettingsStart.upperBound..<appSettingsEnd.lowerBound])
+        precondition(
+            appSettingsSrc.contains("WindowTransparencySettingsSection("),
+            "SettingsView.appearanceSettings must embed WindowTransparencySettingsSection outside AtmosphereSettingsSection"
+        )
+
+        guard let wtSectionStart = appSrc.range(of: "private struct WindowTransparencySettingsSection: View") else {
+            preconditionFailure("Could not locate WindowTransparencySettingsSection")
+        }
+        let wtSectionSrc = String(appSrc[wtSectionStart.upperBound..<appSrc.endIndex])
+        precondition(
+            wtSectionSrc.contains("AetherLensSlider(")
+                && wtSectionSrc.contains("\"window-transparency-slider\"")
+                && wtSectionSrc.contains("AppWindowTransparencyTier.allCases"),
+            "WindowTransparencySettingsSection must use AetherLensSlider with window-transparency-slider and tier preset buttons"
+        )
+
+        precondition(
+            visualSysSrc.contains("struct AetherDynamicSurfaceStyle: ShapeStyle")
+                && visualSysSrc.contains("aetherEffectiveWindowTransparency"),
+            "AetherRouteVisualSystem.swift must define AetherDynamicSurfaceStyle driven by aetherEffectiveWindowTransparency"
+        )
+
+        guard let backdropStart = visualSysSrc.range(of: "struct AetherWindowFrostedBackdropView: View"),
+              let backdropEnd = visualSysSrc.range(of: "private struct WindowFrostedBackdropRepresentable", range: backdropStart.upperBound..<visualSysSrc.endIndex) else {
+            preconditionFailure("Could not locate AetherWindowFrostedBackdropView")
+        }
+        let backdropSrc = String(visualSysSrc[backdropStart.upperBound..<backdropEnd.lowerBound])
+        precondition(
+            backdropSrc.contains("AppWindowTransparencyController")
+                && backdropSrc.contains("reduceTransparency")
+                && !backdropSrc.contains("Rectangle()"),
+            "AetherWindowFrostedBackdropView must respond to AppWindowTransparencyController and reduceTransparency without allocating a full-window SwiftUI Rectangle backing store"
+        )
+        precondition(
+            visualSysSrc.contains("class AetherBackdropTintNSView")
+                && visualSysSrc.contains("windowBackdropTintNSColor")
+                && visualSysSrc.contains("layerContentsRedrawPolicy = .never"),
+            "AetherRouteVisualSystem.swift must render windowBackdropTint via zero-IOSurface CALayer in AetherBackdropTintNSView"
+        )
+
+        for t in [0.0, 0.35, 0.70, 1.0] {
+            for scheme in [ColorScheme.light, .dark] {
+                var env = EnvironmentValues()
+                env.colorScheme = scheme
+                env.aetherWindowTransparency = t
+                let resolvedPanel = AetherVisual.dynamicPanelFill.resolve(in: env)
+                let resolvedStroke = AetherVisual.panelStroke.resolve(in: env)
+                let resolvedText = AetherVisual.secondaryText.resolve(in: env)
+                _ = (resolvedStroke, resolvedText)
+
+                let appearanceName: NSAppearance.Name = scheme == .dark ? .darkAqua : .aqua
+                let rgba = resolveSRGB(resolvedPanel, appearanceName: appearanceName)
+                let expectedAlpha = AetherWindowTransparencyMetrics.panelFillAlpha(for: t, isDark: scheme == .dark)
+                precondition(
+                    abs(Double(rgba.a) - expectedAlpha) < 0.02,
+                    "dynamicPanelFill alpha mismatch at t=\(t), dark=\(scheme == .dark): got \(rgba.a), expected \(expectedAlpha)"
+                )
+            }
+        }
     }
 }

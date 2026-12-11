@@ -57,6 +57,7 @@ xcrun --sdk macosx swiftc -sdk "$SDK_PATH" -swift-version 6 -warnings-as-errors 
   "$ROOT/Sources/AetherRouteApp/AetherRouteVisualSystem.swift" \
   "$ROOT/Sources/AetherRouteApp/AetherMotion.swift" \
   "$ROOT/Sources/AetherRouteApp/AppAtmosphereController.swift" \
+  "$ROOT/Sources/AetherRouteApp/AppWindowTransparencyController.swift" \
   "$ROOT/Sources/AetherRouteApp/AetherSegmentedPicker.swift" \
   "$ROOT/Sources/AetherRouteApp/MenuBarTrafficController.swift" \
   "$ROOT/Sources/AetherRouteApp/AppMenuBarIconController.swift" \

@@ -169,6 +169,25 @@ enum AetherVisual {
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? windowBackdropTintDark : windowBackdropTintLight
         }
     )
+    static let dynamicPanelFill = AetherDynamicSurfaceStyle(role: .panel)
+    static let dynamicPanelHoverFill = AetherDynamicSurfaceStyle(role: .panelHover)
+    static let dynamicPopoverCardFill = AetherDynamicSurfaceStyle(role: .popoverCard)
+    static let dynamicControlGlassFill = AetherDynamicSurfaceStyle(role: .controlGlass)
+    static let dynamicPopoverControlFill = AetherDynamicSurfaceStyle(role: .popoverControl)
+    static func windowBackdropTintNSColor(for transparency: Double, isDark: Bool) -> NSColor {
+        let t = AppWindowTransparencyController.clamped(transparency)
+        if t <= 0.001 {
+            return isDark
+                ? NSColor(srgbRed: 28.0 / 255.0, green: 28.0 / 255.0, blue: 30.0 / 255.0, alpha: 1.0)
+                : NSColor(srgbRed: 239.0 / 255.0, green: 239.0 / 255.0, blue: 244.0 / 255.0, alpha: 1.0)
+        }
+        let alpha = AetherWindowTransparencyMetrics.windowBackdropTintAlpha(for: t, isDark: isDark)
+        return isDark
+            ? NSColor(srgbRed: 18.0 / 255.0, green: 21.0 / 255.0, blue: 28.0 / 255.0, alpha: alpha)
+            : NSColor(srgbRed: 244.0 / 255.0, green: 247.0 / 255.0, blue: 252.0 / 255.0, alpha: alpha)
+    }
+    static let dynamicWindowBackdropTint = AetherDynamicSurfaceStyle(role: .windowBackdropTint)
+
     /// 1pt inner specular hairline on `.aetherPanel()`.
     static let panelStroke = AetherPanelStrokeStyle()
     /// Specular top highlight hairline for Liquid Glass fallbacks on macOS 15.
@@ -694,12 +713,10 @@ struct ConnectionLuminousBar: View {
 }
 
 private struct AetherPanelModifier: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous)
         content
-            .background(reduceTransparency ? AetherVisual.panelFill : AetherVisual.glassPanelFill, in: shape)
+            .background(AetherVisual.dynamicPanelFill, in: shape)
             .overlay {
                 shape.strokeBorder(AetherVisual.panelStroke, lineWidth: 1)
             }
@@ -714,48 +731,147 @@ struct AetherStageBackgroundModifier: ViewModifier {
 }
 
 /// Hardware-composited native macOS behind-window frosted glass (`NSVisualEffectView`
-/// with `.behindWindow` blending). Falls back automatically when Reduce Transparency is enabled.
+/// with `.behindWindow` blending). Falls back automatically when Reduce Transparency is enabled
+/// or when Window Transparency is set to Solid (`0%`).
 struct AetherWindowFrostedBackdropView: View {
+    @ObservedObject private var transparencyController = AppWindowTransparencyController.shared
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        if !reduceTransparency {
-            ZStack {
-                WindowFrostedBackdropRepresentable()
-                    .equatable()
-                AetherVisual.windowBackdropTint
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        let effectiveTransparency = reduceTransparency ? 0.0 : transparencyController.transparency
+        if !reduceTransparency && effectiveTransparency > 0.001 {
+            WindowFrostedBackdropRepresentable(transparency: effectiveTransparency)
+                .equatable()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 }
 
-private struct WindowFrostedBackdropRepresentable: NSViewRepresentable, Equatable {
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        true
+private final class AetherBackdropTintNSView: NSView {
+    private var transparency: Double = AppWindowTransparencyController.defaultTransparency
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        autoresizingMask = [.width, .height]
     }
 
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.blendingMode = .behindWindow
-        view.material = .underWindowBackground
-        view.state = .active
-        view.isEmphasized = false
-        view.layerContentsRedrawPolicy = .never
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func makeBackingLayer() -> CALayer {
+        let tintLayer = CALayer()
+        tintLayer.actions = [
+            "backgroundColor": NSNull(),
+            "bounds": NSNull(),
+            "position": NSNull(),
+            "hidden": NSNull()
+        ]
+        return tintLayer
+    }
+
+    func update(transparency: Double) {
+        self.transparency = transparency
+        refreshTintColor()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshTintColor()
+    }
+
+    override func updateLayer() {
+        refreshTintColor()
+    }
+
+    private func refreshTintColor() {
+        guard let layer else { return }
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        layer.backgroundColor = AetherVisual.windowBackdropTintNSColor(
+            for: transparency,
+            isDark: isDark
+        ).cgColor
+    }
+}
+
+final class AetherFrostedBackdropNSView: NSVisualEffectView {
+    private let tintView: AetherBackdropTintNSView
+
+    override init(frame frameRect: NSRect) {
+        self.tintView = AetherBackdropTintNSView(frame: frameRect)
+        super.init(frame: frameRect)
+        blendingMode = .behindWindow
+        material = .underWindowBackground
+        state = .active
+        isEmphasized = false
+        layerContentsRedrawPolicy = .never
+        addSubview(tintView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func updateBackdropTint(transparency: Double) {
+        tintView.update(transparency: transparency)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        AppWindowTransparencyController.shared.applyWindowBacking(
+            to: window,
+            opaqueBackgroundColor: AetherVisual.stageCanvasNSColor
+        )
+    }
+}
+
+private struct WindowFrostedBackdropRepresentable: NSViewRepresentable, Equatable {
+    let transparency: Double
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        abs(lhs.transparency - rhs.transparency) < 0.001
+    }
+
+    func makeNSView(context: Context) -> AetherFrostedBackdropNSView {
+        let view = AetherFrostedBackdropNSView()
+        applyState(to: view)
         return view
     }
 
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        if nsView.blendingMode != .behindWindow {
-            nsView.blendingMode = .behindWindow
+    func updateNSView(_ nsView: AetherFrostedBackdropNSView, context: Context) {
+        applyState(to: nsView)
+        if let window = nsView.window {
+            AppWindowTransparencyController.shared.applyWindowBacking(
+                to: window,
+                opaqueBackgroundColor: AetherVisual.stageCanvasNSColor
+            )
         }
-        if nsView.material != .underWindowBackground {
-            nsView.material = .underWindowBackground
+    }
+
+    private func applyState(to view: AetherFrostedBackdropNSView) {
+        if view.blendingMode != .behindWindow {
+            view.blendingMode = .behindWindow
         }
-        if nsView.state != .active {
-            nsView.state = .active
+        let targetMaterial = AetherWindowTransparencyMetrics.backdropMaterial(for: transparency)
+        if view.material != targetMaterial {
+            view.material = targetMaterial
         }
+        if view.state != .active {
+            view.state = .active
+        }
+        let targetAlpha = CGFloat(AetherWindowTransparencyMetrics.backdropBlurAlpha(for: transparency))
+        if abs(view.alphaValue - targetAlpha) > 0.001 {
+            view.alphaValue = targetAlpha
+        }
+        view.updateBackdropTint(transparency: transparency)
     }
 }
 
@@ -766,18 +882,37 @@ extension View {
         modifier(AetherStageBackgroundModifier())
     }
 
+    /// Injects global Window Transparency (resolved against Reduce Transparency)
+    /// into the SwiftUI environment from `AppWindowTransparencyController.shared`.
+    func aetherWindowTransparencyRoot() -> some View {
+        modifier(AetherWindowTransparencyRootModifier())
+    }
+
     /// System Liquid Glass from macOS 26, so floating chrome (`DetachedMenuPanelSurface`,
     /// `CommandPaletteView`, active `AetherLensSlider` lens) follows the person's
     /// Liquid Glass setting and Reduce Transparency. Earlier systems get the
     /// closest material with a specular top highlight hairline.
     @ViewBuilder
-    func aetherGlass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
+    func aetherGlass<S: Shape>(
+        in shape: S,
+        tint: Color? = nil,
+        interactive: Bool = false,
+        prefersClear: Bool = false,
+        transparency: Double = AppWindowTransparencyController.defaultTransparency
+    ) -> some View {
         if #available(macOS 26, *) {
-            glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+            glassEffect((prefersClear ? Glass.clear : Glass.regular).tint(tint).interactive(interactive), in: shape)
         } else {
+            let materialOpacity = AetherWindowTransparencyMetrics.floatingMaterialOpacity(for: transparency)
             background {
                 ZStack {
-                    shape.fill(.regularMaterial)
+                    if prefersClear || transparency >= 0.65 {
+                        shape.fill(.ultraThinMaterial)
+                            .opacity(materialOpacity)
+                    } else {
+                        shape.fill(.regularMaterial)
+                            .opacity(materialOpacity)
+                    }
                     if let tint {
                         shape.fill(AetherVisual.tintFill(tint))
                     }
@@ -800,15 +935,22 @@ extension View {
         in shape: S,
         tint: Color? = nil,
         prominent: Bool = false,
-        surfaceFill: Color? = nil
+        surfaceFill: Color? = nil,
+        surfaceStyle: AetherDynamicSurfaceStyle? = nil
     ) -> some View {
-        let resolvedFill: Color = {
+        let resolvedStyle: AnyShapeStyle = {
             if let tint {
-                return prominent ? AetherVisual.prominentGlassFill(tint) : AetherVisual.tintFill(tint)
+                return AnyShapeStyle(prominent ? AetherVisual.prominentGlassFill(tint) : AetherVisual.tintFill(tint))
             }
-            return surfaceFill ?? AetherVisual.controlGlassFill
+            if let surfaceStyle {
+                return AnyShapeStyle(surfaceStyle)
+            }
+            if let surfaceFill {
+                return AnyShapeStyle(surfaceFill)
+            }
+            return AnyShapeStyle(AetherVisual.dynamicControlGlassFill)
         }()
-        background(resolvedFill, in: shape)
+        background(resolvedStyle, in: shape)
             .overlay {
                 shape.strokeBorder(
                     prominent ? AnyShapeStyle(AetherVisual.glassSpecularStroke) : AnyShapeStyle(AetherVisual.controlGlassOuterStroke),
@@ -1686,7 +1828,7 @@ struct AetherSearchField: View {
         .padding(.horizontal, AetherVisual.s3)
         .frame(minHeight: AetherVisual.controlHeightCompact)
         .contentShape(Capsule())
-        .background(AetherVisual.controlGlassFill, in: Capsule())
+        .background(AetherVisual.dynamicControlGlassFill, in: Capsule())
         .overlay {
             Capsule()
                 .strokeBorder(
@@ -2403,9 +2545,10 @@ enum AetherControlTier: Sendable {
 struct AetherGlassCapsuleButtonStyle: ButtonStyle {
     var tier: AetherControlTier = .compact
     var surfaceFill: Color? = nil
+    var surfaceStyle: AetherDynamicSurfaceStyle? = nil
 
     func makeBody(configuration: Configuration) -> some View {
-        AetherGlassCapsuleLabel(configuration: configuration, tier: tier, surfaceFill: surfaceFill)
+        AetherGlassCapsuleLabel(configuration: configuration, tier: tier, surfaceFill: surfaceFill, surfaceStyle: surfaceStyle)
     }
 }
 
@@ -2414,6 +2557,7 @@ private struct AetherGlassCapsuleLabel: View {
     let configuration: ButtonStyleConfiguration
     let tier: AetherControlTier
     let surfaceFill: Color?
+    let surfaceStyle: AetherDynamicSurfaceStyle?
     @State private var isHovered = false
 
     var body: some View {
@@ -2427,7 +2571,7 @@ private struct AetherGlassCapsuleLabel: View {
             .padding(.horizontal, tier.horizontalPadding)
             .frame(minHeight: tier.height)
             .contentShape(Capsule())
-            .aetherControlGlass(in: Capsule(), surfaceFill: surfaceFill)
+            .aetherControlGlass(in: Capsule(), surfaceFill: surfaceFill, surfaceStyle: surfaceStyle)
             .onHover { isHovered = $0 }
             .aetherLiquidSpring(isPressed: isPressed, isHovered: isHovered, tracksHover: true)
             .opacity(isEnabled ? (isPressed ? AetherVisual.glassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
@@ -2449,6 +2593,9 @@ extension ButtonStyle where Self == AetherGlassCapsuleButtonStyle {
     }
     static func aetherGlassCapsule(tier: AetherControlTier = .compact, surfaceFill: Color?) -> AetherGlassCapsuleButtonStyle {
         AetherGlassCapsuleButtonStyle(tier: tier, surfaceFill: surfaceFill)
+    }
+    static func aetherGlassCapsule(tier: AetherControlTier = .compact, surfaceStyle: AetherDynamicSurfaceStyle) -> AetherGlassCapsuleButtonStyle {
+        AetherGlassCapsuleButtonStyle(tier: tier, surfaceStyle: surfaceStyle)
     }
 }
 
@@ -2842,6 +2989,7 @@ public struct AetherTrafficMiniGraph: View {
 /// glass card whose rows are divided by inset hairlines. The panes keep
 /// ordinary `Form`, `Section`, `Toggle` and `LabeledContent` content.
 struct AetherGlassFormStyle: FormStyle {
+    @Environment(\.aetherWindowTransparency) private var windowTransparency
     var title: String?
     /// Sheets use the dialog margins instead of a page's.
     var isSheet = false
@@ -2868,6 +3016,7 @@ struct AetherGlassFormStyle: FormStyle {
         .scrollIndicators(.hidden)
         .toggleStyle(AetherRowToggleStyle())
         .labeledContentStyle(AetherRowLabeledContentStyle())
+        .environment(\.aetherWindowTransparency, isSheet ? min(windowTransparency, 0.70) : windowTransparency)
     }
 }
 
@@ -3108,6 +3257,91 @@ struct AetherReadableTint: ShapeStyle {
     }
 }
 
+private struct AetherWindowTransparencyEnvironmentKey: EnvironmentKey {
+    static let defaultValue: Double = AppWindowTransparencyController.defaultTransparency
+}
+
+extension EnvironmentValues {
+    var aetherWindowTransparency: Double {
+        get { self[AetherWindowTransparencyEnvironmentKey.self] }
+        set { self[AetherWindowTransparencyEnvironmentKey.self] = newValue }
+    }
+
+    var aetherEffectiveWindowTransparency: Double {
+        accessibilityReduceTransparency ? 0.0 : AppWindowTransparencyController.clamped(aetherWindowTransparency)
+    }
+}
+
+private struct AetherWindowTransparencyRootModifier: ViewModifier {
+    @ObservedObject private var controller = AppWindowTransparencyController.shared
+
+    func body(content: Content) -> some View {
+        content.environment(\.aetherWindowTransparency, controller.transparency)
+    }
+}
+
+/// Environment-aware surface `ShapeStyle` driving panels, hover states, popover cards,
+/// control pills, and backdrop tints from `aetherEffectiveWindowTransparency`.
+struct AetherDynamicSurfaceStyle: ShapeStyle {
+    enum Role: Sendable {
+        case panel
+        case panelHover
+        case popoverCard
+        case controlGlass
+        case popoverControl
+        case windowBackdropTint
+    }
+
+    let role: Role
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        let isDark = environment.colorScheme == .dark
+        let t = environment.aetherEffectiveWindowTransparency
+        switch role {
+        case .panel:
+            if t <= 0.001 {
+                return isDark
+                    ? Color(.sRGB, red: 44.0 / 255.0, green: 44.0 / 255.0, blue: 46.0 / 255.0, opacity: 1.0)
+                    : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: 1.0)
+            }
+            let alpha = AetherWindowTransparencyMetrics.panelFillAlpha(for: t, isDark: isDark)
+            return isDark
+                ? Color(.sRGB, red: 42.0 / 255.0, green: 46.0 / 255.0, blue: 54.0 / 255.0, opacity: alpha)
+                : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: alpha)
+        case .panelHover:
+            if t <= 0.001 {
+                return isDark
+                    ? Color(.sRGB, red: 56.0 / 255.0, green: 62.0 / 255.0, blue: 74.0 / 255.0, opacity: 1.0)
+                    : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: 1.0)
+            }
+            let alpha = AetherWindowTransparencyMetrics.panelHoverFillAlpha(for: t, isDark: isDark)
+            return isDark
+                ? Color(.sRGB, red: 56.0 / 255.0, green: 62.0 / 255.0, blue: 74.0 / 255.0, opacity: alpha)
+                : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: alpha)
+        case .popoverCard:
+            if t <= 0.001 {
+                return isDark
+                    ? Color(.sRGB, red: 44.0 / 255.0, green: 44.0 / 255.0, blue: 46.0 / 255.0, opacity: 1.0)
+                    : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: 1.0)
+            }
+            let alpha = AetherWindowTransparencyMetrics.popoverCardFillAlpha(for: t, isDark: isDark)
+            return isDark
+                ? Color(.sRGB, red: 26.0 / 255.0, green: 30.0 / 255.0, blue: 38.0 / 255.0, opacity: alpha)
+                : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: alpha)
+        case .controlGlass:
+            let alpha = AetherWindowTransparencyMetrics.controlGlassFillAlpha(for: t, isDark: isDark)
+            return isDark
+                ? Color(.sRGB, red: 68.0 / 255.0, green: 74.0 / 255.0, blue: 88.0 / 255.0, opacity: alpha)
+                : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: alpha)
+        case .popoverControl:
+            let alpha = AetherWindowTransparencyMetrics.popoverControlFillAlpha(for: t, isDark: isDark)
+            return Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: alpha)
+        case .windowBackdropTint:
+            return Color(nsColor: AetherVisual.windowBackdropTintNSColor(for: t, isDark: isDark))
+        }
+    }
+}
+
 struct AetherGlassSpecularStrokeStyle: ShapeStyle {
     private static let darkStandard = LinearGradient(
         stops: [
@@ -3144,6 +3378,27 @@ struct AetherGlassSpecularStrokeStyle: ShapeStyle {
 
     func resolve(in environment: EnvironmentValues) -> LinearGradient {
         let increased = environment.colorSchemeContrast == .increased
+        let boost = AetherWindowTransparencyMetrics.panelStrokeBoost(for: environment.aetherEffectiveWindowTransparency)
+        if boost > 0.001 && !increased {
+            if environment.colorScheme == .dark {
+                return LinearGradient(
+                    stops: [
+                        .init(color: Color.white.opacity(min(0.45, 0.16 + boost)), location: 0.0),
+                        .init(color: Color.white.opacity(min(0.22, 0.06 + boost * 0.55)), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            return LinearGradient(
+                stops: [
+                    .init(color: Color.white.opacity(min(0.98, 0.88 + boost * 0.5)), location: 0.0),
+                    .init(color: Color.black.opacity(min(0.18, 0.06 + boost * 0.45)), location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
         switch (environment.colorScheme == .dark, increased) {
         case (true, true): return Self.darkIncreased
         case (true, false): return Self.darkStandard
@@ -3192,7 +3447,12 @@ struct AetherPanelStrokeStyle: ShapeStyle {
     )
 
     func resolve(in environment: EnvironmentValues) -> LinearGradient {
-        resolveGradient(colorScheme: environment.colorScheme, contrast: environment.colorSchemeContrast)
+        let boost = AetherWindowTransparencyMetrics.panelStrokeBoost(for: environment.aetherEffectiveWindowTransparency)
+        return resolveGradient(
+            colorScheme: environment.colorScheme,
+            contrast: environment.colorSchemeContrast,
+            transparencyBoost: boost
+        )
     }
 
     func resolve(colorScheme: ColorScheme, contrast: ColorSchemeContrast) -> Color {
@@ -3203,8 +3463,34 @@ struct AetherPanelStrokeStyle: ShapeStyle {
         return Color.primary.opacity(increased ? 0.22 : 0.08)
     }
 
-    func resolveGradient(colorScheme: ColorScheme, contrast: ColorSchemeContrast) -> LinearGradient {
+    func resolveGradient(
+        colorScheme: ColorScheme,
+        contrast: ColorSchemeContrast,
+        transparencyBoost: Double = 0.0
+    ) -> LinearGradient {
         let increased = contrast == .increased
+        if transparencyBoost > 0.001 && !increased {
+            if colorScheme == .dark {
+                return LinearGradient(
+                    stops: [
+                        .init(color: Color.white.opacity(min(0.48, 0.28 + transparencyBoost)), location: 0.0),
+                        .init(color: Color.white.opacity(min(0.24, 0.11 + transparencyBoost * 0.6)), location: 0.30),
+                        .init(color: Color.white.opacity(min(0.20, 0.065 + transparencyBoost * 0.5)), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            return LinearGradient(
+                stops: [
+                    .init(color: Color.white.opacity(0.98), location: 0.0),
+                    .init(color: Color.black.opacity(min(0.18, 0.06 + transparencyBoost * 0.4)), location: 0.22),
+                    .init(color: Color.black.opacity(min(0.24, 0.13 + transparencyBoost * 0.45)), location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
         switch (colorScheme == .dark, increased) {
         case (true, true): return Self.darkIncreased
         case (true, false): return Self.darkStandard
@@ -3223,15 +3509,26 @@ struct AetherTextStyle: ShapeStyle {
     let dark: Double
 
     func resolve(in environment: EnvironmentValues) -> Color {
-        resolve(colorScheme: environment.colorScheme, contrast: environment.colorSchemeContrast)
+        let boost = AetherWindowTransparencyMetrics.secondaryTextContrastBoost(
+            for: environment.aetherEffectiveWindowTransparency
+        )
+        return resolve(
+            colorScheme: environment.colorScheme,
+            contrast: environment.colorSchemeContrast,
+            transparencyBoost: boost
+        )
     }
 
-    func resolve(colorScheme: ColorScheme, contrast: ColorSchemeContrast) -> Color {
+    func resolve(
+        colorScheme: ColorScheme,
+        contrast: ColorSchemeContrast,
+        transparencyBoost: Double = 0.0
+    ) -> Color {
         let increased = contrast == .increased
         if colorScheme == .dark {
-            return Color(white: min(1.0, dark + (increased ? 0.12 : 0.0)))
+            return Color(white: min(1.0, dark + (increased ? 0.12 : 0.0) + transparencyBoost))
         }
-        return Color(white: max(0.0, light - (increased ? 0.14 : 0.0)))
+        return Color(white: max(0.0, light - (increased ? 0.14 : 0.0) - transparencyBoost))
     }
 }
 

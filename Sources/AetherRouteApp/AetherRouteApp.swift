@@ -1,5 +1,6 @@
 import AppKit
 import AetherRouteKit
+import Combine
 import Darwin
 import OSLog
 import SwiftUI
@@ -279,6 +280,7 @@ final class WindowChromeView: NSView {
     private var chromeUpdateScheduled = false
     nonisolated(unsafe) private weak var observedWindow: NSWindow?
     nonisolated(unsafe) private var titleObservation: NSKeyValueObservation?
+    nonisolated(unsafe) private var transparencyCancellable: AnyCancellable?
     private let visibilityCoordinator = WindowVisibilityCoordinator()
 
     func update(title: String, showsTitle: Bool, isMainWindow: Bool = false, usesNativeToolbar: Bool = false) {
@@ -312,6 +314,13 @@ final class WindowChromeView: NSView {
             name: NSToolbar.willAddItemNotification,
             object: window?.toolbar
         )
+        transparencyCancellable = AppWindowTransparencyController.shared.$transparency
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.applyWindowChrome()
+                }
+            }
         scheduleApplyWindowChrome()
         Task { @MainActor [weak self] in
             await Task.yield()
@@ -343,9 +352,24 @@ final class WindowChromeView: NSView {
 
     private func applyWindowChrome() {
         guard let window = observedWindow ?? window else { return }
-        if window.backgroundColor != AetherVisual.stageCanvasNSColor {
-            window.backgroundColor = AetherVisual.stageCanvasNSColor
+        if AppWindowTransparencyController.shared.effectiveTransparency <= 0.001 {
+            let wasOpaque = window.isOpaque
+            if !wasOpaque {
+                window.isOpaque = true
+            }
+            if window.backgroundColor != AetherVisual.stageCanvasNSColor {
+                window.backgroundColor = AetherVisual.stageCanvasNSColor
+            }
+            if !wasOpaque {
+                window.invalidateShadow()
+            }
+        } else {
+            AppWindowTransparencyController.shared.applyWindowBacking(
+                to: window,
+                opaqueBackgroundColor: AetherVisual.stageCanvasNSColor
+            )
         }
+        AppWindowTransparencyController.shared.syncSidebarBackdrop(in: window)
         // SwiftUI owns the title and toolbar of a window that uses them.
         guard !usesNativeToolbar else { return }
         if window.title != expectedTitle {
@@ -375,6 +399,8 @@ final class WindowChromeView: NSView {
         NotificationCenter.default.removeObserver(self)
         titleObservation?.invalidate()
         titleObservation = nil
+        transparencyCancellable?.cancel()
+        transparencyCancellable = nil
         observedWindow = nil
     }
 
@@ -502,6 +528,7 @@ struct AetherRouteApp: App {
                 .environmentObject(tunnel)
                 .environmentObject(language)
                 .environmentObject(appearance)
+                .aetherWindowTransparencyRoot()
                 .environment(\.locale, language.locale)
                 .preferredColorScheme(appearance.preference.colorScheme)
                 .id(language.preference)
@@ -528,6 +555,7 @@ struct AetherRouteApp: App {
                 .environmentObject(automation)
                 .environmentObject(distribution)
                 .environmentObject(language)
+                .aetherWindowTransparencyRoot()
                 .environment(\.locale, language.locale)
         }
         .windowToolbarStyle(.unifiedCompact(showsTitle: false))
@@ -569,6 +597,7 @@ struct AetherRouteApp: App {
             .environmentObject(runtimeEnvironment)
             .environmentObject(language)
             .environmentObject(appearance)
+            .aetherWindowTransparencyRoot()
             .environment(\.locale, language.locale)
         }
         .defaultSize(
@@ -739,6 +768,7 @@ private final class MenuBarVisibilityTrackerView: NSView {
     var onVisibilityChanged: ((Bool) -> Void)?
     private weak var observedWindow: NSWindow?
     private var lastNotifiedVisibility: Bool?
+    nonisolated(unsafe) private var transparencyCancellable: AnyCancellable?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -766,6 +796,13 @@ private final class MenuBarVisibilityTrackerView: NSView {
             name: NSWindow.didResignKeyNotification,
             object: window
         )
+        transparencyCancellable = AppWindowTransparencyController.shared.$transparency
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, let window = self.observedWindow ?? self.window else { return }
+                    AppWindowTransparencyController.shared.syncMenuBarPopoverBackdrop(in: window)
+                }
+            }
         checkVisibility()
     }
 
@@ -775,6 +812,9 @@ private final class MenuBarVisibilityTrackerView: NSView {
             return
         }
         let isVisible = window.isVisible && window.occlusionState.contains(.visible)
+        if isVisible {
+            AppWindowTransparencyController.shared.syncMenuBarPopoverBackdrop(in: window)
+        }
         notifyVisibility(isVisible)
     }
 
@@ -786,10 +826,13 @@ private final class MenuBarVisibilityTrackerView: NSView {
 
     private func stopObserving() {
         NotificationCenter.default.removeObserver(self)
+        transparencyCancellable?.cancel()
+        transparencyCancellable = nil
         observedWindow = nil
     }
 
     deinit {
+        transparencyCancellable?.cancel()
         NotificationCenter.default.removeObserver(self)
     }
 }
@@ -802,6 +845,7 @@ private struct MenuBarContent: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.aetherEffectiveWindowTransparency) private var effectiveTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingNodes = false
     @State private var selectedGroupName: String?
@@ -845,10 +889,10 @@ private struct MenuBarContent: View {
             }
         }
         // The menu bar window is already system glass; only Reduce
-        // Transparency needs an opaque ground (detached panels host their
+        // Transparency or Solid (0%) needs an opaque ground (detached panels host their
         // own rounded surface).
         .background {
-            if reduceTransparency && telemetrySource != "detached-panel" {
+            if (reduceTransparency || effectiveTransparency <= 0.001) && telemetrySource != "detached-panel" {
                 AetherVisual.stageCanvasBackground
             }
         }
@@ -1219,7 +1263,9 @@ private struct MenuBarContent: View {
             .aetherGlass(
                 in: Circle(),
                 tint: detachedPanel.isPinned ? AetherVisual.liquidAccentBlue : nil,
-                interactive: true
+                interactive: true,
+                prefersClear: effectiveTransparency >= 0.65,
+                transparency: effectiveTransparency
             )
             .onHover { isPinHovered = $0 }
             .aetherLiquidSpring(isPressed: false, isHovered: isPinHovered)
@@ -1565,14 +1611,14 @@ private struct MenuBarContent: View {
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.aetherGlassCapsule(surfaceFill: AetherVisual.popoverControlFill))
+            .buttonStyle(.aetherGlassCapsule(surfaceStyle: AetherVisual.dynamicPopoverControlFill))
             if tunnel.effectiveRoutingMode != .direct, let group = activeMenuExitGroup {
                 MenuGroupSpeedTestButton(
                     groupName: group.name,
                     latencyStore: tunnel.latencyStore,
                     fillsWidth: false,
                     isDisabled: group.members.isEmpty,
-                    surfaceFill: AetherVisual.popoverControlFill,
+                    surfaceStyle: AetherVisual.dynamicPopoverControlFill,
                     accessibilityIdentifier: "menu-proxy-speedtest-button",
                     action: {
                         Task { await tunnel.testProxyLatency(group: group.name) }
@@ -1671,7 +1717,7 @@ private struct MenuBarContent: View {
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
-            .buttonStyle(.aetherGlassCapsule(surfaceFill: AetherVisual.popoverControlFill))
+            .buttonStyle(.aetherGlassCapsule(surfaceStyle: AetherVisual.dynamicPopoverControlFill))
             .fixedSize()
             .accessibilityLabel(AppLocalization.string("More"))
         }
@@ -2797,6 +2843,7 @@ private struct MenuGroupSpeedTestButton: View {
     let fillsWidth: Bool
     var isDisabled: Bool = false
     var surfaceFill: Color? = nil
+    var surfaceStyle: AetherDynamicSurfaceStyle? = nil
     let accessibilityIdentifier: String
     let action: () -> Void
     var onCancel: (() -> Void)? = nil
@@ -2826,7 +2873,10 @@ private struct MenuGroupSpeedTestButton: View {
             }
             .frame(maxWidth: fillsWidth ? .infinity : nil)
         }
-        .buttonStyle(.aetherGlassCapsule(surfaceFill: surfaceFill))
+        .buttonStyle(
+            surfaceStyle.map { .aetherGlassCapsule(surfaceStyle: $0) }
+                ?? .aetherGlassCapsule(surfaceFill: surfaceFill)
+        )
         .disabled((isTesting && !canCancel) || (!isTesting && isDisabled))
         .help(
             canCancel
@@ -2875,13 +2925,12 @@ private struct MenuInlineActionButtonStyle: ButtonStyle {
 }
 
 private struct MenuPopoverCardModifier: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let cornerRadius: CGFloat
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background(reduceTransparency ? AetherVisual.panelFill : AetherVisual.popoverCardFill, in: shape)
+            .background(AetherVisual.dynamicPopoverCardFill, in: shape)
             .overlay {
                 shape.strokeBorder(AetherVisual.panelStroke, lineWidth: 0.75)
             }
@@ -3622,6 +3671,7 @@ private struct SettingsView: View {
                 }
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
             // Rows are buttons; the list never takes focus, so its selection
             // is never drawn in the emphasized accent color.
             .focusable(false)
@@ -4005,12 +4055,14 @@ private struct SettingsView: View {
                 )
             }
 
+            WindowTransparencySettingsSection()
+
             AtmosphereSettingsSection()
 
         } header: {
             Text(AppLocalization.string("Appearance"))
         } footer: {
-            Text(AppLocalization.string("Theme and window atmosphere changes apply immediately and respect Reduce Motion."))
+            Text(AppLocalization.string("Theme, window transparency, and atmosphere changes apply immediately and respect Reduce Motion and Reduce Transparency."))
         }
     }
 
@@ -5703,6 +5755,119 @@ private struct MenuBarIconCell: View {
             return AetherVisual.hoverFill
         }
         return AetherVisual.subtleFill
+    }
+}
+
+private struct WindowTransparencySettingsSection: View {
+    @ObservedObject private var controller: AppWindowTransparencyController
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    init(controller: AppWindowTransparencyController = .shared) {
+        self._controller = ObservedObject(wrappedValue: controller)
+    }
+
+    private var activePercent: Int {
+        Int((controller.effectiveTransparency(reduceTransparency: reduceTransparency) * 100).rounded())
+    }
+
+    private var activeTier: AppWindowTransparencyTier {
+        AppWindowTransparencyTier.tier(
+            for: controller.effectiveTransparency(reduceTransparency: reduceTransparency)
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s2) {
+            HStack(spacing: AetherVisual.s2) {
+                Text(AppLocalization.string("Window transparency"))
+                Spacer(minLength: AetherVisual.s2)
+                if !reduceTransparency && !controller.isDefault {
+                    Button(AppLocalization.string("Reset")) {
+                        controller.resetToDefault()
+                    }
+                    .buttonStyle(.aetherGlassCapsule(tier: .inline))
+                    .accessibilityIdentifier("window-transparency-reset-button")
+                }
+                Text(verbatim: "\(activeTier.localizedTitle) · \(activePercent)%")
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .aetherLiveValue()
+                    .accessibilityIdentifier("window-transparency-value")
+            }
+
+            HStack(spacing: AetherVisual.s3) {
+                Button {
+                    controller.selectTier(.solid)
+                } label: {
+                    Image(systemName: "square.2.layers.3d.top.filled")
+                        .font(.callout)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .frame(width: AetherVisual.s5, height: AetherVisual.s5)
+                }
+                .buttonStyle(.plain)
+                .disabled(reduceTransparency)
+                .help(AppWindowTransparencyTier.solid.localizedTitle)
+                .accessibilityLabel(AppWindowTransparencyTier.solid.localizedTitle)
+
+                AetherLensSlider(
+                    value: Binding(
+                        get: { reduceTransparency ? 0.0 : controller.transparency },
+                        set: { controller.setTransparency($0) }
+                    ),
+                    in: AppWindowTransparencyController.range,
+                    step: 0.01,
+                    accessibilityLabel: AppLocalization.string("Window transparency"),
+                    accessibilityIdentifier: "window-transparency-slider"
+                )
+                .disabled(reduceTransparency)
+
+                Button {
+                    controller.selectTier(.ultraClear)
+                } label: {
+                    Image(systemName: "square.on.square")
+                        .font(.callout)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .frame(width: AetherVisual.s5, height: AetherVisual.s5)
+                }
+                .buttonStyle(.plain)
+                .disabled(reduceTransparency)
+                .help(AppWindowTransparencyTier.ultraClear.localizedTitle)
+                .accessibilityLabel(AppWindowTransparencyTier.ultraClear.localizedTitle)
+            }
+
+            HStack(spacing: AetherVisual.s2) {
+                ForEach(AppWindowTransparencyTier.allCases) { tier in
+                    let isSelected = !reduceTransparency && activeTier == tier
+                    Button {
+                        controller.selectTier(tier)
+                    } label: {
+                        Text(verbatim: tier.localizedTitle)
+                            .font(.caption.weight(isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(AetherVisual.secondaryText))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, AetherVisual.s1)
+                            .background(
+                                isSelected ? AetherVisual.selectionFill : AetherVisual.subtleFill,
+                                in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(reduceTransparency)
+                    .accessibilityIdentifier("window-transparency-tier-\(tier.rawValue)")
+                }
+            }
+
+            Text(
+                reduceTransparency
+                    ? AppLocalization.string("System Reduce Transparency is enabled; windows stay solid.")
+                    : AppLocalization.string("Adjusts glass translucency across windows and panels independently of window atmosphere.")
+            )
+            .font(.caption)
+            .foregroundStyle(AetherVisual.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, AetherVisual.s1)
     }
 }
 

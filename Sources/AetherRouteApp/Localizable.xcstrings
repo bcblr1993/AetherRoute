@@ -37387,12 +37387,140 @@
         }
       }
     },
+    "Adjusts glass translucency across windows and panels independently of window atmosphere.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjusts glass translucency across windows and panels independently of window atmosphere."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整主窗口、设置窗与浮窗的玻璃通透度，关闭窗口氛围时同样生效。"
+          }
+        }
+      }
+    },
+    "Clear glass": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清透"
+          }
+        }
+      }
+    },
+    "Crystal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crystal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "极透"
+          }
+        }
+      }
+    },
+    "Frosted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frosted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "柔雾"
+          }
+        }
+      }
+    },
+    "Solid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solid"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实底"
+          }
+        }
+      }
+    },
+    "System Reduce Transparency is enabled; windows stay solid.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Reduce Transparency is enabled; windows stay solid."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统已开启「降低透明度」，当前以实底模式显示。"
+          }
+        }
+      }
+    },
+    "Theme, window transparency, and atmosphere changes apply immediately and respect Reduce Motion and Reduce Transparency.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theme, window transparency, and atmosphere changes apply immediately and respect Reduce Motion and Reduce Transparency."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主题、窗口透明度与窗口氛围更改会立即生效，并自动遵循系统“减弱动态效果”与“降低透明度”设置。"
+          }
+        }
+      }
+    },
     "Window atmosphere": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "窗口氛围"
+          }
+        }
+      }
+    },
+    "Window transparency": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Window transparency"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "窗口透明度"
           }
         }
       }
