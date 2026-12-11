@@ -629,7 +629,7 @@ struct AtmosphereTests {
                 && switchSrc.contains("AetherVisual.switchPressedLensFill")
                 && switchSrc.contains("let trackWidth: CGFloat = isCompact ? 46 : 54")
                 && switchSrc.contains("let trackHeight: CGFloat = isCompact ? 28 : AetherVisual.controlHeightCompact")
-                && switchSrc.contains(".padding(.leading, isCompact ? 10 : AetherVisual.s3)")
+                && switchSrc.contains(".padding(.leading, isCompact ? AetherVisual.sRow : AetherVisual.s3)")
                 && !contentSrc.contains(".aetherGlass("),
             "ConnectionSwitchBody must render refined 54x32 / 46x28 switch proportions with switchOnIndicator and switchPressedLensFill without .aetherGlass( in ContentView.swift"
         )

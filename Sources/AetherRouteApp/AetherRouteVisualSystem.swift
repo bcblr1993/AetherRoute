@@ -2343,7 +2343,7 @@ struct AetherRegionCode: View {
                     } else if showsCodeWithFlag {
                         HStack(spacing: AetherVisual.s1) {
                             Text(verbatim: flag)
-                                .font(.system(size: 13))
+                                .font(.body)
                             Text(verbatim: region.code)
                                 .font(.system(.caption2, design: .rounded, weight: .bold))
                                 .foregroundStyle(AetherVisual.secondaryText)
@@ -2353,7 +2353,7 @@ struct AetherRegionCode: View {
                         .background(AetherVisual.neutralFill, in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
                     } else {
                         Text(verbatim: flag)
-                            .font(.system(size: 15))
+                            .font(.title3)
                             .frame(width: reservesSlot ? 26 : 20, height: 18, alignment: .center)
                     }
                 } else {

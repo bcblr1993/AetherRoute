@@ -1185,7 +1185,7 @@ private struct ConnectionSwitchBody: View {
                     .fill(AetherVisual.switchOnIndicator)
                     .frame(width: 2, height: trackHeight * 0.30)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, isCompact ? 10 : AetherVisual.s3)
+                    .padding(.leading, isCompact ? AetherVisual.sRow : AetherVisual.s3)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
