@@ -115,21 +115,29 @@ enum ConnectionOutletClassifier {
     }
 
     static func classify(_ proxyChain: String) -> Kind {
-        let trimmed = trimSpaces(proxyChain[...])
-        if trimmed.isEmpty {
+        let leaf = leafOutletSlice(proxyChain)
+        if leaf.isEmpty {
             return .direct
         }
-        if trimmed.caseInsensitiveCompare("DIRECT") == .orderedSame {
+        if leaf.caseInsensitiveCompare("DIRECT") == .orderedSame {
             return .direct
         }
-        if trimmed.caseInsensitiveCompare("REJECT") == .orderedSame
-            || trimmed.caseInsensitiveCompare("REJECT-DROP") == .orderedSame {
+        if leaf.caseInsensitiveCompare("REJECT") == .orderedSame
+            || leaf.caseInsensitiveCompare("REJECT-DROP") == .orderedSame {
             return .rejected
         }
         return .proxied
     }
 
     static func leafOutletName(_ proxyChain: String) -> String {
+        let leaf = leafOutletSlice(proxyChain)
+        if !leaf.isEmpty {
+            return String(leaf)
+        }
+        return String(trimSpaces(proxyChain[...]))
+    }
+
+    private static func leafOutletSlice(_ proxyChain: String) -> Substring {
         var slice = trimSpaces(proxyChain[...])
         if let unicodeArrow = slice.range(of: "→", options: .backwards) {
             slice = slice[unicodeArrow.upperBound...]
@@ -137,11 +145,7 @@ enum ConnectionOutletClassifier {
         if let asciiArrow = slice.range(of: "->", options: .backwards) {
             slice = slice[asciiArrow.upperBound...]
         }
-        let leaf = trimSpaces(slice)
-        if !leaf.isEmpty {
-            return String(leaf)
-        }
-        return String(trimSpaces(proxyChain[...]))
+        return trimSpaces(slice)
     }
 
     static func counts(for connections: [ConnectionTelemetry]) -> Counts {

@@ -57,6 +57,11 @@ public enum DomesticRoutingOptimizer {
         "IP-CIDR6,::1/128,DIRECT,no-resolve",
         "IP-CIDR6,fc00::/7,DIRECT,no-resolve",
         "IP-CIDR6,fe80::/10,DIRECT,no-resolve",
+        // Domestic public DNS resolver IPs (must stay DIRECT even when GeoIP mislabels Anycast IPs)
+        "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+        "IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+        "IP-CIDR,119.29.29.29/32,DIRECT,no-resolve",
+        "IP-CIDR,114.114.114.114/32,DIRECT,no-resolve",
         // Tailscale & P2P / VPN Control Plane
         "DOMAIN-SUFFIX,tailscale.com,DIRECT",
         "DOMAIN-SUFFIX,ts.net,DIRECT",
@@ -249,6 +254,11 @@ public enum DomesticRoutingOptimizer {
         ("'+.bilivideo.com'", "119.29.29.29"),
         ("'+.tsinghua.edu.cn'", "223.5.5.5"),
         ("'+.ustc.edu.cn'", "223.5.5.5"),
+    ]
+
+    private static let domesticGeoSiteNameserverPolicies: [(String, [String])] = [
+        ("geosite:apple", domesticNameservers),
+        ("geosite:cn", domesticNameservers),
     ]
 
     // MARK: - Optimization API
@@ -731,8 +741,9 @@ public enum DomesticRoutingOptimizer {
         var userPoliciesByKey: [String: [String]] = [:]
         var userOrder: [String] = []
         for (k, values) in existingPolicies {
-            let cleanK = unquote(k)
-            guard !cleanK.lowercased().hasPrefix("geosite:"), !cleanK.isEmpty else { continue }
+            let trimmedK = unquote(k)
+            let cleanK = trimmedK.lowercased().hasPrefix("geosite:") ? trimmedK.lowercased() : trimmedK
+            guard !cleanK.isEmpty else { continue }
             let cleanValues = values.map(unquote).filter { !$0.isEmpty }
             guard !cleanValues.isEmpty else { continue }
             if userPoliciesByKey[cleanK] == nil {
@@ -743,20 +754,26 @@ public enum DomesticRoutingOptimizer {
 
         var mergedPolicies: [(String, [String])] = []
         var policyKeys = Set<String>()
-        for (rawDomain, defaultResolver) in domesticNameserverPolicies {
-            let cleanDomain = unquote(rawDomain)
-            guard policyKeys.insert(cleanDomain).inserted else { continue }
-            if let userValues = userPoliciesByKey[cleanDomain] {
+        func mergeDefaultPolicy(rawKey: String, defaultResolvers: [String]) {
+            let cleanKey = unquote(rawKey)
+            guard policyKeys.insert(cleanKey).inserted else { return }
+            if let userValues = userPoliciesByKey[cleanKey] {
                 let allForeignPlaintext = userValues.allSatisfy {
                     overseasPublicPlaintextDNS.contains($0.lowercased())
                 }
                 mergedPolicies.append((
-                    cleanDomain,
-                    allForeignPlaintext ? [defaultResolver] : userValues
+                    cleanKey,
+                    allForeignPlaintext ? defaultResolvers : userValues
                 ))
             } else {
-                mergedPolicies.append((cleanDomain, [defaultResolver]))
+                mergedPolicies.append((cleanKey, defaultResolvers))
             }
+        }
+        for (rawDomain, defaultResolver) in domesticNameserverPolicies {
+            mergeDefaultPolicy(rawKey: rawDomain, defaultResolvers: [defaultResolver])
+        }
+        for (rawGeoSite, defaultResolvers) in domesticGeoSiteNameserverPolicies {
+            mergeDefaultPolicy(rawKey: rawGeoSite, defaultResolvers: defaultResolvers)
         }
         for cleanK in userOrder where !policyKeys.contains(cleanK) {
             if let values = userPoliciesByKey[cleanK] {
@@ -764,21 +781,7 @@ public enum DomesticRoutingOptimizer {
                 mergedPolicies.append((cleanK, values))
             }
         }
-        output.append("  nameserver-policy:")
-        for (k, values) in mergedPolicies {
-            let cleanK = unquote(k)
-            let cleanValues = values.map(unquote).filter { !$0.isEmpty }
-            guard !cleanK.isEmpty, !cleanValues.isEmpty else { continue }
-            let formattedKey = cleanK.contains(":") || cleanK.hasPrefix("+.") || cleanK.contains("*") ? "'\(cleanK)'" : cleanK
-            // One resolver stays a plain scalar so the common case reads the
-            // same as before; several become a flow list, quoted so a `#` or
-            // `,` inside a resolver URL survives.
-            let formattedValue = cleanValues.count == 1
-                ? formatYAMLListScalar(cleanValues[0])
-                : "[" + cleanValues.map { "'\($0.replacingOccurrences(of: "'", with: "''"))'" }
-                    .joined(separator: ", ") + "]"
-            output.append("    \(formattedKey): \(formattedValue)")
-        }
+        appendNameserverPolicies(mergedPolicies, to: &output)
 
         output.append("  fallback-filter:")
         output.append("    geoip: true")
@@ -823,6 +826,24 @@ public enum DomesticRoutingOptimizer {
         appendUniqueBlockList("proxy-server-nameserver", items: existingProxyServerNameservers, to: &output)
 
         return output
+    }
+
+    private static func appendNameserverPolicies(_ policies: [(String, [String])], to output: inout [String]) {
+        output.append("  nameserver-policy:")
+        for (k, values) in policies {
+            let cleanK = unquote(k)
+            let cleanValues = values.map(unquote).filter { !$0.isEmpty }
+            guard !cleanK.isEmpty, !cleanValues.isEmpty else { continue }
+            let formattedKey = cleanK.contains(":") || cleanK.hasPrefix("+.") || cleanK.contains("*") ? "'\(cleanK)'" : cleanK
+            // One resolver stays a plain scalar so the common case reads the
+            // same as before; several become a flow list, quoted so a `#` or
+            // `,` inside a resolver URL survives.
+            let formattedValue = cleanValues.count == 1
+                ? formatYAMLListScalar(cleanValues[0])
+                : "[" + cleanValues.map { "'\($0.replacingOccurrences(of: "'", with: "''"))'" }
+                    .joined(separator: ", ") + "]"
+            output.append("    \(formattedKey): \(formattedValue)")
+        }
     }
 
     private static func appendUniqueBlockList(_ key: String, items: [String], to output: inout [String]) {
@@ -881,13 +902,9 @@ public enum DomesticRoutingOptimizer {
         for domain in mergedFakeIP {
             output.append("    - '\(domain)'")
         }
-        output.append("  nameserver-policy:")
-        for (k, v) in domesticNameserverPolicies {
-            let cleanK = unquote(k)
-            let cleanV = unquote(v)
-            let formattedKey = cleanK.contains(":") || cleanK.hasPrefix("+.") || cleanK.contains("*") ? "'\(cleanK)'" : cleanK
-            output.append("    \(formattedKey): \(cleanV)")
-        }
+        let defaultPolicies = domesticNameserverPolicies.map { ($0.0, [$0.1]) }
+            + domesticGeoSiteNameserverPolicies
+        appendNameserverPolicies(defaultPolicies, to: &output)
         output.append("  fallback-filter:")
         output.append("    geoip: true")
         output.append("    geoip-code: CN")

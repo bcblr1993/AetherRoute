@@ -79,6 +79,13 @@ enum ConnectionRowsRegression {
             "REJECT and REJECT-DROP chains must classify as .rejected."
         )
         try expect(
+            ConnectionOutletClassifier.classify("🎯 全球直连 → DIRECT") == .direct
+                && ConnectionOutletClassifier.classify("🍎 苹果服务 -> DIRECT") == .direct
+                && ConnectionOutletClassifier.classify("🛑 全球拦截 → REJECT") == .rejected
+                && ConnectionOutletClassifier.classify("Ads → REJECT-DROP") == .rejected,
+            "Policy-group chains whose leaf is DIRECT or REJECT must classify by leaf outlet."
+        )
+        try expect(
             ConnectionOutletClassifier.classify("Proxy → SG-Edge-01") == .proxied
                 && ConnectionOutletClassifier.leafOutletName("Proxy → SG-Edge-01") == "SG-Edge-01"
                 && ConnectionOutletClassifier.leafOutletName("Auto -> Group -> HK-02") == "HK-02"
@@ -90,10 +97,12 @@ enum ConnectionRowsRegression {
             connection("b.example", downloaded: 20, outlet: "DIRECT"),
             connection("c.example", downloaded: 30, outlet: "REJECT-DROP"),
             connection("d.example", downloaded: 40, outlet: "Auto -> JP-02"),
+            connection("e.example", downloaded: 50, outlet: "🎯 全球直连 → DIRECT"),
+            connection("f.example", downloaded: 60, outlet: "🛑 全球拦截 → REJECT"),
         ]
         let counts = ConnectionOutletClassifier.counts(for: mixedConnections)
         try expect(
-            counts.all == 4 && counts.proxied == 2 && counts.direct == 1 && counts.rejected == 1,
+            counts.all == 6 && counts.proxied == 2 && counts.direct == 2 && counts.rejected == 2,
             "Batch outlet counting must accurately tally all, proxied, direct, and rejected connections."
         )
         print("Connection row regression passed: traffic reorder, filter, concurrent duplicates, transport, new session, and host formatting.")

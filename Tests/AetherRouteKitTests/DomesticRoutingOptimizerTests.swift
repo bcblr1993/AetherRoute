@@ -204,8 +204,9 @@ final class DomesticRoutingOptimizerTests: XCTestCase {
         XCTAssertTrue(output.contains("proxy-groups:\n  - name: SS-Group"))
         XCTAssertTrue(output.contains("rules:\n"))
 
-        // nameserver-policy must not contain geosite:
-        XCTAssertFalse(output.contains("geosite:apple"))
+        // nameserver-policy must preserve geosite:apple's domestic resolver and pin geosite:cn
+        XCTAssertTrue(output.contains("'geosite:apple': 223.5.5.5"))
+        XCTAssertTrue(output.contains("'geosite:cn': ['223.5.5.5', '119.29.29.29']"))
         XCTAssertTrue(output.contains("'+.apple.com': 223.5.5.5"))
 
         // Rules must preserve custom and default rules
@@ -302,7 +303,7 @@ final class DomesticRoutingOptimizerTests: XCTestCase {
         XCTAssertFalse(output.contains("''*.lan'"))
         XCTAssertTrue(output.contains("- '*.lan'"))
         XCTAssertTrue(output.contains("'+.internal.corp': ['223.5.5.5', '119.29.29.29']"))
-        XCTAssertFalse(output.contains("geosite:cn"))
+        XCTAssertTrue(output.contains("'geosite:cn': ['223.5.5.5', '119.29.29.29']"))
 
         try ProfileImportValidator.validate(data: Data(output.utf8))
     }
@@ -722,5 +723,56 @@ final class DomesticRoutingOptimizerTests: XCTestCase {
         XCTAssertLessThan(domainRange.lowerBound, geoipRange.lowerBound)
         XCTAssertLessThan(geoipRange.lowerBound, finalRange.lowerBound, "GEOIP,CN,DIRECT must be inserted BEFORE FINAL,PROXY")
         try ProfileImportValidator.validate(data: Data(output.utf8))
+    }
+
+    func testOptimizeProfilePinsGeoSiteCNAndAppleNameserverPoliciesAndDomesticDNSIPs() throws {
+        let minimalInput = """
+        mode: rule
+        proxies:
+          - {name: S1, type: socks5, server: 127.0.0.1, port: 1080}
+        proxy-groups:
+          - {name: G1, type: select, proxies: [S1]}
+        rules:
+          - MATCH,G1
+        """
+
+        let defaultOptimized = DomesticRoutingOptimizer.optimizedProfile(for: minimalInput)
+        XCTAssertTrue(defaultOptimized.contains("'geosite:cn': ['223.5.5.5', '119.29.29.29']"))
+        XCTAssertTrue(defaultOptimized.contains("'geosite:apple': ['223.5.5.5', '119.29.29.29']"))
+        XCTAssertTrue(defaultOptimized.contains("- IP-CIDR,223.5.5.5/32,DIRECT,no-resolve"))
+        XCTAssertTrue(defaultOptimized.contains("- IP-CIDR,223.6.6.6/32,DIRECT,no-resolve"))
+        XCTAssertTrue(defaultOptimized.contains("- IP-CIDR,119.29.29.29/32,DIRECT,no-resolve"))
+        XCTAssertTrue(defaultOptimized.contains("- IP-CIDR,114.114.114.114/32,DIRECT,no-resolve"))
+        XCTAssertEqual(
+            DomesticRoutingOptimizer.optimizedProfile(for: defaultOptimized),
+            defaultOptimized,
+            "defaultDNSBlock + optimizeDNSSection must be 100% idempotent"
+        )
+        try ProfileImportValidator.validate(data: Data(defaultOptimized.utf8))
+
+        let foreignPlaintextPolicyInput = """
+        mode: rule
+        dns:
+          enable: true
+          nameserver-policy:
+            'geosite:cn': 8.8.8.8
+            'geosite:apple': https://dns.alidns.com/dns-query
+        proxies:
+          - {name: S1, type: socks5, server: 127.0.0.1, port: 1080}
+        proxy-groups:
+          - {name: G1, type: select, proxies: [S1]}
+        rules:
+          - MATCH,G1
+        """
+
+        let customOptimized = DomesticRoutingOptimizer.optimizedProfile(for: foreignPlaintextPolicyInput)
+        XCTAssertTrue(customOptimized.contains("'geosite:cn': ['223.5.5.5', '119.29.29.29']"))
+        XCTAssertFalse(customOptimized.contains("'geosite:cn': 8.8.8.8"))
+        XCTAssertTrue(customOptimized.contains("'geosite:apple': https://dns.alidns.com/dns-query"))
+        XCTAssertEqual(
+            DomesticRoutingOptimizer.optimizedProfile(for: customOptimized),
+            customOptimized
+        )
+        try ProfileImportValidator.validate(data: Data(customOptimized.utf8))
     }
 }

@@ -666,6 +666,8 @@ struct RecoveryAndSubscriptionCompatVerifier {
         assertTrue(!optimizedYAML.contains("# 阿里DNS"), "Inline comments in dns.nameserver must be stripped")
         assertTrue(!optimizedYAML.contains("''*.lan'"), "Inline comments in dns.fake-ip-filter must not corrupt quotes")
         assertTrue(optimizedYAML.contains("'+.internal.corp': ['223.5.5.5', '119.29.29.29']"), "Array nameserver-policy must keep every resolver in order")
+        assertTrue(optimizedYAML.contains("'geosite:cn': ['223.5.5.5', '119.29.29.29']"), "geosite:cn nameserver-policy must keep domestic resolvers")
+        assertTrue(optimizedYAML.contains("- IP-CIDR,119.29.29.29/32,DIRECT,no-resolve"), "Domestic public DNS resolver IPs must bypass proxy")
         assertTrue(optimizedYAML.contains("'+.qq.com': 119.29.29.29"), "WeChat/QQ domains must be pinned to domestic resolver in nameserver-policy")
         assertTrue(optimizedYAML.contains("'+.weixin.com': 119.29.29.29"), "WeChat weixin.com domains must be pinned to domestic resolver in nameserver-policy")
         assertTrue(optimizedYAML.contains("'+.wechat.com': 119.29.29.29"), "WeChat wechat.com domains must be pinned to domestic resolver in nameserver-policy")
