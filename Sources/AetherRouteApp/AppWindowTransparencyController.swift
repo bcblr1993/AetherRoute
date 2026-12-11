@@ -181,6 +181,13 @@ final class AppWindowTransparencyController: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+#if DEBUG || AETHERROUTE_UI_RESPONSIVENESS
+        if let envRaw = ProcessInfo.processInfo.environment["AETHERROUTE_UI_REVIEW_TRANSPARENCY"],
+           let parsed = Double(envRaw), parsed.isFinite {
+            self.transparency = Self.clamped(parsed)
+            return
+        }
+#endif
         if let raw = defaults.object(forKey: Self.storageKey) as? Double, raw.isFinite {
             self.transparency = Self.clamped(raw)
         } else {

@@ -27,19 +27,21 @@ final class AetherRouteUITests: XCTestCase {
         ]
         for row in rows {
             let fields = row.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-            XCTAssertTrue((10...14).contains(fields.count), "Unexpected case field count (\(fields.count)) in: \(row)")
-            guard (10...14).contains(fields.count) else { return }
+            XCTAssertTrue((10...15).contains(fields.count), "Unexpected case field count (\(fields.count)) in: \(row)")
+            guard (10...15).contains(fields.count) else { return }
             let surface = fields.count > 10 && !fields[10].isEmpty ? fields[10] : "main"
             let reviewProfile = fields.count > 11 && !fields[11].isEmpty && fields[11] != "-" ? fields[11] : nil
             let menuBarIcon = fields.count > 12 && !fields[12].isEmpty && fields[12] != "-" ? fields[12] : nil
             let atmosphere = fields.count > 13 && !fields[13].isEmpty && fields[13] != "-" ? fields[13] : nil
+            let windowTransparency = fields.count > 14 && !fields[14].isEmpty && fields[14] != "-" ? fields[14] : nil
             let isPanel = surface == "panel"
             let app = launchReviewApp(
                 appearance: fields[2], state: fields[5], privacyPending: fields[7] == "pending",
                 engine: fields[6], language: fields[1], windowSize: fields[4],
                 expandedText: fields[8] == "expanded", reduceMotion: atmosphere == nil,
                 section: fields[3], reviewProfile: reviewProfile, panel: isPanel,
-                menuBarIcon: menuBarIcon, atmosphere: atmosphere
+                menuBarIcon: menuBarIcon, atmosphere: atmosphere,
+                windowTransparency: windowTransparency
             )
             defer { app.terminate() }
             let window: XCUIElement
@@ -4473,7 +4475,8 @@ final class AetherRouteUITests: XCTestCase {
         menuBarIcon: String? = nil,
         populatedEgress: Bool = false,
         routeQuality: String? = nil,
-        atmosphere: String? = nil
+        atmosphere: String? = nil,
+        windowTransparency: String? = nil
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["AETHERROUTE_UI_REVIEW"] = state
@@ -4491,6 +4494,9 @@ final class AetherRouteUITests: XCTestCase {
         }
         if let atmosphere {
             app.launchEnvironment["AETHERROUTE_UI_REVIEW_ATMOSPHERE"] = atmosphere
+        }
+        if let windowTransparency {
+            app.launchEnvironment["AETHERROUTE_UI_REVIEW_TRANSPARENCY"] = windowTransparency
         }
         if let networkSetup {
             app.launchEnvironment["AETHERROUTE_UI_REVIEW_SETUP"] = networkSetup
