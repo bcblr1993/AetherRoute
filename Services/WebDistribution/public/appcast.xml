@@ -6,12 +6,12 @@
         <description>Most recent updates for AetherRoute</description>
         <language>en</language>
         <item>
-            <title>Version 3.8.1 (Build 2026121102)</title>
-            <pubDate>Fri, 11 Dec 2026 14:01:20 +0800</pubDate>
-            <sparkle:version>2026121102</sparkle:version>
-            <sparkle:shortVersionString>3.8.1</sparkle:shortVersionString>
+            <title>Version 3.9.0 (Build 2026121103)</title>
+            <pubDate>Fri, 11 Dec 2026 18:10:59 +0800</pubDate>
+            <sparkle:version>2026121103</sparkle:version>
+            <sparkle:shortVersionString>3.9.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.8.1/</sparkle:fullReleaseNotesLink>
+            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.9.0/</sparkle:fullReleaseNotesLink>
             <description xml:lang="en"><![CDATA[
 <style>
   :root {
@@ -120,40 +120,38 @@
 </style>
 
 <div class="release-header">
-  <span class="release-title">AetherRoute 3.8.1 更新要点</span>
-  <span class="release-badge">Build 2026121102 · 正式发布</span>
+  <span class="release-title">AetherRoute 3.9.0 更新要点</span>
+  <span class="release-badge">Build 2026121103 · 正式发布</span>
 </div>
-<p class="summary">新增「全局窗口透明度」四档预设与滑块调控，窗口氛围默认调整为关闭并支持用户自主开启，全站升级 43 地区原生国旗徽章并落地主窗口、设置与菜单栏全界面跨窗口主题即时联动，同步收紧 Liquid Glass 开关比例、透明层次与悬停高亮反馈。</p>
+<p class="summary">聚焦 TUN 模式全面国内直连准确度与连接统计精准度，修复真实 IP 丢失域名、裸公网 IP HTTP/MMTLS 与 UDP 443 QUIC/HTTP3 SNI 漏网及国内 DNS 误判，所有国内应直连流量全部精准直连。</p>
 <div class="section">
   <span class="section-tag tag-feature">新增功能</span>
   <ul>
-    <li><strong>全局窗口透明度独立控制（实色 / 磨砂 / 清透玻璃 / 晶透）</strong>：在「通用 › 外观」新增独立的窗口透明度调节滑块（<code>0%–100%</code>）与 4 档快速预设，统一驱动窗口后景毛玻璃（<code>NSVisualEffectView</code>）、内容玻璃面板、悬浮按钮与菜单栏弹窗通透层次；默认保持 <code>35%</code> 磨砂挡位不透明硬件模糊合成，兼顾零额外离屏内存开销。</li>
-    <li><strong>全站 43 地区原生国旗徽章与豆腐块智能防护</strong>：<code>NodeRegion</code> 地区识别目录扩充至 43 个常用国家/地区（兼容易歧义 2 字母代码匹配），接入 <code>CoreText</code> 单字形与彩色像素检测，在代理列表、概览出口 IP、实时连接与分流明细中自动显示彩色原生国旗或平滑回退圆角代码徽章，杜绝豆腐块与重复旗帜显示。</li>
+    <li><strong>引擎级全协议/全端口真实 IP 反向 DNS 恢复（TUN &amp; 透明代理）</strong>：将 <code>EnhancedResolver</code> <code>reverse_lookup_cache</code> 有效期提升至 <code>300s</code>，在开启 Fake-IP 模式下为 <code>fake-ip-filter</code> 放行及 <code>hosts</code> 映射的真实 IP 查询同步保存「IP → 域名」映射；TUN 与透明代理在连接非 80/443 端口、实时音视频 UDP 或无 SNI/Host 协议时自动匹配域名直连规则，同时严格按原解析 IP 建连。</li>
+    <li><strong>裸公网 IP HTTP/MMTLS（80 端口）与 UDP 443 QUIC/HTTP3 SNI 智能识别</strong>：为 TUN 与透明代理的公网 <code>80</code> 端口 HTTP/MMTLS 流量恢复 <code>Host</code> 头，并为公网 UDP <code>443</code> QUIC 流量提取 ClientHello SNI 配合有界四元组会话缓存（上限 <code>512</code> / TTL <code>60s</code>），确保首包及后续短包稳定复用同一条 <code>DIRECT</code> 会话（自动排除私网、回环与 CGNAT/Tailscale 网段）。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-improve">体验优化</span>
   <ul>
-    <li><strong>窗口氛围默认关闭，按需自主开启</strong>：全新启动或未设置历史偏好的环境下默认采用纯净无氛围画布（<code>关闭</code>），用户可随时在「通用 › 外观」开启「冬日静雪」或其余 6 款纯 GPU 光影氛围。</li>
-    <li><strong>Liquid Glass 透明层次、开关比例与跨窗口主题联动</strong>：收紧主开关（<code>54×32</code>）与菜单栏开关（<code>46×28</code>）比例，将概览 Hero 角隅微光下沉至控件底层并移除冗余离屏 <code>.clipShape</code> 遮罩；补齐面板悬停高亮（<code>glassPanelHoverFill</code>）、菜单栏弹窗半透明卡片、MITM/许可内嵌材质；主窗口、设置页、菜单栏弹窗与独立浮动面板实时同步深色/浅色/跟随系统主题切换。</li>
+    <li><strong>全面补齐国内 <code>geosite:cn</code> / <code>geosite:apple</code> DNS 策略与国内 DNS IP 保护</strong>：[<code>DomesticRoutingOptimizer</code>] 默认固定 <code>geosite:apple</code> 与 <code>geosite:cn</code> 使用国内 DNS（保留用户已配置的加密国内 DoH/DoT 策略，仅纠正海外明文 DNS），并将阿里/腾讯/114 公共 DNS（<code>223.5.5.5</code>、<code>223.6.6.6</code>、<code>119.29.29.29</code>、<code>114.114.114.114</code>）高优加入直连规则，避免 GeoIP 误标导致国内 DNS 或 CDN 回源绕走代理。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-fix">问题修复</span>
   <ul>
-    <li><strong>概览页过渡提示跳动与空状态多处布局对齐修复</strong>：将连接准备阶段「可安全取消」提示单行折叠进 Hero 状态副标题，彻底消除连接/断开切换时的卡片高度跳动；修复「配置」页空状态三栏等宽铺满问题与「概览」页引导按钮 <code>32 pt</code> 等高对齐。</li>
-    <li><strong>磨砂窗口内存缓涨排查修复</strong>：排查并修复默认磨砂挡位窗口非不透明背面导致的 Q2→Q4 内存缓涨回归（由 <code>+12 MB</code> 降至 <code>+3 MB</code> / <code>+5 MB</code>，<code>showcase</code> 峰值由 <code>115 MB</code> 降至 <code>101 MB</code>），300s 双档 UI 性能与内存门禁一次通过。</li>
+    <li><strong>连接列表策略组末端出口分类修复</strong>：修复「连接」页 <code>ConnectionOutletClassifier</code> 直接比对整条路由链导致的统计偏差，按末端实际出口（如 <code>🎯 全球直连 → DIRECT</code>、<code>🛑 全球拦截 → REJECT</code>）准确归纳为「直连」与「拒绝」页签计数。</li>
   </ul>
 </div>
 <div class="footer-bar">
   <span>已通过 Apple 官方公证 · Ed25519 签名验证</span>
-  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.8.1/" target="_blank">查看网页完整更新日志 ↗</a>
+  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.9.0/" target="_blank">查看网页完整更新日志 ↗</a>
 </div>
             ]]></description>
             <enclosure
-                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.8.1/AetherRoute-3.8.1-build-2026121102-arm64.dmg"
-                sparkle:edSignature="pMdjShivkq5EMggDEag7jUkBaGnBwajH+JAr0LNMCL3CMoP+RI+cfBkzRJ3cQPAHF6JhB0P4EHThPl4FOeb4Cg=="
-                length="38659671"
+                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.9.0/AetherRoute-3.9.0-build-2026121103-arm64.dmg"
+                sparkle:edSignature="Tzjx9Z0DvG8KNav5FKIkrnDOH9ffbws8O+r0rogsvFq5iWIKFOCE74EAzZ94nsXYMvwhNJxH4D98QOto13FKCA=="
+                length="38670529"
                 type="application/octet-stream" />
         </item>
     </channel>

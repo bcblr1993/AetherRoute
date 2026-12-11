@@ -6,6 +6,48 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-11
+
+### Added & Improved
+- **引擎级全协议/全端口真实 IP 反向 DNS 恢复（TUN & 透明代理，`Core/Engine` `fad78c2`）**：
+  - 在 [enhanced.rs](Core/Engine/clash-lib/src/app/dns/resolver/enhanced.rs) 将 `reverse_lookup_cache` 有效期由 `3s` 提升至 `300s`，新增 `normalized_reverse_lookup_host`，并在 Fake-IP 模式下为 `fake-ip-filter` 放行与 `hosts` 映射的真实 IP 查询（`enhanced == true`）保存 `ip -> domain` 反向缓存（`enhanced == false` 出站拨号解析不会覆盖客户端映射）；
+  - 在 [dispatcher_impl.rs](Core/Engine/clash-lib/src/app/dispatcher/dispatcher_impl.rs) 为 `Type::Tun` / `Type::TransparentProxy` 新增真实 IP `resolver.cached_for(addr.ip())` 兜底恢复：TCP 与 UDP 非 80/443 端口及无 SNI/Host 流量先以恢复后的域名结合 `sess.resolved_ip` 精确匹配 `GEOSITE,cn`、域名及 IP 规则，再通过 `restore_dest_after_routing` 还原回原真实 IP 建连，避免二次 DNS 偏移或错误 CDN 节点选择。
+- **裸公网 IP HTTP/MMTLS（80 端口）与 UDP 443 QUIC SNI 智能识别（`Core/Engine` `c4efc1c`、`fad78c2`）**：
+  - 在 [dispatcher_impl.rs](Core/Engine/clash-lib/src/app/dispatcher/dispatcher_impl.rs) 抽离 `is_system_capture_inbound`、`is_public_unicast_ip`、`ip_http_destination_needs_host` 与 `ip_quic_destination_needs_sni`，自动嗅探系统级接管流量的公网 80 端口 HTTP/MMTLS `Host:`（修复微信等直连裸 IP 80 端口漏入代理）与公网 UDP 443 QUIC Initial ClientHello SNI；
+  - 新增有界四元组缓存 `QuicFlowSniCache`（上限 `512`、TTL `60s`），保障 QUIC 首包提取 SNI 后同一连接的后续无 SNI 短头 UDP 包稳定复用同一条 `DIRECT` 出站会话；自动排除私网、回环与 `100.64.0.0/10` CGNAT/Tailscale 等保留网段。
+- **全面补齐国内 `geosite:cn` / `geosite:apple` DNS 策略与国内公共 DNS IP 保护（[DomesticRoutingOptimizer.swift](Sources/AetherRouteKit/DomesticRoutingOptimizer.swift)）**：
+  - 不再剔除 `nameserver-policy` 中的 `geosite:` 键，并在 `optimizeDNSSection` 与 `defaultDNSBlock` 通过共享的 `appendNameserverPolicies` 助手默认固定 `'geosite:apple'` 与 `'geosite:cn'` 为 `['223.5.5.5', '119.29.29.29']`（保留用户已配置的加密国内 DoH/DoT 策略，仅纠正海外明文 DNS）；
+  - 在 `highPriorityBypassRules` 注入 `223.5.5.5/32`、`223.6.6.6/32`、`119.29.29.29/32`、`114.114.114.114/32` 直连规则，防止 `Country.mmdb`（DB-IP Lite 将 `119.29.29.29` 标为 `SG`）引发国内 DNS 流量误绕代理。
+
+### Fixed
+- **连接列表策略组末端出口分类修复（[ConnectionTableItem.swift](Sources/AetherRouteApp/ConnectionTableItem.swift)）**：
+  - 抽离零分配 `leafOutletSlice`，使 `ConnectionOutletClassifier.classify` 与 `leafOutletName` 统一按路由链末端出口判定（例如 `"🎯 全球直连 → DIRECT"` → `.direct`、`"🛑 全球拦截 → REJECT"` → `.rejected`），修复策略组直连连接被误统计为代理并显示代理图标的问题。
+
+### Verification & Performance
+- **TDD 先红后绿（全部先在旧代码观察失败、实现后转绿）**：
+  - Rust：`enhanced_resolve_saves_reverse_lookup_for_fake_ip_filter_real_ip`、[dispatcher_impl.rs](Core/Engine/clash-lib/src/app/dispatcher/dispatcher_impl.rs) `tun_real_ip_non_http_port_routes_via_reverse_dns_cache_and_dials_original_ip`、`tun_udp_443_bare_public_ip_quic_initial_and_followup_packets_route_by_sni_to_direct`、`tun_udp_non_443_real_ip_routes_via_reverse_dns_cache_to_direct` 与 `quic_bare_public_ip_predicate_excludes_private_and_non_system_inbounds`（与 `c4efc1c` 新增 Port 80 单测 `http_to_public_ip_recovers_host_while_private_and_other_inbounds_do_not`、`bare_ip_port_80_wechat_mmtls_routes_by_sniffed_http_host_to_direct`）；
+  - Swift：[DomesticRoutingOptimizerTests.swift](Tests/AetherRouteKitTests/DomesticRoutingOptimizerTests.swift) 与 [Tests/ConnectionRows/main.swift](Tests/ConnectionRows/main.swift)。
+- **核心与本地全量门禁**：
+  - `./scripts/test_fast_lane.sh`：**`15/15 PASS`**（含 `engine-unit`、`engine-capabilities`、`differential-e2e`、`recovery-subscription-compat`、`protocol-interop`）；
+  - `./scripts/test.sh` 全量 PASS（`outputs/test-sh-3.9.0-2026121103.log`：`AetherRouteTests.xctest` 845 XCTest + 155 Swift Testing 覆盖 23 suites、`AetherRouteTransparentProxySupportTests.xctest` 115、`AetherRouteFlowCoreBridgeTests.xctest` 29、`Tests/ConnectionRows`、`Tests/AllowLAN`、`SparkleAutoUpdateDebounce` 17 场景、0 failures）。
+- **12 协议互通、真实站点与实网对照**（`Core/Engine` 提交 `fad78c2ff9a169a8b1e894d566d011294c3ca873`，静态库 [libclashrs.a](Core/Artifacts/macos-arm64/libclashrs.a) `2f623f03...` / [libclashrs-direct.a](Core/Artifacts/macos-arm64/libclashrs-direct.a) `c2c04de5...`）：
+  - `./scripts/test_protocol_interop_all.sh` 默认指纹（`outputs/interop-default-3.9.0-2026121103`）与 `AETHER_INTEROP_CLIENT_FINGERPRINT=chrome`（`outputs/interop-chrome-3.9.0-2026121103`）均 **`12/12 suites PASS`**（各 68 用例 passes + 34 证书拒签，测试二进制 SHA-256 `2b45b2ad6c40ef61f39182f55011574780a9aa0c4bcce4094ada96928cf6d035`）；
+  - `real_site_tests`：**`2/2 PASS`**（`2.82s`，9 站点 Chrome ALPN + `crypto.cloudflare.com` ECH）；
+  - `vm:macos27` 43 节点 `protocol_lab` Real-Network Diff（`outputs/protocol-lab-diff-3.9.0-2026121103/report.md`）：`both_ok=41`, `mihomo_fail=1`, `both_fail=1`, `ours_fail=0`, `ours_missing=0`。
+- **VM 6 维矩阵、Remote Arm64 与公证候选 DMG 运行时证据（`vm:macos27`，`outputs/acceptance-3.9.0-2026121103-20261211-164919`）**：
+  - `vm-matrix`（`macos27` 6 维矩阵）：`210` 项校验 **`160 PASS, 0 FAIL, 50 SKIP`**（透明代理 5 项专项门禁各 3/3 PASS）；`remote-arm64`（`macos27`, `fast`，`outputs/test-evidence/remote-arm64-20261211T091116Z-fast`）：PASS；
+  - 公证候选 DMG 运行时证据（App Notary `dbbcc45e-eabe-4067-a9b7-c21dc8f90f06`、Candidate DMG Notary `8ee1f81c-d618-4b09-a5f4-dec8e3a2b48b`，Candidate SHA-256 `d6bc6c4fb947da14f3736f8e5207095c80ec8278ba35302bc52bf6fb0db7de78`）：
+    - TUN：50s 空闲复用 PASS、2 MiB 上传 **`7.393142s`** PASS、3 轮 6 次网卡切换恢复 **`1s / 0s / 0s / 0s / 1s / 1s`**（限期 15s）PASS；
+    - Transparent Proxy：50s 空闲复用 PASS、2 MiB 上传 **`2.907544s`** PASS、3 轮 6 次网卡切换恢复 **`0s / 0s / 0s / 0s / 0s / 0s`**（限期 15s）PASS。
+- **UI 卡顿与内存预算门禁（`vm:macos27`, 默认 300s/profile，一次通过）**：
+  - `showcase`（413 次切页）：p50 **`110.4 ms`** / p95 **`156.4 ms`**（`<= 180 ms`） / max **`199.8 ms`**（`<= 300 ms`）；内存中位数 **`94 MB`**（`<= 98 MB`） / 峰值 **`107 MB`**（`<= 117 MB`） / 尾端增长 **`+2 MB`**（`<= +8 MB`）；
+  - `large`（413 次切页）：p50 **`109.2 ms`** / p95 **`155.0 ms`**（`<= 180 ms`） / max **`164.2 ms`**（`<= 300 ms`）；内存中位数 **`91 MB`**（`<= 98 MB`） / 峰值 **`104 MB`**（`<= 117 MB`） / 尾端增长 **`+3 MB`**（`<= +8 MB`）。
+
+### Distribution
+- **DMG**: `AetherRoute-3.9.0-build-2026121103-arm64.dmg` (`38670529` bytes)
+- **SHA-256**: `631ca8d1da2e521c688869fa5ea6bfa03306f237e13d2eb9271a0af2fcba0ea2`
+- **Sparkle Ed25519**: `Tzjx9Z0DvG8KNav5FKIkrnDOH9ffbws8O+r0rogsvFq5iWIKFOCE74EAzZ94nsXYMvwhNJxH4D98QOto13FKCA==`
+
 ## [3.8.1] - 2026-12-11
 
 ### Added & Improved
