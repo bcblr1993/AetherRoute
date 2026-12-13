@@ -6,6 +6,62 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.9.1] - 2026-12-13
+
+### Added & Improved
+- **诊断日志磁盘写放大消除与实时日志休眠（[ExtensionDiagnosticLogCache.swift](Sources/AetherRouteApp/ExtensionDiagnosticLogCache.swift)、[TunnelManager+Logs.swift](Sources/AetherRouteApp/TunnelManager+Logs.swift)、[AppWindowManager.swift](Sources/AetherRouteApp/AppWindowManager.swift)、[LiveLogStore.swift](Sources/AetherRouteApp/LiveLogStore.swift)）**：
+  - 缓存 App Group 诊断日志路径并引入 30 秒最小写盘间隔与内容去重（断开连接与退出应用时强制落盘），消除高频 `ContainerManager` XPC 查询与磁盘写放大；
+  - 发布 `AppWindowManager.isMainWindowVisible`（监听窗口隐藏、最小化、遮挡与应用隐藏/恢复）并联动 `LiveLogsPageView` 自动暂停/恢复轮询；将 `LiveLogStore` 去重结构由 O(N) 数组头部删除替换为 O(1) 环形缓冲区并缓存 `filteredEntries`。
+- **节点页分享载荷流式按需解析与纯 SwiftUI 微加载指示器（[ProxiesPageView.swift](Sources/AetherRouteApp/ProxiesPageView.swift)、[AetherRouteVisualSystem.swift](Sources/AetherRouteApp/AetherRouteVisualSystem.swift)）**：
+  - 移除切页时 `refreshSharePayloadsIfNeeded()` 全量 YAML 解析与内存缓存，改为点击分享时流式 `enumerateLines` 按需查找；
+  - 新增整数尺寸、支持减弱动态效果与非活动窗口暂停的 `AetherMiniSpinner`，替换全部 11 处 `.mini` `ProgressView()`，消除 macOS 27 `AppKitPlatformViewHost` 布局告警与空闲 CPU 抖动。
+- **核心引擎热路径并发、路由与上行选择优化（`Core/Engine` `220b690`、[FlowCoreEngine.swift](Sources/AetherRouteFlowCoreBridge/FlowCoreEngine.swift)、[PhysicalUplinkDetector.swift](Sources/AetherRouteKit/PhysicalUplinkDetector.swift)）**：
+  - `FlowCoreEngine` 句柄哈希右移 4 位使 16 字节对齐句柄均匀分布至全部 32 条 `sharedFlowQueues`；`FlowRegistry::shutdown_guard` 改为 `tokio::sync::RwLock` 允许独立流并发关闭；
+  - `Router::match_route` 单 IP GeoIP 查询每条流最多执行一次；`dispatch_datagram` 增加 512 项 `udp_source_app_cache`（命中 30s / 未命中 250ms）并将 `process_lookup.rs` 未命中退避提升至 50ms；
+  - `PhysicalUplinkDetector.selectPreferredUplink` 优先选择同时具备可路由 IP 与有效 `Router` 网关的活跃物理接口。
+
+### Fixed
+- **Rust 引擎稳定性、热重载原子性与多协议互通加固（`Core/Engine` `220b690`、[FlowCoreABI.swift](Sources/AetherRouteFlowCoreBridge/FlowCoreABI.swift)）**：
+  - `OutboundManager::load_handlers` 始终注册内置 `DIRECT`/`REJECT`，并将 `dispatcher_impl.rs` 回退 `.unwrap()` 替换为不 panic 的 `resolve_fallback_outbound`；
+  - `FlowCoreABIBackend` 补齐 `setMITMConfig`/`httpCapturesJSON`/`mitmNotificationsJSON`/`dnsQueriesJSON` 协议要求，恢复 existential 动态派发；
+  - `EnhancedResolver` 按请求记录类型（`A`/`AAAA`）过滤响应并消除 `resolve_v4`/`resolve_v6` `unreachable!` panic；`clash-ffi` 从 TUN 配置全量剥离递归 `System` DNS；
+  - `hot_reload_core_components` 先在独立暂存注册表构建 `OutboundManager`/`EnhancedResolver`/`Router` 再原子提交，失败时安全回收暂存资源且不污染在线组件；
+  - `QuicFlowSniCache` 升级为 512 项 LRU 与 120s 滑动空闲 TTL 并打通 `sniffer.enable && sniffer.parse_pure_ip` 复用；修复 AnyTLS 半关闭截断、NaiveProxy `poll_shutdown` 冲刷/8 帧后切原生透传/CRLF 头部注入校验、MASQUE RFC 9298 IPv6 百分号编码与多目标 `connect-udp` 隧道、ShadowQUIC `server_name` 剥离端口、DHCP 接收容错及 `clash-netstack` 无活跃连接时 ICMP/TCP RST 轮询。
+- **TUN 与透明代理系统扩展并发安全修复（[NetworkExtensionFlowAccess.swift](Sources/AetherRouteTransparentProxySupport/NetworkExtensionFlowAccess.swift)、[PacketTunnelProvider.swift](Sources/AetherRoutePacketTunnel/PacketTunnelProvider.swift)、[TransparentProxyProvider.swift](Sources/AetherRouteTransparentProxy/TransparentProxyProvider.swift)、[CoreBridge.swift](Sources/AetherRoutePacketTunnel/CoreBridge.swift)、[TunnelConfiguration.swift](Sources/AetherRouteKit/TunnelConfiguration.swift)）**：
+  - `NetworkExtensionTCPFlowAccess` 将所有关闭状态标志收敛至 `executor` 串行队列并拦截终端错误后的重复写入（严格保留合法 TCP 半关闭，消除取消竞态与误报 `aborted` 日志）；
+  - 修复 `PacketTunnelOutputRingBuffer` 溢出淘汰误丢新包（单调 `headSequence` + `WriteSlice`）、`RustCoreBridge.reloadRules` 未更新 `enableIPv6Output`、`.exhausted` 恢复后未写入 `UplinkResetLedger`、双锁顺序 `uplinkLock -> coreLock`、经 `reloadGate` 串行化恢复重建及超时回滚门控、透明代理异步启动 `TransparentProxyStartSessionGate` 与 `stopProxy` 竞态、热重载出站后策略选择恢复，以及移除重复失败诊断记录。
+- **配置预处理与证书安全边界修复（[ProfileConfigurationSummary.swift](Sources/AetherRouteKit/ProfileConfigurationSummary.swift)、[BypassPolicy.swift](Sources/AetherRouteKit/BypassPolicy.swift)、[DomesticRoutingOptimizer.swift](Sources/AetherRouteKit/DomesticRoutingOptimizer.swift)、[ProfileCertificateAuthorityInliner.swift](Sources/AetherRouteKit/ProfileCertificateAuthorityInliner.swift)）**：
+  - 检测 `dns.nameserver-policy` / `dns.fallback-filter` 中的 GeoSite/GeoIP 依赖；正确剥离 YAML 行内注释、解析流式 `dns: {}`、保留嵌套块缩进并转义单引号；限制相对 CA 路径不得越界目录逃逸且拒绝嵌入 `PRIVATE KEY` PEM。
+- **局域网代理、界面筛选、外部控制器与 CLI 修复（[LANProxyServer.swift](Sources/AetherRouteApp/LANProxyServer.swift)、[ConnectionsPageView.swift](Sources/AetherRouteApp/ConnectionsPageView.swift)、[ExternalProfileFileWatcher.swift](Sources/AetherRouteApp/ExternalProfileFileWatcher.swift)、[ExternalControllerCoordinator.swift](Sources/AetherRouteApp/ExternalControllerCoordinator.swift)、[Sources/AetherRouteCLI/main.swift](Sources/AetherRouteCLI/main.swift)）**：
+  - 修复 `SOCKS5UDPAssociationRelay.cancel()` UDP 文件描述符泄漏；局域网认证缺少凭据时强制 Fail-Closed 停止监听，修复启动密码透传、端口安全转换、`MITMPublicCertificateCache` `/ca.crt` 供应（纯公钥 DER）及缺失中文本地化文案；
+  - 修复「连接」页 `transportFilter`/`ruleFilter` 筛选不刷新、TUN `needsTUNReconnect` 端口竞态、`ExternalProfileFileWatcher` 去抖丢失重绑与 Swift 6 队列断言、用户激活抢占静默系统扩展升级、退出取消后恢复外部控制器、外部控制器阻塞 `getaddrinfo` 卸载超时及组延迟校验，以及 CLI `3.9.1` IPv6 字面量与超时兼容。
+
+### Verification & Performance
+- **TDD 先红后绿（全部先在旧代码观察失败/崩溃、实现后转绿并接入自动化门禁）**：
+  - Rust（`Core/Engine` `220b690`）：`outbound_manager_always_registers_direct_and_reject_with_empty_outbounds`、`missing_outbound_fallback_never_panics_when_registry_is_empty`、`resolve_v4_and_v6_reject_mismatched_ip_family_without_panicking`、`quic_flow_sni_cache_refreshes_ttl_and_avoids_stale_order_eviction`、`tun_udp_443_with_sniffer_parse_pure_ip_reuses_sni_for_followup_packets`、`harden_packet_flow_config_strips_system_dns_servers_to_prevent_tun_recursion`、`hot_reload_outbounds_updates_proxy_server_domains_and_keeps_dns_on_router_error`、`half_close_preserves_in_flight_server_response_and_defers_pooling`、`naive_padding_stream_flushes_buffered_write_on_shutdown`、`naive_padding_stream_transitions_to_raw_after_eight_frames`、`naive_http1_rejects_crlf_injection_in_custom_headers`、`masque_connect_udp_percent_encodes_ipv6_and_routes_multi_destination`、`repeated_udp_lookup_misses_do_not_refresh_kernel_table_within_backoff`、`netstack_polls_iface_and_emits_tcp_rst_when_no_tcp_sockets_exist`、`match_route_looks_up_geo_at_most_once_per_ip_even_when_unmapped`、`flow_registry_closes_independent_flows_concurrently_while_shutdown_waits`、`shadowquic_server_name_strips_port_for_proxy_server_nameserver_matching`；
+  - Swift Bridge / Kit / Extensions：[FlowCoreBridgeTests.swift](Tests/AetherRouteFlowCoreBridgeTests/FlowCoreBridgeTests.swift)、[ExtFixerV391KitTests.swift](Tests/AetherRouteKitTests/ExtFixerV391KitTests.swift)（8 项）、[ExtFixerV391ExtensionTests.swift](Tests/AetherRouteTransparentProxyTests/ExtFixerV391ExtensionTests.swift)（7 项 + 50x 并发关闭压测）、[ExternalControllerTests.swift](Tests/AetherRouteKitTests/ExternalControllerTests.swift)（消除 `cfprefsd` plist 残留）；
+  - Swift App / CLI（全部接入 [scripts/test.sh](scripts/test.sh)）：[Tests/LiveLogPersistence/run.sh](Tests/LiveLogPersistence/run.sh)、[Tests/ExternalProfileFileWatcher/run.sh](Tests/ExternalProfileFileWatcher/run.sh)、[Tests/AllowLAN/run.sh](Tests/AllowLAN/run.sh)（Case 9 UDP FD 泄漏 + 25/25 Python socket 测试）、[Tests/ConnectionRows/run.sh](Tests/ConnectionRows/run.sh)、[Tests/SystemExtensionActivation/run.sh](Tests/SystemExtensionActivation/run.sh)、[Tests/CLI/run.sh](Tests/CLI/run.sh)、[scripts/test_mini_spinner_guard.sh](scripts/test_mini_spinner_guard.sh)、[scripts/test_proxies_lazy_share_guard.sh](scripts/test_proxies_lazy_share_guard.sh)、[scripts/test_external_controller_app_guard.sh](scripts/test_external_controller_app_guard.sh)。
+- **核心与本地全量门禁**：
+  - `./scripts/test_fast_lane.sh`：**`14/14 PASS`**（`81s`，含 `engine-unit` 720 tests、`engine-capabilities` `outbound=21 rules=37 networks=12 plugins=3`、`differential-e2e`、`recovery-subscription-compat`）；
+  - `./scripts/test.sh` 全量 PASS（`outputs/test-sh-3.9.1-2026121301.log`：`AetherRouteTests.xctest` **853 XCTest + 155 Swift Testing** 覆盖 23 suites、`AetherRouteTransparentProxySupportTests.xctest` **122**、`AetherRouteFlowCoreBridgeTests.xctest` **31**、`SparkleAutoUpdateDebounce` 17 场景、`Localizable.xcstrings` 2652 direct / 2935 catalog `en+zh-Hans`、Protocol compatibility `66 cases / 19 protocols / 132 core_surfaces`、0 failures）。
+- **12 协议互通、真实站点与实网对照**（`Core/Engine` 提交 `220b690f394cc7db035a99e5f4bbc205119607e3`，静态库 [libclashrs.a](Core/Artifacts/macos-arm64/libclashrs.a) `dac4c576...` / [libclashrs-direct.a](Core/Artifacts/macos-arm64/libclashrs-direct.a) `8bb2c8a1...`）：
+  - `./scripts/test_protocol_interop_all.sh` 默认指纹（`outputs/interop-default-3.9.1-2026121301`）与 `AETHER_INTEROP_CLIENT_FINGERPRINT=chrome`（`outputs/interop-chrome-3.9.1-2026121301`）均 **`12/12 suites PASS`**（各 68 用例 passes + 34 证书拒签，测试二进制 SHA-256 `8bb754790776ddb68b00c46c20fcf4c09736b30ccb41ee6c719df72a3cddbcad`）；
+  - `real_site_tests`：**`2/2 PASS`**（`6.41s`，9 站点 Chrome ALPN + `crypto.cloudflare.com` ECH）；
+  - `vm:macos27` 43 节点 `protocol_lab` Real-Network Diff（`outputs/protocol-lab-diff-3.9.1-2026121301/report.md`）：**`both_ok=42`**, `both_fail=1`, `mihomo_fail=0`, `ours_fail=0`, `ours_missing=0`。
+- **VM 6 维矩阵、Remote Arm64 与公证候选 DMG 运行时证据（`vm:macos27`）**：
+  - `vm-matrix`（`macos27` 6 维矩阵）：`210` 项校验 **`160 PASS, 0 FAIL, 50 SKIP`**（透明代理 5 项专项门禁各 3/3 PASS）；`remote-arm64`（`macos27`, `fast`，`outputs/test-evidence/remote-arm64-20261213T071705Z-fast`）：PASS；
+  - 公证候选 DMG 运行时证据（App Notary `dc31b173-0e2a-470f-9cfe-c5f0ae6d5203`、Candidate DMG Notary `30eedd07-af79-423d-afb7-83d5855ff23e`，Candidate SHA-256 `3000d61d994a7534d0a95e0db549af8c4a09db7a912feec5fcb37ef5862fda10`）：
+    - TUN：50s 空闲复用 PASS、2 MiB 上传 **`1.183353s`** PASS、3 轮 6 次网卡切换恢复 **`1s / 0s / 3s / 3s / 3s / 1s`**（限期 15s）PASS；
+    - Transparent Proxy：50s 空闲复用 PASS、2 MiB 上传 **`1.031864s`** PASS、3 轮 6 次网卡切换恢复 **`3s / 2s / 2s / 3s / 3s / 1s`**（限期 15s）PASS。
+- **UI 卡顿与内存预算门禁（`vm:macos27`, 默认 300s/profile，`outputs/perf-gate-3.9.1-2026121301`）**：
+  - `showcase`（413 次切页）：p50 **`121.5 ms`** / p95 **`162.1 ms`**（`<= 180 ms`） / max **`175.6 ms`**（`<= 300 ms`，较 v3.9.0 `199.8 ms` 降 12.1%）；内存中位数 **`93 MB`**（`<= 98 MB`，较 v3.9.0 `94 MB` 降 1 MB） / 峰值 **`103 MB`**（`<= 117 MB`，较 v3.9.0 `107 MB` 降 4 MB） / 尾端增长 **`+1 MB`**（`<= +8 MB`，较 v3.9.0 `+2 MB` 再降 1 MB）；
+  - `large`（413 次切页）：p50 **`120.9 ms`** / p95 **`162.8 ms`**（`<= 180 ms`） / max **`174.3 ms`**（`<= 300 ms`）；内存中位数 **`94 MB`**（`<= 98 MB`） / 峰值 **`106 MB`**（`<= 117 MB`） / 尾端增长 **`+4 MB`**（`<= +8 MB`）。
+
+### Distribution
+- **DMG**: `AetherRoute-3.9.1-build-2026121301-arm64.dmg` (`39323022` bytes)
+- **SHA-256**: `a453d14772883a60ff286628c5f583e67679597b5b464ae740635a266022d334`
+- **Sparkle Ed25519**: `OoLRmIuI7ltmP+f7ldMu8N+cVT2cQoOlKusKGN8E0y56ReLB/OuBg6/x9ECfG7SBkfly+HhzZL+O9trrbX1IBA==`
+
 ## [3.9.0] - 2026-12-11
 
 ### Added & Improved
