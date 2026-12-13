@@ -273,7 +273,11 @@ extension TunnelManager {
         }
     }
 
-    func testProxyLatency(group groupName: String) async {
+    func testProxyLatency(
+        group groupName: String,
+        url: String? = nil,
+        timeoutMilliseconds: UInt32? = nil
+    ) async {
         guard hasLatencyTestableGroup(named: groupName),
               !proxyLatencyRequests.contains(groupName) else {
             return
@@ -342,7 +346,9 @@ extension TunnelManager {
                 switch await self.measureVerifiedLatencyOutcome(
                     group: groupName,
                     members: members,
-                    runToken: runToken
+                    runToken: runToken,
+                    url: url,
+                    timeoutMilliseconds: timeoutMilliseconds
                 ) {
                 case .completed:
                     guard !Task.isCancelled,
@@ -521,7 +527,9 @@ extension TunnelManager {
     private func measureVerifiedLatencyOutcome(
         group groupName: String,
         members: [String],
-        runToken: LatencyRunToken?
+        runToken: LatencyRunToken?,
+        url: String? = nil,
+        timeoutMilliseconds overrideTimeoutMilliseconds: UInt32? = nil
     ) async -> VerifiedLatencyOutcome {
         let testableMembers = members.filter {
             !InitialProxySelectionPolicy.isSubscriptionMetadata($0)
@@ -537,7 +545,8 @@ extension TunnelManager {
             orderedTargets.append(member)
         }
 
-        let timeoutMilliseconds = Self.effectiveUILatencyTimeoutMilliseconds
+        let probeURL = url ?? Self.effectiveLatencyProbeURL
+        let timeoutMilliseconds = overrideTimeoutMilliseconds ?? Self.effectiveUILatencyTimeoutMilliseconds
         let client = makeLatencyProbeProviderClient(
             timeoutMilliseconds: timeoutMilliseconds
         )
@@ -591,6 +600,7 @@ extension TunnelManager {
                             let measurement = try await Self.probeVerifiedMemberLatency(
                                 member: member,
                                 client: client,
+                                url: probeURL,
                                 timeoutMilliseconds: timeoutMilliseconds
                             )
                             return (member, measurement, nil)
@@ -625,6 +635,7 @@ extension TunnelManager {
                                 let measurement = try await Self.probeVerifiedMemberLatency(
                                     member: nextMember,
                                     client: client,
+                                    url: probeURL,
                                     timeoutMilliseconds: timeoutMilliseconds
                                 )
                                 return (nextMember, measurement, nil)

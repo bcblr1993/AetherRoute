@@ -1072,6 +1072,7 @@ enum MacFuncLifecycleAndV3FixTests {
         )
         controller.updateConfiguration(
             settings: settings,
+            lanPassword: nil,
             isTunnelConnected: true,
             allowStandaloneLoopback: true
         )

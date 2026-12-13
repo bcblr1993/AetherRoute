@@ -217,6 +217,7 @@ final class AetherRouteApplicationDelegate: NSObject, NSApplicationDelegate, NSM
         guard disconnected else {
             signalTerminationPending = false
             tunnel?.isApplicationTerminating = false
+            tunnel?.resumeAfterCancelledApplicationTermination()
             AppWindowManager.shared.isTerminating = false
             Self.lifecycleLogger.fault(
                 "stage=applicationTermination signal=SIGTERM cancelled reason=networkRecoveryFailed"

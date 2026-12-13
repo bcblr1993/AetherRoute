@@ -3,16 +3,37 @@ import AppKit
 import Foundation
 import UniformTypeIdentifiers
 
+/// Thread-safe cache holding ONLY the public MITM Root CA certificate bytes
+/// (DER-encoded, never private keys) so `LANProxyServerController.caCertificateProvider`
+/// can serve `/ca.crt`, `/ca.pem`, and `/cert` on `serverQueue` without blocking on Keychain.
+final class MITMPublicCertificateCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cachedDER: Data?
+
+    func update(publicCertificateDER: Data?) {
+        lock.withLock {
+            cachedDER = publicCertificateDER
+        }
+    }
+
+    func publicCertificateDER() -> Data? {
+        lock.withLock { cachedDER }
+    }
+}
+
 extension TunnelManager {
     func loadMITMCertificateFingerprintIfNeeded() {
         guard !isUIReviewMode else { return }
         let authority = mitmCertificateAuthority
+        let certCache = mitmPublicCertificateCache
         Task { @MainActor [weak self] in
-            let fingerprint = await Task.detached(priority: .utility) {
-                (try? authority.loadIfPresent())?.sha256Fingerprint
+            let loaded: (fingerprint: String, der: Data)? = await Task.detached(priority: .utility) {
+                guard let bundle = try? authority.loadIfPresent() else { return nil }
+                return (bundle.sha256Fingerprint, bundle.certificateDER)
             }.value
+            certCache.update(publicCertificateDER: loaded?.der)
             guard let self else { return }
-            self.mitmCAFingerprint = fingerprint
+            self.mitmCAFingerprint = loaded?.fingerprint
         }
     }
 
@@ -49,27 +70,32 @@ extension TunnelManager {
         mitmSyncTask?.cancel()
         let config = mitmConfiguration
         let authority = mitmCertificateAuthority
+        let certCache = mitmPublicCertificateCache
 
         mitmSyncTask = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let caMaterial: (certPEM: String, keyPEM: String, fingerprint: String?) = try await Task.detached(
+                let caMaterial: (certPEM: String, keyPEM: String, fingerprint: String?, certDER: Data?) = try await Task.detached(
                     priority: .userInitiated
                 ) {
                     guard config.isEnabled else {
-                        return ("", "", nil)
+                        return ("", "", nil, nil)
                     }
                     let bundle = try authority.loadOrCreateCA()
                     return (
                         bundle.certificatePEM,
                         bundle.privateKeyPKCS8PEM,
-                        bundle.sha256Fingerprint
+                        bundle.sha256Fingerprint,
+                        bundle.certificateDER
                     )
                 }.value
 
                 try Task.checkCancellation()
                 guard self.state == .connected else { return }
 
+                if let certDER = caMaterial.certDER {
+                    certCache.update(publicCertificateDER: certDER)
+                }
                 if let fingerprint = caMaterial.fingerprint {
                     self.mitmCAFingerprint = fingerprint
                 }
@@ -116,11 +142,14 @@ extension TunnelManager {
     func ensureMITMCA() async {
         guard !isUIReviewMode else { return }
         let authority = mitmCertificateAuthority
+        let certCache = mitmPublicCertificateCache
         do {
-            let fingerprint = try await Task.detached(priority: .userInitiated) {
-                try authority.loadOrCreateCA().sha256Fingerprint
+            let loaded = try await Task.detached(priority: .userInitiated) {
+                let bundle = try authority.loadOrCreateCA()
+                return (fingerprint: bundle.sha256Fingerprint, der: bundle.certificateDER)
             }.value
-            mitmCAFingerprint = fingerprint
+            certCache.update(publicCertificateDER: loaded.der)
+            mitmCAFingerprint = loaded.fingerprint
             if mitmMessageIsError {
                 mitmMessage = nil
                 mitmMessageIsError = false
@@ -134,11 +163,14 @@ extension TunnelManager {
     func regenerateMITMCA() async {
         guard !isUIReviewMode else { return }
         let authority = mitmCertificateAuthority
+        let certCache = mitmPublicCertificateCache
         do {
-            let fingerprint = try await Task.detached(priority: .userInitiated) {
-                try authority.regenerateCA().sha256Fingerprint
+            let loaded = try await Task.detached(priority: .userInitiated) {
+                let bundle = try authority.regenerateCA()
+                return (fingerprint: bundle.sha256Fingerprint, der: bundle.certificateDER)
             }.value
-            mitmCAFingerprint = fingerprint
+            certCache.update(publicCertificateDER: loaded.der)
+            mitmCAFingerprint = loaded.fingerprint
             mitmMessage = AppLocalization.string("Generated a new MITM Root CA certificate.")
             mitmMessageIsError = false
             if mitmConfiguration.isEnabled {
@@ -168,6 +200,7 @@ extension TunnelManager {
             bundle = try await Task.detached(priority: .userInitiated) {
                 try authority.loadOrCreateCA()
             }.value
+            mitmPublicCertificateCache.update(publicCertificateDER: bundle.certificateDER)
             mitmCAFingerprint = bundle.sha256Fingerprint
         } catch {
             mitmMessage = localizedMITMError(error)
@@ -563,6 +596,7 @@ extension TunnelManager {
             bundle = try await Task.detached(priority: .userInitiated) {
                 try authority.loadOrCreateCA()
             }.value
+            mitmPublicCertificateCache.update(publicCertificateDER: bundle.certificateDER)
             mitmCAFingerprint = bundle.sha256Fingerprint
         } catch {
             mitmMessage = localizedMITMError(error)

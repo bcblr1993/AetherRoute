@@ -25,7 +25,7 @@ printf '%s' "$HELP_OUT" | grep -Fq "select <group> <node>"
 printf '%s' "$HELP_OUT" | grep -Fq "close-all"
 
 VERSION_OUT=$("$BIN" --version)
-printf '%s' "$VERSION_OUT" | grep -Fq "aetherroute 3.6.0"
+printf '%s' "$VERSION_OUT" | grep -Fq "aetherroute 3.9.1"
 printf '%s' "$HELP_OUT" | grep -Fq -- "--control-token"
 printf '%s' "$HELP_OUT" | grep -Fq "profiles"
 printf '%s' "$HELP_OUT" | grep -Fq "rule-test"
@@ -609,6 +609,26 @@ fi
 # Unreachable controller -> exit 1
 if "$BIN" --port 1 --secret "$SECRET" status >/dev/null 2>&1; then
   echo "Expected non-zero exit code for unreachable controller" >&2
+  exit 1
+fi
+
+# Raw IPv6 --host ::1 must produce a valid controller URL (network failure, NOT "Invalid controller URL" usage exit 2)
+set +e
+IPV6_ERR=$("$BIN" --host ::1 --port 1 --secret "$SECRET" status 2>&1)
+IPV6_RC=$?
+set -e
+if [ "$IPV6_RC" -ne 1 ]; then
+  echo "Expected network failure exit 1 for --host ::1 on closed port, got $IPV6_RC: $IPV6_ERR" >&2
+  exit 1
+fi
+if printf '%s' "$IPV6_ERR" | grep -Fq "Invalid controller URL"; then
+  echo "CLI failed to construct URL for raw IPv6 --host ::1: $IPV6_ERR" >&2
+  exit 1
+fi
+
+# Request timeout in CLI must accommodate --timeout up to 35s (controller allows up to 30s)
+if ! grep -Fq 'timeoutIntervalForRequest = 35' "$SRC"; then
+  echo "Expected CLI URLSession timeoutIntervalForRequest >= 35s to cover 30s latency probes" >&2
   exit 1
 fi
 

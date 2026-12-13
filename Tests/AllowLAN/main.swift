@@ -38,6 +38,9 @@ struct AllowLANTestMain {
         // Case 8: SOCKS5 UDP ASSOCIATE (RFC 1928) Datagram Framing & /ca.crt Detection
         testSOCKS5UDPDatagramFramingAndCACertEndpoint()
 
+        // Case 9: SOCKS5 UDP Relay FD Cleanup, Fail-Closed LAN Auth, and Invalid Port Safety
+        await testSOCKS5UDPRelayFDCleanupAndAuthFailClosed()
+
         print("Allow LAN model tests passed; production socket tests run separately.")
     }
 
@@ -283,13 +286,17 @@ struct AllowLANTestMain {
                 allowLAN: true,
                 setAsSystemProxy: false
             )
-            unconnectedController.updateConfiguration(settings: allowLANWhileDisconnected)
+            unconnectedController.updateConfiguration(
+                settings: allowLANWhileDisconnected,
+                lanPassword: nil
+            )
             assert(
                 !unconnectedController.isRunning,
                 "LANProxyServerController must NOT listen on 0.0.0.0 when tunnel is not connected"
             )
             unconnectedController.updateConfiguration(
                 settings: allowLANWhileDisconnected,
+                lanPassword: nil,
                 isTunnelConnected: true
             )
             assert(
@@ -298,6 +305,7 @@ struct AllowLANTestMain {
             )
             unconnectedController.updateConfiguration(
                 settings: allowLANWhileDisconnected,
+                lanPassword: nil,
                 isTunnelConnected: false
             )
             assert(
@@ -582,6 +590,113 @@ struct AllowLANTestMain {
         assert(LANProxySession.caCertificateEndpointKind(method: "GET", target: "/cert") == .landingPage)
         assert(LANProxySession.caCertificateEndpointKind(method: "GET", target: "http://192.168.1.5:7890/ca.crt") == nil)
         assert(LANProxySession.caCertificateEndpointKind(method: "POST", target: "/ca.crt") == nil)
+    }
+
+    private static func countOpenFileDescriptors() -> Int {
+        var count = 0
+        for fd in Int32(3)..<Int32(2048) {
+            if Darwin.fcntl(fd, F_GETFD) != -1 {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    private static func testSOCKS5UDPRelayFDCleanupAndAuthFailClosed() async {
+        print("  -> Testing SOCKS5 UDP relay FD cleanup, fail-closed LAN auth, and invalid port safety...")
+        let queue = DispatchQueue(label: "test.lan.udp.cleanup")
+
+        // Drain any incidental FDs first and establish baseline
+        let baselineFDs = countOpenFileDescriptors()
+
+        // Create both unstarted and started relays, cancel them, and immediately drop the sole strong reference
+        for idx in 0..<8 {
+            autoreleasepool {
+                let relay = try! SOCKS5UDPAssociationRelay(
+                    queue: queue,
+                    bindIP: "127.0.0.1",
+                    expectedClientIP: "127.0.0.1",
+                    clientIsLoopback: true,
+                    selfPorts: [7890, 7891],
+                    localAddresses: ["127.0.0.1"],
+                    blockPrivateTargets: true,
+                    onActivity: {},
+                    onError: {}
+                )
+                if idx.isMultiple(of: 2) {
+                    relay.start()
+                }
+                // Wait briefly for start() on started relays before dropping ref on cancel()
+                if idx.isMultiple(of: 2) {
+                    queue.sync {}
+                }
+                relay.cancel()
+            }
+        }
+
+        // Drain queue and allow DispatchSource cancel handlers to run
+        for _ in 0..<5 {
+            queue.sync {}
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        let afterFDs = countOpenFileDescriptors()
+        assert(
+            afterFDs <= baselineFDs,
+            "SOCKS5UDPAssociationRelay leaked UDP file descriptors on cancel() (baseline=\(baselineFDs), after=\(afterFDs))"
+        )
+
+        // Fail-closed LAN authentication when enabled with nil or empty password
+        await MainActor.run {
+            let controller = LANProxyServerController.shared
+            controller.stop()
+            let authRequired = LocalProxySettings(
+                isEnabled: false,
+                httpPort: 19_890,
+                socksPort: 19_891,
+                allowLAN: true,
+                lanAuthenticationEnabled: true,
+                lanAuthenticationUsername: "admin"
+            )
+            controller.updateConfiguration(
+                settings: authRequired,
+                lanPassword: nil,
+                isTunnelConnected: true,
+                allowStandaloneLoopback: false
+            )
+            assert(
+                !controller.isRunning,
+                "LANProxyServerController MUST fail closed (not start) when lanAuthenticationEnabled=true and lanPassword is nil"
+            )
+            assert(
+                controller.statusFailure != nil,
+                "LANProxyServerController should surface a failure status when LAN auth credentials are missing"
+            )
+
+            controller.updateConfiguration(
+                settings: authRequired,
+                lanPassword: "",
+                isTunnelConnected: true,
+                allowStandaloneLoopback: false
+            )
+            assert(
+                !controller.isRunning,
+                "LANProxyServerController MUST fail closed when lanAuthenticationEnabled=true and lanPassword is empty"
+            )
+
+            // Out-of-range ports must report .invalidPort cleanly instead of trapping UInt16(...)
+            controller.start(httpPort: -1, socksPort: 7891, loopbackOnly: true)
+            assert(!controller.isRunning, "Negative HTTP port must not start listener")
+            assert(controller.statusFailure?.kind == .invalidPort(-1), "Expected invalidPort(-1), got \(String(describing: controller.statusFailure))")
+
+            controller.start(httpPort: 70_000, socksPort: 7891, loopbackOnly: true)
+            assert(!controller.isRunning, "Overflow HTTP port must not start listener")
+            assert(controller.statusFailure?.kind == .invalidPort(70_000), "Expected invalidPort(70000), got \(String(describing: controller.statusFailure))")
+
+            controller.start(httpPort: 19_892, socksPort: 70_001, loopbackOnly: true)
+            assert(!controller.isRunning, "Overflow SOCKS port must not start listener")
+            assert(controller.statusFailure?.kind == .invalidPort(70_001), "Expected invalidPort(70001), got \(String(describing: controller.statusFailure))")
+            controller.stop()
+        }
     }
 
 }

@@ -68,6 +68,10 @@ final class SystemExtensionActivationCoordinator: NSObject,
             Self.logger.info("stage=activation cached identifier=\(identifier, privacy: .public)")
             return
         }
+        if let pending = pendingActivation, pending.isSilentSiblingUpgrade {
+            Self.logger.info("stage=activation preemptingSilentSiblingUpgrade sibling=\(pending.identifier, privacy: .public) target=\(identifier, privacy: .public)")
+            finish(.success(()), recordActivated: false)
+        }
         guard pendingActivation == nil else {
             throw SystemExtensionActivationError.requestAlreadyInProgress
         }

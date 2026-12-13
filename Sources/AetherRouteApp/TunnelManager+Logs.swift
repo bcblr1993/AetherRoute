@@ -64,23 +64,47 @@ extension TunnelManager {
         if let text = try? await client.recentLog(
             maximumKilobytes: Self.logViewerKilobytesPerProcess
         ), !text.isEmpty {
-            storeCachedExtensionDiagnosticLog(process: process, text: text)
+            storeCachedExtensionDiagnosticLog(process: process, text: text, forceDiskWrite: true)
         }
     }
 
-    private func storeCachedExtensionDiagnosticLog(process: String, text: String) {
-        cachedExtensionDiagnosticLog = (process: process, text: text)
+    func flushCachedExtensionDiagnosticLogToDisk() {
+        guard !isUIReviewMode else { return }
         let maximumBytes = Int(Self.logViewerKilobytesPerProcess) * 1_024
         Task.detached(priority: .utility) {
-            Self.writeCachedExtensionDiagnosticLogToDisk(
-                process: process,
-                text: text,
-                maximumBytes: maximumBytes
+            _ = Self.extensionDiagnosticLogDiskCache.flushIfNeeded(
+                maximumBytes: maximumBytes,
+                force: true
             )
         }
     }
 
-    private nonisolated static var cachedExtensionDiagnosticLogURL: URL? {
+    private func storeCachedExtensionDiagnosticLog(
+        process: String,
+        text: String,
+        forceDiskWrite: Bool = false
+    ) {
+        if let existing = cachedExtensionDiagnosticLog,
+           existing.process == process,
+           existing.text == text {
+            if forceDiskWrite {
+                flushCachedExtensionDiagnosticLogToDisk()
+            }
+            return
+        }
+        cachedExtensionDiagnosticLog = (process: process, text: text)
+        let maximumBytes = Int(Self.logViewerKilobytesPerProcess) * 1_024
+        Task.detached(priority: .utility) {
+            _ = Self.extensionDiagnosticLogDiskCache.record(
+                process: process,
+                text: text,
+                maximumBytes: maximumBytes,
+                force: forceDiskWrite
+            )
+        }
+    }
+
+    private nonisolated static let resolvedExtensionDiagnosticLogURL: URL? = {
         guard NSClassFromString("XCTestCase") == nil,
               ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
               let container = FileManager.default.containerURL(
@@ -91,48 +115,20 @@ extension TunnelManager {
         return container
             .appendingPathComponent("Library/Caches/AetherRoute", isDirectory: true)
             .appendingPathComponent("extension-last-diagnostic.log", isDirectory: false)
-    }
+    }()
 
-    private nonisolated static func writeCachedExtensionDiagnosticLogToDisk(
-        process: String,
-        text: String,
-        maximumBytes: Int
-    ) {
-        guard let url = cachedExtensionDiagnosticLogURL else { return }
-        let directory = url.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(
-            at: directory,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700]
-        )
-        let utf8 = Data(text.utf8).suffix(maximumBytes)
-        var payload = Data("# process=\(process)\n".utf8)
-        payload.append(utf8)
-        try? payload.write(to: url, options: [.atomic])
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-        var resourceURL = url
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? resourceURL.setResourceValues(values)
-    }
+    private nonisolated static let extensionDiagnosticLogDiskCache = ExtensionDiagnosticLogDiskCache(
+        minimumWriteInterval: 30,
+        urlProvider: { TunnelManager.resolvedExtensionDiagnosticLogURL }
+    )
 
     private nonisolated static func loadCachedExtensionDiagnosticLogFromDisk(
         maximumBytes: Int
     ) -> (process: String, text: String)? {
-        guard let url = cachedExtensionDiagnosticLogURL,
-              let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
-              let content = String(data: data.suffix(maximumBytes + 128), encoding: .utf8),
-              let firstNewline = content.firstIndex(of: "\n") else {
+        guard let snapshot = extensionDiagnosticLogDiskCache.loadFromDisk(maximumBytes: maximumBytes) else {
             return nil
         }
-        let header = content[..<firstNewline]
-        let prefix = "# process="
-        guard header.hasPrefix(prefix) else { return nil }
-        let process = String(header.dropFirst(prefix.count))
-        guard process == "tunnel" || process == "transparent-proxy" else { return nil }
-        let body = String(content[content.index(after: firstNewline)...])
-        guard !body.isEmpty else { return nil }
-        return (process: process, text: body)
+        return (process: snapshot.process, text: snapshot.text)
     }
 
     /// This app's log and, while connected (or from the last cached snapshot

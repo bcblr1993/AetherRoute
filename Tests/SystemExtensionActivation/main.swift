@@ -229,6 +229,27 @@ enum SystemExtensionActivationRegression {
         try await waitUntil { timeoutRecorder.requests.count >= 3 }
         coordinator3.request(timeoutRecorder.requests[2], didFinishWithResult: .completed)
         try await fgOp.value
+
+        // 4. User-initiated activate() while a silent sibling upgrade is still in flight
+        // must cancel/preempt the silent sibling upgrade instead of throwing requestAlreadyInProgress.
+        let raceRecorder = Recorder()
+        let opposingID = "com.aetherroute.desktop.tunnel"
+        let coordinator4 = SystemExtensionActivationCoordinator(
+            submitRequest: { raceRecorder.requests.append($0) },
+            bundledVersion: { id in
+                .init(identifier: id, build: version.build, release: version.release)
+            }
+        )
+        let silentOp = Task { await coordinator4.upgradeEnabledIfOutdated(identifier: opposingID) }
+        try await waitUntil { raceRecorder.requests.count == 1 }
+        // Silent sibling query is still pending; user clicks "Switch Network Engine" now!
+        let userActivateOp = Task { try await coordinator4.activate(identifier: version.identifier) {} }
+        try await waitUntil { raceRecorder.requests.count == 2 }
+        coordinator4.request(raceRecorder.requests[1], foundProperties: [])
+        try await waitUntil { raceRecorder.requests.count == 3 }
+        coordinator4.request(raceRecorder.requests[2], didFinishWithResult: .completed)
+        try await userActivateOp.value
+        await silentOp.value
     }
 
     static func waitUntil(_ condition: @MainActor () -> Bool) async throws {

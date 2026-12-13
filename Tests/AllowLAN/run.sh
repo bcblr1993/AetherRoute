@@ -15,3 +15,13 @@ swiftc -swift-version 6 -warnings-as-errors -parse-as-library \
 "$TEST_TEMP/allow-lan-test"
 
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/Tests/AllowLAN/test_production_proxy.py" "$TEST_TEMP/allow-lan-test"
+
+# Host wiring regression guards (MITM /ca.crt provider & TUN reconnect port race)
+grep -Fq 'LANProxyServerController.shared.caCertificateProvider =' "$ROOT/Sources/AetherRouteApp/TunnelManager.swift" || {
+  echo "FAIL: TunnelManager.swift must wire LANProxyServerController.shared.caCertificateProvider" >&2
+  exit 1
+}
+grep -Fq 'isTunnelConnected: isConnected && !needsTUNReconnect' "$ROOT/Sources/AetherRouteApp/TunnelManager+ProviderManagement.swift" || {
+  echo "FAIL: updateLocalProxySettings must keep host LAN listener stopped while needsTUNReconnect is true" >&2
+  exit 1
+}

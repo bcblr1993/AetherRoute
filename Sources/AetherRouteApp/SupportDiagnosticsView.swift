@@ -1121,8 +1121,7 @@ struct SupportDiagnosticsView: View {
                 .fill(AetherVisual.tertiaryText)
                 .frame(width: 10, height: 10)
         case .running:
-            ProgressView()
-                .controlSize(.mini)
+            AetherMiniSpinner()
         case .passed:
             Image(systemName: "checkmark.circle.fill")
                 .font(.body)

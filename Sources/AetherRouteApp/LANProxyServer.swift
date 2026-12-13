@@ -124,19 +124,26 @@ final class LANProxyServerController: ObservableObject {
 
     func updateConfiguration(
         settings: LocalProxySettings,
-        lanPassword: String? = nil,
+        lanPassword: String?,
         isTunnelConnected: Bool = false,
         allowStandaloneLoopback: Bool = false
     ) {
         refreshLANIP()
         let trimmedUser = settings.lanAuthenticationUsername.trimmingCharacters(in: .whitespacesAndNewlines)
-        if settings.lanAuthenticationEnabled,
-           !trimmedUser.isEmpty,
-           let password = lanPassword,
-           !password.isEmpty {
-            configuredAuthentication = LANProxyAuthentication(username: trimmedUser, password: password)
+        let missingRequiredAuth: Bool
+        if settings.lanAuthenticationEnabled {
+            if !trimmedUser.isEmpty,
+               let password = lanPassword,
+               !password.isEmpty {
+                configuredAuthentication = LANProxyAuthentication(username: trimmedUser, password: password)
+                missingRequiredAuth = false
+            } else {
+                configuredAuthentication = nil
+                missingRequiredAuth = true
+            }
         } else {
             configuredAuthentication = nil
+            missingRequiredAuth = false
         }
         allowedClientCIDRs = settings.lanAllowedClientCIDRs
         blockLANPrivateTargets = settings.blockLANPrivateTargets
@@ -151,6 +158,16 @@ final class LANProxyServerController: ObservableObject {
         )
         let loopbackOnly = !settings.allowLAN
         if shouldRun {
+            // Fail CLOSED: never expose a non-loopback LAN proxy when authentication
+            // is enabled but username or password is missing (e.g. Keychain locked).
+            if !loopbackOnly && missingRequiredAuth {
+                reportListenerFailure(
+                    port: settings.httpPort,
+                    type: "Authentication",
+                    error: LANProxyError.authenticationCredentialsMissing
+                )
+                return
+            }
             if isRunning && (
                 activeHTTPPort != settings.httpPort
                     || activeSOCKSPort != settings.socksPort
@@ -193,7 +210,9 @@ final class LANProxyServerController: ObservableObject {
         do {
             let httpParameters = NWParameters.tcp
             httpParameters.allowLocalEndpointReuse = true
-            guard let httpNWPort = NWEndpoint.Port(rawValue: UInt16(httpPort)) else {
+            guard let httpPortValue = UInt16(exactly: httpPort),
+                  httpPortValue > 0,
+                  let httpNWPort = NWEndpoint.Port(rawValue: httpPortValue) else {
                 throw LANProxyError.invalidPort(httpPort)
             }
             let newHTTPListener: NWListener
@@ -234,7 +253,12 @@ final class LANProxyServerController: ObservableObject {
 
             // Optional dedicated SOCKS5 listener if different from HTTP port
             var createdSOCKSListener: NWListener?
-            if httpPort != socksPort, let socksNWPort = NWEndpoint.Port(rawValue: UInt16(socksPort)) {
+            if httpPort != socksPort {
+                guard let socksPortValue = UInt16(exactly: socksPort),
+                      socksPortValue > 0,
+                      let socksNWPort = NWEndpoint.Port(rawValue: socksPortValue) else {
+                    throw LANProxyError.invalidPort(socksPort)
+                }
                 let socksParameters = NWParameters.tcp
                 socksParameters.allowLocalEndpointReuse = true
                 let newSOCKSListener: NWListener
@@ -587,6 +611,8 @@ struct LANProxyStatusFailure: Equatable, Sendable, LocalizedError {
                 self.kind = .invalidHandshake
             case let .remoteConnectionFailed(reason):
                 self.kind = .remoteConnectionFailed(reason)
+            case .authenticationCredentialsMissing:
+                self.kind = .listenerFailed(port: port, detail: lanError.localizedDescription)
             }
             return
         }
@@ -668,6 +694,7 @@ enum LANProxyError: LocalizedError, Sendable {
     case invalidPort(Int)
     case invalidHandshake
     case remoteConnectionFailed(String)
+    case authenticationCredentialsMissing
 
     private static var activeLocale: Locale {
         #if canImport(AetherRouteKit)
@@ -694,6 +721,8 @@ enum LANProxyError: LocalizedError, Sendable {
                 locale: locale,
                 reason
             )
+        case .authenticationCredentialsMissing:
+            return String(localized: "LAN proxy authentication is enabled, but the username or password is missing.", locale: locale)
         }
     }
 }
@@ -2426,7 +2455,7 @@ final class SOCKS5UDPAssociationRelay: @unchecked Sendable {
     let replyBindIP: String
     let boundPort: UInt16
 
-    private let clientSocketFD: Int32
+    private var clientSocketFD: Int32
     private var clientReadSource: DispatchSourceRead?
     private var upstreamV4FD: Int32 = -1
     private var upstreamV4Source: DispatchSourceRead?
@@ -2436,6 +2465,24 @@ final class SOCKS5UDPAssociationRelay: @unchecked Sendable {
     private var clientPeerAddressLength: socklen_t = 0
     private var seenTargets: Set<String> = []
     private var isCancelled = false
+
+    deinit {
+        if let source = clientReadSource {
+            source.cancel()
+        } else if clientSocketFD >= 0 {
+            Darwin.close(clientSocketFD)
+        }
+        if let src4 = upstreamV4Source {
+            src4.cancel()
+        } else if upstreamV4FD >= 0 {
+            Darwin.close(upstreamV4FD)
+        }
+        if let src6 = upstreamV6Source {
+            src6.cancel()
+        } else if upstreamV6FD >= 0 {
+            Darwin.close(upstreamV6FD)
+        }
+    }
 
     private static let udpDNSQueue = DispatchQueue(
         label: "com.aetherroute.desktop.lan-proxy-udp-dns",
@@ -2510,12 +2557,12 @@ final class SOCKS5UDPAssociationRelay: @unchecked Sendable {
 
     func start() {
         queue.async { [weak self] in
-            guard let self, !self.isCancelled else { return }
-            let source = DispatchSource.makeReadSource(fileDescriptor: self.clientSocketFD, queue: self.queue)
+            guard let self, !self.isCancelled, self.clientSocketFD >= 0, self.clientReadSource == nil else { return }
+            let fdToClose = self.clientSocketFD
+            let source = DispatchSource.makeReadSource(fileDescriptor: fdToClose, queue: self.queue)
             source.setEventHandler { [weak self] in
                 self?.drainClientDatagrams()
             }
-            let fdToClose = self.clientSocketFD
             source.setCancelHandler {
                 Darwin.close(fdToClose)
             }
@@ -2525,14 +2572,19 @@ final class SOCKS5UDPAssociationRelay: @unchecked Sendable {
     }
 
     func cancel() {
-        queue.async { [weak self] in
-            guard let self, !self.isCancelled else { return }
+        // Capture `self` strongly so dropping the caller's reference immediately after
+        // `cancel()` cannot deallocate the relay before DispatchSources are cancelled
+        // and their sockets closed.
+        queue.async {
+            guard !self.isCancelled else { return }
             self.isCancelled = true
             if let source = self.clientReadSource {
                 self.clientReadSource = nil
+                self.clientSocketFD = -1
                 source.cancel()
-            } else {
+            } else if self.clientSocketFD >= 0 {
                 Darwin.close(self.clientSocketFD)
+                self.clientSocketFD = -1
             }
             if let src4 = self.upstreamV4Source {
                 self.upstreamV4Source = nil

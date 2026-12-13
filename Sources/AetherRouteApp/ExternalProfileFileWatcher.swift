@@ -26,6 +26,7 @@ final class ExternalProfileFileWatcher: ObservableObject {
     private nonisolated(unsafe) var source: DispatchSourceFileSystemObject?
     private nonisolated(unsafe) var cleanupFileURL: URL?
     private var debounceTask: Task<Void, Never>?
+    private var pendingReattach = false
     private var lastObservedYAML: String = ""
     private var onReload: (@MainActor (String) async -> (succeeded: Bool, message: String))?
     private let watchQueue = DispatchQueue(
@@ -92,6 +93,7 @@ final class ExternalProfileFileWatcher: ObservableObject {
     func stop() {
         debounceTask?.cancel()
         debounceTask = nil
+        pendingReattach = false
         source?.cancel()
         source = nil
         fileDescriptor = -1
@@ -116,32 +118,51 @@ final class ExternalProfileFileWatcher: ObservableObject {
         }
         fileDescriptor = fd
 
-        let newSource = DispatchSource.makeFileSystemObjectSource(
+        let newSource = Self.makeFileSystemSource(
             fileDescriptor: fd,
-            eventMask: [.write, .rename, .delete, .extend, .attrib],
-            queue: watchQueue
-        )
-        newSource.setEventHandler { [weak self, weak newSource] in
-            guard let flags = newSource?.data else { return }
-            let needsReattach = flags.contains(.delete) || flags.contains(.rename)
-            Task { @MainActor [weak self] in
-                self?.handleFileSystemEvent(needsReattach: needsReattach)
+            queue: watchQueue,
+            onEvent: { [weak self] needsReattach in
+                Task { @MainActor [weak self] in
+                    self?.handleFileSystemEvent(needsReattach: needsReattach)
+                }
             }
-        }
-        newSource.setCancelHandler {
-            Darwin.close(fd)
-        }
+        )
         source = newSource
         newSource.resume()
     }
 
+    private nonisolated static func makeFileSystemSource(
+        fileDescriptor fd: Int32,
+        queue: DispatchQueue,
+        onEvent: @escaping @Sendable (Bool) -> Void
+    ) -> DispatchSourceFileSystemObject {
+        let newSource = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd,
+            eventMask: [.write, .rename, .delete, .extend, .attrib],
+            queue: queue
+        )
+        newSource.setEventHandler { [weak newSource] in
+            guard let flags = newSource?.data else { return }
+            let needsReattach = flags.contains(.delete) || flags.contains(.rename)
+            onEvent(needsReattach)
+        }
+        newSource.setCancelHandler {
+            Darwin.close(fd)
+        }
+        return newSource
+    }
+
     private func handleFileSystemEvent(needsReattach: Bool) {
         guard isWatching, let url = watchedFileURL else { return }
+        if needsReattach {
+            pendingReattach = true
+        }
         debounceTask?.cancel()
         debounceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard let self, !Task.isCancelled, self.isWatching else { return }
-            if needsReattach {
+            if self.pendingReattach {
+                self.pendingReattach = false
                 // Atomic editors write a temp file and rename over the original path.
                 self.attachFileSystemSource(to: url)
             }
@@ -163,5 +184,23 @@ final class ExternalProfileFileWatcher: ObservableObject {
                 self.lastStatusIsError = true
             }
         }
+    }
+
+    func watchExistingFileForTesting(
+        url: URL,
+        initialYAML: String,
+        onReload: @escaping @MainActor (String) async -> (succeeded: Bool, message: String)
+    ) {
+        stop()
+        watchedFileURL = url
+        cleanupFileURL = nil
+        lastObservedYAML = initialYAML
+        self.onReload = onReload
+        isWatching = true
+        attachFileSystemSource(to: url)
+    }
+
+    func triggerEventForTesting(needsReattach: Bool) {
+        handleFileSystemEvent(needsReattach: needsReattach)
     }
 }

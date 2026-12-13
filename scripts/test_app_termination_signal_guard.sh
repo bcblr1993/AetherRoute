@@ -24,6 +24,14 @@ require_literal "$APP" 'await self?.handleTerminationSignal()'
 require_literal "$APP" 'private func handleTerminationSignal() async'
 require_literal "$APP" 'await tunnel.disconnectForApplicationTermination()'
 require_literal "$APP" 'Darwin.exit(EXIT_SUCCESS)'
+awk '/private func handleTerminationSignal\(\) async/,/^    }/' "$APP" | grep -Fq 'resumeAfterCancelledApplicationTermination()' || {
+  echo "missing application termination guard: handleTerminationSignal must call resumeAfterCancelledApplicationTermination() when disconnect fails" >&2
+  exit 1
+}
+awk '/func resumeAfterCancelledApplicationTermination\(\)/,/^    }/' "$TUNNEL" | grep -Fq 'syncExternalControllerLifecycle()' || {
+  echo "missing application termination guard: resumeAfterCancelledApplicationTermination must restore syncExternalControllerLifecycle()" >&2
+  exit 1
+}
 require_literal "$APP" 'func applicationShouldTerminate('
 require_literal "$APP" '.disconnectForApplicationTermination()'
 require_literal "$TUNNEL" 'func disconnectForApplicationTermination() async -> Bool'

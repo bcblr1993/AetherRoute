@@ -50,8 +50,6 @@ struct ProxiesView: View {
     @State private var pageWidth: CGFloat? = nil
     @State private var cachedSummary: ProfileConfigurationSummary? = nil
     @State private var cachedInventory: ProxyInventoryIndex = .empty
-    @State private var cachedShareKey: ProxyShareCacheKey? = nil
-    @State private var cachedSharePayloads: [String: ProxySharePayload] = [:]
     @AppStorage("aetherroute.proxies.layoutStyle") private var layoutStyle = "grid"
     @AppStorage("aetherroute.proxies.showsSubscriptionNotices") private var showsSubscriptionNotices = false
 
@@ -142,8 +140,6 @@ struct ProxiesView: View {
             sort = .default
             cachedSummary = nil
             cachedInventory = .empty
-            cachedShareKey = nil
-            cachedSharePayloads = [:]
         }
         .onChange(of: tunnel.effectiveRoutingMode) { _, mode in
             if mode == .global, let global = tunnel.globalProxyGroup {
@@ -226,13 +222,9 @@ struct ProxiesView: View {
         }
         .onAppear {
             refreshInventoryIfNeeded(for: summary)
-            refreshSharePayloadsIfNeeded()
         }
         .onChange(of: summary) { _, updated in
             refreshInventoryIfNeeded(for: updated)
-        }
-        .onChange(of: shareCacheKey) { _, _ in
-            refreshSharePayloadsIfNeeded()
         }
     }
 
@@ -240,31 +232,6 @@ struct ProxiesView: View {
         guard cachedSummary != summary else { return }
         cachedSummary = summary
         cachedInventory = ProxyInventoryIndex.build(from: summary)
-    }
-
-    private var shareCacheKey: ProxyShareCacheKey? {
-        guard let profile = tunnel.activeProfile else { return nil }
-        return ProxyShareCacheKey(
-            profileID: tunnel.activeProfileID,
-            yaml: profile.yaml,
-            nativeNodes: profile.nativeNodes,
-            chainedProxies: tunnel.activeProfileOverrides.chainedProxies
-        )
-    }
-
-    private func refreshSharePayloadsIfNeeded() {
-        let key = shareCacheKey
-        guard key != cachedShareKey else { return }
-        cachedShareKey = key
-        guard let key else {
-            cachedSharePayloads = [:]
-            return
-        }
-        cachedSharePayloads = ProxySharePayloadIndex.build(
-            yaml: key.yaml,
-            nativeNodes: key.nativeNodes,
-            chainedProxies: key.chainedProxies
-        )
     }
 
     private func groupsAndCard(
@@ -517,7 +484,6 @@ struct ProxiesView: View {
                 tunnel: tunnel,
                 inputs: inputs,
                 canEditOverrides: canEditOverrides,
-                sharePayloads: cachedSharePayloads,
                 gridColumnCount: gridColumnCount,
                 sort: $sort,
                 searchText: $searchText,
@@ -1456,7 +1422,6 @@ private struct ActiveProxyGroupView: View {
     let tunnel: TunnelManager
     let inputs: ActiveProxyGroupInputs
     let canEditOverrides: Bool
-    let sharePayloads: [String: ProxySharePayload]
     let gridColumnCount: Int
     @Binding var sort: ProxyNodeSort
     @Binding var searchText: String
@@ -1484,7 +1449,6 @@ private struct ActiveProxyGroupView: View {
         tunnel: TunnelManager,
         inputs: ActiveProxyGroupInputs,
         canEditOverrides: Bool,
-        sharePayloads: [String: ProxySharePayload],
         gridColumnCount: Int,
         sort: Binding<ProxyNodeSort>,
         searchText: Binding<String>,
@@ -1503,7 +1467,6 @@ private struct ActiveProxyGroupView: View {
         self.tunnel = tunnel
         self.inputs = inputs
         self.canEditOverrides = canEditOverrides
-        self.sharePayloads = sharePayloads
         self.gridColumnCount = gridColumnCount
         self._sort = sort
         self._searchText = searchText
@@ -2126,10 +2089,6 @@ private struct ActiveProxyGroupView: View {
         let testableSelected = selectedInOrder.filter {
             !isBuiltInOutlet($0) && (inputs.inventory.recognitions[$0]?.isSelectable ?? true)
         }
-        let shareableSelected = selectedInOrder.compactMap { member -> (member: String, share: ProxySharePayload)? in
-            guard let share = sharePayloads[member] else { return nil }
-            return (member, share)
-        }
         let hideableSelected = selectedInOrder.filter {
             !isBuiltInOutlet($0) && !inputs.groupNames.contains($0)
         }
@@ -2185,12 +2144,12 @@ private struct ActiveProxyGroupView: View {
 
                 Menu {
                     Button {
-                        copyBatchShareLinks(shareableSelected)
+                        copyBatchShareLinks(resolveSharePayloads(for: hideableSelected))
                     } label: {
                         Label(AppLocalization.string("Copy Share Links"), systemImage: "doc.on.doc")
                     }
                     Button {
-                        showBatchQRCode(shareableSelected)
+                        showBatchQRCode(resolveSharePayloads(for: hideableSelected))
                     } label: {
                         Label(AppLocalization.string("Show QR Code…"), systemImage: "qrcode")
                     }
@@ -2208,7 +2167,7 @@ private struct ActiveProxyGroupView: View {
                 .aetherButton()
                 .controlSize(.small)
                 .fixedSize()
-                .disabled(shareableSelected.isEmpty)
+                .disabled(hideableSelected.isEmpty)
                 .accessibilityIdentifier("proxy-batch-share-links")
 
                 Button {
@@ -2436,9 +2395,33 @@ private struct ActiveProxyGroupView: View {
         )
     }
 
+    private func resolveSharePayload(for member: String) -> ProxySharePayload? {
+        guard let profile = tunnel.activeProfile else { return nil }
+        return ProxySharePayloadIndex.payload(
+            forMember: member,
+            yaml: profile.yaml,
+            nativeNodes: profile.nativeNodes,
+            chainedProxies: inputs.chainedOverrides
+        )
+    }
+
+    private func resolveSharePayloads(for members: [String]) -> [(member: String, share: ProxySharePayload)] {
+        guard !members.isEmpty, let profile = tunnel.activeProfile else { return [] }
+        let resolved = ProxySharePayloadIndex.payloads(
+            forMembers: Set(members),
+            yaml: profile.yaml,
+            nativeNodes: profile.nativeNodes,
+            chainedProxies: inputs.chainedOverrides
+        )
+        return members.compactMap { member in
+            guard let share = resolved[member] else { return nil }
+            return (member, share)
+        }
+    }
+
     private func nodeRow(_ row: ProxyMemberTableItem, isCompact: Bool) -> some View {
-        let shareInfo = sharePayloads[row.member]
-        let canHideThisNode = !isBuiltInOutlet(row.member) && !inputs.groupNames.contains(row.member)
+        let canShareNode = !isBuiltInOutlet(row.member) && !inputs.groupNames.contains(row.member)
+        let canHideThisNode = canShareNode
         let canDrillIntoGroup = inputs.groupNames.contains(row.member) && row.member != group.name
         return ProxyNodeRow(
             groupName: group.name,
@@ -2450,7 +2433,7 @@ private struct ActiveProxyGroupView: View {
             isBatchSelectionMode: isBatchSelectionMode,
             isBatchSelected: selectedNodeNames.contains(row.member),
             isFavorite: favoriteNodes.contains(row.member),
-            shareInfo: shareInfo,
+            canShareNode: canShareNode,
             latencyStore: tunnel.latencyStore,
             tunnel: tunnel,
             onToggleFavorite: {
@@ -2501,17 +2484,15 @@ private struct ActiveProxyGroupView: View {
             onEditChained: row.chainedOverride.map { item in
                 { onEditChainedProxy(item) }
             },
-            onCopyShareLink: shareInfo.map { info in
-                {
-                    NSPasteboard.general.clearContents()
-                    _ = NSPasteboard.general.setString(info.uri, forType: .string)
-                }
-            },
-            onShowQRCode: shareInfo.map { info in
-                {
-                    onShowQRCode(row.member, info.uri, info.subtitle)
-                }
-            },
+            onCopyShareLink: canShareNode ? {
+                guard let info = resolveSharePayload(for: row.member) else { return }
+                NSPasteboard.general.clearContents()
+                _ = NSPasteboard.general.setString(info.uri, forType: .string)
+            } : nil,
+            onShowQRCode: canShareNode ? {
+                guard let info = resolveSharePayload(for: row.member) else { return }
+                onShowQRCode(row.member, info.uri, info.subtitle)
+            } : nil,
             onHideNode: canHideThisNode ? {
                 hideNodes([row.member])
             } : nil,
@@ -2875,7 +2856,7 @@ private struct ProxyNodeRow: View {
     var isBatchSelectionMode = false
     var isBatchSelected = false
     var isFavorite = false
-    var shareInfo: ProxySharePayload? = nil
+    var canShareNode = false
     let latencyStore: ProxyLatencyStore
     let tunnel: TunnelManager
     var onToggleFavorite: (() -> Void)? = nil
@@ -3000,7 +2981,7 @@ private struct ProxyNodeRow: View {
                     Label(AppLocalization.string("View Node Details…"), systemImage: "info.circle")
                 }
             }
-            if let onCopyShareLink, let onShowQRCode, shareInfo != nil {
+            if let onCopyShareLink, let onShowQRCode, canShareNode {
                 Divider()
                 Button(action: onCopyShareLink) {
                     Label(AppLocalization.string("Copy Share Link"), systemImage: "link")
@@ -3359,8 +3340,7 @@ private struct ProxyNodeRow: View {
     private var selectionAccessory: some View {
         if showsSelectionControl {
             if row.isPending {
-                ProgressView()
-                    .controlSize(.mini)
+                AetherMiniSpinner()
             } else if row.isSelected && !suppressesTopRightCheckmark {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.callout)
@@ -3503,8 +3483,7 @@ private struct ProxyNodeLatencyAccessory: View {
         confidence: ProxyLatencyConfidence?
     ) -> some View {
         if status == .testing {
-            ProgressView()
-                .controlSize(.mini)
+            AetherMiniSpinner()
                 .padding(.horizontal, AetherVisual.s1)
                 .padding(.vertical, AetherVisual.s1)
                 .transition(.opacity)
@@ -3807,8 +3786,7 @@ struct ProxyLatencyText: View {
 
     var body: some View {
         if status == .testing {
-            ProgressView()
-                .controlSize(.mini)
+            AetherMiniSpinner()
                 .transition(.opacity)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s1) {
@@ -4218,14 +4196,57 @@ private struct ProxySharePayload: Equatable {
     let subtitle: String
 }
 
-private struct ProxyShareCacheKey: Equatable {
-    let profileID: UUID?
-    let yaml: String
-    let nativeNodes: [AetherNode]?
-    let chainedProxies: [ChainedProxyOverride]
-}
-
 private enum ProxySharePayloadIndex {
+    static func payload(
+        forMember member: String,
+        yaml: String,
+        nativeNodes: [AetherNode]?,
+        chainedProxies: [ChainedProxyOverride]
+    ) -> ProxySharePayload? {
+        payloads(
+            forMembers: [member],
+            yaml: yaml,
+            nativeNodes: nativeNodes,
+            chainedProxies: chainedProxies
+        )[member]
+    }
+
+    static func payloads(
+        forMembers targets: Set<String>,
+        yaml: String,
+        nativeNodes: [AetherNode]?,
+        chainedProxies: [ChainedProxyOverride]
+    ) -> [String: ProxySharePayload] {
+        guard !targets.isEmpty else { return [:] }
+        var remaining = targets
+        var result: [String: ProxySharePayload] = [:]
+        if let nativeNodes {
+            for node in nativeNodes where remaining.contains(node.name) {
+                if let share = formatSharePayload(node) {
+                    result[node.name] = share
+                    remaining.remove(node.name)
+                }
+            }
+        }
+        if !remaining.isEmpty {
+            for chain in chainedProxies where remaining.contains(chain.name) {
+                if case let .customNode(node) = chain.target,
+                   let share = formatSharePayload(node) {
+                    result[chain.name] = share
+                    remaining.remove(chain.name)
+                }
+            }
+        }
+        if !remaining.isEmpty, !yaml.isEmpty {
+            for node in parseYAMLNodes(from: yaml, matching: remaining) where result[node.name] == nil {
+                if let share = formatSharePayload(node) {
+                    result[node.name] = share
+                }
+            }
+        }
+        return result
+    }
+
     static func build(
         yaml: String,
         nativeNodes: [AetherNode]?,
@@ -4246,7 +4267,7 @@ private enum ProxySharePayloadIndex {
             }
         }
         if !yaml.isEmpty {
-            for node in parseYAMLNodes(from: yaml) where result[node.name] == nil {
+            for node in parseYAMLNodes(from: yaml, matching: nil) where result[node.name] == nil {
                 if let share = formatSharePayload(node) {
                     result[node.name] = share
                 }
@@ -4263,21 +4284,34 @@ private enum ProxySharePayloadIndex {
         )
     }
 
-    private static func parseYAMLNodes(from yaml: String) -> [AetherNode] {
-        let lines = yaml.components(separatedBy: .newlines)
+    private static func parseYAMLNodes(from yaml: String, matching targets: Set<String>?) -> [AetherNode] {
         var inProxies = false
         var itemIndent: Int?
-        var blocks: [[String]] = []
         var current: [String] = []
+        var parsed: [AetherNode] = []
+        var remaining = targets
 
         func flushCurrent() {
-            if !current.isEmpty {
-                blocks.append(current)
-                current.removeAll(keepingCapacity: true)
+            guard !current.isEmpty else { return }
+            let block = current
+            current.removeAll(keepingCapacity: true)
+            if let remaining {
+                // Fast pre-check: skip YAML blocks that cannot contain any requested node name.
+                let mentionsTarget = block.contains { line in
+                    remaining.contains { target in line.contains(target) }
+                }
+                guard mentionsTarget else { return }
+            }
+            if let node = parseProxyBlock(block) {
+                if var rem = remaining {
+                    guard rem.remove(node.name) != nil else { return }
+                    remaining = rem
+                }
+                parsed.append(node)
             }
         }
 
-        for line in lines {
+        yaml.enumerateLines { line, stop in
             let trimmed = stripYAMLComment(line).trimmingCharacters(in: .whitespaces)
             let indent = line.prefix(while: { $0 == " " }).count
             if indent == 0 && !trimmed.isEmpty {
@@ -4287,20 +4321,25 @@ private enum ProxySharePayloadIndex {
                     if remainder == "[]" {
                         inProxies = false
                     }
-                    continue
+                    return
                 }
                 if inProxies {
                     flushCurrent()
                     inProxies = false
-                    break
+                    stop = true
+                    return
                 }
-                continue
+                return
             }
-            guard inProxies, !trimmed.isEmpty else { continue }
+            guard inProxies, !trimmed.isEmpty else { return }
             let isDash = trimmed.hasPrefix("- ") || trimmed == "-"
             if isDash && (itemIndent == nil || indent <= itemIndent!) {
                 itemIndent = indent
                 flushCurrent()
+                if let rem = remaining, rem.isEmpty {
+                    stop = true
+                    return
+                }
                 current = [line]
             } else if !current.isEmpty {
                 current.append(line)
@@ -4308,7 +4347,7 @@ private enum ProxySharePayloadIndex {
         }
         flushCurrent()
 
-        return blocks.compactMap(parseProxyBlock)
+        return parsed
     }
 
     private static func parseProxyBlock(_ block: [String]) -> AetherNode? {

@@ -1206,11 +1206,8 @@ private struct ConnectionSwitchBody: View {
                         // Hidden: as an element of its own it turned the
                         // switch into a group that automation could not
                         // find as a button. The action title says it.
-                        ProgressView()
-                            .controlSize(.mini)
-                            .tint(.gray)
+                        AetherMiniSpinner(tint: .gray)
                             .transition(.opacity)
-                            .accessibilityHidden(true)
                     }
                 }
         }
@@ -1956,9 +1953,7 @@ private struct HeroRouteCheckCapsule: View {
         } label: {
             HStack(spacing: AetherVisual.sCompact) {
                 if isChecking {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .accessibilityHidden(true)
+                    AetherMiniSpinner()
                 } else {
                     Image(systemName: symbol(quality))
                         .font(.caption.weight(.semibold))
@@ -3290,8 +3285,7 @@ private struct OverviewExitRow: View {
         } label: {
             HStack(spacing: AetherVisual.s2) {
                 if isSwitchingThis {
-                    ProgressView()
-                        .controlSize(.mini)
+                    AetherMiniSpinner()
                         .frame(width: AetherVisual.s3)
                 } else {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
@@ -3389,8 +3383,7 @@ private struct OverviewExitRow: View {
             Button(action: isTestingGroup ? cancelAction : action) {
                 if isTestingGroup {
                     HStack(spacing: AetherVisual.s1) {
-                        ProgressView()
-                            .controlSize(.mini)
+                        AetherMiniSpinner()
                         Text(AppLocalization.string("Cancel"))
                     }
                 } else {

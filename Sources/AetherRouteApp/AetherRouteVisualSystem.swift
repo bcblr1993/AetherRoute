@@ -2354,6 +2354,53 @@ public struct AetherStatusBeacon: View {
     }
 }
 
+/// Pure SwiftUI mini indeterminate spinner with explicit integer frame bounds.
+/// Replaces mini-sized AppKit `NSProgressIndicator` views, which report a
+/// fractional fitting size (~10.496491pt) on macOS 27 that triggers
+/// `AppKitPlatformViewHost` `min <= max` layout faults and continuous CPU churn.
+/// Automatically pauses when Reduce Motion is enabled or the window is inactive/hidden.
+public struct AetherMiniSpinner: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var controlActiveState
+    private let size: CGFloat
+    private let lineWidth: CGFloat
+    private let tint: Color?
+
+    public init(size: CGFloat = 12, lineWidth: CGFloat = 1.5, tint: Color? = nil) {
+        self.size = size.rounded()
+        self.lineWidth = lineWidth
+        self.tint = tint
+    }
+
+    public var body: some View {
+        let effectiveReduceMotion = reduceMotion || AetherVisual.isReduceMotionForced
+        let isPaused = effectiveReduceMotion || controlActiveState == .inactive
+        TimelineView(.animation(paused: effectiveReduceMotion || controlActiveState == .inactive)) { context in
+            ZStack {
+                Circle()
+                    .stroke(
+                        tint?.opacity(0.22) ?? Color.secondary.opacity(0.22),
+                        lineWidth: lineWidth
+                    )
+                Circle()
+                    .trim(from: 0, to: 0.72)
+                    .stroke(
+                        tint ?? Color.secondary,
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(isPaused ? -90 : angle(at: context.date)))
+            }
+        }
+        .frame(width: size, height: size)
+        .fixedSize()
+        .accessibilityHidden(true)
+    }
+
+    private func angle(at date: Date) -> Double {
+        date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9 * 360.0
+    }
+}
+
 /// Region lookup for node names. The matching rules live in
 /// `NodeRegion` so they can be unit tested; an unrecognized name yields `nil`
 /// rather than a placeholder region.

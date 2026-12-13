@@ -14,7 +14,7 @@ final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchec
     }
 
     func controllerVersion() async -> ExternalControllerVersionPayload {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.6.0"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.9.1"
         return ExternalControllerVersionPayload(version: version, meta: true, premium: false)
     }
 
@@ -446,7 +446,23 @@ final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchec
         await tunnel.refreshCustomRuleProvider(id: providerID)
     }
 
+    private static let dnsQueryQueue = DispatchQueue(
+        label: "com.aetherroute.desktop.external-controller-dns",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
+
     func measureGroupDelay(name: String, url: String, timeoutMs: Int) async throws -> [String: UInt32] {
+        let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsedURL = URL(string: trimmedURL),
+              let scheme = parsedURL.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = parsedURL.host,
+              !host.isEmpty else {
+            throw ExternalControllerRouteError.badRequest("Invalid delay test URL")
+        }
+        let clampedTimeoutMs = UInt32(min(max(timeoutMs, 100), 30_000))
+
         let tunnelRef: TunnelManager? = await MainActor.run { tunnel }
         guard let tunnel = tunnelRef else {
             throw ExternalControllerRouteError.internalError("Tunnel unavailable")
@@ -457,7 +473,11 @@ final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchec
         guard exists else {
             throw ExternalControllerRouteError.notFound("Proxy group not found: \(name)")
         }
-        await tunnel.testProxyLatency(group: name)
+        await tunnel.testProxyLatency(
+            group: name,
+            url: trimmedURL,
+            timeoutMilliseconds: clampedTimeoutMs
+        )
         return await MainActor.run {
             var delays: [String: UInt32] = [:]
             if let state = tunnel.proxyLatencies[name] {
@@ -487,36 +507,58 @@ final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchec
             throw ExternalControllerRouteError.badRequest("Domain name is required")
         }
         let upperType = type.uppercased()
-        let addresses: [String] = await Task.detached(priority: .userInitiated) {
-            var hints = addrinfo()
-            hints.ai_socktype = SOCK_STREAM
-            if upperType == "A" {
-                hints.ai_family = AF_INET
-            } else if upperType == "AAAA" {
-                hints.ai_family = AF_INET6
-            } else {
-                hints.ai_family = AF_UNSPEC
-            }
-            var resultPtr: UnsafeMutablePointer<addrinfo>?
-            let status = Darwin.getaddrinfo(trimmed, nil, &hints, &resultPtr)
-            guard status == 0, let first = resultPtr else { return [] }
-            defer { Darwin.freeaddrinfo(first) }
-            var found: [String] = []
-            var seen = Set<String>()
-            var cursor: UnsafeMutablePointer<addrinfo>? = first
-            while let current = cursor {
-                defer { cursor = current.pointee.ai_next }
-                guard let addr = current.pointee.ai_addr else { continue }
-                var hostBuf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                if Darwin.getnameinfo(addr, current.pointee.ai_addrlen, &hostBuf, socklen_t(hostBuf.count), nil, 0, NI_NUMERICHOST) == 0 {
-                    let ip = String(decoding: hostBuf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-                    if !ip.isEmpty, seen.insert(ip).inserted {
-                        found.append(ip)
+        let addresses: [String] = await withCheckedContinuation { continuation in
+            final class OneShotResume: @unchecked Sendable {
+                private let lock = NSLock()
+                private var continuation: CheckedContinuation<[String], Never>?
+                init(_ continuation: CheckedContinuation<[String], Never>) {
+                    self.continuation = continuation
+                }
+                func resume(returning value: [String]) {
+                    let cont: CheckedContinuation<[String], Never>? = lock.withLock {
+                        let current = continuation
+                        continuation = nil
+                        return current
                     }
+                    cont?.resume(returning: value)
                 }
             }
-            return found
-        }.value
+            let gate = OneShotResume(continuation)
+            Self.dnsQueryQueue.asyncAfter(deadline: .now() + .seconds(5)) {
+                gate.resume(returning: [])
+            }
+            Self.dnsQueryQueue.async {
+                var hints = addrinfo()
+                hints.ai_socktype = SOCK_STREAM
+                if upperType == "A" {
+                    hints.ai_family = AF_INET
+                } else if upperType == "AAAA" {
+                    hints.ai_family = AF_INET6
+                } else {
+                    hints.ai_family = AF_UNSPEC
+                }
+                var resultPtr: UnsafeMutablePointer<addrinfo>?
+                let status = Darwin.getaddrinfo(trimmed, nil, &hints, &resultPtr)
+                var found: [String] = []
+                if status == 0, let first = resultPtr {
+                    defer { Darwin.freeaddrinfo(first) }
+                    var seen = Set<String>()
+                    var cursor: UnsafeMutablePointer<addrinfo>? = first
+                    while let current = cursor {
+                        defer { cursor = current.pointee.ai_next }
+                        guard let addr = current.pointee.ai_addr else { continue }
+                        var hostBuf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                        if Darwin.getnameinfo(addr, current.pointee.ai_addrlen, &hostBuf, socklen_t(hostBuf.count), nil, 0, NI_NUMERICHOST) == 0 {
+                            let ip = String(decoding: hostBuf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                            if !ip.isEmpty, seen.insert(ip).inserted {
+                                found.append(ip)
+                            }
+                        }
+                    }
+                }
+                gate.resume(returning: found)
+            }
+        }
         let answers = addresses.map { ip in
             ExternalControllerDNSAnswer(
                 name: trimmed,

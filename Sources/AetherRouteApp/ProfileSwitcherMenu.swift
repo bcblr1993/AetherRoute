@@ -317,8 +317,7 @@ struct ProfileSwitcherMenu: View {
                 Spacer(minLength: AetherVisual.s2)
 
                 if isActivatingThis {
-                    ProgressView()
-                        .controlSize(.mini)
+                    AetherMiniSpinner()
                 } else if item.isSelected {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.callout)
@@ -352,8 +351,7 @@ struct ProfileSwitcherMenu: View {
     private func activeValueLabel(font: Font, highlightsSelection: Bool = false) -> some View {
         if tunnel.activatingProfileID != nil {
             HStack(spacing: AetherVisual.s1) {
-                ProgressView()
-                    .controlSize(.mini)
+                AetherMiniSpinner()
                 Text(AppLocalization.string("Switching…"))
                     .font(font)
                     .foregroundStyle(AetherVisual.secondaryText)
@@ -371,8 +369,7 @@ struct ProfileSwitcherMenu: View {
     @ViewBuilder
     private func activeIndicatorContent(font: Font) -> some View {
         if tunnel.activatingProfileID != nil {
-            ProgressView()
-                .controlSize(.mini)
+            AetherMiniSpinner()
             Text(AppLocalization.string("Switching…"))
                 .font(font)
                 .foregroundStyle(AetherVisual.secondaryText)

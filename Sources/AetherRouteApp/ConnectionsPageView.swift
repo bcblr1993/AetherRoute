@@ -144,6 +144,8 @@ private final class ConnectionsRowsModel: ObservableObject {
         let showsRecentlyClosed: Bool
         let appFilter: ConnectionsAppFilter?
         let dimensionFilter: ConnectionsDimensionFilter?
+        let transportFilter: NetworkTelemetryTransport?
+        let ruleFilter: String?
         let groupsByApp: Bool
         let groupingDimension: ConnectionTrafficDimension?
 
@@ -171,6 +173,8 @@ private final class ConnectionsRowsModel: ObservableObject {
             self.showsRecentlyClosed = drafts.showsRecentlyClosed
             self.appFilter = drafts.appFilter
             self.dimensionFilter = drafts.dimensionFilter
+            self.transportFilter = drafts.transportFilter
+            self.ruleFilter = drafts.ruleFilter
             self.groupsByApp = drafts.groupsByApp
             self.groupingDimension = drafts.groupingDimension
         }
@@ -1091,6 +1095,8 @@ private struct ConnectionsListSection: View {
         .onChange(of: drafts.showsRecentlyClosed) { _, _ in refreshRows() }
         .onChange(of: drafts.appFilter) { _, _ in refreshRows() }
         .onChange(of: drafts.dimensionFilter) { _, _ in refreshRows() }
+        .onChange(of: drafts.transportFilter) { _, _ in refreshRows() }
+        .onChange(of: drafts.ruleFilter) { _, _ in refreshRows() }
         .onChange(of: drafts.groupsByApp) { _, _ in refreshRows() }
         .onChange(of: drafts.groupingDimension) { _, _ in refreshRows() }
     }

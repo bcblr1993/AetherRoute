@@ -126,6 +126,7 @@ extension TunnelManager {
         stopTelemetryPolling()
         LANProxyServerController.shared.updateConfiguration(
             settings: localProxySettings,
+            lanPassword: lanProxyPassword,
             isTunnelConnected: false,
             allowStandaloneLoopback: false
         )
@@ -189,6 +190,7 @@ extension TunnelManager {
             networkEngineMessageIsError = false
             LANProxyServerController.shared.updateConfiguration(
                 settings: localProxySettings,
+                lanPassword: lanProxyPassword,
                 isTunnelConnected: false,
                 allowStandaloneLoopback: false
             )
@@ -216,6 +218,7 @@ extension TunnelManager {
             systemExtensionApprovalRequired = false
             LANProxyServerController.shared.updateConfiguration(
                 settings: localProxySettings,
+                lanPassword: lanProxyPassword,
                 isTunnelConnected: false,
                 allowStandaloneLoopback: false
             )
@@ -490,11 +493,15 @@ extension TunnelManager {
                 installLANProxyCallbacks()
                 let isConnected = state == .connected
                 let allowStandalone = isConnected && networkEngineMode == .transparent
+                // When TUN must reconnect to release or claim its loopback listener,
+                // keep the host LAN listener stopped until the post-reconnect
+                // `.connected` transition so PacketTunnel and LANProxyServerController
+                // never race on the same TCP port.
                 LANProxyServerController.shared.updateConfiguration(
                     settings: validated,
                     lanPassword: lanProxyPassword,
-                    isTunnelConnected: isConnected,
-                    allowStandaloneLoopback: allowStandalone
+                    isTunnelConnected: isConnected && !needsTUNReconnect,
+                    allowStandaloneLoopback: allowStandalone && !needsTUNReconnect
                 )
                 if validated.setAsSystemProxy && isConnected && !needsTUNReconnect {
                     applySystemProxyIfNeeded(settings: validated)
@@ -1210,6 +1217,8 @@ extension TunnelManager {
                 return AppLocalization.string("Invalid proxy handshake.")
             case let .remoteConnectionFailed(reason):
                 return AppLocalization.format("Remote connection failed: %@", reason)
+            case .authenticationCredentialsMissing:
+                return AppLocalization.string("LAN proxy authentication is enabled, but the username or password is missing.")
             }
         }
         if let dnsError = error as? DNSRuntimePolicyError {

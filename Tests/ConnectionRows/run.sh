@@ -19,3 +19,23 @@ swiftc -swift-version 6 -warnings-as-errors -parse-as-library \
   "$ROOT/Tests/ConnectionRows/main.swift" \
   -o "$TEST_TEMP/connection-rows"
 "$TEST_TEMP/connection-rows"
+
+# Verify ConnectionsRowsModel.InputsKey and ConnectionsListSection observe transportFilter and ruleFilter
+CONNECTIONS_VIEW="$ROOT/Sources/AetherRouteApp/ConnectionsPageView.swift"
+awk '/private struct InputsKey: Equatable/,/^    }/' "$CONNECTIONS_VIEW" | grep -Fq 'let transportFilter:' || {
+  echo "FAIL: ConnectionsRowsModel.InputsKey must include transportFilter" >&2
+  exit 1
+}
+awk '/private struct InputsKey: Equatable/,/^    }/' "$CONNECTIONS_VIEW" | grep -Fq 'let ruleFilter:' || {
+  echo "FAIL: ConnectionsRowsModel.InputsKey must include ruleFilter" >&2
+  exit 1
+}
+grep -Fq '.onChange(of: drafts.transportFilter)' "$CONNECTIONS_VIEW" || {
+  echo "FAIL: ConnectionsListSection must observe drafts.transportFilter via .onChange" >&2
+  exit 1
+}
+grep -Fq '.onChange(of: drafts.ruleFilter)' "$CONNECTIONS_VIEW" || {
+  echo "FAIL: ConnectionsListSection must observe drafts.ruleFilter via .onChange" >&2
+  exit 1
+}
+echo "ConnectionsPageView filter observation guard passed."

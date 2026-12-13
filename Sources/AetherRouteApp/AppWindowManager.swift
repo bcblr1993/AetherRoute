@@ -14,11 +14,45 @@ final class AppWindowManager: NSObject, ObservableObject, NSWindowDelegate {
     private(set) weak var mainWindow: NSWindow?
     private weak var forwardedDelegate: (any NSWindowDelegate)?
     @Published private(set) var pendingSettingsTab: String?
+    @Published private(set) var isMainWindowVisible: Bool = true
     var isTerminating = false
     var openWindowAction: (() -> Void)?
+    nonisolated(unsafe) private var windowOcclusionObserver: (any NSObjectProtocol)?
+    nonisolated(unsafe) private var appHideObserver: (any NSObjectProtocol)?
+    nonisolated(unsafe) private var appUnhideObserver: (any NSObjectProtocol)?
 
     override private init() {
         super.init()
+        appHideObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didHideNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.setMainWindowVisible(false)
+            }
+        }
+        appUnhideObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didUnhideNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshMainWindowVisibility()
+            }
+        }
+    }
+
+    deinit {
+        if let windowOcclusionObserver {
+            NotificationCenter.default.removeObserver(windowOcclusionObserver)
+        }
+        if let appHideObserver {
+            NotificationCenter.default.removeObserver(appHideObserver)
+        }
+        if let appUnhideObserver {
+            NotificationCenter.default.removeObserver(appUnhideObserver)
+        }
     }
 
     func requestSettingsTab(_ tabIdentifier: String) {
@@ -34,15 +68,49 @@ final class AppWindowManager: NSObject, ObservableObject, NSWindowDelegate {
 
     func registerMainWindow(_ window: NSWindow) {
         guard mainWindow !== window else { return }
+        if let windowOcclusionObserver {
+            NotificationCenter.default.removeObserver(windowOcclusionObserver)
+            self.windowOcclusionObserver = nil
+        }
         mainWindow = window
         window.isReleasedWhenClosed = false
         if let existing = window.delegate, existing !== self {
             forwardedDelegate = existing
         }
         window.delegate = self
+        windowOcclusionObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshMainWindowVisibility()
+            }
+        }
+        refreshMainWindowVisibility()
         Self.logger.info(
             "MainWindow registered with AppWindowManager: windowNumber=\(window.windowNumber)"
         )
+    }
+
+    func refreshMainWindowVisibility() {
+        let visible: Bool
+        if NSApplication.shared.isHidden {
+            visible = false
+        } else if let window = mainWindow {
+            visible = window.isVisible
+                && !window.isMiniaturized
+                && window.occlusionState.contains(.visible)
+        } else {
+            visible = false
+        }
+        setMainWindowVisible(visible)
+    }
+
+    private func setMainWindowVisible(_ visible: Bool) {
+        if isMainWindowVisible != visible {
+            isMainWindowVisible = visible
+        }
     }
 
     static func isMainWindowCandidate(_ window: NSWindow) -> Bool {
@@ -84,6 +152,7 @@ final class AppWindowManager: NSObject, ObservableObject, NSWindowDelegate {
             }
             window.makeKeyAndOrderFront(nil)
             NSApplication.shared.activate(ignoringOtherApps: true)
+            setMainWindowVisible(true)
             return
         }
 
@@ -95,6 +164,7 @@ final class AppWindowManager: NSObject, ObservableObject, NSWindowDelegate {
             }
             window.makeKeyAndOrderFront(nil)
             NSApplication.shared.activate(ignoringOtherApps: true)
+            setMainWindowVisible(true)
             return
         }
 
@@ -138,13 +208,20 @@ final class AppWindowManager: NSObject, ObservableObject, NSWindowDelegate {
             return forwardedDelegate?.windowShouldClose?(sender) ?? true
         }
         sender.orderOut(nil)
+        setMainWindowVisible(false)
         trimMemoryFootprint()
         return false
     }
 
     func windowDidMiniaturize(_ notification: Notification) {
         forwardedDelegate?.windowDidMiniaturize?(notification)
+        setMainWindowVisible(false)
         trimMemoryFootprint()
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        forwardedDelegate?.windowDidDeminiaturize?(notification)
+        refreshMainWindowVisibility()
     }
 
     private func trimMemoryFootprint() {

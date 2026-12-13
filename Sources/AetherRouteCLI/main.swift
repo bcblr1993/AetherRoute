@@ -1,6 +1,6 @@
 import Foundation
 
-private let cliVersion = "3.6.0"
+private let cliVersion = "3.9.1"
 
 private enum CLIError: Error, CustomStringConvertible {
     case usage(String)
@@ -629,8 +629,8 @@ private struct ControllerClient {
     init(options: GlobalOptions) {
         self.options = options
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 10
-        config.timeoutIntervalForResource = 30
+        config.timeoutIntervalForRequest = 35
+        config.timeoutIntervalForResource = 45
         self.session = URLSession(configuration: config)
     }
 
@@ -643,7 +643,15 @@ private struct ControllerClient {
     private func buildURL(pathSegments: [String], queryItems: [URLQueryItem] = []) throws -> URL {
         var components = URLComponents()
         components.scheme = "http"
-        components.host = options.host
+        let trimmedHost = options.host.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedHost.contains(":") {
+            let unbracketed = (trimmedHost.hasPrefix("[") && trimmedHost.hasSuffix("]") && trimmedHost.count >= 2)
+                ? String(trimmedHost.dropFirst().dropLast())
+                : trimmedHost
+            components.percentEncodedHost = "[\(unbracketed)]"
+        } else {
+            components.host = trimmedHost
+        }
         components.port = options.port
         components.percentEncodedPath = "/" + pathSegments.map(encodePathSegment).joined(separator: "/")
         if !queryItems.isEmpty {

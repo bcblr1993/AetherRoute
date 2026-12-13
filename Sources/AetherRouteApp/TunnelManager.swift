@@ -854,6 +854,7 @@ final class TunnelManager: ObservableObject {
     let externalControllerSecretStore: ExternalControllerSecretStore
     let mitmConfigurationStore: MITMConfigurationStore
     let mitmCertificateAuthority: MITMCertificateAuthority
+    let mitmPublicCertificateCache = MITMPublicCertificateCache()
     let controlURLSchemePreferenceStore: ControlURLSchemePreferenceStore
     let controlURLSchemeTokenStore: ControlURLSchemeTokenStore
     let systemProxyConfigurator: SystemProxyConfigurator
@@ -1411,6 +1412,7 @@ final class TunnelManager: ObservableObject {
             restoreSystemProxyIfNeeded()
             LANProxyServerController.shared.updateConfiguration(
                 settings: localProxySettings,
+                lanPassword: lanProxyPassword,
                 isTunnelConnected: state == .connected,
                 allowStandaloneLoopback: false
             )
@@ -2113,6 +2115,7 @@ final class TunnelManager: ObservableObject {
                 if !isUIReviewMode {
                     LANProxyServerController.shared.updateConfiguration(
                         settings: localProxySettings,
+                        lanPassword: lanProxyPassword,
                         isTunnelConnected: false,
                         allowStandaloneLoopback: false
                     )
@@ -2389,6 +2392,7 @@ final class TunnelManager: ObservableObject {
         isApplicationTerminating = false
         guard !isUIReviewMode else { return }
         startSubscriptionUpdateScheduleIfNeeded()
+        syncExternalControllerLifecycle()
         if state == .connected {
             startTelemetryPollingIfNeeded()
             handleSystemProxyForStateTransition(from: .disconnecting, to: .connected)
@@ -2396,6 +2400,7 @@ final class TunnelManager: ObservableObject {
         } else {
             LANProxyServerController.shared.updateConfiguration(
                 settings: localProxySettings,
+                lanPassword: lanProxyPassword,
                 isTunnelConnected: false,
                 allowStandaloneLoopback: false
             )
@@ -2441,6 +2446,7 @@ final class TunnelManager: ObservableObject {
         LANProxyServerController.shared.stop()
         stopExternalControllerServer()
         restoreSystemProxyIfNeeded()
+        flushCachedExtensionDiagnosticLogToDisk()
     }
 
     /// A VPN or transparent proxy must not outlive an intentional App quit.
@@ -2566,6 +2572,23 @@ final class TunnelManager: ObservableObject {
         allowedClientCIDRs: [String],
         blockPrivateTargets: Bool
     ) {
+        guard hasAcceptedPrivacyDisclosure, !isTransitioning, !isSwitchingNetworkEngine else {
+            localProxySettingsMessage = AppLocalization.string(
+                "Wait for the current connection transition to finish before changing local proxy settings."
+            )
+            return
+        }
+        var candidate = localProxySettings
+        candidate.lanAuthenticationEnabled = authenticationEnabled
+        candidate.lanAuthenticationUsername = username
+        candidate.lanAllowedClientCIDRs = allowedClientCIDRs
+        candidate.blockLANPrivateTargets = blockPrivateTargets
+        do {
+            _ = try candidate.validated()
+        } catch {
+            localProxySettingsMessage = localizedLocalProxyError(error)
+            return
+        }
         if !isUIReviewMode {
             do {
                 try lanProxyCredentialStore.savePassword(password)
@@ -2851,6 +2874,10 @@ final class TunnelManager: ObservableObject {
     }
 
     func installLANProxyCallbacks() {
+        let certCache = mitmPublicCertificateCache
+        LANProxyServerController.shared.caCertificateProvider = {
+            certCache.publicCertificateDER()
+        }
         LANProxyServerController.shared.onListenerReady = { [weak self] in
             guard let self, !self.isUIReviewMode, !self.isApplicationTerminating else { return }
             if self.state == .connected && self.localProxySettings.setAsSystemProxy {
@@ -2941,6 +2968,7 @@ final class TunnelManager: ObservableObject {
             }
             LANProxyServerController.shared.updateConfiguration(
                 settings: localProxySettings,
+                lanPassword: lanProxyPassword,
                 isTunnelConnected: false,
                 allowStandaloneLoopback: false
             )
@@ -2955,12 +2983,14 @@ final class TunnelManager: ObservableObject {
             }
             LANProxyServerController.shared.updateConfiguration(
                 settings: localProxySettings,
+                lanPassword: lanProxyPassword,
                 isTunnelConnected: false,
                 allowStandaloneLoopback: false
             )
         case .privacyConsentRequired, .loading:
             LANProxyServerController.shared.updateConfiguration(
                 settings: localProxySettings,
+                lanPassword: lanProxyPassword,
                 isTunnelConnected: false,
                 allowStandaloneLoopback: false
             )
