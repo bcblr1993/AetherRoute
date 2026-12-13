@@ -1371,6 +1371,138 @@ private final class SettingsInstallationCompletion: @unchecked Sendable {
     }
 }
 
+/// Monotonic start-generation and stop barrier guarding asynchronous pre-start
+/// work (such as upstream DNS resolution) against racing `stopProxy`.
+public final class TransparentProxyStartSessionGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stopping = false
+    private var generation: UInt64 = 0
+
+    public init() {}
+
+    public func beginStart() -> UInt64 {
+        lock.withLock {
+            stopping = false
+            generation &+= 1
+            return generation
+        }
+    }
+
+    public func markStopping() {
+        lock.withLock {
+            stopping = true
+            generation &+= 1
+        }
+    }
+
+    public func isCurrentStartActive(_ startGeneration: UInt64) -> Bool {
+        lock.withLock {
+            !stopping && generation == startGeneration
+        }
+    }
+
+    public var isStopping: Bool {
+        lock.withLock { stopping }
+    }
+}
+
+/// Shared selection restoration policy used by both fresh engine startup and
+/// `hotReloadRules(reloadOutbounds: true)` so manual `select` groups and the
+/// `GLOBAL` selector always follow the same seeding and fallback rules.
+public enum ProxySelectionRestorationPolicy {
+    @discardableResult
+    public static func restoreSelections(
+        _ rawSelections: [String: String],
+        profileYAML: String,
+        selectProxy: (_ group: String, _ member: String) throws -> Void,
+        selectorMembers: (_ group: String) throws -> [String]
+    ) -> Int {
+        let profileSummary = ProfileConfigurationInspector.inspect(yaml: profileYAML)
+        let seededSelections = InitialProxySelectionPolicy.selections(
+            persisted: rawSelections,
+            summary: profileSummary
+        )
+        let manualGroups = Set(
+            profileSummary.proxyGroups
+                .filter { $0.strategy.caseInsensitiveCompare("select") == .orderedSame }
+                .map(\.name)
+        )
+        let restorable = seededSelections.filter {
+            manualGroups.contains($0.key) || $0.key == "GLOBAL"
+        }
+        var appliedCount = 0
+        for (group, member) in restorable.sorted(by: { $0.key < $1.key }) where group != "GLOBAL" {
+            if (try? selectProxy(group, member)) != nil {
+                appliedCount += 1
+            }
+        }
+        var globalApplied = false
+        if let explicitGlobal = restorable["GLOBAL"] {
+            globalApplied = (try? selectProxy("GLOBAL", explicitGlobal)) != nil
+        }
+        if !globalApplied,
+           let defaultGlobal = resolveDefaultGlobalOutbound(summary: profileSummary)
+        {
+            globalApplied = (try? selectProxy("GLOBAL", defaultGlobal)) != nil
+        }
+        if !globalApplied,
+           let members = try? selectorMembers("GLOBAL"),
+           let candidate = members.first(where: InitialProxySelectionPolicy.isRouteCandidate)
+        {
+            globalApplied = (try? selectProxy("GLOBAL", candidate)) != nil
+        }
+        if !globalApplied {
+            globalApplied = (try? selectProxy("GLOBAL", "DIRECT")) != nil
+        }
+        if globalApplied {
+            appliedCount += 1
+        }
+        return appliedCount
+    }
+
+    public static func resolveDefaultGlobalOutbound(
+        summary: ProfileConfigurationSummary
+    ) -> String? {
+        let nonGlobalGroups = summary.proxyGroups.filter {
+            $0.name.caseInsensitiveCompare("GLOBAL") != .orderedSame
+        }
+        let groupNames = Set(nonGlobalGroups.map(\.name))
+        let usableProxies = summary.proxies.filter(\.recognition.isUsable)
+        let usableProxyNames = Set(usableProxies.map(\.name))
+
+        if let matchTarget = summary.allRules.last(where: {
+            let kind = $0.kind.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            return kind == "MATCH" || kind == "FINAL"
+        })?.target,
+           InitialProxySelectionPolicy.isRouteCandidate(matchTarget),
+           groupNames.contains(matchTarget) || usableProxyNames.contains(matchTarget)
+        {
+            return matchTarget
+        }
+
+        if let primarySelectGroup = nonGlobalGroups.first(where: {
+            $0.strategy.caseInsensitiveCompare("select") == .orderedSame
+                && InitialProxySelectionPolicy.isRouteCandidate($0.name)
+        }) {
+            return primarySelectGroup.name
+        }
+
+        if let primaryGroup = nonGlobalGroups.first(where: {
+            InitialProxySelectionPolicy.isRouteCandidate($0.name)
+        }) ?? nonGlobalGroups.first {
+            return primaryGroup.name
+        }
+
+        if let primaryProxy = usableProxies.first(where: {
+            InitialProxySelectionPolicy.isRouteCandidate($0.name)
+        }) ?? usableProxies.first {
+            return primaryProxy.name
+        }
+
+        return nil
+    }
+}
+
 private extension NSLock {
     func withLock<Value>(_ operation: () -> Value) -> Value {
         lock()

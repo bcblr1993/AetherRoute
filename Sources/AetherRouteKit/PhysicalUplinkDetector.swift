@@ -144,12 +144,32 @@ public enum PhysicalUplinkDetector {
     /// 3. All hardware interfaces discovered via libc `if_nameindex()`
     ///
     /// Selects the first interface with an active physical link and at least one routable IP address.
+    public struct UplinkCandidate: Equatable, Sendable {
+        public let uplink: PhysicalUplink
+        public let explicitLinkActive: Bool?
+        public let hasRoutablePhysicalAddresses: Bool
+        public let hasConfiguredRouter: Bool
+
+        public init(
+            uplink: PhysicalUplink,
+            explicitLinkActive: Bool?,
+            hasRoutablePhysicalAddresses: Bool,
+            hasConfiguredRouter: Bool
+        ) {
+            self.uplink = uplink
+            self.explicitLinkActive = explicitLinkActive
+            self.hasRoutablePhysicalAddresses = hasRoutablePhysicalAddresses
+            self.hasConfiguredRouter = hasConfiguredRouter
+        }
+    }
+
     public static func currentPhysicalUplink(
         store: SCDynamicStore,
         cachedPathInterfaces: [NWInterface] = []
     ) -> PhysicalUplink? {
         var candidateNames: [String] = []
         var nameToIndex: [String: Int] = [:]
+        var servicesByInterface: [String: [String]] = [:]
 
         // 1. Populate all hardware interfaces from if_nameindex
         let allHardware = discoverSystemHardwareInterfaces()
@@ -164,9 +184,11 @@ public enum PhysicalUplinkDetector {
                 if let service = SCDynamicStoreCopyValue(store, "Setup:/Network/Service/\(serviceID)/Interface" as CFString) as? [String: Any],
                    let deviceName = service["DeviceName"] as? String,
                    isEligiblePhysicalInterfaceName(deviceName),
-                   nameToIndex[deviceName] != nil,
-                   !candidateNames.contains(deviceName) {
-                    candidateNames.append(deviceName)
+                   nameToIndex[deviceName] != nil {
+                    servicesByInterface[deviceName, default: []].append(serviceID)
+                    if !candidateNames.contains(deviceName) {
+                        candidateNames.append(deviceName)
+                    }
                 }
             }
         }
@@ -188,40 +210,89 @@ public enum PhysicalUplinkDetector {
             }
         }
 
-        // 5. Select the first candidate that has an active physical link and valid IP addresses
-        for name in candidateNames {
-            guard let link = SCDynamicStoreCopyValue(
-                store,
-                "State:/Network/Interface/\(name)/Link" as CFString
-            ) as? [String: Any],
-                link["Active"] as? Bool == true else { continue }
-            let addrs = physicalAddresses(store: store, interfaceName: name)
-            guard !addrs.isEmpty else { continue }
-            if let index = nameToIndex[name] {
-                return PhysicalUplink(name: name, index: index)
-            }
-        }
-
-        // 6. Fallback for interfaces (such as USB hotspot `pdp_ip*` or virtualized
-        // bridges) that publish routable IPv4/IPv6 state in SCDynamicStore without
-        // a separate `Link` dictionary, provided `Link.Active` is not explicitly false.
-        for name in candidateNames {
+        // 5. Evaluate candidates in priority order, preferring active interfaces
+        // with both routable IP addresses AND a configured gateway router.
+        let candidates: [UplinkCandidate] = candidateNames.compactMap { name in
+            guard let index = nameToIndex[name] else { return nil }
             let link = SCDynamicStoreCopyValue(
                 store,
                 "State:/Network/Interface/\(name)/Link" as CFString
             ) as? [String: Any]
             let explicitActive = link?["Active"] as? Bool
             let addrs = physicalAddresses(store: store, interfaceName: name)
-            guard isCandidateLinkEligible(
+            let hasRouter = hasConfiguredRouter(
+                store: store,
+                interfaceName: name,
+                serviceIDs: servicesByInterface[name] ?? []
+            )
+            return UplinkCandidate(
+                uplink: PhysicalUplink(name: name, index: index),
                 explicitLinkActive: explicitActive,
-                hasRoutablePhysicalAddresses: !addrs.isEmpty
-            ) else { continue }
-            if let index = nameToIndex[name] {
-                return PhysicalUplink(name: name, index: index)
-            }
+                hasRoutablePhysicalAddresses: !addrs.isEmpty,
+                hasConfiguredRouter: hasRouter
+            )
         }
 
-        return nil
+        return selectPreferredUplink(from: candidates)
+    }
+
+    /// Selects the highest-priority physical uplink candidate:
+    /// 1. Explicitly active link + routable IP + configured gateway Router
+    /// 2. Explicitly active link + routable IP (fallback when no active NIC has a Router)
+    /// 3. Eligible link (`Active != false`) + routable IP + configured gateway Router
+    /// 4. Eligible link (`Active != false`) + routable IP
+    public static func selectPreferredUplink(
+        from candidates: [UplinkCandidate]
+    ) -> PhysicalUplink? {
+        if let activeWithRouter = candidates.first(where: {
+            $0.explicitLinkActive == true
+                && $0.hasRoutablePhysicalAddresses
+                && $0.hasConfiguredRouter
+        }) {
+            return activeWithRouter.uplink
+        }
+        if let active = candidates.first(where: {
+            $0.explicitLinkActive == true && $0.hasRoutablePhysicalAddresses
+        }) {
+            return active.uplink
+        }
+        if let eligibleWithRouter = candidates.first(where: {
+            isCandidateLinkEligible(
+                explicitLinkActive: $0.explicitLinkActive,
+                hasRoutablePhysicalAddresses: $0.hasRoutablePhysicalAddresses
+            ) && $0.hasConfiguredRouter
+        }) {
+            return eligibleWithRouter.uplink
+        }
+        return candidates.first(where: {
+            isCandidateLinkEligible(
+                explicitLinkActive: $0.explicitLinkActive,
+                hasRoutablePhysicalAddresses: $0.hasRoutablePhysicalAddresses
+            )
+        })?.uplink
+    }
+
+    private static func hasConfiguredRouter(
+        store: SCDynamicStore,
+        interfaceName: String,
+        serviceIDs: [String]
+    ) -> Bool {
+        func dictHasNonEmptyRouter(_ key: String) -> Bool {
+            guard let dict = SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any],
+                  let router = dict["Router"] as? String else {
+                return false
+            }
+            return !router.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+
+        for serviceID in serviceIDs {
+            if dictHasNonEmptyRouter("State:/Network/Service/\(serviceID)/IPv4")
+                || dictHasNonEmptyRouter("State:/Network/Service/\(serviceID)/IPv6") {
+                return true
+            }
+        }
+        return dictHasNonEmptyRouter("State:/Network/Interface/\(interfaceName)/IPv4")
+            || dictHasNonEmptyRouter("State:/Network/Interface/\(interfaceName)/IPv6")
     }
 
     /// Returns whether a candidate interface is eligible when considering its

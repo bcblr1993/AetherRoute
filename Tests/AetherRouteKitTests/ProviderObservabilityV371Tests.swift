@@ -123,7 +123,10 @@ final class ProviderObservabilityV371Tests: XCTestCase, @unchecked Sendable {
         let handleBody = try XCTUnwrap(
             Self.functionBody(named: "override func handleAppMessage(", in: source)
         )
-        XCTAssertTrue(handleBody.contains("diagnostics.record(failure)"))
+        XCTAssertFalse(
+            handleBody.contains("diagnostics.record(failure)"),
+            "PacketTunnelProvider handleAppMessage must not double-record failures already recorded by sendControlResponse"
+        )
         XCTAssertTrue(
             handleBody.contains("requestKind: Self.messageKind(request)")
                 || handleBody.contains("requestKind: requestKind"),

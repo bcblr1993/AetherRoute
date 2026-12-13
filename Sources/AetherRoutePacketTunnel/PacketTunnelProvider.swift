@@ -42,6 +42,21 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             return previous
         }
     }
+
+    /// Atomically checks `providerStopping` and installs `replacement` using
+    /// the strict lock order `uplinkLock` -> `coreLock` shared with `stopTunnel`.
+    private func swapCoreIfNotStopping(
+        with replacement: any CoreBridge
+    ) -> (swapped: Bool, previous: (any CoreBridge)?) {
+        uplinkLock.withLock {
+            guard !providerStopping else { return (false, nil) }
+            return coreLock.withLock {
+                let previous = coreStorage
+                coreStorage = replacement
+                return (true, previous)
+            }
+        }
+    }
     private let diagnostics = ProviderDiagnosticAccumulator()
     private let providerMessageQueue = DispatchQueue(
         label: "com.aetherroute.packet-provider.messages",
@@ -144,6 +159,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                             )
                             self.cancelTunnelWithError(PacketTunnelError.engineStoppedUnexpectedly)
                             return
+                        }
+                        if let uplink = self.currentPhysicalUplink() {
+                            let store = SCDynamicStoreCreate(
+                                nil,
+                                "AetherRoute exhausted recovery signature" as CFString,
+                                nil,
+                                nil
+                            )
+                            let signature = store.flatMap {
+                                PhysicalUplinkDetector.pathSignature(store: $0, uplink: uplink)
+                            }
+                            self.resetLedgerLock.withLock {
+                                self.resetLedger.resetCompleted(
+                                    interfaceIndex: UInt32(uplink.index),
+                                    signature: signature
+                                )
+                            }
                         }
                         if self.dataPathIsHealthy() {
                             self.reasserting = false
@@ -328,11 +360,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         )
         Self.diagnosticLog.lifecycle("stage=stopTunnel requested")
         Self.diagnosticLog.aggregate("stage=stopTunnel reason=\(reason.rawValue)")
-        // Mark stopping FIRST under lock before tearing down path monitors so
-        // concurrent callbacks immediately bail out without racing on monitor state.
-        uplinkLock.withLock {
+        // Mark stopping FIRST under `uplinkLock` -> `coreLock` so any concurrent
+        // core swap either aborts before installing or is captured here and stopped.
+        let activeCoreToStop = uplinkLock.withLock { () -> (any CoreBridge)? in
             providerStopping = true
             lastPathSignature = nil
+            return coreLock.withLock { coreStorage }
         }
         resetLedgerLock.withLock {
             resetLedger.invalidate()
@@ -346,7 +379,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         // unwinding. `core.stop` signals the engine and returns; the join
         // happens on a background queue afterwards.
         let completion = TunnelStopCompletion(completionHandler)
-        currentCore().stop {
+        if let activeCoreToStop {
+            activeCoreToStop.stop {
+                Self.runtimeLogger.info("stage=stopTunnel complete")
+                completion.call()
+            }
+        } else {
             Self.runtimeLogger.info("stage=stopTunnel complete")
             completion.call()
         }
@@ -502,9 +540,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 response = .failure(.internalFailure)
             }
 
-            if case let .failure(failure) = response {
-                diagnostics.record(failure)
-            }
             sendControlResponse(response, requestKind: requestKind, to: completion)
         }
     }
@@ -697,6 +732,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     @discardableResult
     private func rebuildCoreForRecovery(reason: String) -> Bool {
+        reloadGate.performSynchronously(timeout: Self.rebuildWaitSeconds) { [self] in
+            rebuildCoreForRecoverySerialized(reason: reason)
+        } ?? false
+    }
+
+    private func rebuildCoreForRecoverySerialized(reason: String) -> Bool {
         guard !uplinkLock.withLock({ providerStopping }),
               let recipe = recipeLock.withLock({ activeRecipe }) else {
             return false
@@ -708,9 +749,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         currentCore().stop { stopGate.signal() }
         _ = stopGate.wait(timeout: .now() + 5)
 
-        guard !uplinkLock.withLock({ providerStopping }) else { return false }
         let replacement = makeCoreBridge()
-        _ = swapCore(with: replacement)
+        let swapResult = swapCoreIfNotStopping(with: replacement)
+        guard swapResult.swapped else {
+            replacement.stop {}
+            return false
+        }
 
         let startOutcome = PacketCoreRebuildResult()
         do {
@@ -729,7 +773,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
 
         let started = startOutcome.wait(seconds: Self.rebuildWaitSeconds)
-        if !started {
+        if !started || uplinkLock.withLock({ providerStopping }) {
             Self.runtimeLogger.error(
                 "stage=networkRecovery rebuildCore failed reason=\(reason, privacy: .public)"
             )
@@ -1294,8 +1338,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 }
                 Self.runtimeLogger.info("stage=handleReloadProfile starting replacement core")
                 let newCore = self.makeCoreBridge()
-                _ = self.swapCore(with: newCore)
-                guard !self.uplinkLock.withLock({ self.providerStopping }) else {
+                let swapResult = self.swapCoreIfNotStopping(with: newCore)
+                guard swapResult.swapped else {
                     newCore.stop { completion(.failure(.unavailable)) }
                     return
                 }
@@ -1447,8 +1491,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
         Self.runtimeLogger.info("stage=handleReloadProfile rollingBackToPreviousRecipe")
         let rollbackCore = makeCoreBridge()
-        _ = swapCore(with: rollbackCore)
-        guard !uplinkLock.withLock({ providerStopping }) else {
+        let swapResult = swapCoreIfNotStopping(with: rollbackCore)
+        guard swapResult.swapped else {
             rollbackCore.stop { completion(.failure(.unavailable)) }
             return
         }

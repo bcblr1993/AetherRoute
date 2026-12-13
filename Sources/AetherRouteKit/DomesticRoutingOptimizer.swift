@@ -504,13 +504,94 @@ public enum DomesticRoutingOptimizer {
         var fallbackFilterDomains: [String] = []
         var fallbackFilterGeosites: [String] = []
         var otherDNSProps: [String] = []
-        var otherDNSBlocks: [(key: String, lines: [String])] = []
+        var otherDNSBlocks: [(key: String, baseChildIndent: Int?, lines: [String])] = []
 
         var childIndent: Int?
         var currentField: String?
         var pendingPolicyIndex: Int?
         var pendingFallbackSubfield: String?
         var activeUnknownBlockIndex: Int?
+
+        func recordDNSRootKeyValue(key: String, val: String, allowBlockStart: Bool) {
+            let lowerKey = key.lowercased()
+            currentField = lowerKey
+            pendingPolicyIndex = nil
+            pendingFallbackSubfield = nil
+            activeUnknownBlockIndex = nil
+
+            switch lowerKey {
+            case "enable", "enhanced-mode", "fake-ip-range":
+                return
+            case "nameserver":
+                if !val.isEmpty {
+                    existingNameservers.append(contentsOf: parseFlowList(val))
+                }
+                return
+            case "default-nameserver":
+                if !val.isEmpty {
+                    existingDefaultNameservers.append(contentsOf: parseFlowList(val))
+                }
+                return
+            case "proxy-server-nameserver":
+                if !val.isEmpty {
+                    existingProxyServerNameservers.append(contentsOf: parseFlowList(val))
+                }
+                return
+            case "fallback":
+                if !val.isEmpty {
+                    existingFallbacks.append(contentsOf: parseFlowList(val))
+                }
+                return
+            case "fake-ip-filter":
+                if !val.isEmpty {
+                    existingFakeIPFilters.append(contentsOf: parseFlowList(val))
+                }
+                return
+            case "nameserver-policy":
+                if !val.isEmpty {
+                    existingPolicies.append(contentsOf: parseFlowPolicy(val).map {
+                        ($0.0, normalizePolicyResolverValues($0.1))
+                    })
+                }
+                return
+            case "fallback-filter":
+                if !val.isEmpty, val.hasPrefix("{"), val.hasSuffix("}") {
+                    for (subKey, subVal) in parseFlowPolicy(val) {
+                        switch subKey.lowercased() {
+                        case "ipcidr":
+                            fallbackFilterIPCIDRs.append(contentsOf: parseFlowList(subVal))
+                        case "domain":
+                            fallbackFilterDomains.append(contentsOf: parseFlowList(subVal))
+                        case "geosite":
+                            fallbackFilterGeosites.append(contentsOf: parseFlowList(subVal))
+                        default:
+                            break
+                        }
+                    }
+                }
+                return
+            default:
+                if !val.isEmpty {
+                    otherDNSProps.append("  \(key): \(val)")
+                } else if allowBlockStart {
+                    otherDNSBlocks.append((key: key, baseChildIndent: nil, lines: []))
+                    activeUnknownBlockIndex = otherDNSBlocks.count - 1
+                }
+                return
+            }
+        }
+
+        if let firstLine = lines.first {
+            let firstTrimmed = stripInlineComment(firstLine.trimmingCharacters(in: .whitespaces))
+            if let (headerKey, headerVal) = parseKeyAndValue(firstTrimmed),
+               headerKey.lowercased() == "dns",
+               headerVal.hasPrefix("{"),
+               headerVal.hasSuffix("}") {
+                for (flowKey, flowVal) in parseFlowPolicy(headerVal) {
+                    recordDNSRootKeyValue(key: flowKey, val: flowVal, allowBlockStart: false)
+                }
+            }
+        }
 
         for line in lines.dropFirst() { // Skip "dns:"
             let trimmed = stripInlineComment(line.trimmingCharacters(in: .whitespaces))
@@ -525,83 +606,25 @@ public enum DomesticRoutingOptimizer {
 
             if !trimmed.hasPrefix("-"), leadingIndent <= (childIndent ?? 2) {
                 if let (key, val) = parseKeyAndValue(trimmed) {
-                    let lowerKey = key.lowercased()
-                    currentField = lowerKey
-                    pendingPolicyIndex = nil
-                    pendingFallbackSubfield = nil
-                    activeUnknownBlockIndex = nil
-
-                    switch lowerKey {
-                    case "enable", "enhanced-mode", "fake-ip-range":
-                        continue
-                    case "nameserver":
-                        if !val.isEmpty {
-                            existingNameservers.append(contentsOf: parseFlowList(val))
-                        }
-                        continue
-                    case "default-nameserver":
-                        if !val.isEmpty {
-                            existingDefaultNameservers.append(contentsOf: parseFlowList(val))
-                        }
-                        continue
-                    case "proxy-server-nameserver":
-                        if !val.isEmpty {
-                            existingProxyServerNameservers.append(contentsOf: parseFlowList(val))
-                        }
-                        continue
-                    case "fallback":
-                        if !val.isEmpty {
-                            existingFallbacks.append(contentsOf: parseFlowList(val))
-                        }
-                        continue
-                    case "fake-ip-filter":
-                        if !val.isEmpty {
-                            existingFakeIPFilters.append(contentsOf: parseFlowList(val))
-                        }
-                        continue
-                    case "nameserver-policy":
-                        if !val.isEmpty {
-                            existingPolicies.append(contentsOf: parseFlowPolicy(val).map {
-                                ($0.0, normalizePolicyResolverValues($0.1))
-                            })
-                        }
-                        continue
-                    case "fallback-filter":
-                        if !val.isEmpty, val.hasPrefix("{"), val.hasSuffix("}") {
-                            for (subKey, subVal) in parseFlowPolicy(val) {
-                                switch subKey.lowercased() {
-                                case "ipcidr":
-                                    fallbackFilterIPCIDRs.append(contentsOf: parseFlowList(subVal))
-                                case "domain":
-                                    fallbackFilterDomains.append(contentsOf: parseFlowList(subVal))
-                                case "geosite":
-                                    fallbackFilterGeosites.append(contentsOf: parseFlowList(subVal))
-                                default:
-                                    break
-                                }
-                            }
-                        }
-                        continue
-                    default:
-                        if !val.isEmpty {
-                            otherDNSProps.append("  \(key): \(val)")
-                        } else {
-                            otherDNSBlocks.append((key: key, lines: []))
-                            activeUnknownBlockIndex = otherDNSBlocks.count - 1
-                        }
-                        continue
-                    }
+                    recordDNSRootKeyValue(key: key, val: val, allowBlockStart: true)
+                    continue
                 }
             }
 
             if let blockIdx = activeUnknownBlockIndex {
+                if otherDNSBlocks[blockIdx].baseChildIndent == nil {
+                    otherDNSBlocks[blockIdx].baseChildIndent = leadingIndent
+                }
+                let baseIndent = otherDNSBlocks[blockIdx].baseChildIndent ?? leadingIndent
+                let relativeIndent = max(0, leadingIndent - baseIndent)
+                let indentPrefix = String(repeating: " ", count: 4 + relativeIndent)
                 if trimmed.hasPrefix("-") {
                     let item = stripInlineComment(trimmed.dropFirst().trimmingCharacters(in: .whitespaces))
                     if !item.isEmpty {
-                        otherDNSBlocks[blockIdx].lines.append("    - \(item)")
+                        otherDNSBlocks[blockIdx].lines.append("\(indentPrefix)- \(item)")
                     }
                 } else {
-                    otherDNSBlocks[blockIdx].lines.append("    \(trimmed)")
+                    otherDNSBlocks[blockIdx].lines.append("\(indentPrefix)\(trimmed)")
                 }
                 continue
             }
@@ -732,7 +755,7 @@ public enum DomesticRoutingOptimizer {
         }
         output.append("  fake-ip-filter:")
         for domain in mergedFakeIP {
-            output.append("    - '\(domain)'")
+            output.append("    - '\(domain.replacingOccurrences(of: "'", with: "''"))'")
         }
 
         let overseasPublicPlaintextDNS: Set<String> = [
@@ -834,7 +857,13 @@ public enum DomesticRoutingOptimizer {
             let cleanK = unquote(k)
             let cleanValues = values.map(unquote).filter { !$0.isEmpty }
             guard !cleanK.isEmpty, !cleanValues.isEmpty else { continue }
-            let formattedKey = cleanK.contains(":") || cleanK.hasPrefix("+.") || cleanK.contains("*") ? "'\(cleanK)'" : cleanK
+            let escapedK = cleanK.replacingOccurrences(of: "'", with: "''")
+            let formattedKey = cleanK.contains(":")
+                || cleanK.hasPrefix("+.")
+                || cleanK.contains("*")
+                || cleanK.contains("'")
+                ? "'\(escapedK)'"
+                : cleanK
             // One resolver stays a plain scalar so the common case reads the
             // same as before; several become a flow list, quoted so a `#` or
             // `,` inside a resolver URL survives.
@@ -900,7 +929,7 @@ public enum DomesticRoutingOptimizer {
             }
         }
         for domain in mergedFakeIP {
-            output.append("    - '\(domain)'")
+            output.append("    - '\(domain.replacingOccurrences(of: "'", with: "''"))'")
         }
         let defaultPolicies = domesticNameserverPolicies.map { ($0.0, [$0.1]) }
             + domesticGeoSiteNameserverPolicies

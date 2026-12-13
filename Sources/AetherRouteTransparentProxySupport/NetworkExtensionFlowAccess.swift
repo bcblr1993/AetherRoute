@@ -71,6 +71,50 @@ final class NetworkExtensionFlowExecutor: @unchecked Sendable {
     }
 }
 
+protocol NativeTCPFlowPrimitive: AnyObject, Sendable {
+    func readData(
+        completionHandler: @escaping @Sendable (Data?, (any Error)?) -> Void
+    )
+    func write(
+        _ data: Data,
+        withCompletionHandler completionHandler: @escaping @Sendable ((any Error)?) -> Void
+    )
+    func closeReadWithError(_ error: (any Error)?)
+    func closeWriteWithError(_ error: (any Error)?)
+}
+
+private final class LiveNativeTCPFlowPrimitive:
+    NativeTCPFlowPrimitive,
+    @unchecked Sendable
+{
+    private let flow: NEAppProxyTCPFlow
+
+    init(flow: NEAppProxyTCPFlow) {
+        self.flow = flow
+    }
+
+    func readData(
+        completionHandler: @escaping @Sendable (Data?, (any Error)?) -> Void
+    ) {
+        flow.readData(completionHandler: completionHandler)
+    }
+
+    func write(
+        _ data: Data,
+        withCompletionHandler completionHandler: @escaping @Sendable ((any Error)?) -> Void
+    ) {
+        flow.write(data, withCompletionHandler: completionHandler)
+    }
+
+    func closeReadWithError(_ error: (any Error)?) {
+        flow.closeReadWithError(error)
+    }
+
+    func closeWriteWithError(_ error: (any Error)?) {
+        flow.closeWriteWithError(error)
+    }
+}
+
 /// Concrete Apple-side access for the bounded TCP adapter. It performs no
 /// routing itself and never opens the flow; the provider keeps the required
 /// create -> retain -> open -> activate ordering.
@@ -78,17 +122,46 @@ final class NetworkExtensionTCPFlowAccess:
     AppleTCPFlowAccess,
     @unchecked Sendable
 {
-    private let flow: NEAppProxyTCPFlow
+    private let flow: any NativeTCPFlowPrimitive
     private let executor: NetworkExtensionFlowExecutor
     private let drainGate = NativeFlowDrainGate()
+    // All flow close flags below are strictly confined to `executor`'s serial queue.
     private var isWriteClosed = false
+    private var isReadClosed = false
+    private var didCloseRead = false
+    private var didCloseWrite = false
+    private var cleanWriteClose = false
 
-    init(
+    convenience init(
         flow: NEAppProxyTCPFlow,
         executor: NetworkExtensionFlowExecutor
     ) {
-        self.flow = flow
+        self.init(
+            primitive: LiveNativeTCPFlowPrimitive(flow: flow),
+            executor: executor
+        )
+    }
+
+    init(
+        primitive: any NativeTCPFlowPrimitive,
+        executor: NetworkExtensionFlowExecutor
+    ) {
+        self.flow = primitive
         self.executor = executor
+    }
+
+    private static func isPeerClosedCode(_ code: Int) -> Bool {
+        code == NEAppProxyFlowError.notConnected.rawValue
+            || code == NEAppProxyFlowError.peerReset.rawValue
+    }
+
+    private static func isTerminalFlowError(_ error: any Error) -> Bool {
+        switch NetworkExtensionFlowErrorMapper.map(error) {
+        case .closed, .cancelled:
+            return true
+        case .invalidData, .transport:
+            return false
+        }
     }
 
     public func readData(
@@ -104,20 +177,41 @@ final class NetworkExtensionTCPFlowAccess:
             let once = NativeOperationOnce()
             flow.readData { data, error in
                 once.run { [self] in
-                    if let error {
-                        NativeFlowRuntimeLog.log.failure(
-                            "stage=tcpNativeRead failed code=\((error as NSError).code)"
-                        )
-                        completion(
-                            .failure(NetworkExtensionFlowErrorMapper.map(error))
-                        )
-                    } else {
-                        NativeFlowRuntimeLog.log.verbose(
-                            "stage=tcpNativeRead success bytes=\(data?.count ?? 0) eof=\((data == nil || data?.isEmpty == true))"
-                        )
-                        completion(.success(data))
+                    executor.execute { [self] in
+                        if let error {
+                            let code = (error as NSError).code
+                            let mapped = NetworkExtensionFlowErrorMapper.map(error)
+                            if Self.isTerminalFlowError(error) {
+                                isReadClosed = true
+                                isWriteClosed = true
+                                cleanWriteClose = true
+                            }
+                            if Self.isPeerClosedCode(code) || mapped == .cancelled {
+                                NativeFlowRuntimeLog.log.verbose(
+                                    "stage=tcpNativeRead peerClosed code=\(code)"
+                                )
+                            } else {
+                                NativeFlowRuntimeLog.log.failure(
+                                    "stage=tcpNativeRead failed code=\(code)"
+                                )
+                            }
+                            completion(.failure(mapped))
+                        } else {
+                            let isEOF = data == nil || data?.isEmpty == true
+                            if isEOF {
+                                isReadClosed = true
+                                if !didCloseRead {
+                                    didCloseRead = true
+                                    flow.closeReadWithError(nil)
+                                }
+                            }
+                            NativeFlowRuntimeLog.log.verbose(
+                                "stage=tcpNativeRead success bytes=\(data?.count ?? 0) eof=\(isEOF)"
+                            )
+                            completion(.success(data))
+                        }
+                        completeOperation()
                     }
-                    completeOperation()
                 }
             }
         }
@@ -145,35 +239,36 @@ final class NetworkExtensionTCPFlowAccess:
             let once = NativeOperationOnce()
             flow.write(data) { error in
                 once.run { [self] in
-                    if let error {
-                        // A client that closed its socket before the reply
-                        // arrived is ordinary traffic, not a fault. Logging it
-                        // at failure level buried real errors under hundreds of
-                        // routine disconnects during a normal browsing session.
-                        let code = (error as NSError).code
-                        let isPeerClosed =
-                            code == NEAppProxyFlowError.notConnected.rawValue
-                            || code == NEAppProxyFlowError.peerReset.rawValue
-                        if isPeerClosed {
-                            isWriteClosed = true
-                            NativeFlowRuntimeLog.log.verbose(
-                                "stage=tcpNativeWrite peerClosed code=\(code)"
-                            )
+                    executor.execute { [self] in
+                        if let error {
+                            // A client that closed its socket before the reply
+                            // arrived is ordinary traffic, not a fault. Logging it
+                            // at failure level buried real errors under hundreds of
+                            // routine disconnects during a normal browsing session.
+                            let code = (error as NSError).code
+                            let mapped = NetworkExtensionFlowErrorMapper.map(error)
+                            if Self.isTerminalFlowError(error) {
+                                isWriteClosed = true
+                                cleanWriteClose = true
+                            }
+                            if Self.isPeerClosedCode(code) {
+                                NativeFlowRuntimeLog.log.verbose(
+                                    "stage=tcpNativeWrite peerClosed code=\(code)"
+                                )
+                            } else {
+                                NativeFlowRuntimeLog.log.failure(
+                                    "stage=tcpNativeWrite failed code=\(code)"
+                                )
+                            }
+                            completion(.failure(mapped))
                         } else {
-                            NativeFlowRuntimeLog.log.failure(
-                                "stage=tcpNativeWrite failed code=\(code)"
+                            NativeFlowRuntimeLog.log.verbose(
+                                "stage=tcpNativeWrite success bytes=\(data.count)"
                             )
+                            completion(.success(()))
                         }
-                        completion(
-                            .failure(NetworkExtensionFlowErrorMapper.map(error))
-                        )
-                    } else {
-                        NativeFlowRuntimeLog.log.verbose(
-                            "stage=tcpNativeWrite success bytes=\(data.count)"
-                        )
-                        completion(.success(()))
+                        completeOperation()
                     }
-                    completeOperation()
                 }
             }
         }
@@ -182,9 +277,13 @@ final class NetworkExtensionTCPFlowAccess:
     public func finishWriting() {
         executor.execute { [self] in
             isWriteClosed = true
+            cleanWriteClose = true
             guard drainGate.beginOperation() else { return }
             NativeFlowRuntimeLog.log.verbose("stage=tcpNativeFinishWrite")
-            flow.closeWriteWithError(nil)
+            if !didCloseWrite {
+                didCloseWrite = true
+                flow.closeWriteWithError(nil)
+            }
             completeOperation()
         }
     }
@@ -204,8 +303,14 @@ final class NetworkExtensionTCPFlowAccess:
             isWriteClosed = true
             NativeFlowRuntimeLog.log.verbose("stage=tcpNativeDrain close begin")
             let error = NetworkExtensionFlowErrorMapper.aborted
-            flow.closeReadWithError(error)
-            flow.closeWriteWithError(error)
+            if !didCloseRead {
+                didCloseRead = true
+                flow.closeReadWithError(isReadClosed ? nil : error)
+            }
+            if !didCloseWrite {
+                didCloseWrite = true
+                flow.closeWriteWithError(cleanWriteClose ? nil : error)
+            }
             NativeFlowRuntimeLog.log.verbose("stage=tcpNativeDrain close success")
             drainGate.closeExecuted().forEach { $0() }
         }

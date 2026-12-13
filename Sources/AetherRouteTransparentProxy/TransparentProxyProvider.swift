@@ -92,6 +92,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
     private let uplinkLock = NSLock()
     private var physicalInterfaces: [NWInterface] = []
     private var providerStopping = false
+    private let startSessionGate = TransparentProxyStartSessionGate()
 
     override init() {
         let identityGuard = TransparentProxySelfIdentityGuard()
@@ -180,8 +181,16 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                     // cheap next to leaving the user offline until they
                     // reconnect by hand. Without an uplink there is nothing to
                     // rebuild onto; the next path change starts a new run.
-                    if self?.currentPhysicalUplink() != nil {
-                        self?.rebuildRuntimeForRecovery(reason: "exhausted")
+                    if let self, let uplink = self.currentPhysicalUplink() {
+                        if self.rebuildRuntimeForRecovery(reason: "exhausted") {
+                            let sig = self.pathSignature(for: uplink)
+                            self.resetLedgerLock.withLock {
+                                self.resetLedger.resetCompleted(
+                                    interfaceIndex: UInt32(uplink.index),
+                                    signature: sig
+                                )
+                            }
+                        }
                     }
                 default:
                     break
@@ -206,9 +215,10 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
     ) {
         Self.runtimeLog.lifecycle("stage=startProxy requested")
         let initialSignature = sampleCurrentPathSignature()
-        uplinkLock.withLock {
+        let startGeneration = uplinkLock.withLock { () -> UInt64 in
             providerStopping = false
             lastPathSignature = initialSignature
+            return startSessionGate.beginStart()
         }
         resetLedgerLock.withLock {
             resetLedger.invalidate()
@@ -258,7 +268,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                 completion.call(CancellationError())
                 return
             }
-            guard !self.uplinkLock.withLock({ self.providerStopping }) else {
+            guard self.startSessionGate.isCurrentStartActive(startGeneration) else {
                 completion.call(CancellationError())
                 return
             }
@@ -286,11 +296,23 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                 return
             }
 
+            guard self.startSessionGate.isCurrentStartActive(startGeneration) else {
+                Self.runtimeLog.aggregate(
+                    "stage=startProxy cancelledAfterUpstreamResolve"
+                )
+                completion.call(CancellationError())
+                return
+            }
+
             let identityGuard = self.identityGuard
             let diagnostics = self.diagnostics
+            let startSessionGate = self.startSessionGate
             self.runtimeController.start(
                 runtimeFactory: {
-                    try Self.makeRuntime(
+                    guard startSessionGate.isCurrentStartActive(startGeneration) else {
+                        throw CancellationError()
+                    }
+                    return try Self.makeRuntime(
                         snapshot: snapshot,
                         selections: snapshot.proxySelections,
                         routingMode: snapshot.routingMode,
@@ -299,7 +321,8 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                     )
                 },
                 installNetworkSettings: { [weak self] installed in
-                    guard let self else {
+                    guard let self,
+                          self.startSessionGate.isCurrentStartActive(startGeneration) else {
                         installed(false)
                         return
                     }
@@ -316,6 +339,10 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                         Self.runtimeLog.failure(
                             "stage=makeNetworkSettings failed error=\(String(reflecting: error))"
                         )
+                        once.call(false)
+                        return
+                    }
+                    guard self.startSessionGate.isCurrentStartActive(startGeneration) else {
                         once.call(false)
                         return
                     }
@@ -346,7 +373,8 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                         Self.runtimeLog.failure(
                             "stage=startProxy failed error=\(String(reflecting: error))"
                         )
-                    } else if let self, !self.uplinkLock.withLock({ self.providerStopping }) {
+                    } else if let self,
+                              self.startSessionGate.isCurrentStartActive(startGeneration) {
                         DiagnosticFlowOpenObserver.shared.attach(Self.aggregator)
                         Self.aggregator.start()
                         self.startPathMonitoring()
@@ -446,6 +474,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
         uplinkLock.withLock {
             providerStopping = true
             lastPathSignature = nil
+            startSessionGate.markStopping()
         }
         resetLedgerLock.withLock {
             resetLedger.invalidate()
@@ -551,6 +580,12 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
     /// swap. Returns whether a fresh engine is now serving flows.
     @discardableResult
     private func rebuildRuntimeForRecovery(reason: String) -> Bool {
+        reloadGate.performSynchronously(timeout: Self.rebuildWaitSeconds) { [self] in
+            rebuildRuntimeForRecoverySerialized(reason: reason)
+        } ?? false
+    }
+
+    private func rebuildRuntimeForRecoverySerialized(reason: String) -> Bool {
         guard !uplinkLock.withLock({ providerStopping }),
               let recipe = recipeLock.withLock({ runtimeRecipe }) else {
             return false
@@ -1018,89 +1053,22 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
         profileYAML: String,
         to engine: FlowCoreEngine
     ) -> Int {
-        let profileSummary = ProfileConfigurationInspector.inspect(yaml: profileYAML)
-        let seededSelections = InitialProxySelectionPolicy.selections(
-            persisted: rawSelections,
-            summary: profileSummary
-        )
-        let manualGroups = Set(
-            profileSummary.proxyGroups
-                .filter { $0.strategy.caseInsensitiveCompare("select") == .orderedSame }
-                .map(\.name)
-        )
-        let restorable = seededSelections.filter {
-            manualGroups.contains($0.key) || $0.key == "GLOBAL"
-        }
-        var appliedCount = 0
-        for (group, member) in restorable.sorted(by: { $0.key < $1.key }) where group != "GLOBAL" {
-            if (try? engine.selectProxy(group: group, member: member)) != nil {
-                appliedCount += 1
+        ProxySelectionRestorationPolicy.restoreSelections(
+            rawSelections,
+            profileYAML: profileYAML,
+            selectProxy: { group, member in
+                _ = try engine.selectProxy(group: group, member: member)
+            },
+            selectorMembers: { group in
+                try engine.selectorSnapshot(group: group).members
             }
-        }
-        var globalApplied = false
-        if let explicitGlobal = restorable["GLOBAL"] {
-            globalApplied = (try? engine.selectProxy(group: "GLOBAL", member: explicitGlobal)) != nil
-        }
-        if !globalApplied,
-           let defaultGlobal = resolveDefaultGlobalOutbound(summary: profileSummary)
-        {
-            globalApplied = (try? engine.selectProxy(group: "GLOBAL", member: defaultGlobal)) != nil
-        }
-        if !globalApplied,
-           let globalSnapshot = try? engine.selectorSnapshot(group: "GLOBAL"),
-           let candidate = globalSnapshot.members.first(where: InitialProxySelectionPolicy.isRouteCandidate)
-        {
-            globalApplied = (try? engine.selectProxy(group: "GLOBAL", member: candidate)) != nil
-        }
-        if !globalApplied {
-            globalApplied = (try? engine.selectProxy(group: "GLOBAL", member: "DIRECT")) != nil
-        }
-        if globalApplied {
-            appliedCount += 1
-        }
-        return appliedCount
+        )
     }
 
     static func resolveDefaultGlobalOutbound(
         summary: ProfileConfigurationSummary
     ) -> String? {
-        let nonGlobalGroups = summary.proxyGroups.filter {
-            $0.name.caseInsensitiveCompare("GLOBAL") != .orderedSame
-        }
-        let groupNames = Set(nonGlobalGroups.map(\.name))
-        let usableProxies = summary.proxies.filter(\.recognition.isUsable)
-        let usableProxyNames = Set(usableProxies.map(\.name))
-
-        if let matchTarget = summary.allRules.last(where: {
-            let kind = $0.kind.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            return kind == "MATCH" || kind == "FINAL"
-        })?.target,
-           InitialProxySelectionPolicy.isRouteCandidate(matchTarget),
-           groupNames.contains(matchTarget) || usableProxyNames.contains(matchTarget)
-        {
-            return matchTarget
-        }
-
-        if let primarySelectGroup = nonGlobalGroups.first(where: {
-            $0.strategy.caseInsensitiveCompare("select") == .orderedSame
-                && InitialProxySelectionPolicy.isRouteCandidate($0.name)
-        }) {
-            return primarySelectGroup.name
-        }
-
-        if let primaryGroup = nonGlobalGroups.first(where: {
-            InitialProxySelectionPolicy.isRouteCandidate($0.name)
-        }) ?? nonGlobalGroups.first {
-            return primaryGroup.name
-        }
-
-        if let primaryProxy = usableProxies.first(where: {
-            InitialProxySelectionPolicy.isRouteCandidate($0.name)
-        }) ?? usableProxies.first {
-            return primaryProxy.name
-        }
-
-        return nil
+        ProxySelectionRestorationPolicy.resolveDefaultGlobalOutbound(summary: summary)
     }
 
     private func applyRoutingMode(
@@ -1270,13 +1238,16 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                     )
                     try self.runtimeController.setRoutingMode(snapshot.routingMode)
                     if reloadOutbounds {
-                        for (group, member) in snapshot.proxySelections.sorted(by: { $0.key < $1.key })
-                        where group != "GLOBAL" {
-                            _ = try? self.runtimeController.selectProxy(group: group, member: member)
-                        }
-                        if let global = snapshot.proxySelections["GLOBAL"] {
-                            _ = try? self.runtimeController.selectProxy(group: "GLOBAL", member: global)
-                        }
+                        _ = ProxySelectionRestorationPolicy.restoreSelections(
+                            snapshot.proxySelections,
+                            profileYAML: profileYAML,
+                            selectProxy: { group, member in
+                                _ = try self.runtimeController.selectProxy(group: group, member: member)
+                            },
+                            selectorMembers: { group in
+                                try self.runtimeController.selectorSnapshot(group: group).members
+                            }
+                        )
                     }
                     let newRecipe = RuntimeRecipe(
                         snapshot: snapshot,
@@ -1449,10 +1420,13 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                                         triggerError: CancellationError(),
                                         identityGuard: identityGuard,
                                         diagnostics: diagnostics,
-                                        completion: { _ in }
+                                        completion: { _ in
+                                            completion(.failure(.unavailable))
+                                        }
                                     )
+                                } else {
+                                    completion(.failure(.unavailable))
                                 }
-                                completion(.failure(.unavailable))
                                 return
                             }
                             guard swapped else {

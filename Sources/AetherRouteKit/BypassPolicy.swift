@@ -261,7 +261,10 @@ public struct BypassPolicy: Codable, Equatable, Sendable {
         var lines = ProfileRuntimeYAML.canonicalize(profileYAML).components(separatedBy: "\n")
 
         // 1. Inject fake-ip-filter entries if a `dns:` section with `fake-ip-filter:` exists (or add under `dns:`)
-        if let dnsIndex = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "dns:" }) {
+        if let dnsIndex = lines.firstIndex(where: { line in
+            !line.hasPrefix(" ") && !line.hasPrefix("\t")
+                && Self.stripYAMLInlineComment(line.trimmingCharacters(in: .whitespaces)) == "dns:"
+        }) {
             var dnsEnd = lines.count
             for idx in (dnsIndex + 1)..<lines.count {
                 let line = lines[idx]
@@ -273,17 +276,39 @@ public struct BypassPolicy: Codable, Equatable, Sendable {
             }
             var existingFilters = Set<String>()
             var filterHeaderIdx: Int?
+            var filterHeaderIndent: Int?
+            var filterItemIndent: Int?
+            var inFakeIPFilterList = false
             var filterFlowIdx: Int?
+            var dnsChildIndent: Int?
             for idx in (dnsIndex + 1)..<dnsEnd {
-                let trimmed = lines[idx].trimmingCharacters(in: .whitespaces)
-                if trimmed == "fake-ip-filter:" {
+                let line = lines[idx]
+                let rawTrimmed = line.trimmingCharacters(in: .whitespaces)
+                if rawTrimmed.isEmpty || rawTrimmed.hasPrefix("#") {
+                    continue
+                }
+                let indent = line.prefix(while: { $0 == " " || $0 == "\t" }).count
+                let stripped = Self.stripYAMLInlineComment(rawTrimmed)
+                if stripped.isEmpty {
+                    continue
+                }
+                if dnsChildIndent == nil, !stripped.hasPrefix("-") {
+                    dnsChildIndent = indent
+                }
+                if inFakeIPFilterList, !stripped.hasPrefix("-"), indent <= (filterHeaderIndent ?? 0) {
+                    inFakeIPFilterList = false
+                }
+                if stripped == "fake-ip-filter:" {
                     filterHeaderIdx = idx
-                } else if trimmed.hasPrefix("fake-ip-filter:"), trimmed.contains("[") {
+                    filterHeaderIndent = indent
+                    inFakeIPFilterList = true
+                } else if stripped.hasPrefix("fake-ip-filter:"), stripped.contains("[") {
                     filterFlowIdx = idx
-                    if let openBracket = trimmed.firstIndex(of: "["),
-                       let closeBracket = trimmed.lastIndex(of: "]"),
+                    inFakeIPFilterList = false
+                    if let openBracket = stripped.firstIndex(of: "["),
+                       let closeBracket = stripped.lastIndex(of: "]"),
                        openBracket < closeBracket {
-                        let inner = trimmed[trimmed.index(after: openBracket)..<closeBracket]
+                        let inner = stripped[stripped.index(after: openBracket)..<closeBracket]
                         for part in inner.split(separator: ",") {
                             let token = part.trimmingCharacters(in: .whitespaces)
                                 .trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
@@ -292,31 +317,48 @@ public struct BypassPolicy: Codable, Equatable, Sendable {
                             }
                         }
                     }
-                } else if filterHeaderIdx != nil, trimmed.hasPrefix("-") {
-                    let raw = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+                } else if inFakeIPFilterList, stripped.hasPrefix("-") {
+                    if filterItemIndent == nil {
+                        filterItemIndent = indent
+                    }
+                    let raw = String(stripped.dropFirst()).trimmingCharacters(in: .whitespaces)
                         .trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
-                    existingFilters.insert(raw.lowercased())
+                    if !raw.isEmpty {
+                        existingFilters.insert(raw.lowercased())
+                    }
                 }
             }
             let missingFilters = filterStrings.filter { !existingFilters.contains($0.lowercased()) }
             if !missingFilters.isEmpty {
                 if let headerIdx = filterHeaderIdx {
-                    let inserted = missingFilters.map { "    - '\($0)'" }
+                    let itemPrefix = String(repeating: " ", count: filterItemIndent ?? ((filterHeaderIndent ?? 2) + 2))
+                    let inserted = missingFilters.map { "\(itemPrefix)- '\($0.replacingOccurrences(of: "'", with: "''"))'" }
                     lines.insert(contentsOf: inserted, at: headerIdx + 1)
                 } else if let flowIdx = filterFlowIdx {
                     let line = lines[flowIdx]
-                    if let openBracket = line.firstIndex(of: "["),
-                       let closeBracket = line.lastIndex(of: "]"),
+                    let codePart = Self.stripYAMLInlineCommentPreservingLeadingIndent(line)
+                    let commentSuffix = String(line.dropFirst(codePart.count))
+                    if let openBracket = codePart.firstIndex(of: "["),
+                       let closeBracket = codePart.lastIndex(of: "]"),
                        openBracket < closeBracket {
-                        let innerTrimmed = line[line.index(after: openBracket)..<closeBracket]
+                        let innerTrimmed = codePart[codePart.index(after: openBracket)..<closeBracket]
                             .trimmingCharacters(in: .whitespaces)
-                        let additions = missingFilters.map { "'\($0)'" }.joined(separator: ", ")
+                        let additions = missingFilters
+                            .map { "'\($0.replacingOccurrences(of: "'", with: "''"))'" }
+                            .joined(separator: ", ")
                         let updatedInner = innerTrimmed.isEmpty ? additions : "\(innerTrimmed), \(additions)"
-                        lines[flowIdx] = String(line[...openBracket]) + updatedInner + String(line[closeBracket...])
+                        lines[flowIdx] = String(codePart[...openBracket])
+                            + updatedInner
+                            + String(codePart[closeBracket...])
+                            + commentSuffix
                     }
                 } else {
-                    var block = ["  fake-ip-filter:"]
-                    block.append(contentsOf: missingFilters.map { "    - '\($0)'" })
+                    let childPrefix = String(repeating: " ", count: dnsChildIndent ?? 2)
+                    let itemPrefix = childPrefix + "  "
+                    var block = ["\(childPrefix)fake-ip-filter:"]
+                    block.append(contentsOf: missingFilters.map {
+                        "\(itemPrefix)- '\($0.replacingOccurrences(of: "'", with: "''"))'"
+                    })
                     lines.insert(contentsOf: block, at: dnsIndex + 1)
                 }
             }
@@ -327,23 +369,25 @@ public struct BypassPolicy: Codable, Equatable, Sendable {
         var rulesHeaderIndex: Int?
         var rulesEmptyFlow = false
         for (idx, line) in lines.enumerated() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let rawTrimmed = line.trimmingCharacters(in: .whitespaces)
+            let stripped = Self.stripYAMLInlineComment(rawTrimmed)
             if !line.hasPrefix(" "), !line.hasPrefix("\t") {
-                if trimmed == "rules:" {
+                if stripped == "rules:" {
                     rulesHeaderIndex = idx
                     continue
-                } else if trimmed.hasPrefix("rules:"), trimmed.dropFirst("rules:".count).trimmingCharacters(in: .whitespaces) == "[]" {
+                } else if stripped.hasPrefix("rules:"),
+                          stripped.dropFirst("rules:".count).trimmingCharacters(in: .whitespaces) == "[]" {
                     rulesHeaderIndex = idx
                     rulesEmptyFlow = true
                     continue
                 }
             }
             if let rIdx = rulesHeaderIndex, idx > rIdx {
-                if !trimmed.isEmpty, !trimmed.hasPrefix("#"), !line.hasPrefix(" "), !line.hasPrefix("\t") {
+                if !rawTrimmed.isEmpty, !rawTrimmed.hasPrefix("#"), !line.hasPrefix(" "), !line.hasPrefix("\t") {
                     break
                 }
-                if trimmed.hasPrefix("-") {
-                    let raw = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+                if stripped.hasPrefix("-") {
+                    let raw = String(stripped.dropFirst()).trimmingCharacters(in: .whitespaces)
                         .trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
                     existingNormRules.insert(raw.filter { !$0.isWhitespace }.uppercased())
                 }
@@ -396,6 +440,31 @@ public struct BypassPolicy: Codable, Equatable, Sendable {
             output.append("\n")
         }
         return output
+    }
+
+    private static func stripYAMLInlineComment(_ line: String) -> String {
+        stripYAMLInlineCommentPreservingLeadingIndent(line)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func stripYAMLInlineCommentPreservingLeadingIndent(_ line: String) -> String {
+        var inSingle = false
+        var inDouble = false
+        var previousWasWhitespace = true
+        var index = line.startIndex
+        while index < line.endIndex {
+            let ch = line[index]
+            if ch == "'", !inDouble {
+                inSingle.toggle()
+            } else if ch == "\"", !inSingle {
+                inDouble.toggle()
+            } else if ch == "#", !inSingle, !inDouble, previousWasWhitespace {
+                return String(line[..<index])
+            }
+            previousWasWhitespace = ch == " " || ch == "\t"
+            index = line.index(after: index)
+        }
+        return line
     }
 
     public func validated() throws -> Self {

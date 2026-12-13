@@ -435,9 +435,31 @@ final class ExternalControllerTests: XCTestCase {
     }
 
     func testControlURLSchemeTokenStoreMigratesFromUserDefaultsToKeychain() throws {
-        let suiteName = "AetherRoute.ControlTokenMigrationTest.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        // Use an in-memory UserDefaults subclass rather than a random persistent
+        // suiteName so cfprefsd never writes a lingering `.plist` file into
+        // `~/Library/Preferences/` after the test finishes.
+        final class InMemoryUserDefaults: UserDefaults {
+            private let storageLock = NSLock()
+            private var storage: [String: Any] = [:]
+
+            override func object(forKey defaultName: String) -> Any? {
+                storageLock.withLock { storage[defaultName] }
+            }
+
+            override func string(forKey defaultName: String) -> String? {
+                storageLock.withLock { storage[defaultName] as? String }
+            }
+
+            override func set(_ value: Any?, forKey defaultName: String) {
+                storageLock.withLock { storage[defaultName] = value }
+            }
+
+            override func removeObject(forKey defaultName: String) {
+                storageLock.withLock { _ = storage.removeValue(forKey: defaultName) }
+            }
+        }
+
+        let defaults = InMemoryUserDefaults()
 
         let legacyKey = "AetherRoute.ControlURLSchemeToken"
         let legacyToken = "0123456789abcdef0123456789abcdef"

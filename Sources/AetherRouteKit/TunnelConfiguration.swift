@@ -377,6 +377,19 @@ public struct PacketTunnelOutputRingBuffer: Sendable {
         public let packets: [Data]
         public let protocols: [NSNumber]
         public let isSinglePacketIsolation: Bool
+        public let headSequence: UInt64
+
+        public init(
+            packets: [Data],
+            protocols: [NSNumber],
+            isSinglePacketIsolation: Bool,
+            headSequence: UInt64 = 0
+        ) {
+            self.packets = packets
+            self.protocols = protocols
+            self.isSinglePacketIsolation = isSinglePacketIsolation
+            self.headSequence = headSequence
+        }
     }
 
     public enum WriteDisposition: Equatable, Sendable {
@@ -395,6 +408,7 @@ public struct PacketTunnelOutputRingBuffer: Sendable {
     private var packetRing: [Data?]
     private var protocolRing: [NSNumber?]
     private var head: Int = 0
+    public private(set) var headSequence: UInt64 = 0
     public private(set) var count: Int = 0
     public private(set) var isFlushScheduled: Bool = false
     private var retryAttempt: Int = 0
@@ -434,6 +448,7 @@ public struct PacketTunnelOutputRingBuffer: Sendable {
             packetRing[head] = nil
             protocolRing[head] = nil
             head = (head + 1) % capacity
+            headSequence &+= 1
             count -= 1
             retryAttempt = 0
             if isolatingRemainingCount > 0 {
@@ -481,21 +496,49 @@ public struct PacketTunnelOutputRingBuffer: Sendable {
         return WriteSlice(
             packets: packets,
             protocols: protocols,
-            isSinglePacketIsolation: isIsolating || packets.count == 1
+            isSinglePacketIsolation: isIsolating || packets.count == 1,
+            headSequence: headSequence
+        )
+    }
+
+    /// Commits or retries a peeked slice after `packetFlow.writePackets`,
+    /// accounting for any packets already evicted by concurrent overflow.
+    public mutating func completeWriteSlice(
+        succeeded: Bool,
+        slice: WriteSlice
+    ) -> WriteDisposition {
+        completeWriteSlice(
+            succeeded: succeeded,
+            sliceCount: slice.packets.count,
+            sliceHeadSequence: slice.headSequence
         )
     }
 
     /// Commits or retries the peeked slice after `packetFlow.writePackets`.
     public mutating func completeWriteSlice(
         succeeded: Bool,
-        sliceCount: Int
+        sliceCount: Int,
+        sliceHeadSequence: UInt64? = nil
     ) -> WriteDisposition {
-        let effectiveSliceCount = min(max(0, sliceCount), count)
+        let clampedSliceCount = max(0, sliceCount)
+        let alreadyEvicted: Int
+        if let sliceHeadSequence {
+            let delta = headSequence &- sliceHeadSequence
+            alreadyEvicted = delta >= UInt64(clampedSliceCount) ? clampedSliceCount : Int(delta)
+        } else {
+            alreadyEvicted = 0
+        }
+        let remainingInSlice = max(0, clampedSliceCount - alreadyEvicted)
+        let effectiveSliceCount = min(remainingInSlice, count)
         guard effectiveSliceCount > 0 else {
-            isFlushScheduled = false
             retryAttempt = 0
-            isolatingRemainingCount = 0
-            return .drained
+            if count == 0 {
+                isFlushScheduled = false
+                isolatingRemainingCount = 0
+                return .drained
+            }
+            isFlushScheduled = true
+            return .continueImmediately
         }
 
         if succeeded {
@@ -551,6 +594,7 @@ public struct PacketTunnelOutputRingBuffer: Sendable {
             packetRing[idx] = nil
             protocolRing[idx] = nil
         }
+        headSequence &+= UInt64(count)
         head = 0
         count = 0
         isFlushScheduled = false
@@ -564,6 +608,7 @@ public struct PacketTunnelOutputRingBuffer: Sendable {
             packetRing[head] = nil
             protocolRing[head] = nil
             head = (head + 1) % capacity
+            headSequence &+= 1
             count -= 1
         }
         if count == 0 {
@@ -629,6 +674,59 @@ public final class AsyncSerialOperationGate: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    private final class SyncWaitState<Value: Sendable>: @unchecked Sendable {
+        private let lock = NSLock()
+        private let semaphore = DispatchSemaphore(value: 0)
+        private var timedOut = false
+        private var value: Value?
+
+        func beginIfNotTimedOut() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return !timedOut
+        }
+
+        func complete(_ value: Value) {
+            lock.lock()
+            self.value = value
+            lock.unlock()
+            semaphore.signal()
+        }
+
+        func wait(timeout: TimeInterval) -> Value? {
+            if semaphore.wait(timeout: .now() + max(0, timeout)) == .success {
+                lock.lock()
+                defer { lock.unlock() }
+                return value
+            }
+            lock.lock()
+            timedOut = true
+            let completedValue = value
+            lock.unlock()
+            return completedValue
+        }
+    }
+
+    /// Runs a synchronous operation serialized with all async `enqueue`
+    /// operations on this gate. Returns `nil` if the gate could not be acquired
+    /// before `timeout`, and ensures a timed-out waiter immediately releases the
+    /// gate once dequeued without invoking `operation`.
+    public func performSynchronously<Value: Sendable>(
+        timeout: TimeInterval,
+        _ operation: @escaping @Sendable () -> Value
+    ) -> Value? {
+        let state = SyncWaitState<Value>()
+        enqueue { finish in
+            guard state.beginIfNotTimedOut() else {
+                finish()
+                return
+            }
+            defer { finish() }
+            state.complete(operation())
+        }
+        return state.wait(timeout: timeout)
     }
 
     private func startOperation(

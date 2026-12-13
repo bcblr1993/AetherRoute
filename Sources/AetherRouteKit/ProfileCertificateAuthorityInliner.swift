@@ -79,21 +79,72 @@ public enum ProfileCertificateAuthorityInliner {
         relativeTo directory: URL?,
         readFile: (URL) throws -> Data
     ) -> String? {
-        let expanded = (path as NSString).expandingTildeInPath
+        guard !path.isEmpty, !path.hasPrefix("~") else {
+            return nil
+        }
+        let pathComponents = path.split(separator: "/")
         let url: URL
-        if expanded.hasPrefix("/") {
-            url = URL(fileURLWithPath: expanded)
+        if path.hasPrefix("/") {
+            guard !pathComponents.contains("..") else { return nil }
+            url = URL(fileURLWithPath: path).standardizedFileURL
         } else if let directory {
-            url = directory.appendingPathComponent(expanded)
+            let baseDirectory = directory.resolvingSymlinksInPath().standardizedFileURL
+            let candidate = directory
+                .appendingPathComponent(path)
+                .resolvingSymlinksInPath()
+                .standardizedFileURL
+            let basePrefix = baseDirectory.path.hasSuffix("/")
+                ? baseDirectory.path
+                : baseDirectory.path + "/"
+            guard candidate.path.hasPrefix(basePrefix) else {
+                return nil
+            }
+            url = candidate
         } else {
             return nil
         }
         guard let data = try? readFile(url),
               data.count <= maximumCertificateBytes,
-              let pem = String(data: data, encoding: .utf8),
-              pem.contains("-----BEGIN CERTIFICATE-----") else {
+              let pem = String(data: data, encoding: .utf8) else {
             return nil
         }
-        return pem
+        return extractCertificatesRejectingPrivateKeys(from: pem)
+    }
+
+    private static func extractCertificatesRejectingPrivateKeys(
+        from pem: String
+    ) -> String? {
+        let beginCert = "-----BEGIN CERTIFICATE-----"
+        let endCert = "-----END CERTIFICATE-----"
+        let normalized = pem.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let lines = normalized.components(separatedBy: "\n")
+
+        var certificates: [String] = []
+        var currentBlock: [String]?
+
+        for rawLine in lines {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            let upper = trimmed.uppercased()
+            if upper.hasPrefix("-----BEGIN "), upper.contains("PRIVATE KEY") {
+                return nil
+            }
+            if trimmed == beginCert {
+                currentBlock = [beginCert]
+                continue
+            }
+            if var block = currentBlock {
+                block.append(trimmed)
+                if trimmed == endCert {
+                    certificates.append(block.joined(separator: "\n"))
+                    currentBlock = nil
+                } else {
+                    currentBlock = block
+                }
+            }
+        }
+
+        guard !certificates.isEmpty else { return nil }
+        return certificates.joined(separator: "\n")
     }
 }

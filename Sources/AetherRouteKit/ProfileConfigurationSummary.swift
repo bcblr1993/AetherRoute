@@ -1397,6 +1397,7 @@ private struct Parser {
     private var dns = DNSBuilder()
     private var dnsFieldIndent: Int?
     private var dnsNestedField: String?
+    private var dnsFallbackFilterSubfield: String?
     private var pendingRule: PendingRule?
 
     private var proxies: [ProxyConfigurationSummary] = []
@@ -1551,6 +1552,7 @@ private struct Parser {
                 readingMembers = false
                 dnsFieldIndent = nil
                 dnsNestedField = nil
+                dnsFallbackFilterSubfield = nil
                 if section == .dns {
                     dns.isPresent = true
                 }
@@ -1595,10 +1597,21 @@ private struct Parser {
                 if key == "nameserver-policy",
                    let policies = value as? [String: Any] {
                     dns.nameserverPolicyCount = policies.count
-                    for resolvers in policies.values {
+                    for (policyKey, resolvers) in policies {
+                        recordDNSNameserverPolicyResourceRequirements(policyKey)
                         for resolver in Self.jsonStrings(resolvers) {
                             recordDNSTransport(resolver)
                         }
+                    }
+                } else if key == "fallback-filter",
+                          let filter = value as? [String: Any] {
+                    dns.hasFallbackFilter = !filter.isEmpty
+                    if let geoipVal = Self.jsonScalar(filter["geoip"]),
+                       Self.boolean(geoipVal) == true {
+                        requiresCountryMMDB = true
+                    }
+                    if !Self.jsonStrings(filter["geosite"]).isEmpty {
+                        requiresGeoSiteDatabase = true
                     }
                 } else if !(value is NSNull),
                           let data = try? JSONSerialization.data(
@@ -1822,6 +1835,7 @@ private struct Parser {
            !line.hasPrefix("-"),
            let (key, value) = Self.keyValue(in: line) {
             dnsNestedField = value.isEmpty ? key.lowercased() : nil
+            dnsFallbackFilterSubfield = nil
             parseDNSRootField(key: key, value: value)
             return
         }
@@ -1833,19 +1847,28 @@ private struct Parser {
         if indent >= rootIndent, line.hasPrefix("-") {
             let value = String(line.dropFirst())
                 .trimmingCharacters(in: .whitespaces)
-            appendDNSListValue(value, field: nestedField)
+            if nestedField == "fallback-filter", dnsFallbackFilterSubfield == "geosite" {
+                if !Self.scalar(value).isEmpty {
+                    requiresGeoSiteDatabase = true
+                }
+            } else {
+                appendDNSListValue(value, field: nestedField)
+            }
             return
         }
         guard indent > rootIndent else { return }
-        guard let (_, value) = Self.keyValue(in: line) else { return }
+        guard let (subKey, value) = Self.keyValue(in: line) else { return }
         switch nestedField {
         case "nameserver-policy":
             dns.nameserverPolicyCount += 1
+            recordDNSNameserverPolicyResourceRequirements(subKey)
             recordDNSTransports(value)
         case "listen":
             dns.hasListener = true
         case "fallback-filter":
             dns.hasFallbackFilter = true
+            dnsFallbackFilterSubfield = Self.scalar(subKey).lowercased()
+            recordDNSFallbackFilterResourceRequirements(key: subKey, value: value)
         case "edns-client-subnet":
             dns.hasEDNSClientSubnet = true
         default:
@@ -1880,6 +1903,15 @@ private struct Parser {
             dns.hasListener = !value.isEmpty && value != "{}"
         case "fallback-filter":
             dns.hasFallbackFilter = !value.isEmpty && value != "{}"
+            if value.hasPrefix("{"), value.hasSuffix("}") {
+                for item in Self.splitTopLevel(
+                    String(value.dropFirst().dropLast()),
+                    separator: ","
+                ) {
+                    guard let (subKey, subVal) = Self.keyValue(in: item) else { continue }
+                    recordDNSFallbackFilterResourceRequirements(key: subKey, value: subVal)
+                }
+            }
         case "edns-client-subnet":
             dns.hasEDNSClientSubnet = !value.isEmpty && value != "{}"
         case "nameserver", "fallback", "default-nameserver",
@@ -1894,8 +1926,9 @@ private struct Parser {
                 String(value.dropFirst().dropLast()),
                 separator: ","
             ) {
-                guard let (_, server) = Self.keyValue(in: item) else { continue }
+                guard let (policyKey, server) = Self.keyValue(in: item) else { continue }
                 dns.nameserverPolicyCount += 1
+                recordDNSNameserverPolicyResourceRequirements(policyKey)
                 recordDNSTransports(server)
             }
         default:
@@ -2465,6 +2498,49 @@ private struct Parser {
         }
         if normalizedKind == "GEOSITE" || compactRule.contains("(GEOSITE,") {
             requiresGeoSiteDatabase = true
+        }
+    }
+
+    private mutating func recordDNSNameserverPolicyResourceRequirements(
+        _ rawKey: String
+    ) {
+        let unquoted = Self.unquoted(rawKey)
+        for token in unquoted.split(separator: ",") {
+            let candidate = Self.unquoted(String(token))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            if candidate.hasPrefix("geosite:") {
+                requiresGeoSiteDatabase = true
+                return
+            }
+        }
+    }
+
+    private mutating func recordDNSFallbackFilterResourceRequirements(
+        key: String,
+        value: String
+    ) {
+        let normalizedKey = Self.scalar(key).lowercased()
+        switch normalizedKey {
+        case "geoip":
+            if Self.boolean(value) == true {
+                requiresCountryMMDB = true
+            }
+        case "geosite":
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed != "[]" else { return }
+            if trimmed.hasPrefix("["), trimmed.hasSuffix("]") {
+                let entries = Self.splitFlowSequence(trimmed)
+                    .map { Self.scalar($0) }
+                    .filter { !$0.isEmpty }
+                if !entries.isEmpty {
+                    requiresGeoSiteDatabase = true
+                }
+            } else if !Self.scalar(trimmed).isEmpty {
+                requiresGeoSiteDatabase = true
+            }
+        default:
+            break
         }
     }
 

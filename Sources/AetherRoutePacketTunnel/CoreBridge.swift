@@ -561,6 +561,9 @@ final class RustCoreBridge: CoreBridge, @unchecked Sendable {
         guard status == CLASH_FLOW_OK else {
             throw Self.selectorError(status, selecting: false)
         }
+        stateLock.withLock {
+            state.enableIPv6Output = configuration.enableIPv6
+        }
         if reloadOutbounds {
             try? restoreSelections(
                 env.restorableSelections,
@@ -1030,7 +1033,7 @@ final class RustCoreBridge: CoreBridge, @unchecked Sendable {
             let disposition = outgoingPacketLock.withLock {
                 outgoingBuffer.completeWriteSlice(
                     succeeded: success,
-                    sliceCount: slice.packets.count
+                    slice: slice
                 )
             }
 
