@@ -16431,6 +16431,16 @@
         }
       }
     },
+    "LAN proxy authentication is enabled, but the username or password is missing.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已启用局域网代理认证，但缺少用户名或密码。"
+          }
+        }
+      }
+    },
     "LAN proxy username ‘%@’ is not valid.": {
       "localizations": {
         "zh-Hans": {
