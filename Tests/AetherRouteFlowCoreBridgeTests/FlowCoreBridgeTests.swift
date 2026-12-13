@@ -97,6 +97,61 @@ final class FlowCoreBridgeTests: XCTestCase {
         XCTAssertEqual(backend.engineDestroyCalls, 0)
     }
 
+    func testMITMAndDNSQueryEndpointsDispatchDynamicallyThroughExistentialBackend() throws {
+        let backend = MockFlowCoreABI()
+        let engine = try makeEngine(backend: backend)
+
+        let configJSON = Data(#"{"enabled":true}"#.utf8)
+        try engine.setMITMConfig(configJSON)
+        XCTAssertEqual(backend.lastMITMConfig, configJSON)
+
+        XCTAssertEqual(try engine.httpCapturesJSON(), backend.httpCapturesPayload)
+        XCTAssertEqual(try engine.mitmNotificationsJSON(), backend.mitmNotificationsPayload)
+        XCTAssertEqual(try engine.dnsQueriesJSON(), backend.dnsQueriesPayload)
+
+        let stopped = expectation(description: "stopped")
+        engine.shutdown { stopped.fulfill() }
+        wait(for: [stopped], timeout: 2)
+    }
+
+    func testSharedFlowQueuesDistributeSixteenByteAlignedHandlesAcrossAllThirtyTwoQueues() throws {
+        let backend = MockFlowCoreABI()
+        let engine = try makeEngine(backend: backend)
+        let activated = DispatchGroup()
+        let flows = try (0..<64).map { index in
+            try engine.makeTCPFlow(
+                source: nil,
+                destination: FlowEndpoint(
+                    host: .ipv4([127, 0, 0, 1]),
+                    port: UInt16(10_000 + index),
+                    transport: .tcp
+                )
+            )
+        }
+        for flow in flows {
+            activated.enter()
+            flow.activate { _ in activated.leave() }
+        }
+        XCTAssertEqual(activated.wait(timeout: .now() + 5), .success)
+
+        let labels = backend.observedActivateQueueLabels
+        XCTAssertEqual(
+            labels.count,
+            32,
+            "16-byte aligned flow handles should distribute across all 32 sharedFlowQueues, got \(labels.count): \(labels.sorted())"
+        )
+
+        let destroyed = DispatchGroup()
+        for flow in flows {
+            destroyed.enter()
+            flow.destroy { destroyed.leave() }
+        }
+        XCTAssertEqual(destroyed.wait(timeout: .now() + 5), .success)
+        let stopped = expectation(description: "stopped")
+        engine.shutdown { stopped.fulfill() }
+        wait(for: [stopped], timeout: 2)
+    }
+
     func testNetworkResetMapsEngineStatusesToOutcomes() throws {
         let backend = MockFlowCoreABI()
         let engine = try makeEngine(backend: backend)
@@ -709,6 +764,11 @@ private final class MockFlowCoreABI: FlowCoreABIBackend, @unchecked Sendable {
     var lastTCPSourceApp: Data?
     var rejectsSourceApp = false
     var lastUDPSourceApp: Data?
+    private(set) var lastMITMConfig: Data?
+    var httpCapturesPayload = Data(#"[{"id":"cap-1"}]"#.utf8)
+    var mitmNotificationsPayload = Data(#"[{"title":"ntf-1"}]"#.utf8)
+    var dnsQueriesPayload = Data(#"[{"domain":"example.com"}]"#.utf8)
+    private(set) var observedActivateQueueLabels: Set<String> = []
     private var selectedSelectorMember = "Singapore"
     private let selectorMembers = ["Singapore", "Tokyo"]
 
@@ -874,7 +934,11 @@ private final class MockFlowCoreABI: FlowCoreABIBackend, @unchecked Sendable {
     }
 
     func activate(_: FlowCoreABIHandle) -> Int32 {
-        FlowCoreABIStatus.success
+        let label = String(cString: __dispatch_queue_get_label(nil))
+        _ = lock.withLock {
+            observedActivateQueueLabels.insert(label)
+        }
+        return FlowCoreABIStatus.success
     }
 
     func tcpWrite(
@@ -961,6 +1025,32 @@ private final class MockFlowCoreABI: FlowCoreABIBackend, @unchecked Sendable {
             )
         )
         return FlowCoreABIStatus.success
+    }
+
+    func setMITMConfig(
+        engine _: FlowCoreABIHandle,
+        configJSON: Data
+    ) -> Int32 {
+        lock.withLock { lastMITMConfig = configJSON }
+        return FlowCoreABIStatus.success
+    }
+
+    func httpCapturesJSON(
+        engine _: FlowCoreABIHandle
+    ) -> (status: Int32, json: Data?) {
+        (FlowCoreABIStatus.success, httpCapturesPayload)
+    }
+
+    func mitmNotificationsJSON(
+        engine _: FlowCoreABIHandle
+    ) -> (status: Int32, json: Data?) {
+        (FlowCoreABIStatus.success, mitmNotificationsPayload)
+    }
+
+    func dnsQueriesJSON(
+        engine _: FlowCoreABIHandle
+    ) -> (status: Int32, json: Data?) {
+        (FlowCoreABIStatus.success, dnsQueriesPayload)
     }
 
     func cancel(_: FlowCoreABIHandle) -> Int32 {

@@ -1249,9 +1249,9 @@ private final class FlowCoreFlowStorage: @unchecked Sendable {
         self.backend = backend
         self.handle = handle
         self.owner = owner
-        let slot = Int(bitPattern: handle.rawValue)
-        let count = Self.sharedFlowQueues.count
-        queue = Self.sharedFlowQueues[((slot % count) + count) % count]
+        let slot = UInt(bitPattern: handle.rawValue) >> 4
+        let count = UInt(Self.sharedFlowQueues.count)
+        queue = Self.sharedFlowQueues[Int(slot % count)]
     }
 
     func activate(

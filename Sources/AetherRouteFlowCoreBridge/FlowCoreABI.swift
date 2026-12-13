@@ -47,6 +47,23 @@ protocol FlowCoreABIBackend: AnyObject, Sendable {
         reloadOutbounds: Bool
     ) -> Int32
 
+    func setMITMConfig(
+        engine: FlowCoreABIHandle,
+        configJSON: Data
+    ) -> Int32
+
+    func httpCapturesJSON(
+        engine: FlowCoreABIHandle
+    ) -> (status: Int32, json: Data?)
+
+    func mitmNotificationsJSON(
+        engine: FlowCoreABIHandle
+    ) -> (status: Int32, json: Data?)
+
+    func dnsQueriesJSON(
+        engine: FlowCoreABIHandle
+    ) -> (status: Int32, json: Data?)
+
     func engineCreate(
         profile: Data,
         workingDirectory: Data,
