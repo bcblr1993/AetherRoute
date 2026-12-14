@@ -106,6 +106,7 @@ struct MITMSettingsSection: View {
                             }
                             .buttonStyle(.borderless)
                             .help(AppLocalization.string("Remove host pattern"))
+                            .accessibilityLabel(AppLocalization.string("Remove host pattern"))
                         }
                     }
                 } else {
@@ -131,7 +132,7 @@ struct MITMSettingsSection: View {
                             String(tunnel.mitmConfiguration.scripts.count)
                         )
                     )
-                    .font(.caption)
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(AetherVisual.secondaryText)
 
                     Button(AppLocalization.string("Configure...")) {
@@ -240,13 +241,7 @@ struct MITMSettingsSection: View {
             .accessibilityIdentifier("mitm-export-ca-button")
         }
 
-        if #available(macOS 26, *) {
-            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
-                row
-            }
-        } else {
-            row
-        }
+        row
     }
 
     @ViewBuilder
@@ -270,13 +265,7 @@ struct MITMSettingsSection: View {
             .fixedSize()
         }
 
-        if #available(macOS 26, *) {
-            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
-                row
-            }
-        } else {
-            row
-        }
+        row
     }
 
     private func submitHostPattern() {

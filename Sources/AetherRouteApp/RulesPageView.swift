@@ -3074,6 +3074,7 @@ struct CustomRuleEditorSheet: View {
                                 .buttonStyle(.aetherLiquidChip)
                                 .fixedSize()
                                 .help(AppLocalization.string("Choose from profile groups"))
+                                .accessibilityLabel(AppLocalization.string("Choose from profile groups"))
                             }
                             TextField(
                                 availableProxyGroups.first ?? AppLocalization.string("Node or group name"),

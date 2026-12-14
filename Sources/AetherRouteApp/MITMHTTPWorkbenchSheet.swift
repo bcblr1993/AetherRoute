@@ -19,7 +19,7 @@ struct MITMHTTPWorkbenchSheet: View {
             case .replay:
                 AppLocalization.string("Replay")
             case .breakpoints:
-                AppLocalization.string("Breakpoints")
+                AppLocalization.string("Watchpoints")
             }
         }
     }
@@ -61,6 +61,12 @@ struct MITMHTTPWorkbenchSheet: View {
 
     nonisolated private static let maxReplayPreviewBytes = 2 * 1024 * 1024
     private static let pollIntervalMilliseconds = 1_500
+    private static let timestampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .medium
+        return formatter
+    }()
 
     @EnvironmentObject private var tunnel: TunnelManager
     @StateObject private var controller = MITMWorkbenchController()
@@ -238,9 +244,8 @@ struct MITMHTTPWorkbenchSheet: View {
         .accessibilityIdentifier("mitm-http-workbench-sheet")
     }
 
-    @ViewBuilder
     private var headerActionStrip: some View {
-        let buttons = HStack(spacing: AetherVisual.glassMinimumSpacing) {
+        HStack(spacing: AetherVisual.glassMinimumSpacing) {
             Button {
                 isPaused.toggle()
             } label: {
@@ -266,30 +271,36 @@ struct MITMHTTPWorkbenchSheet: View {
             .disabled(isRefreshing || !tunnel.isConnected || !tunnel.mitmConfiguration.isEnabled)
             .accessibilityIdentifier("mitm-workbench-refresh")
 
-            Button {
-                controller.clearCaptures()
-                selectedCaptureID = nil
-                statusMessage = AppLocalization.string("Cleared captured HTTP traffic.")
-                statusIsWarningOrError = false
-            } label: {
-                Label(AppLocalization.string("Clear"), systemImage: "trash")
-            }
-            .buttonStyle(.aetherGlassCapsule(tier: .compact))
-            .lineLimit(1)
-            .fixedSize()
-            .disabled(captures.isEmpty)
-            .accessibilityIdentifier("mitm-workbench-clear")
+            Menu {
+                Button {
+                    Task { await exportHAR() }
+                } label: {
+                    Label(AppLocalization.string("Export HAR…"), systemImage: "square.and.arrow.up")
+                }
+                .disabled(filteredCaptures.isEmpty)
+                .accessibilityIdentifier("mitm-workbench-export-har")
 
-            Button {
-                Task { await exportHAR() }
+                Divider()
+
+                Button(role: .destructive) {
+                    controller.clearCaptures()
+                    selectedCaptureID = nil
+                    statusMessage = AppLocalization.string("Cleared captured HTTP traffic.")
+                    statusIsWarningOrError = false
+                } label: {
+                    Label(AppLocalization.string("Clear"), systemImage: "trash")
+                }
+                .disabled(captures.isEmpty)
+                .accessibilityIdentifier("mitm-workbench-clear")
             } label: {
-                Label(AppLocalization.string("Export HAR…"), systemImage: "square.and.arrow.up")
+                Image(systemName: "ellipsis.circle")
             }
-            .buttonStyle(.aetherGlassCapsule(tier: .compact))
-            .lineLimit(1)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
             .fixedSize()
-            .disabled(filteredCaptures.isEmpty)
-            .accessibilityIdentifier("mitm-workbench-export-har")
+            .help(AppLocalization.string("More actions"))
+            .accessibilityLabel(AppLocalization.string("More actions"))
+            .accessibilityIdentifier("mitm-workbench-more")
 
             Button(AppLocalization.string("Done")) {
                 dismiss()
@@ -299,14 +310,6 @@ struct MITMHTTPWorkbenchSheet: View {
             .fixedSize()
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("mitm-workbench-done")
-        }
-
-        if #available(macOS 26, *) {
-            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
-                buttons
-            }
-        } else {
-            buttons
         }
     }
 
@@ -486,6 +489,8 @@ struct MITMHTTPWorkbenchSheet: View {
                 )
 
                 bodyBlock(
+                    captureID: entry.id,
+                    isRequest: true,
                     title: AppLocalization.string("Request Body"),
                     bodyText: entry.requestBodyPreview
                 )
@@ -518,6 +523,8 @@ struct MITMHTTPWorkbenchSheet: View {
                 )
 
                 bodyBlock(
+                    captureID: entry.id,
+                    isRequest: false,
                     title: AppLocalization.string("Response Body"),
                     bodyText: entry.responseBodyPreview
                 )
@@ -609,7 +616,7 @@ struct MITMHTTPWorkbenchSheet: View {
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
-                                .stroke(AetherVisual.cardStroke, lineWidth: 1)
+                                .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
                         )
                 }
 
@@ -628,7 +635,7 @@ struct MITMHTTPWorkbenchSheet: View {
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
-                                .stroke(AetherVisual.cardStroke, lineWidth: 1)
+                                .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
                         )
                 }
 
@@ -713,10 +720,12 @@ struct MITMHTTPWorkbenchSheet: View {
     }
 
     @ViewBuilder
-    private func bodyBlock(title: String, bodyText: String) -> some View {
-        let jsonPretty = MITMJSONInspector.prettyPrinted(bodyText)
-        let jsonTree = MITMJSONInspector.parseTree(bodyText)
-        let isJSON = jsonPretty != nil || jsonTree != nil
+    private func bodyBlock(captureID: UInt64, isRequest: Bool, title: String, bodyText: String) -> some View {
+        let jsonPretty = controller.cachedPrettyJSON(captureID: captureID, isRequest: isRequest, bodyText: bodyText)
+        let isJSON = jsonPretty != nil
+        let jsonTree: [MITMJSONTreeNode]? = (isJSON && bodyDisplayMode == .tree)
+            ? controller.cachedJSONTree(captureID: captureID, isRequest: isRequest, bodyText: bodyText)
+            : nil
 
         VStack(alignment: .leading, spacing: AetherVisual.s1) {
             HStack(spacing: AetherVisual.s2) {
@@ -770,9 +779,9 @@ struct MITMHTTPWorkbenchSheet: View {
             VStack(alignment: .leading, spacing: AetherVisual.s3) {
                 if controller.pendingBreakpoints.isEmpty {
                     FeatureEmptyState(
-                        symbol: "pause.circle",
-                        title: AppLocalization.string("No Paused Breakpoints"),
-                        detail: AppLocalization.string("Configure Breakpoint rules in Settings → Network → HTTPS Decryption (MITM) to pause matching requests or responses here for live inspection and modification.")
+                        symbol: "eye.circle",
+                        title: AppLocalization.string("No Flagged Watchpoints"),
+                        detail: AppLocalization.string("Configure Watchpoint rules in Settings → Network → HTTPS Decryption (MITM) to flag completed captures here for post-capture inspection, local edits, replay, and HAR export.")
                     )
                     .frame(maxWidth: .infinity, minHeight: AetherVisual.placeholderMinHeight)
                 } else {
@@ -798,20 +807,23 @@ struct MITMHTTPWorkbenchSheet: View {
                                     .aetherButton()
                                     .controlSize(.small)
                                 }
-                                Button(AppLocalization.string("Continue")) {
+                                Button(AppLocalization.string("Save Local Edit")) {
                                     let status = isEditing ? (UInt16(breakpointStatusText) ?? hit.statusCode) : hit.statusCode
                                     let headers = isEditing ? Self.parseHeaders(breakpointHeadersText) : hit.headers
                                     let body = isEditing ? breakpointBodyText : hit.body
                                     controller.resumeBreakpoint(id: hit.id, statusCode: status, headers: headers, body: body)
                                     if isEditing { editingBreakpointID = nil }
-                                    statusMessage = AppLocalization.format("Released breakpoint %@.", hit.ruleName)
+                                    statusMessage = AppLocalization.format(
+                                        "Saved local edit for watchpoint %@ (applies to local replay & export).",
+                                        hit.ruleName
+                                    )
                                     statusIsWarningOrError = false
                                 }
                                 .aetherButton(prominent: true)
                                 .controlSize(.small)
                                 .accessibilityIdentifier("mitm-breakpoint-continue")
 
-                                Button(AppLocalization.string("Abort"), role: .destructive) {
+                                Button(AppLocalization.string("Dismiss"), role: .destructive) {
                                     controller.dropBreakpoint(id: hit.id)
                                     if isEditing { editingBreakpointID = nil }
                                 }
@@ -860,7 +872,10 @@ struct MITMHTTPWorkbenchSheet: View {
                             }
                         }
                         .padding(AetherVisual.s3)
-                        .background(AetherVisual.subtleFill, in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius))
+                        .background(
+                            AetherVisual.subtleFill,
+                            in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)
+                        )
                     }
                 }
             }
@@ -1123,7 +1138,7 @@ struct MITMHTTPWorkbenchSheet: View {
 
     private static func formatTimestamp(_ unixMs: UInt64) -> String {
         let date = Date(timeIntervalSince1970: Double(unixMs) / 1_000.0)
-        return date.formatted(date: .omitted, time: .standard)
+        return Self.timestampFormatter.string(from: date)
     }
 
     private static func pathAndQuery(from rawURL: String) -> String {

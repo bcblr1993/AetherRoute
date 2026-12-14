@@ -16,6 +16,7 @@ final class LiveLogStore: ObservableObject {
     @Published private(set) var entries: [LiveLogEntry] = []
     @Published private(set) var filteredEntries: [LiveLogEntry] = []
     @Published private(set) var availableModules: [String] = []
+    @Published var exportErrorMessage: String?
     @Published var selectedLevel: LiveLogSeverity? = nil {
         didSet {
             if selectedLevel != oldValue {
@@ -195,15 +196,20 @@ final class LiveLogStore: ObservableObject {
         lastUpdatedAt = .now
     }
 
-    func exportFilteredLogs() {
+    func exportFilteredLogs() async {
+        exportErrorMessage = nil
         let content = LiveLogRingBuffer.exportText(entries: filteredEntries)
         let panel = NSSavePanel()
         panel.title = AppLocalization.string("Export Logs")
         panel.nameFieldStringValue = "aetherroute-logs.log"
         panel.allowedContentTypes = [.plainText]
         panel.canCreateDirectories = true
-        if panel.runModal() == .OK, let url = panel.url {
-            try? Data(content.utf8).write(to: url, options: [.atomic])
+        let response = await panel.begin()
+        guard response == .OK, let url = panel.url else { return }
+        do {
+            try Data(content.utf8).write(to: url, options: [.atomic])
+        } catch {
+            exportErrorMessage = "\(AppLocalization.string("Could not export logs.")) \(error.localizedDescription)"
         }
     }
 

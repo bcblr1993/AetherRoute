@@ -1125,6 +1125,8 @@ private struct ConnectionsListSection: View {
                     Int64(derived.totalCount)
                 )
             )
+            .monospacedDigit()
+            .aetherLiveValue()
             .lineLimit(1)
             .fixedSize()
             .accessibilityIdentifier("connections-count-summary")
@@ -1310,29 +1312,30 @@ private struct ConnectionsListSection: View {
                     .contextMenu { connectionRowContextMenu(for: row) }
                     .onTapGesture(count: 2) { inspectedConnection = row }
             }
-            .width(min: 48, ideal: 64, max: 260)
+            .width(min: 88, ideal: 110, max: 260)
             TableColumn(AppLocalization.string("Destination")) { row in
                 ConnectionDestinationCell(connection: row.connection)
                     .help(Text(verbatim: row.connection.destinationAddress))
                     .contextMenu { connectionRowContextMenu(for: row) }
                     .onTapGesture(count: 2) { inspectedConnection = row }
             }
-            .width(min: 80, ideal: 100, max: 520)
-            // Table shares extra width in proportion to `ideal`. At 72 the
-            // fixed-size kind badge ("DOMAIN-SUFFIX") left the value one
-            // letter while Traffic and Duration took ~200 pt each.
+            .width(min: 140, ideal: 220, max: 520)
+            // Table shares extra width in proportion to `ideal`. Rebalanced
+            // budgets keep App, Destination, Matched rule, and Outlet legible
+            // at the default 960 pt window width while preserving Duration's
+            // 56/60/100 budget (verify_ui_design_tokens.sh).
             TableColumn(AppLocalization.string("Matched rule")) { row in
                 ConnectionRuleCell(connection: row.connection)
                     .contextMenu { connectionRowContextMenu(for: row) }
                     .onTapGesture(count: 2) { inspectedConnection = row }
             }
-            .width(min: 60, ideal: 108, max: 400)
+            .width(min: 110, ideal: 140, max: 400)
             TableColumn(AppLocalization.string("Outlet")) { row in
                 ConnectionOutletCell(connection: row.connection)
                     .contextMenu { connectionRowContextMenu(for: row) }
                     .onTapGesture(count: 2) { inspectedConnection = row }
             }
-            .width(min: 64, ideal: 76, max: 320)
+            .width(min: 96, ideal: 124, max: 320)
             TableColumn(AppLocalization.string("Traffic")) { row in
                 ConnectionTrafficCell(
                     connection: row.connection,
@@ -1341,7 +1344,7 @@ private struct ConnectionsListSection: View {
                 .contextMenu { connectionRowContextMenu(for: row) }
                 .onTapGesture(count: 2) { inspectedConnection = row }
             }
-            .width(min: 52, ideal: 68, max: 180)
+            .width(min: 76, ideal: 92, max: 180)
             // Numbers sit on the right; the title follows them.
             .alignment(.numeric)
             TableColumn(AppLocalization.string("Duration")) { row in
@@ -1865,6 +1868,7 @@ private struct ConnectionsListSection: View {
                     "Close connections (%lld)",
                     Int64(entry.connectionCount)
                 ))
+                .monospacedDigit()
             }
         }
         if dimension == .host {

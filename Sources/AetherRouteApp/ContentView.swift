@@ -880,7 +880,7 @@ struct ContentView: View {
                             .id(language.preference)
                             .transition(pageTransition)
                     case .logs:
-                        LiveLogsPageView()
+                        LiveLogsPageView(tunnel: tunnel)
                             .id(language.preference)
                             .transition(pageTransition)
                     }
@@ -1087,6 +1087,7 @@ struct ConnectionSwitch: View {
     @EnvironmentObject private var tunnel: TunnelManager
     var identifier = "primary-connection-button"
     var isCompact = false
+    var pausesSpinnerWhenInactive = true
 
     var body: some View {
         Button {
@@ -1098,7 +1099,8 @@ struct ConnectionSwitch: View {
             ConnectionSwitchButtonStyle(
                 isOn: tunnel.isEnabled,
                 isWorking: isWorking,
-                isCompact: isCompact
+                isCompact: isCompact,
+                pausesSpinnerWhenInactive: pausesSpinnerWhenInactive
             )
         )
         .disabled(!tunnel.canPerformPrimaryAction)
@@ -1140,12 +1142,14 @@ private struct ConnectionSwitchButtonStyle: ButtonStyle {
     let isOn: Bool
     let isWorking: Bool
     let isCompact: Bool
+    let pausesSpinnerWhenInactive: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         ConnectionSwitchBody(
             isOn: isOn,
             isWorking: isWorking,
             isCompact: isCompact,
+            pausesSpinnerWhenInactive: pausesSpinnerWhenInactive,
             isPressed: configuration.isPressed
         )
     }
@@ -1157,6 +1161,7 @@ private struct ConnectionSwitchBody: View {
     let isOn: Bool
     let isWorking: Bool
     let isCompact: Bool
+    let pausesSpinnerWhenInactive: Bool
     let isPressed: Bool
     @State private var isHovered = false
 
@@ -1206,8 +1211,11 @@ private struct ConnectionSwitchBody: View {
                         // Hidden: as an element of its own it turned the
                         // switch into a group that automation could not
                         // find as a button. The action title says it.
-                        AetherMiniSpinner(tint: .gray)
-                            .transition(.opacity)
+                        AetherMiniSpinner(
+                            tint: .gray,
+                            pausesWhenInactive: pausesSpinnerWhenInactive
+                        )
+                        .transition(.opacity)
                     }
                 }
         }
@@ -1858,25 +1866,28 @@ private struct ConnectionHero: View {
             let engineTitle = tunnel.effectiveConnectedEngineMode.localizedTitle
             TimelineView(.periodic(from: since, by: 60)) { context in
                 let duration = AppLocalization.duration(context.date.timeIntervalSince(since))
-                if let outlet {
-                    if outlet.isDirectMode {
-                        let connectedPrefix = AppLocalization.format(
-                            "%@ · Connected for %@",
-                            engineTitle,
-                            duration
-                        )
-                        Text(verbatim: "\(connectedPrefix) · \(outlet.resolvedNode)")
+                Group {
+                    if let outlet {
+                        if outlet.isDirectMode {
+                            let connectedPrefix = AppLocalization.format(
+                                "%@ · Connected for %@",
+                                engineTitle,
+                                duration
+                            )
+                            Text(verbatim: "\(connectedPrefix) · \(outlet.resolvedNode)")
+                        } else {
+                            Text(AppLocalization.format(
+                                "%@ · Connected for %@ · via %@",
+                                engineTitle,
+                                duration,
+                                outlet.resolvedNode
+                            ))
+                        }
                     } else {
-                        Text(AppLocalization.format(
-                            "%@ · Connected for %@ · via %@",
-                            engineTitle,
-                            duration,
-                            outlet.resolvedNode
-                        ))
+                        Text(AppLocalization.format("%@ · Connected for %@", engineTitle, duration))
                     }
-                } else {
-                    Text(AppLocalization.format("%@ · Connected for %@", engineTitle, duration))
                 }
+                .monospacedDigit()
             }
         } else if tunnel.state == .disconnected, tunnel.activeProfile != nil {
             Text(AppLocalization.string("Traffic uses the normal network. Turn on the switch to connect."))
@@ -2157,9 +2168,13 @@ struct ConnectionMedallion: View {
 
     static let heroSize: CGFloat = AetherVisual.overviewHeroMedallionSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var controlActiveState
     @ObservedObject private var menuBarIconController: AppMenuBarIconController
+    @ObservedObject private var windowManager = AppWindowManager.shared
     let phase: Phase
     var size: CGFloat = ConnectionMedallion.heroSize
+    let pausesWhenInactive: Bool
+    let isVisible: Bool
     @State private var celebrationNonce = 0
     @State private var failureNonce = 0
     @State private var rippleVisible = false
@@ -2169,10 +2184,14 @@ struct ConnectionMedallion: View {
     init(
         phase: Phase,
         size: CGFloat = ConnectionMedallion.heroSize,
+        pausesWhenInactive: Bool = true,
+        isVisible: Bool = true,
         menuBarIconController: AppMenuBarIconController = .shared
     ) {
         self.phase = phase
         self.size = size
+        self.pausesWhenInactive = pausesWhenInactive
+        self.isVisible = isVisible
         self._menuBarIconController = ObservedObject(wrappedValue: menuBarIconController)
     }
 
@@ -2184,6 +2203,8 @@ struct ConnectionMedallion: View {
 
     var body: some View {
         let effectiveReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        let isContextPaused = !isVisible || (pausesWhenInactive && (controlActiveState == .inactive || !windowManager.isMainWindowVisible))
+        let shouldPauseMotion = effectiveReduceMotion || isContextPaused
         let syncEnabled = menuBarIconController.syncInAppIcons
         let option = menuBarIconController.currentIcon
         let isConnected = phase == .connected
@@ -2225,7 +2246,7 @@ struct ConnectionMedallion: View {
                 .symbolEffect(
                     .pulse.wholeSymbol,
                     options: .repeating,
-                    isActive: !effectiveReduceMotion && (phase == .connecting || phase == .recovering)
+                    isActive: !shouldPauseMotion && (phase == .connecting || phase == .recovering)
                 )
         }
         .frame(width: size, height: size)
@@ -2256,12 +2277,17 @@ struct ConnectionMedallion: View {
                     .padding(-haloOutset)
                     .opacity(phase == .disconnected ? 0 : 0.75)
                 if phase.isTransitional {
-                    TimelineView(.animation(paused: effectiveReduceMotion)) { context in
+                    TimelineView(
+                        .animation(
+                            minimumInterval: 1.0 / 30.0,
+                            paused: effectiveReduceMotion || isContextPaused
+                        )
+                    ) { context in
                         Circle()
                             .trim(from: 0, to: 0.28)
                             .stroke(phase.color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                             .padding(-haloOutset)
-                            .rotationEffect(.degrees(angle(at: context.date)))
+                            .rotationEffect(.degrees(shouldPauseMotion ? -90 : angle(at: context.date)))
                     }
                     .transition(.opacity)
                 }
@@ -4283,7 +4309,8 @@ private struct LiveTrafficHistoryGraphFrozen: View {
                     samples: history.samples,
                     windowEnd: anchor,
                     windowDuration: TrafficHistory.window,
-                    height: AetherVisual.trafficChartHeight
+                    height: AetherVisual.trafficChartHeight,
+                    isLive: false
                 )
                 if stats.visibleCount < 2 {
                     Text(AppLocalization.string("Collecting traffic samples…"))
@@ -4336,7 +4363,8 @@ private struct LiveTrafficHistoryGraphActive: View {
                         samples: samples,
                         windowEnd: now,
                         windowDuration: TrafficHistory.window,
-                        height: AetherVisual.trafficChartHeight
+                        height: AetherVisual.trafficChartHeight,
+                        isLive: isRealtime
                     )
                     if visibleCount < 2 {
                         Text(AppLocalization.string("Collecting traffic samples…"))
@@ -4460,10 +4488,32 @@ private struct OverviewTrafficAreaChart: View {
     let windowEnd: Date
     let windowDuration: TimeInterval
     var height: CGFloat = AetherVisual.trafficChartHeight
+    var isLive: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var controlActiveState
+    @ObservedObject private var windowManager = AppWindowManager.shared
     @State private var hoverX: CGFloat?
     @State private var tipPulse = false
+
+    private var shouldPulseTip: Bool {
+        isLive
+            && controlActiveState == .active
+            && windowManager.isMainWindowVisible
+            && !AetherVisual.isReduceMotionEffective(reduceMotion)
+    }
+
+    private func syncTipPulse() {
+        if shouldPulseTip {
+            tipPulse = true
+        } else {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                tipPulse = false
+            }
+        }
+    }
 
     fileprivate struct VisiblePoint {
         let xFraction: CGFloat
@@ -4549,7 +4599,6 @@ private struct OverviewTrafficAreaChart: View {
 
     var body: some View {
         let prepared = prepareVisibleSeries()
-        let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
         ZStack(alignment: .topLeading) {
             GridLinesShape()
                 .stroke(AetherVisual.trafficGridLine, style: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
@@ -4667,15 +4716,27 @@ private struct OverviewTrafficAreaChart: View {
             }
         }
         .onAppear {
-            tipPulse = !shouldReduceMotion
+            syncTipPulse()
+        }
+        .onDisappear {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                tipPulse = false
+            }
         }
         .onChange(of: reduceMotion) { _, _ in
-            tipPulse = !AetherVisual.isReduceMotionEffective(reduceMotion)
+            syncTipPulse()
         }
-        .animation(
-            shouldReduceMotion ? nil : AetherVisual.animation(AetherVisual.attentionPulse, reduceMotion: reduceMotion),
-            value: tipPulse
-        )
+        .onChange(of: controlActiveState) { _, _ in
+            syncTipPulse()
+        }
+        .onChange(of: windowManager.isMainWindowVisible) { _, _ in
+            syncTipPulse()
+        }
+        .onChange(of: isLive) { _, _ in
+            syncTipPulse()
+        }
         .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: hoverX != nil)
         .accessibilityHidden(true)
     }
@@ -4721,13 +4782,19 @@ private struct OverviewTrafficAreaChart: View {
     }
 
     private func liveTipBeacon(color: Color) -> some View {
-        let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
+        let activePulse = shouldPulseTip
         return ZStack {
             Circle()
                 .fill(AetherVisual.trafficLiveTipHalo(for: color))
                 .frame(width: AetherVisual.trafficTipHaloSize, height: AetherVisual.trafficTipHaloSize)
-                .scaleEffect(shouldReduceMotion ? 1.0 : (tipPulse ? 1.28 : 0.92))
-                .opacity(shouldReduceMotion ? 0.65 : (tipPulse ? 0.36 : 0.84))
+                .scaleEffect(activePulse ? (tipPulse ? 1.28 : 0.92) : 1.0)
+                .opacity(activePulse ? (tipPulse ? 0.36 : 0.84) : 0.65)
+                .animation(
+                    activePulse
+                        ? AetherVisual.animation(AetherVisual.attentionPulse, reduceMotion: reduceMotion)
+                        : nil,
+                    value: tipPulse
+                )
             Circle()
                 .fill(color)
                 .frame(width: AetherVisual.trafficTipCoreSize, height: AetherVisual.trafficTipCoreSize)

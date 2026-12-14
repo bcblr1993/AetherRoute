@@ -24,9 +24,9 @@ awk '/func measureGroupDelay\(/,/^    }/' "$COORD" | grep -Fq 'timeoutMillisecon
   exit 1
 }
 
-# 3. Fallback version should match 3.9.1
-grep -Fq '?? "3.9.1"' "$COORD" || {
-  echo "FAIL: ExternalControllerCoordinator fallback version must be 3.9.1" >&2
+# 3. Fallback version should match 3.9.2
+grep -Fq '?? "3.9.2"' "$COORD" || {
+  echo "FAIL: ExternalControllerCoordinator fallback version must be 3.9.2" >&2
   exit 1
 }
 

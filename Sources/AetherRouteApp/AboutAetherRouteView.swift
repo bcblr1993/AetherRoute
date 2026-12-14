@@ -76,7 +76,6 @@ struct AboutAetherRouteView: View {
             }
         }
         .aetherSettingsForm()
-        .aetherStageBackground()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(AppLocalization.string("About AetherRoute"))
         .accessibilityIdentifier("about-page-content")

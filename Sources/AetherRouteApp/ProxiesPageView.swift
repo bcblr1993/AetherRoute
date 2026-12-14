@@ -1892,6 +1892,7 @@ private struct ActiveProxyGroupView: View {
                 }
                 .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .help(AppLocalization.string("Latency test URL & timeout"))
+                .accessibilityLabel(AppLocalization.string("Latency test URL & timeout"))
                 .accessibilityIdentifier("proxy-latency-settings-button")
                 .popover(isPresented: $showsLatencySettingsPopover, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: AetherVisual.s3) {

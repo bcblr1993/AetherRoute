@@ -656,10 +656,18 @@ struct AetherRouteBrandTile: View {
 /// strip, so the card height never changes when it appears.
 struct ConnectionLuminousBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var controlActiveState
+    var isVisible: Bool = true
     @State private var phase: CGFloat = -0.5
 
     private var effectiveReduceMotion: Bool {
         reduceMotion || AetherVisual.isReduceMotionForced
+    }
+
+    private var shouldAnimate: Bool {
+        !effectiveReduceMotion
+            && controlActiveState == .active
+            && isVisible
     }
 
     var body: some View {
@@ -685,16 +693,25 @@ struct ConnectionLuminousBar: View {
         .frame(height: 2.5)
         .clipped()
         .onAppear {
-            updateAnimation(for: effectiveReduceMotion)
+            updateAnimation(active: shouldAnimate)
+        }
+        .onDisappear {
+            updateAnimation(active: false)
         }
         .onChange(of: reduceMotion) { _, _ in
-            updateAnimation(for: effectiveReduceMotion)
+            updateAnimation(active: shouldAnimate)
+        }
+        .onChange(of: controlActiveState) { _, _ in
+            updateAnimation(active: shouldAnimate)
+        }
+        .onChange(of: isVisible) { _, _ in
+            updateAnimation(active: shouldAnimate)
         }
     }
 
-    private func updateAnimation(for reduceMotion: Bool) {
-        // Reduce Motion keeps the strip as a static progress cue and stops ongoing repeats dynamically.
-        if reduceMotion {
+    private func updateAnimation(active: Bool) {
+        // Reduce Motion or inactive/hidden window keeps the strip as a static cue and stops ongoing repeats dynamically.
+        guard active else {
             var transaction = Transaction(animation: nil)
             transaction.disablesAnimations = true
             withTransaction(transaction) {
@@ -727,6 +744,65 @@ struct AetherStageBackgroundModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(AetherVisual.stageCanvasBackground)
+    }
+}
+
+private struct AetherGlassModifier<S: Shape>: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.aetherEffectiveWindowTransparency) private var envTransparency
+    let shape: S
+    let tint: Color?
+    let interactive: Bool
+    let prefersClear: Bool
+    let transparency: Double
+
+    func body(content: Content) -> some View {
+        let effective = reduceTransparency ? 0.0 : min(transparency, envTransparency)
+        if reduceTransparency || effective <= 0.001 {
+            content
+                .background {
+                    ZStack {
+                        shape.fill(Color(nsColor: .windowBackgroundColor))
+                        if let tint {
+                            shape.fill(AetherVisual.tintFill(tint))
+                        }
+                    }
+                }
+                .overlay {
+                    shape.stroke(
+                        AetherVisual.cardStroke,
+                        lineWidth: AetherVisual.glassFallbackHairlineWidth
+                    )
+                }
+        } else if #available(macOS 26, *) {
+            content.glassEffect(
+                (prefersClear ? Glass.clear : Glass.regular).tint(tint).interactive(interactive),
+                in: shape
+            )
+        } else {
+            let materialOpacity = AetherWindowTransparencyMetrics.floatingMaterialOpacity(for: effective)
+            content
+                .background {
+                    ZStack {
+                        if prefersClear || effective >= 0.65 {
+                            shape.fill(.ultraThinMaterial)
+                                .opacity(materialOpacity)
+                        } else {
+                            shape.fill(.regularMaterial)
+                                .opacity(materialOpacity)
+                        }
+                        if let tint {
+                            shape.fill(AetherVisual.tintFill(tint))
+                        }
+                    }
+                }
+                .overlay {
+                    shape.stroke(
+                        AetherVisual.glassSpecularStroke,
+                        lineWidth: AetherVisual.glassFallbackHairlineWidth
+                    )
+                }
+        }
     }
 }
 
@@ -890,9 +966,8 @@ extension View {
 
     /// System Liquid Glass from macOS 26, so floating chrome (`DetachedMenuPanelSurface`,
     /// `CommandPaletteView`, active `AetherLensSlider` lens) follows the person's
-    /// Liquid Glass setting and Reduce Transparency. Earlier systems get the
-    /// closest material with a specular top highlight hairline.
-    @ViewBuilder
+    /// Liquid Glass setting and Reduce Transparency. Earlier systems and Reduce Transparency /
+    /// Solid mode get an opaque fallback or material with a specular top highlight hairline.
     func aetherGlass<S: Shape>(
         in shape: S,
         tint: Color? = nil,
@@ -900,31 +975,15 @@ extension View {
         prefersClear: Bool = false,
         transparency: Double = AppWindowTransparencyController.defaultTransparency
     ) -> some View {
-        if #available(macOS 26, *) {
-            glassEffect((prefersClear ? Glass.clear : Glass.regular).tint(tint).interactive(interactive), in: shape)
-        } else {
-            let materialOpacity = AetherWindowTransparencyMetrics.floatingMaterialOpacity(for: transparency)
-            background {
-                ZStack {
-                    if prefersClear || transparency >= 0.65 {
-                        shape.fill(.ultraThinMaterial)
-                            .opacity(materialOpacity)
-                    } else {
-                        shape.fill(.regularMaterial)
-                            .opacity(materialOpacity)
-                    }
-                    if let tint {
-                        shape.fill(AetherVisual.tintFill(tint))
-                    }
-                }
-            }
-            .overlay {
-                shape.stroke(
-                    AetherVisual.glassSpecularStroke,
-                    lineWidth: AetherVisual.glassFallbackHairlineWidth
-                )
-            }
-        }
+        modifier(
+            AetherGlassModifier(
+                shape: shape,
+                tint: tint,
+                interactive: interactive,
+                prefersClear: prefersClear,
+                transparency: transparency
+            )
+        )
     }
 
     /// Zero-backdrop-capture specular control surface for page-embedded Liquid Glass
@@ -1882,6 +1941,8 @@ struct AetherSearchField: View {
 /// capsule while held or dragged. Zero Metal or Canvas allocation.
 struct AetherLensSlider: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.aetherEffectiveWindowTransparency) private var effectiveTransparency
     @Environment(\.isEnabled) private var isEnabled
     @Binding var value: Double
     let range: ClosedRange<Double>
@@ -1979,11 +2040,17 @@ struct AetherLensSlider: View {
     @ViewBuilder
     private func thumbView(width: CGFloat, height: CGFloat, activeLens: Bool) -> some View {
         let shape = Capsule()
+        let usesOpticalLens = activeLens && !reduceTransparency && effectiveTransparency > 0.001
         Group {
-            if activeLens {
+            if usesOpticalLens {
                 shape
                     .fill(Color.clear)
-                    .aetherGlass(in: shape, tint: AetherVisual.sliderLensTint, interactive: true)
+                    .aetherGlass(
+                        in: shape,
+                        tint: AetherVisual.sliderLensTint,
+                        interactive: true,
+                        transparency: effectiveTransparency
+                    )
                     .overlay {
                         shape.stroke(AetherVisual.glassSpecularStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
                     }
@@ -2296,20 +2363,31 @@ struct AetherProtocolBadge: View {
 /// connecting.
 public struct AetherStatusBeacon: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var controlActiveState
     let isConnected: Bool
     let isConnecting: Bool
     let isFailed: Bool
     var size: CGFloat = 10
+    var isVisible: Bool = true
 
-    public init(isConnected: Bool, isConnecting: Bool = false, isFailed: Bool = false, size: CGFloat = 10) {
+    public init(
+        isConnected: Bool,
+        isConnecting: Bool = false,
+        isFailed: Bool = false,
+        size: CGFloat = 10,
+        isVisible: Bool = true
+    ) {
         self.isConnected = isConnected
         self.isConnecting = isConnecting
         self.isFailed = isFailed
         self.size = size
+        self.isVisible = isVisible
     }
 
     public var body: some View {
         let effectiveReduceMotion = reduceMotion || AetherVisual.isReduceMotionForced
+        let isContextPaused = controlActiveState == .inactive || !isVisible
+        let shouldPause = effectiveReduceMotion || isContextPaused
         ZStack {
             if isConnected {
                 Circle()
@@ -2319,12 +2397,17 @@ public struct AetherStatusBeacon: View {
             } else if isConnecting {
                 // A partial arc, so the rotation is actually visible; a full
                 // circle turning in place looks identical to a still one.
-                TimelineView(.animation(paused: effectiveReduceMotion)) { context in
+                TimelineView(
+                    .animation(
+                        minimumInterval: 1.0 / 30.0,
+                        paused: effectiveReduceMotion || isContextPaused
+                    )
+                ) { context in
                     Circle()
                         .trim(from: 0, to: 0.3)
                         .stroke(Color.orange, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                         .frame(width: size * 1.8, height: size * 1.8)
-                        .rotationEffect(.degrees(angle(at: context.date)))
+                        .rotationEffect(.degrees(shouldPause ? -90 : angle(at: context.date)))
                 }
                 .transition(.opacity)
             }
@@ -2358,31 +2441,46 @@ public struct AetherStatusBeacon: View {
 /// Replaces mini-sized AppKit `NSProgressIndicator` views, which report a
 /// fractional fitting size (~10.496491pt) on macOS 27 that triggers
 /// `AppKitPlatformViewHost` `min <= max` layout faults and continuous CPU churn.
-/// Automatically pauses when Reduce Motion is enabled or the window is inactive/hidden.
+/// Automatically pauses when Reduce Motion is enabled or the window is inactive/hidden
+/// (unless `pausesWhenInactive` is `false` for non-activating menu/detached panels).
 public struct AetherMiniSpinner: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlActiveState
     private let size: CGFloat
     private let lineWidth: CGFloat
     private let tint: Color?
+    private let pausesWhenInactive: Bool
 
-    public init(size: CGFloat = 12, lineWidth: CGFloat = 1.5, tint: Color? = nil) {
+    public init(
+        size: CGFloat = 12,
+        lineWidth: CGFloat = 1.5,
+        tint: Color? = nil,
+        pausesWhenInactive: Bool = true
+    ) {
         self.size = size.rounded()
         self.lineWidth = lineWidth
         self.tint = tint
+        self.pausesWhenInactive = pausesWhenInactive
     }
 
     public var body: some View {
         let effectiveReduceMotion = reduceMotion || AetherVisual.isReduceMotionForced
-        let isPaused = effectiveReduceMotion || controlActiveState == .inactive
-        TimelineView(.animation(paused: effectiveReduceMotion || controlActiveState == .inactive)) { context in
+        let isPaused = effectiveReduceMotion || (pausesWhenInactive && controlActiveState == .inactive)
+        TimelineView(
+            .animation(
+                minimumInterval: 1.0 / 30.0,
+                paused: effectiveReduceMotion || (pausesWhenInactive && controlActiveState == .inactive)
+            )
+        ) { context in
             ZStack {
                 Circle()
+                    .inset(by: lineWidth / 2)
                     .stroke(
                         tint?.opacity(0.22) ?? Color.secondary.opacity(0.22),
                         lineWidth: lineWidth
                     )
                 Circle()
+                    .inset(by: lineWidth / 2)
                     .trim(from: 0, to: 0.72)
                     .stroke(
                         tint ?? Color.secondary,

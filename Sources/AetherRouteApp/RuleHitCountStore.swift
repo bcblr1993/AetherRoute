@@ -10,31 +10,81 @@ import Foundation
 final class RuleHitCountStore: ObservableObject {
     static let shared = RuleHitCountStore()
 
+    private struct ConnectionIdentityKey: Hashable {
+        let transport: NetworkTelemetryTransport
+        let destination: String
+        let destinationPort: UInt16
+        let startedAtUnixMilliseconds: UInt64
+    }
+
+    private struct ConnectionsFingerprint: Equatable {
+        let count: Int
+        let xorHash: Int
+        let sumHash: Int
+    }
+
+    private static let maxTrackedIdentities = 2_048
+
     @Published private(set) var statsByNormalizedRule: [String: RuleHitStat] = [:]
-    private var tracker = RuleHitCountTracker(maxTrackedConnectionIDs: 2_048)
-    private var lastIngestedFingerprint: (count: Int, firstStart: UInt64, lastStart: UInt64)?
+    private var tracker = RuleHitCountTracker(maxTrackedConnectionIDs: RuleHitCountStore.maxTrackedIdentities)
+    private var seenIdentityKeys: Set<ConnectionIdentityKey> = []
+    private var seenIdentityOrder: [ConnectionIdentityKey] = []
+    private var lastIngestedFingerprint: ConnectionsFingerprint?
 
     private init() {}
 
     func ingest(connections: [ConnectionTelemetry], at timestamp: Date = .now) {
         guard !connections.isEmpty else { return }
-        let fingerprint = (
+
+        var xorHash = 0
+        var sumHash = 0
+        for conn in connections {
+            var hasher = Hasher()
+            hasher.combine(conn.transport)
+            hasher.combine(conn.destination)
+            hasher.combine(conn.destinationPort)
+            hasher.combine(conn.startedAtUnixMilliseconds)
+            let h = hasher.finalize()
+            xorHash ^= h
+            sumHash &+= h
+        }
+        let fingerprint = ConnectionsFingerprint(
             count: connections.count,
-            firstStart: connections.first?.startedAtUnixMilliseconds ?? 0,
-            lastStart: connections.last?.startedAtUnixMilliseconds ?? 0
+            xorHash: xorHash,
+            sumHash: sumHash
         )
-        if let prev = lastIngestedFingerprint, prev == fingerprint {
+        if lastIngestedFingerprint == fingerprint {
             return
         }
         lastIngestedFingerprint = fingerprint
-        let pairs = connections.map { conn -> (id: String, rule: String) in
+
+        var unseenPairs: [(id: String, rule: String)] = []
+        for conn in connections {
+            let identity = ConnectionIdentityKey(
+                transport: conn.transport,
+                destination: conn.destination,
+                destinationPort: conn.destinationPort,
+                startedAtUnixMilliseconds: conn.startedAtUnixMilliseconds
+            )
+            guard !seenIdentityKeys.contains(identity) else {
+                continue
+            }
+            seenIdentityKeys.insert(identity)
+            seenIdentityOrder.append(identity)
+            if seenIdentityOrder.count > Self.maxTrackedIdentities {
+                let evicted = seenIdentityOrder.removeFirst()
+                seenIdentityKeys.remove(evicted)
+            }
+
             let trimmedRule = conn.rule.trimmingCharacters(in: .whitespacesAndNewlines)
             let trimmedPayload = conn.rulePayload.trimmingCharacters(in: .whitespacesAndNewlines)
             let ruleKey = trimmedPayload.isEmpty ? trimmedRule : "\(trimmedRule),\(trimmedPayload)"
             let connKey = "\(conn.transport.rawValue):\(conn.destination):\(conn.destinationPort):\(conn.startedAtUnixMilliseconds)"
-            return (id: connKey, rule: ruleKey)
+            unseenPairs.append((id: connKey, rule: ruleKey))
         }
-        if tracker.record(connections: pairs, at: timestamp) {
+
+        guard !unseenPairs.isEmpty else { return }
+        if tracker.record(connections: unseenPairs, at: timestamp) {
             statsByNormalizedRule = tracker.allStats
         }
     }
@@ -45,6 +95,8 @@ final class RuleHitCountStore: ObservableObject {
 
     func reset() {
         tracker.reset()
+        seenIdentityKeys.removeAll(keepingCapacity: false)
+        seenIdentityOrder.removeAll(keepingCapacity: false)
         lastIngestedFingerprint = nil
         statsByNormalizedRule = [:]
     }

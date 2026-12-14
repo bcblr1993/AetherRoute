@@ -113,13 +113,7 @@ struct EmptyProfileOnboardingCard: View {
             }
         }
 
-        if #available(macOS 26, *) {
-            GlassEffectContainer(spacing: AetherVisual.s3) {
-                buttons
-            }
-        } else {
-            buttons
-        }
+        buttons
     }
 }
 
@@ -350,6 +344,8 @@ struct ExternalEcosystemModulesSheet: View {
                                     Image(systemName: "trash")
                                 }
                                 .buttonStyle(.borderless)
+                                .help(AppLocalization.string("Remove module"))
+                                .accessibilityLabel(AppLocalization.string("Remove module"))
                             }
                             .padding(AetherVisual.s3)
                             .aetherPanel()
@@ -390,13 +386,7 @@ struct ExternalEcosystemModulesSheet: View {
             .keyboardShortcut(.defaultAction)
         }
 
-        if #available(macOS 26, *) {
-            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
-                buttons
-            }
-        } else {
-            buttons
-        }
+        buttons
     }
 }
 

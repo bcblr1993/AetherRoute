@@ -996,7 +996,7 @@ private struct MenuBarContent: View {
     }
 
     private var nodePaneTransition: AnyTransition {
-        reduceMotion
+        AetherVisual.isReduceMotionEffective(reduceMotion)
             ? .opacity
             : .asymmetric(
                 insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -1005,7 +1005,7 @@ private struct MenuBarContent: View {
     }
 
     private var mainPaneTransition: AnyTransition {
-        reduceMotion
+        AetherVisual.isReduceMotionEffective(reduceMotion)
             ? .opacity
             : .asymmetric(
                 insertion: .move(edge: .leading).combined(with: .opacity),
@@ -1218,7 +1218,9 @@ private struct MenuBarContent: View {
         HStack(spacing: AetherVisual.s3) {
             ConnectionMedallion(
                 phase: ConnectionMedallion.Phase(tunnel: tunnel),
-                size: AetherVisual.menuBarPopoverMedallionSize
+                size: AetherVisual.menuBarPopoverMedallionSize,
+                pausesWhenInactive: false,
+                isVisible: isMenuVisible
             )
             .padding(AetherVisual.s1)
             VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
@@ -1261,12 +1263,10 @@ private struct MenuBarContent: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .aetherGlass(
+            .aetherControlGlass(
                 in: Circle(),
                 tint: detachedPanel.isPinned ? AetherVisual.liquidAccentBlue : nil,
-                interactive: true,
-                prefersClear: effectiveTransparency >= 0.65,
-                transparency: effectiveTransparency
+                surfaceStyle: AetherVisual.dynamicPopoverControlFill
             )
             .onHover { isPinHovered = $0 }
             .aetherLiquidSpring(isPressed: false, isHovered: isPinHovered)
@@ -1285,7 +1285,11 @@ private struct MenuBarContent: View {
             // Drawn rather than a native Toggle: the panel never activates
             // the app, and AppKit draws a native switch grey there even
             // when it is on.
-            ConnectionSwitch(identifier: "menu-connection-toggle", isCompact: true)
+            ConnectionSwitch(
+                identifier: "menu-connection-toggle",
+                isCompact: true,
+                pausesSpinnerWhenInactive: false
+            )
         }
     }
 
@@ -1304,6 +1308,7 @@ private struct MenuBarContent: View {
                             AppLocalization.duration(context.date.timeIntervalSince(since))
                         )
                     )
+                    .monospacedDigit()
                 }
             } else {
                 Text(
@@ -1313,6 +1318,7 @@ private struct MenuBarContent: View {
                         AppLocalization.duration(Date.now.timeIntervalSince(since))
                     )
                 )
+                .monospacedDigit()
             }
         } else {
             Text(verbatim: "AetherRoute")
@@ -1571,7 +1577,10 @@ private struct MenuBarContent: View {
     private var footer: some View {
         VStack(spacing: AetherVisual.s2) {
 #if !AETHERROUTE_APP_STORE
-            MenuUpdateStatus(updater: SparkleUpdaterController.shared)
+            MenuUpdateStatus(
+                updater: SparkleUpdaterController.shared,
+                isVisible: isMenuVisible
+            )
 #endif
             footerActions
                 .overlay(alignment: .top) {
@@ -1582,11 +1591,14 @@ private struct MenuBarContent: View {
                             .padding(.horizontal, AetherVisual.s3)
                             .padding(.vertical, AetherVisual.s1)
                             .background {
-                                if reduceTransparency {
+                                if reduceTransparency || effectiveTransparency <= 0.001 {
                                     Capsule().fill(Color(nsColor: .windowBackgroundColor))
                                 } else {
                                     Color.clear
-                                        .aetherGlass(in: Capsule())
+                                        .aetherControlGlass(
+                                            in: Capsule(),
+                                            surfaceStyle: AetherVisual.dynamicPopoverControlFill
+                                        )
                                 }
                             }
                             .overlay {
@@ -1723,13 +1735,7 @@ private struct MenuBarContent: View {
             .accessibilityLabel(AppLocalization.string("More"))
         }
 
-        if #available(macOS 26, *) {
-            GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
-                actionRow
-            }
-        } else {
-            actionRow
-        }
+        actionRow
     }
 
     private var terminalProxyCommand: String {
@@ -1906,12 +1912,12 @@ private struct MenuPopoverSwitchToggleStyle: ToggleStyle {
                 )
             )
             .onHover { isHovered = $0 }
-            .accessibilityAddTraits(.isToggle)
-            .accessibilityValue(
-                configuration.isOn
-                    ? AppLocalization.string("On")
-                    : AppLocalization.string("Off")
-            )
+            .accessibilityRepresentation {
+                Toggle(isOn: configuration.$isOn) {
+                    configuration.label
+                }
+                .labelsHidden()
+            }
         }
     }
 
@@ -1947,7 +1953,7 @@ private struct MenuPopoverSwitchToggleStyle: ToggleStyle {
                             ? AetherVisual.switchPressedLensFill
                             : AetherVisual.sliderThumbRestFill
                     )
-                    .aetherGlass(in: knobShape, tint: AetherVisual.sliderLensTint, interactive: true)
+                    .aetherControlGlass(in: knobShape, tint: AetherVisual.sliderLensTint)
                     .overlay {
                         knobShape.strokeBorder(
                             AetherVisual.glassSpecularStroke,
@@ -2194,13 +2200,7 @@ private struct MenuNodeSelectorPane: View {
                 )
             }
 
-            if #available(macOS 26, *) {
-                GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
-                    headerBar
-                }
-            } else {
-                headerBar
-            }
+            headerBar
 
             if groups.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -2569,8 +2569,25 @@ private struct MenuNodeSelectorFooter: View {
 /// lose it.
 private struct MenuUpdateStatus: View {
     @ObservedObject var updater: SparkleUpdaterController
+    let isVisible: Bool
     @State private var isPulsing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var shouldPulse: Bool {
+        isVisible && !AetherVisual.isReduceMotionEffective(reduceMotion)
+    }
+
+    private func syncPulse() {
+        if shouldPulse {
+            isPulsing = true
+        } else {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                isPulsing = false
+            }
+        }
+    }
 
     var body: some View {
         Group {
@@ -2583,7 +2600,13 @@ private struct MenuUpdateStatus: View {
                         Circle()
                             .fill(Color.accentColor)
                             .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
-                            .opacity(isPulsing ? 0.5 : 1)
+                            .opacity(shouldPulse ? (isPulsing ? 0.5 : 1) : 1)
+                            .animation(
+                                shouldPulse
+                                    ? AetherVisual.animation(AetherVisual.attentionPulse, reduceMotion: reduceMotion)
+                                    : nil,
+                                value: isPulsing
+                            )
                             .accessibilityHidden(true)
                         Text(AppLocalization.format("New version %@", version))
                             .font(.callout.weight(.semibold))
@@ -2604,25 +2627,20 @@ private struct MenuUpdateStatus: View {
                 .help(AppLocalization.string("View and install the update"))
                 .accessibilityIdentifier("menu-update-available")
                 .onAppear {
-                    guard !reduceMotion else {
-                        isPulsing = false
-                        return
-                    }
-                    withAnimation(AetherVisual.animation(AetherVisual.attentionPulse)) {
-                        isPulsing = true
-                    }
+                    syncPulse()
                 }
-                .onChange(of: reduceMotion) { _, reduce in
-                    if reduce {
-                        isPulsing = false
-                    } else {
-                        withAnimation(AetherVisual.animation(AetherVisual.attentionPulse)) {
-                            isPulsing = true
-                        }
-                    }
+                .onChange(of: reduceMotion) { _, _ in
+                    syncPulse()
+                }
+                .onChange(of: isVisible) { _, _ in
+                    syncPulse()
                 }
                 .onDisappear {
-                    isPulsing = false
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        isPulsing = false
+                    }
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
             case .checking, .unknown, .upToDate:
@@ -3025,7 +3043,7 @@ private struct MenuTrafficGraph: View {
     var body: some View {
         Group {
             if isLive {
-                MenuLiveTrafficGraph(model: model)
+                MenuLiveTrafficGraph(model: model, isLive: isLive)
             } else {
                 MenuPausedTrafficGraph(history: model.history)
             }
@@ -3039,6 +3057,7 @@ private struct MenuLiveTrafficGraph: View {
     /// Like Overview's graph, the waveform is its own observing leaf, and only
     /// mounts while `isMenuVisible` is true so a closed popover never wakes on ticks.
     @ObservedObject var model: NetworkTelemetryViewModel
+    let isLive: Bool
 
     private static let frameInterval: TimeInterval = 1.0 / 12
     private static let entryLag = TimeInterval(
@@ -3046,6 +3065,7 @@ private struct MenuLiveTrafficGraph: View {
     )
 
     var body: some View {
+        let effectiveReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
         let lastSample = model.history.samples.last?.date
         let scaleSamples = model.history.visible(at: windowEnd(at: .now))
         VStack(alignment: .trailing, spacing: AetherVisual.sMicro) {
@@ -3059,7 +3079,7 @@ private struct MenuLiveTrafficGraph: View {
             TimelineView(
                 .animation(
                     minimumInterval: Self.frameInterval,
-                    paused: reduceMotion || !model.history.hasActiveTraffic
+                    paused: effectiveReduceMotion || !isLive || !model.history.hasActiveTraffic
                 )
             ) { context in
                 let now = windowEnd(at: context.date, lastSample: lastSample)
@@ -3677,7 +3697,6 @@ private struct SettingsView: View {
             // is never drawn in the emphasized accent color.
             .focusable(false)
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("settings-sidebar-list")
             // Wide enough for "Privacy & Diagnostics" in English.
             .navigationSplitViewColumnWidth(min: 220, ideal: 232, max: 260)
             .accessibilityLabel(AppLocalization.string("Settings navigation"))
@@ -4400,13 +4419,7 @@ private struct SettingsView: View {
                     .accessibilityIdentifier("copy-pac-script-button")
                 }
 
-                if #available(macOS 26, *) {
-                    GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
-                        copyButtons
-                    }
-                } else {
-                    copyButtons
-                }
+                copyButtons
 
                 if let validationError = localProxyValidationError {
                     Label(validationError, systemImage: "exclamationmark.triangle.fill")
@@ -4820,6 +4833,8 @@ struct LatencyTestSettingsControls: View {
                     }
                     .aetherButton()
                     .fixedSize()
+                    .help(AppLocalization.string("Choose preset latency test URL"))
+                    .accessibilityLabel(AppLocalization.string("Choose preset latency test URL"))
                 }
             }
 
@@ -5103,6 +5118,8 @@ private struct ShortcutAssignmentRow: View {
                         )
                 }
                 .aetherButton()
+                .help(AppLocalization.string("Choose preset shortcut"))
+                .accessibilityLabel(AppLocalization.string("Choose preset shortcut"))
                 .popover(isPresented: $isPresentingChoices, arrowEdge: .trailing) {
                     shortcutChoices
                 }

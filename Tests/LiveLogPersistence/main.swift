@@ -186,6 +186,38 @@ struct LiveLogPersistenceTests {
             expect(loaded?.process == "transparent-proxy" && loaded?.text == "line-1\nline-final", "Disk payload mismatch: \(String(describing: loaded))")
         }
 
+        // 4. Multi-byte UTF-8 truncation boundary (P3-10): slicing >maximumBytes Chinese log must never corrupt UTF-8
+        do {
+            let tempDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("aether-diag-utf8-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: tempDir) }
+            let cacheFile = tempDir.appendingPathComponent("utf8-cache.log")
+            let cache = ExtensionDiagnosticLogDiskCache(
+                minimumWriteInterval: 0,
+                urlProvider: { cacheFile }
+            )
+            // 40 copies of 3-byte Chinese character "中" = 120 UTF-8 bytes.
+            // Suffix(100) lands at byte offset 20 (20 % 3 == 2 -> continuation byte 0xAD),
+            // which previously caused String(data:encoding:.utf8) to return nil.
+            let chineseLog = String(repeating: "中", count: 40)
+            let wrote = cache.record(
+                process: "tunnel",
+                text: chineseLog,
+                maximumBytes: 100,
+                now: Date(timeIntervalSince1970: 2_000),
+                force: true
+            )
+            expect(wrote, "Expected UTF-8 truncation write to succeed")
+            let loaded = cache.loadFromDisk(maximumBytes: 100)
+            expect(loaded != nil, "loadFromDisk must return valid UTF-8 after mid-codepoint truncation")
+            if let loaded {
+                expect(loaded.process == "tunnel", "Unexpected process after UTF-8 truncation: \(loaded.process)")
+                let allIntact = loaded.text.allSatisfy { $0 == "中" }
+                expect(allIntact && loaded.text.count >= 32,
+                       "Expected intact Chinese characters after UTF-8 boundary advance, got count=\(loaded.text.count)")
+            }
+        }
+
         print("LiveLogPersistenceTests passed!")
     }
 }

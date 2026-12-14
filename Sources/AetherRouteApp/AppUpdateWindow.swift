@@ -763,15 +763,29 @@ private struct UpdateReadableTextStyle: ShapeStyle {
 
     func resolve(in environment: EnvironmentValues) -> Color {
         let increased = environment.colorSchemeContrast == .increased
+        let boost = AetherWindowTransparencyMetrics.secondaryTextContrastBoost(
+            for: environment.aetherEffectiveWindowTransparency
+        )
         if environment.colorScheme == .dark {
-            return Color(white: min(1.0, dark + (increased ? 0.12 : 0.0)))
+            return Color(white: min(1.0, dark + (increased ? 0.12 : 0.0) + boost))
         }
-        return Color(white: max(0.0, light - (increased ? 0.14 : 0.0)))
+        return Color(white: max(0.0, light - (increased ? 0.14 : 0.0) - boost))
+    }
+}
+
+private struct AppUpdateWindowRootView: View {
+    @ObservedObject var model: AppUpdateSessionModel
+    var locale: Locale = AppLocalization.currentLocale
+
+    var body: some View {
+        AppUpdateWindowView(model: model, locale: locale)
+            .aetherWindowTransparencyRoot()
     }
 }
 
 private struct AppUpdateWindowView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.aetherEffectiveWindowTransparency) private var effectiveTransparency
     @ObservedObject var model: AppUpdateSessionModel
     var locale: Locale = AppLocalization.currentLocale
 
@@ -802,8 +816,8 @@ private struct AppUpdateWindowView: View {
 
     private var windowBackground: some View {
         ZStack(alignment: .top) {
-            if reduceTransparency {
-                Color(nsColor: .windowBackgroundColor)
+            if reduceTransparency || effectiveTransparency <= 0.001 {
+                AetherVisual.stageCanvasBackground
             } else {
                 AetherWindowFrostedBackdropView()
             }
@@ -844,6 +858,7 @@ private struct AppUpdateWindowView: View {
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 60, height: 60)
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
                     HStack(spacing: AetherVisual.s2) {
@@ -911,13 +926,13 @@ private struct AppUpdateWindowView: View {
 
                 if let build = model.targetBuild, !build.isEmpty {
                     Text(AppLocalization.format("· Build %@", build))
-                        .font(.caption)
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(UpdateReadableTextStyle.secondary)
                 }
 
                 if model.targetContentLength > 0 {
                     Text(verbatim: "· \(formattedByteCount(model.targetContentLength))")
-                        .font(.caption)
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(UpdateReadableTextStyle.secondary)
                 }
             }
@@ -1059,8 +1074,9 @@ private struct AppUpdateWindowView: View {
                                         formattedByteCount(UInt64(progress.bytesPerSecond))
                                     )
                                 )
-                                .font(.caption)
+                                .font(.caption.monospacedDigit())
                                 .foregroundStyle(UpdateReadableTextStyle.secondary)
+                                .aetherLiveValue()
                             }
                             Spacer()
                             Text(AppLocalization.string("Ed25519 signature will be verified automatically"))
@@ -1479,7 +1495,7 @@ final class AppUpdateUserDriver: NSObject, SPUUserDriver, NSWindowDelegate {
     private let model: AppUpdateSessionModel
     private let shouldShowScheduledWindow: (Bool) -> Bool
     private var window: NSWindow?
-    private var hostingController: NSHostingController<AppUpdateWindowView>?
+    private var hostingController: NSHostingController<AppUpdateWindowRootView>?
     private var pendingResizeScheduled = false
     private var renderedLocaleIdentifier: String = AppLocalization.currentLocale.identifier
     nonisolated(unsafe) private var defaultsObserver: (any NSObjectProtocol)?
@@ -1550,7 +1566,7 @@ final class AppUpdateUserDriver: NSObject, SPUUserDriver, NSWindowDelegate {
     private func refreshRootViewLocale() {
         let locale = AppLocalization.currentLocale
         renderedLocaleIdentifier = locale.identifier
-        hostingController?.rootView = AppUpdateWindowView(
+        hostingController?.rootView = AppUpdateWindowRootView(
             model: model,
             locale: locale
         )
@@ -1564,7 +1580,7 @@ final class AppUpdateUserDriver: NSObject, SPUUserDriver, NSWindowDelegate {
         let locale = AppLocalization.currentLocale
         renderedLocaleIdentifier = locale.identifier
         let host = NSHostingController(
-            rootView: AppUpdateWindowView(
+            rootView: AppUpdateWindowRootView(
                 model: model,
                 locale: locale
             )
@@ -1585,6 +1601,7 @@ final class AppUpdateUserDriver: NSObject, SPUUserDriver, NSWindowDelegate {
         panel.collectionBehavior.insert(.moveToActiveSpace)
         panel.identifier = Self.windowIdentifier
         panel.delegate = self
+        AppAppearanceController.shared.apply(to: panel)
 
         self.hostingController = host
         self.window = panel

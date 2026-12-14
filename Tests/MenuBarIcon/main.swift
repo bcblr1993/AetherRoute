@@ -248,8 +248,9 @@ private func measureInAppGlyphOpticalMetrics(
         }
 
         // 3. Verify AppMenuBarIconController persistence and fallback isolation
-        let suiteName = "com.aetherroute.test.menubaricon.\(UUID().uuidString)"
+        let suiteName = "com.aetherroute.test.menubaricon"
         let testDefaults = UserDefaults(suiteName: suiteName)!
+        testDefaults.removePersistentDomain(forName: suiteName)
         defer {
             testDefaults.removePersistentDomain(forName: suiteName)
             let plistURL = FileManager.default.homeDirectoryForCurrentUser
@@ -288,8 +289,9 @@ private func measureInAppGlyphOpticalMetrics(
             "Expected syncInAppIconsStorageKey to be 'AetherRouteSyncInAppIcons', got '\(AppMenuBarIconController.syncInAppIconsStorageKey)'"
         )
 
-        let syncSuiteName = "com.aetherroute.test.menubaricon.sync.\(UUID().uuidString)"
+        let syncSuiteName = "com.aetherroute.test.menubaricon.sync"
         let syncDefaults = UserDefaults(suiteName: syncSuiteName)!
+        syncDefaults.removePersistentDomain(forName: syncSuiteName)
         defer {
             syncDefaults.removePersistentDomain(forName: syncSuiteName)
             let plistURL = FileManager.default.homeDirectoryForCurrentUser

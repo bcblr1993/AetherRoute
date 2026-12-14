@@ -19,7 +19,7 @@ struct MITMRulesSheet: View {
             case .mockAndMap:
                 AppLocalization.string("Mock & Map Local")
             case .breakpoints:
-                AppLocalization.string("Breakpoints")
+                AppLocalization.string("Watchpoints")
             case .scripts:
                 AppLocalization.string("JS Scripts")
             }
@@ -77,11 +77,20 @@ struct MITMRulesSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: AetherVisual.s3) {
-                Text(AppLocalization.string("HTTPS MITM Rules & Scripts"))
-                    .font(.headline)
-
-                Spacer(minLength: AetherVisual.s2)
+            VStack(alignment: .leading, spacing: AetherVisual.s3) {
+                AetherSheetHeader(
+                    symbol: "slider.horizontal.3",
+                    title: AppLocalization.string("HTTPS MITM Rules & Scripts"),
+                    subtitle: AppLocalization.string("Manage decrypted hosts, rewrites, mocks, watchpoints, and QuickJS scripts."),
+                    tint: AppSection.connections.tileColor
+                ) {
+                    Button(AppLocalization.string("Done")) {
+                        dismiss()
+                    }
+                    .aetherButton(prominent: true)
+                    .controlSize(.small)
+                    .keyboardShortcut(.defaultAction)
+                }
 
                 AetherSegmentedPicker(
                     selection: $selectedTab,
@@ -90,12 +99,6 @@ struct MITMRulesSheet: View {
                     accessibilityIdentifier: "mitm-rules-sheet-tabs"
                 )
                 .fixedSize()
-
-                Button(AppLocalization.string("Done")) {
-                    dismiss()
-                }
-                .aetherButton(prominent: true)
-                .keyboardShortcut(.defaultAction)
             }
             .padding(AetherVisual.s4)
 
@@ -169,6 +172,8 @@ struct MITMRulesSheet: View {
                         Image(systemName: "trash")
                     }
                     .buttonStyle(.borderless)
+                    .help(AppLocalization.string("Remove decrypted host"))
+                    .accessibilityLabel(AppLocalization.string("Remove decrypted host"))
                 }
             }
 
@@ -210,6 +215,8 @@ struct MITMRulesSheet: View {
                         Image(systemName: "trash")
                     }
                     .buttonStyle(.borderless)
+                    .help(AppLocalization.string("Remove bypassed host"))
+                    .accessibilityLabel(AppLocalization.string("Remove bypassed host"))
                 }
             }
 
@@ -288,6 +295,7 @@ struct MITMRulesSheet: View {
                     }
                     .buttonStyle(.borderless)
                     .help(AppLocalization.string("Edit rule"))
+                    .accessibilityLabel(AppLocalization.string("Edit URL rewrite rule"))
 
                     Button(role: .destructive) {
                         if editingURLRewriteID == rule.id {
@@ -298,6 +306,8 @@ struct MITMRulesSheet: View {
                         Image(systemName: "trash")
                     }
                     .buttonStyle(.borderless)
+                    .help(AppLocalization.string("Remove URL rewrite rule"))
+                    .accessibilityLabel(AppLocalization.string("Remove URL rewrite rule"))
                 }
                 .padding(.horizontal, AetherVisual.s2)
                 .padding(.vertical, AetherVisual.sMicro)
@@ -417,6 +427,7 @@ struct MITMRulesSheet: View {
                     }
                     .buttonStyle(.borderless)
                     .help(AppLocalization.string("Edit rule"))
+                    .accessibilityLabel(AppLocalization.string("Edit header or body rewrite rule"))
 
                     Button(role: .destructive) {
                         if editingHeaderRewriteID == rule.id {
@@ -427,6 +438,8 @@ struct MITMRulesSheet: View {
                         Image(systemName: "trash")
                     }
                     .buttonStyle(.borderless)
+                    .help(AppLocalization.string("Remove header or body rewrite rule"))
+                    .accessibilityLabel(AppLocalization.string("Remove header or body rewrite rule"))
                 }
                 .padding(.horizontal, AetherVisual.s2)
                 .padding(.vertical, AetherVisual.sMicro)
@@ -543,6 +556,8 @@ struct MITMRulesSheet: View {
                         Image(systemName: "trash")
                     }
                     .buttonStyle(.borderless)
+                    .help(AppLocalization.string("Remove static mock rule"))
+                    .accessibilityLabel(AppLocalization.string("Remove static mock rule"))
                 }
             }
 
@@ -627,6 +642,8 @@ struct MITMRulesSheet: View {
                         Image(systemName: "trash")
                     }
                     .buttonStyle(.borderless)
+                    .help(AppLocalization.string("Remove map local rule"))
+                    .accessibilityLabel(AppLocalization.string("Remove map local rule"))
                 }
             }
 
@@ -718,12 +735,14 @@ struct MITMRulesSheet: View {
                         Image(systemName: "trash")
                     }
                     .buttonStyle(.borderless)
+                    .help(AppLocalization.string("Remove watchpoint rule"))
+                    .accessibilityLabel(AppLocalization.string("Remove watchpoint rule"))
                 }
             }
 
             VStack(alignment: .leading, spacing: AetherVisual.s2) {
                 HStack(spacing: AetherVisual.s2) {
-                    TextField(AppLocalization.string("Breakpoint Name"), text: $breakpointName)
+                    TextField(AppLocalization.string("Watchpoint Name"), text: $breakpointName)
                         .textFieldStyle(.roundedBorder)
                     TextField(AppLocalization.string("Method"), text: $breakpointMethod)
                         .textFieldStyle(.roundedBorder)
@@ -734,14 +753,14 @@ struct MITMRulesSheet: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 140)
+                    .fixedSize()
                 }
                 TextField(AppLocalization.string("URL Regex Pattern"), text: $breakpointURLPattern)
                     .textFieldStyle(.roundedBorder)
 
                 HStack {
                     Spacer()
-                    Button(AppLocalization.string("Add Breakpoint")) {
+                    Button(AppLocalization.string("Add Watchpoint")) {
                         if tunnel.addMITMBreakpointRule(
                             name: breakpointName,
                             urlPattern: breakpointURLPattern,
@@ -758,9 +777,9 @@ struct MITMRulesSheet: View {
                 }
             }
         } header: {
-            Text(AppLocalization.string("Live Interception Breakpoints"))
+            Text(AppLocalization.string("Capture Watchpoints"))
         } footer: {
-            Text(AppLocalization.string("Matching HTTP requests or responses pause in the HTTP Capture Workbench so you can inspect, edit headers or bodies, and continue."))
+            Text(AppLocalization.string("Matching HTTP captures are flagged after completion in the HTTP Capture Workbench for post-capture inspection, local edits, replay, and HAR export."))
         }
     }
 
@@ -817,7 +836,7 @@ struct MITMRulesSheet: View {
                                             String(rule.timeoutMs)
                                         )
                                     )
-                                    .font(.caption2)
+                                    .font(.caption2.monospacedDigit())
                                     .foregroundStyle(AetherVisual.secondaryText)
                                     .lineLimit(1)
                                 }
@@ -837,6 +856,7 @@ struct MITMRulesSheet: View {
                                 }
                                 .buttonStyle(.borderless)
                                 .help(AppLocalization.string("Edit script"))
+                                .accessibilityLabel(AppLocalization.string("Edit script"))
 
                                 Button(role: .destructive) {
                                     if editingScriptID == rule.id {
@@ -847,6 +867,8 @@ struct MITMRulesSheet: View {
                                     Image(systemName: "trash")
                                 }
                                 .buttonStyle(.borderless)
+                                .help(AppLocalization.string("Remove script"))
+                                .accessibilityLabel(AppLocalization.string("Remove script"))
                             }
                             .padding(.horizontal, AetherVisual.s3)
                             .padding(.vertical, AetherVisual.s2)
@@ -900,7 +922,7 @@ struct MITMRulesSheet: View {
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
-                            .stroke(AetherVisual.cardStroke, lineWidth: 1)
+                            .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
                     )
 
                 HStack(spacing: AetherVisual.s2) {

@@ -2763,6 +2763,23 @@
         }
       }
     },
+    "Add Watchpoint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Watchpoint"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加观测点"
+          }
+        }
+      }
+    },
     "Add a new node to this native profile.": {
       "localizations": {
         "zh-Hans": {
@@ -2921,6 +2938,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "tailnet 内的地址直接交给 Tailscale。即使 Tailscale 的 DNS 先应答，HTTPS 网站仍按域名走你的规则。"
+          }
+        }
+      }
+    },
+    "Adjusts glass translucency across windows and panels independently of window atmosphere.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjusts glass translucency across windows and panels independently of window atmosphere."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整主窗口、设置窗与浮窗的玻璃通透度，关闭窗口氛围时同样生效。"
           }
         }
       }
@@ -5704,6 +5737,23 @@
         }
       }
     },
+    "Capture Watchpoints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture Watchpoints"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "抓包观测点"
+          }
+        }
+      }
+    },
     "Captures all traffic through a virtual network interface and can offer a local proxy for Terminal.": {
       "extractionState": "manual",
       "localizations": {
@@ -6391,6 +6441,40 @@
         }
       }
     },
+    "Choose preset latency test URL": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose preset latency test URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择预设延迟测试地址"
+          }
+        }
+      }
+    },
+    "Choose preset shortcut": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose preset shortcut"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择预设快捷键"
+          }
+        }
+      }
+    },
     "Choose regions, keywords or nodes for the group.": {
       "localizations": {
         "zh-Hans": {
@@ -6443,6 +6527,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择…"
+          }
+        }
+      }
+    },
+    "Chromatic glass bevels, sweeping refractive rays, and diamond light glints": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "棱镜色散光棱、对角折射玻璃流光与四角星芒晶光"
           }
         }
       }
@@ -6649,6 +6743,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "清除筛选"
+          }
+        }
+      }
+    },
+    "Clear glass": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清透"
           }
         }
       }
@@ -7257,6 +7367,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "请在“设置 → 网络 → HTTPS 解密 (MITM)”中配置断点规则，以在此暂停匹配的请求或响应进行实时查看与修改。"
+          }
+        }
+      }
+    },
+    "Configure Watchpoint rules in Settings → Network → HTTPS Decryption (MITM) to flag completed captures here for post-capture inspection, local edits, replay, and HAR export.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure Watchpoint rules in Settings → Network → HTTPS Decryption (MITM) to flag completed captures here for post-capture inspection, local edits, replay, and HAR export."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“设置 → 网络 → HTTPS 解密 (MITM)”中配置观测点规则后，匹配的已完成抓包会在此标记，便于事后检视、本地编辑、重放与导出 HAR。"
           }
         }
       }
@@ -8881,6 +9008,22 @@
         }
       }
     },
+    "Crystal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crystal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "极透"
+          }
+        }
+      }
+    },
     "Current": {
       "extractionState": "manual",
       "localizations": {
@@ -9748,6 +9891,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "确认删除此自定义规则集？"
+          }
+        }
+      }
+    },
+    "Delicate orbital guide arcs, telemetry comet pulses, and optical corner dials": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "极细星轨光环、高精光纤彗星脉冲与双角精密光学刻度"
           }
         }
       }
@@ -11102,6 +11255,23 @@
         }
       }
     },
+    "Edit URL rewrite rule": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit URL rewrite rule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑 URL 重写规则"
+          }
+        }
+      }
+    },
     "Edit YAML": {
       "localizations": {
         "zh-Hans": {
@@ -11138,6 +11308,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "编辑分组"
+          }
+        }
+      }
+    },
+    "Edit header or body rewrite rule": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit header or body rewrite rule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑请求头或正文重写规则"
           }
         }
       }
@@ -13130,6 +13317,16 @@
         }
       }
     },
+    "Fine oblique glass rain streaks, subtle sill ripples, and corner dew beads": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "三层细密斜向玻璃雨丝、底缘微漪与卡片双角折射水珠"
+          }
+        }
+      }
+    },
     "Fingerprint": {
       "localizations": {
         "zh-Hans": {
@@ -13383,6 +13580,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "来自当前配置"
+          }
+        }
+      }
+    },
+    "Frosted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frosted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "柔雾"
           }
         }
       }
@@ -13684,6 +13897,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "GitHub、Docker、GHCR、npm、PyPI、crates.io 与 Homebrew"
+          }
+        }
+      }
+    },
+    "Glass Rain": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "玻璃细雨"
           }
         }
       }
@@ -16925,6 +17148,26 @@
         }
       }
     },
+    "Liquid Ripple": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "液态水光"
+          }
+        }
+      }
+    },
+    "Liquid glass meniscus, expanding ripple rings, and rising micro-bubbles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卡片液态弯月高光、清透扩张水波纹与轻盈上浮微泡"
+          }
+        }
+      }
+    },
     "List paused · session counters are live": {
       "localizations": {
         "en": {
@@ -17631,6 +17874,16 @@
         }
       }
     },
+    "Luminous silk aurora ribbons, glowing ridge edges, and polar starlight": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高透亮边丝绒极光带、冰川镜面微光与双角星图星芒"
+          }
+        }
+      }
+    },
     "MITM Configuration Section": {
       "localizations": {
         "en": {
@@ -17771,6 +18024,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "管理绕过规则"
+          }
+        }
+      }
+    },
+    "Manage decrypted hosts, rewrites, mocks, watchpoints, and QuickJS scripts.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage decrypted hosts, rewrites, mocks, watchpoints, and QuickJS scripts."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理解密主机、重写规则、静态模拟、观测点与 QuickJS 脚本。"
           }
         }
       }
@@ -18049,6 +18319,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "从上到下依次匹配，命中即停止"
+          }
+        }
+      }
+    },
+    "Matching HTTP captures are flagged after completion in the HTTP Capture Workbench for post-capture inspection, local edits, replay, and HAR export.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matching HTTP captures are flagged after completion in the HTTP Capture Workbench for post-capture inspection, local edits, replay, and HAR export."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匹配的 HTTP 抓包在完成后会自动标记到 HTTP 抓包工作台，方便事后检视、本地编辑、重放与导出 HAR。"
           }
         }
       }
@@ -18365,6 +18652,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "更多"
+          }
+        }
+      }
+    },
+    "More actions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More actions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多操作"
           }
         }
       }
@@ -19059,6 +19363,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "DNS 查询或解析器详情不会离开此 Mac。"
+          }
+        }
+      }
+    },
+    "No Flagged Watchpoints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Flagged Watchpoints"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无已标记的观测点"
           }
         }
       }
@@ -21317,6 +21638,16 @@
         }
       }
     },
+    "Orbital Pulse": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "星轨光脉"
+          }
+        }
+      }
+    },
     "Ordered routing rules": {
       "localizations": {
         "zh-Hans": {
@@ -21760,6 +22091,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "配对码 %@"
+          }
+        }
+      }
+    },
+    "Pale-blue snow dust, bottom drift ridge, and corner frost needles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浅蓝细雪微尘缓落、底部有机薄雪棱线与卡片边角冰晶细丝"
           }
         }
       }
@@ -22779,6 +23120,16 @@
         }
       }
     },
+    "Prism Glass": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "棱镜流光"
+          }
+        }
+      }
+    },
     "Privacy": {
       "localizations": {
         "zh-Hans": {
@@ -23763,6 +24114,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在从 iCloud 拉取配置…"
+          }
+        }
+      }
+    },
+    "Pure clean canvas without ambient backdrop effects": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保持纯净无氛围背景（默认）"
           }
         }
       }
@@ -25053,12 +25414,80 @@
         }
       }
     },
+    "Remove URL rewrite rule": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove URL rewrite rule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除 URL 重写规则"
+          }
+        }
+      }
+    },
     "Remove bypass rule": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "移除绕过规则"
+          }
+        }
+      }
+    },
+    "Remove bypassed host": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove bypassed host"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除绕过主机"
+          }
+        }
+      }
+    },
+    "Remove decrypted host": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove decrypted host"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除解密主机"
+          }
+        }
+      }
+    },
+    "Remove header or body rewrite rule": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove header or body rewrite rule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除请求头或正文重写规则"
           }
         }
       }
@@ -25097,12 +25526,97 @@
         }
       }
     },
+    "Remove map local rule": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove map local rule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除本地映射规则"
+          }
+        }
+      }
+    },
+    "Remove module": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove module"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除模块"
+          }
+        }
+      }
+    },
     "Remove rule": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "移除规则"
+          }
+        }
+      }
+    },
+    "Remove script": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove script"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除脚本"
+          }
+        }
+      }
+    },
+    "Remove static mock rule": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove static mock rule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除静态模拟规则"
+          }
+        }
+      }
+    },
+    "Remove watchpoint rule": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove watchpoint rule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除观测点规则"
           }
         }
       }
@@ -27031,16 +27545,6 @@
         }
       }
     },
-    "Runs a standalone local HTTP & SOCKS5 proxy on 127.0.0.1 for local tools and LAN devices.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 127.0.0.1 运行独立本地 HTTP / SOCKS5 代理，可供本机命令行工具及局域网设备按需接入。"
-          }
-        }
-      }
-    },
     "Runs a standalone local HTTP & SOCKS5 proxy on 127.0.0.1 even outside TUN mode. Optionally enable System Proxy above to route macOS apps automatically.": {
       "extractionState": "manual",
       "localizations": {
@@ -27054,6 +27558,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "即使在透明代理或未连接状态下，也可在 127.0.0.1 运行独立本地 HTTP / SOCKS5 代理；勾选上方「设为 macOS 系统代理」可自动接管系统流量。"
+          }
+        }
+      }
+    },
+    "Runs a standalone local HTTP & SOCKS5 proxy on 127.0.0.1 for local tools and LAN devices.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 127.0.0.1 运行独立本地 HTTP / SOCKS5 代理，可供本机命令行工具及局域网设备按需接入。"
           }
         }
       }
@@ -27376,6 +27890,23 @@
         }
       }
     },
+    "Save Local Edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save Local Edit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存本地编辑"
+          }
+        }
+      }
+    },
     "Save Overrides": {
       "localizations": {
         "zh-Hans": {
@@ -27504,6 +28035,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "已保存 %lld 条自定义规则，将在下次连接时生效。"
+          }
+        }
+      }
+    },
+    "Saved local edit for watchpoint %@ (applies to local replay & export).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved local edit for watchpoint %@ (applies to local replay & export)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存观测点 %@ 的本地编辑（仅用于本地重放与导出）。"
           }
         }
       }
@@ -28954,6 +29502,16 @@
         }
       }
     },
+    "Silk Aurora": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丝绒极光"
+          }
+        }
+      }
+    },
     "Simulate": {
       "extractionState": "manual",
       "localizations": {
@@ -29103,6 +29661,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "软件更新"
+          }
+        }
+      }
+    },
+    "Solid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solid"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实底"
           }
         }
       }
@@ -30803,6 +31377,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "系统代理将在连接成功后自动接管。"
+          }
+        }
+      }
+    },
+    "System Reduce Transparency is enabled; windows stay solid.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Reduce Transparency is enabled; windows stay solid."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统已开启「降低透明度」，当前以实底模式显示。"
           }
         }
       }
@@ -33343,6 +33933,16 @@
         }
       }
     },
+    "Theme and window atmosphere changes apply immediately and respect Reduce Motion.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主题与窗口氛围更改会立即生效，并自动遵循系统“减弱动态效果”设置。"
+          }
+        }
+      }
+    },
     "Theme changes apply immediately and are remembered next time.": {
       "extractionState": "manual",
       "localizations": {
@@ -33350,6 +33950,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "主题切换立即生效，下次启动时保留你的选择。"
+          }
+        }
+      }
+    },
+    "Theme, window transparency, and atmosphere changes apply immediately and respect Reduce Motion and Reduce Transparency.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theme, window transparency, and atmosphere changes apply immediately and respect Reduce Motion and Reduce Transparency."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主题、窗口透明度与窗口氛围更改会立即生效，并自动遵循系统“减弱动态效果”与“降低透明度”设置。"
           }
         }
       }
@@ -36145,6 +36761,26 @@
         }
       }
     },
+    "Warm Amber": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "琥珀微光"
+          }
+        }
+      }
+    },
+    "Warm champagne depth bokeh, soft golden edge sheen, and fine dust filigree": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暖金香槟焦外散景光斑、琥珀柔光顶棱与微尘光晕"
+          }
+        }
+      }
+    },
     "Warning": {
       "extractionState": "manual",
       "localizations": {
@@ -36178,6 +36814,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在监听外部编辑器…"
+          }
+        }
+      }
+    },
+    "Watchpoint Name": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watchpoint Name"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "观测点名称"
+          }
+        }
+      }
+    },
+    "Watchpoints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watchpoints"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "观测点"
           }
         }
       }
@@ -36316,6 +36986,42 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wi-Fi 名称"
+          }
+        }
+      }
+    },
+    "Window atmosphere": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "窗口氛围"
+          }
+        }
+      }
+    },
+    "Window transparency": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Window transparency"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "窗口透明度"
+          }
+        }
+      }
+    },
+    "Winter Snow": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "冬日静雪"
           }
         }
       }
@@ -37233,314 +37939,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择“跟随配置”表示沿用配置文件中的设置。"
-          }
-        }
-      }
-    },
-    "Chromatic glass bevels, sweeping refractive rays, and diamond light glints": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "棱镜色散光棱、对角折射玻璃流光与四角星芒晶光"
-          }
-        }
-      }
-    },
-    "Delicate orbital guide arcs, telemetry comet pulses, and optical corner dials": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "极细星轨光环、高精光纤彗星脉冲与双角精密光学刻度"
-          }
-        }
-      }
-    },
-    "Fine oblique glass rain streaks, subtle sill ripples, and corner dew beads": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "三层细密斜向玻璃雨丝、底缘微漪与卡片双角折射水珠"
-          }
-        }
-      }
-    },
-    "Glass Rain": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "玻璃细雨"
-          }
-        }
-      }
-    },
-    "Liquid glass meniscus, expanding ripple rings, and rising micro-bubbles": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "卡片液态弯月高光、清透扩张水波纹与轻盈上浮微泡"
-          }
-        }
-      }
-    },
-    "Liquid Ripple": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "液态水光"
-          }
-        }
-      }
-    },
-    "Luminous silk aurora ribbons, glowing ridge edges, and polar starlight": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "高透亮边丝绒极光带、冰川镜面微光与双角星图星芒"
-          }
-        }
-      }
-    },
-    "Off": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭"
-          }
-        }
-      }
-    },
-    "Orbital Pulse": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "星轨光脉"
-          }
-        }
-      }
-    },
-    "Pale-blue snow dust, bottom drift ridge, and corner frost needles": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "浅蓝细雪微尘缓落、底部有机薄雪棱线与卡片边角冰晶细丝"
-          }
-        }
-      }
-    },
-    "Prism Glass": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "棱镜流光"
-          }
-        }
-      }
-    },
-    "Pure clean canvas without ambient backdrop effects": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保持纯净无氛围背景（默认）"
-          }
-        }
-      }
-    },
-    "Silk Aurora": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "丝绒极光"
-          }
-        }
-      }
-    },
-    "Theme and window atmosphere changes apply immediately and respect Reduce Motion.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "主题与窗口氛围更改会立即生效，并自动遵循系统“减弱动态效果”设置。"
-          }
-        }
-      }
-    },
-    "Warm Amber": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "琥珀微光"
-          }
-        }
-      }
-    },
-    "Warm champagne depth bokeh, soft golden edge sheen, and fine dust filigree": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暖金香槟焦外散景光斑、琥珀柔光顶棱与微尘光晕"
-          }
-        }
-      }
-    },
-    "Adjusts glass translucency across windows and panels independently of window atmosphere.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adjusts glass translucency across windows and panels independently of window atmosphere."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "调整主窗口、设置窗与浮窗的玻璃通透度，关闭窗口氛围时同样生效。"
-          }
-        }
-      }
-    },
-    "Clear glass": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清透"
-          }
-        }
-      }
-    },
-    "Crystal": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Crystal"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "极透"
-          }
-        }
-      }
-    },
-    "Frosted": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frosted"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "柔雾"
-          }
-        }
-      }
-    },
-    "Solid": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solid"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "实底"
-          }
-        }
-      }
-    },
-    "System Reduce Transparency is enabled; windows stay solid.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System Reduce Transparency is enabled; windows stay solid."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系统已开启「降低透明度」，当前以实底模式显示。"
-          }
-        }
-      }
-    },
-    "Theme, window transparency, and atmosphere changes apply immediately and respect Reduce Motion and Reduce Transparency.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Theme, window transparency, and atmosphere changes apply immediately and respect Reduce Motion and Reduce Transparency."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "主题、窗口透明度与窗口氛围更改会立即生效，并自动遵循系统“减弱动态效果”与“降低透明度”设置。"
-          }
-        }
-      }
-    },
-    "Window atmosphere": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "窗口氛围"
-          }
-        }
-      }
-    },
-    "Window transparency": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Window transparency"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "窗口透明度"
-          }
-        }
-      }
-    },
-    "Winter Snow": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "冬日静雪"
           }
         }
       }

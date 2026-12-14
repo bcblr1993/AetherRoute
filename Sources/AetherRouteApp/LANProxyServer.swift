@@ -59,10 +59,22 @@ final class LANProxyServerController: ObservableObject {
     var onListenerReady: (() -> Void)?
     var onListenerFailure: ((Int, Error) -> Void)?
     /// Optional in-process protocol engine transport for Pure System Proxy Mode.
-    var outboundTransport: (any LANProxyOutboundTransport)?
+    var outboundTransport: (any LANProxyOutboundTransport)? {
+        didSet {
+            let transport = outboundTransport
+            let rt = runtime
+            serverQueue.sync { rt.outboundTransport = transport }
+        }
+    }
     /// Optional provider returning the public MITM Root CA certificate (PEM/DER bytes)
     /// for LAN mobile device onboarding via `GET /ca.crt`. Never exposes private keys.
-    var caCertificateProvider: (@Sendable () -> Data?)?
+    var caCertificateProvider: (@Sendable () -> Data?)? {
+        didSet {
+            let provider = caCertificateProvider
+            let rt = runtime
+            serverQueue.sync { rt.caCertificateProvider = provider }
+        }
+    }
 
     private static let logger = Logger(
         subsystem: "com.aetherroute.desktop",
@@ -74,7 +86,7 @@ final class LANProxyServerController: ObservableObject {
     private var httpListenerReady = false
     private var socksListenerReady = false
     private var startGeneration: UInt64 = 0
-    private var activeSessions: Set<LANProxySession> = []
+    private let runtime = LANProxyServerRuntime()
     private var configuredAuthentication: LANProxyAuthentication?
     private var allowedClientCIDRs: [String] = []
     private var blockLANPrivateTargets: Bool = true
@@ -120,6 +132,14 @@ final class LANProxyServerController: ObservableObject {
         } else {
             currentLANIP = "127.0.0.1"
         }
+        var localAddresses = Self.currentLocalInterfaceAddresses()
+        localAddresses.insert(currentLANIP.lowercased())
+        let ipSnapshot = currentLANIP
+        let rt = runtime
+        serverQueue.sync {
+            rt.currentLANIP = ipSnapshot
+            rt.cachedLocalInterfaceAddresses = localAddresses
+        }
     }
 
     func updateConfiguration(
@@ -147,6 +167,7 @@ final class LANProxyServerController: ObservableObject {
         }
         allowedClientCIDRs = settings.lanAllowedClientCIDRs
         blockLANPrivateTargets = settings.blockLANPrivateTargets
+        syncPolicyToRuntime()
 
         let shouldRun = isTunnelConnected && (
             settings.allowLAN
@@ -198,6 +219,7 @@ final class LANProxyServerController: ObservableObject {
         refreshLANIP()
         startGeneration &+= 1
         let generation = startGeneration
+        runtime.setGeneration(generation)
         httpListenerReady = false
         socksListenerReady = false
         isReady = false
@@ -227,6 +249,13 @@ final class LANProxyServerController: ObservableObject {
             }
 
             let httpListenerID = ObjectIdentifier(newHTTPListener)
+            let rt = self.runtime
+            let queue = self.serverQueue
+            let countCallback: @Sendable (Int) -> Void = { [weak self] count in
+                Task { @MainActor [weak self] in
+                    self?.activeConnectionsCount = count
+                }
+            }
             newHTTPListener.stateUpdateHandler = { [weak self] state in
                 Task { @MainActor [weak self] in
                     self?.handleListenerState(
@@ -238,14 +267,14 @@ final class LANProxyServerController: ObservableObject {
                 }
             }
 
-            newHTTPListener.newConnectionHandler = { [weak self] connection in
-                Task { @MainActor [weak self] in
-                    self?.acceptConnection(
-                        connection,
-                        listenerID: httpListenerID,
-                        defaultMode: .mixed
-                    )
-                }
+            newHTTPListener.newConnectionHandler = { connection in
+                rt.acceptConnection(
+                    connection,
+                    listenerID: httpListenerID,
+                    defaultMode: .mixed,
+                    queue: queue,
+                    onCountUpdate: countCallback
+                )
             }
 
             self.httpListener = newHTTPListener
@@ -253,6 +282,7 @@ final class LANProxyServerController: ObservableObject {
 
             // Optional dedicated SOCKS5 listener if different from HTTP port
             var createdSOCKSListener: NWListener?
+            var createdSOCKSListenerID: ObjectIdentifier?
             if httpPort != socksPort {
                 guard let socksPortValue = UInt16(exactly: socksPort),
                       socksPortValue > 0,
@@ -273,6 +303,7 @@ final class LANProxyServerController: ObservableObject {
                 }
 
                 let socksListenerID = ObjectIdentifier(newSOCKSListener)
+                createdSOCKSListenerID = socksListenerID
                 newSOCKSListener.stateUpdateHandler = { [weak self] state in
                     Task { @MainActor [weak self] in
                         self?.handleListenerState(
@@ -284,14 +315,14 @@ final class LANProxyServerController: ObservableObject {
                     }
                 }
 
-                newSOCKSListener.newConnectionHandler = { [weak self] connection in
-                    Task { @MainActor [weak self] in
-                        self?.acceptConnection(
-                            connection,
-                            listenerID: socksListenerID,
-                            defaultMode: .socks5Only
-                        )
-                    }
+                newSOCKSListener.newConnectionHandler = { connection in
+                    rt.acceptConnection(
+                        connection,
+                        listenerID: socksListenerID,
+                        defaultMode: .socks5Only,
+                        queue: queue,
+                        onCountUpdate: countCallback
+                    )
                 }
 
                 self.socksListener = newSOCKSListener
@@ -306,10 +337,30 @@ final class LANProxyServerController: ObservableObject {
             self.statusFailure = nil
             self.statusMessage = nil
 
+            let authSnapshot = configuredAuthentication
+            let cidrsSnapshot = allowedClientCIDRs
+            let blockPrivateSnapshot = blockLANPrivateTargets
+            let transportSnapshot = outboundTransport
+            let caProviderSnapshot = caCertificateProvider
+            let socksIDSnapshot = createdSOCKSListenerID
+            serverQueue.sync {
+                rt.isRunning = true
+                rt.isLoopbackOnly = loopbackOnly
+                rt.activeHTTPPort = httpPort
+                rt.activeSOCKSPort = socksPort
+                rt.httpListenerID = httpListenerID
+                rt.socksListenerID = socksIDSnapshot
+                rt.configuredAuthentication = authSnapshot
+                rt.allowedClientCIDRs = cidrsSnapshot
+                rt.blockLANPrivateTargets = blockPrivateSnapshot
+                rt.outboundTransport = transportSnapshot
+                rt.caCertificateProvider = caProviderSnapshot
+            }
+
             let checkPorts = portsToCheck
             let socksListenerToStart = createdSOCKSListener
-            let queue = self.serverQueue
             queue.async { [weak self] in
+                guard rt.currentGeneration() == generation else { return }
                 for checkPort in checkPorts {
                     if Self.isPortActivelyListening(checkPort) {
                         let conflictError = NSError(
@@ -324,6 +375,7 @@ final class LANProxyServerController: ObservableObject {
                         return
                     }
                 }
+                guard rt.currentGeneration() == generation else { return }
                 newHTTPListener.start(queue: queue)
                 socksListenerToStart?.start(queue: queue)
             }
@@ -336,6 +388,7 @@ final class LANProxyServerController: ObservableObject {
 
     func stop() {
         startGeneration &+= 1
+        runtime.setGeneration(startGeneration)
         httpListener?.cancel()
         httpListener = nil
         httpListenerReady = false
@@ -344,10 +397,10 @@ final class LANProxyServerController: ObservableObject {
         socksListener = nil
         socksListenerReady = false
 
-        for session in activeSessions {
-            session.cancel()
+        let rt = runtime
+        serverQueue.sync {
+            rt.stopAllSessions()
         }
-        activeSessions.removeAll()
         activeConnectionsCount = 0
         isLoopbackOnly = false
         isReady = false
@@ -355,6 +408,22 @@ final class LANProxyServerController: ObservableObject {
         statusFailure = nil
         statusMessage = nil
         Self.logger.info("stage=stop completed")
+    }
+
+    private func syncPolicyToRuntime() {
+        let authSnapshot = configuredAuthentication
+        let cidrsSnapshot = allowedClientCIDRs
+        let blockPrivateSnapshot = blockLANPrivateTargets
+        let transportSnapshot = outboundTransport
+        let caProviderSnapshot = caCertificateProvider
+        let rt = runtime
+        serverQueue.sync {
+            rt.configuredAuthentication = authSnapshot
+            rt.allowedClientCIDRs = cidrsSnapshot
+            rt.blockLANPrivateTargets = blockPrivateSnapshot
+            rt.outboundTransport = transportSnapshot
+            rt.caCertificateProvider = caProviderSnapshot
+        }
     }
 
     /// Detects whether another process already owns an active TCP LISTEN socket on `127.0.0.1:port`
@@ -451,67 +520,6 @@ final class LANProxyServerController: ObservableObject {
         }
     }
 
-    private func acceptConnection(
-        _ connection: NWConnection,
-        listenerID: ObjectIdentifier,
-        defaultMode: LANProxyInitialMode
-    ) {
-        guard isRunning, isCurrentListener(listenerID) else {
-            connection.cancel()
-            return
-        }
-        guard activeSessions.count < Self.maxConcurrentSessions else {
-            Self.logger.warning("stage=connectionThrottled active=\(self.activeSessions.count) max=\(Self.maxConcurrentSessions)")
-            connection.cancel()
-            return
-        }
-
-        let clientIsLoopback = LANProxySession.endpointIsLoopback(connection.endpoint)
-        if !isLoopbackOnly && !clientIsLoopback {
-            guard let peerIP = LANProxySession.extractEndpointIPAddress(connection.endpoint),
-                  LANClientCIDRMatcher.isClientAllowed(peerIP, configuredCIDRs: allowedClientCIDRs) else {
-                Self.logger.warning("stage=connectionRejected reason=clientNotInCIDRWhitelist")
-                connection.cancel()
-                return
-            }
-        }
-
-        var selfPorts: Set<Int> = [activeHTTPPort]
-        if socksListener != nil {
-            selfPorts.insert(activeSOCKSPort)
-        }
-        var localAddresses = Self.currentLocalInterfaceAddresses()
-        localAddresses.insert(currentLANIP.lowercased())
-
-        // Apply configured authentication to remote LAN clients so local macOS
-        // System Proxy traffic over loopback is not broken when auth is enabled.
-        let sessionAuth = clientIsLoopback ? nil : configuredAuthentication
-
-        let session = LANProxySession(
-            clientConnection: connection,
-            initialMode: defaultMode,
-            queue: serverQueue,
-            selfPorts: selfPorts,
-            localAddresses: localAddresses,
-            clientIsLoopback: clientIsLoopback,
-            authentication: sessionAuth,
-            blockPrivateTargets: blockLANPrivateTargets,
-            outboundTransport: outboundTransport,
-            caCertificateProvider: caCertificateProvider,
-            localBindAddress: isLoopbackOnly ? "127.0.0.1" : currentLANIP,
-            onTerminated: { [weak self] closedSession in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    self.activeSessions.remove(closedSession)
-                    self.activeConnectionsCount = self.activeSessions.count
-                }
-            }
-        )
-        activeSessions.insert(session)
-        activeConnectionsCount = activeSessions.count
-        session.start()
-    }
-
     private static func currentLocalInterfaceAddresses() -> Set<String> {
         var addresses: Set<String> = []
         var head: UnsafeMutablePointer<ifaddrs>?
@@ -538,6 +546,146 @@ final class LANProxyServerController: ObservableObject {
             }
         }
         return addresses
+    }
+}
+
+/// Queue-confined (`serverQueue`) runtime state for `LANProxyServerController`.
+/// Handles incoming connection acceptance, CIDR checks, and session registry
+/// entirely off `@MainActor` with a cached local-interface-address snapshot and
+/// throttled UI connection-count updates.
+private final class LANProxyServerRuntime: @unchecked Sendable {
+    private static let logger = Logger(
+        subsystem: "com.aetherroute.desktop",
+        category: "lan-proxy"
+    )
+    private static let countSyncIntervalNs: UInt64 = 200_000_000 // 200 ms
+
+    var isRunning = false
+    var isLoopbackOnly = false
+    var activeHTTPPort: Int = 7_890
+    var activeSOCKSPort: Int = 7_891
+    var currentLANIP: String = "127.0.0.1"
+    var cachedLocalInterfaceAddresses: Set<String> = ["127.0.0.1", "::1"]
+    var httpListenerID: ObjectIdentifier?
+    var socksListenerID: ObjectIdentifier?
+    var configuredAuthentication: LANProxyAuthentication?
+    var allowedClientCIDRs: [String] = []
+    var blockLANPrivateTargets: Bool = true
+    var outboundTransport: (any LANProxyOutboundTransport)?
+    var caCertificateProvider: (@Sendable () -> Data?)?
+    var activeSessions: Set<LANProxySession> = []
+    private var lastCountPublishNs: UInt64 = 0
+    private var countSyncScheduled = false
+    private var generationLock = os_unfair_lock()
+    private var generationValue: UInt64 = 0
+
+    func setGeneration(_ value: UInt64) {
+        os_unfair_lock_lock(&generationLock)
+        generationValue = value
+        os_unfair_lock_unlock(&generationLock)
+    }
+
+    func currentGeneration() -> UInt64 {
+        os_unfair_lock_lock(&generationLock)
+        let value = generationValue
+        os_unfair_lock_unlock(&generationLock)
+        return value
+    }
+
+    func isCurrentListener(_ listenerID: ObjectIdentifier) -> Bool {
+        listenerID == httpListenerID || listenerID == socksListenerID
+    }
+
+    func acceptConnection(
+        _ connection: NWConnection,
+        listenerID: ObjectIdentifier,
+        defaultMode: LANProxyInitialMode,
+        queue: DispatchQueue,
+        onCountUpdate: @escaping @Sendable (Int) -> Void
+    ) {
+        guard isRunning, isCurrentListener(listenerID) else {
+            connection.cancel()
+            return
+        }
+        guard activeSessions.count < LANProxyServerController.maxConcurrentSessions else {
+            Self.logger.warning("stage=connectionThrottled active=\(self.activeSessions.count) max=\(LANProxyServerController.maxConcurrentSessions)")
+            connection.cancel()
+            return
+        }
+
+        let clientIsLoopback = LANProxySession.endpointIsLoopback(connection.endpoint)
+        if !isLoopbackOnly && !clientIsLoopback {
+            guard let peerIP = LANProxySession.extractEndpointIPAddress(connection.endpoint),
+                  LANClientCIDRMatcher.isClientAllowed(peerIP, configuredCIDRs: allowedClientCIDRs) else {
+                Self.logger.warning("stage=connectionRejected reason=clientNotInCIDRWhitelist")
+                connection.cancel()
+                return
+            }
+        }
+
+        var selfPorts: Set<Int> = [activeHTTPPort]
+        if socksListenerID != nil {
+            selfPorts.insert(activeSOCKSPort)
+        }
+        let localAddresses = cachedLocalInterfaceAddresses
+        let sessionAuth = clientIsLoopback ? nil : configuredAuthentication
+
+        let session = LANProxySession(
+            clientConnection: connection,
+            initialMode: defaultMode,
+            queue: queue,
+            selfPorts: selfPorts,
+            localAddresses: localAddresses,
+            clientIsLoopback: clientIsLoopback,
+            authentication: sessionAuth,
+            blockPrivateTargets: blockLANPrivateTargets,
+            outboundTransport: outboundTransport,
+            caCertificateProvider: caCertificateProvider,
+            localBindAddress: isLoopbackOnly ? "127.0.0.1" : currentLANIP,
+            onTerminated: { [weak self] closedSession in
+                queue.async { [weak self] in
+                    guard let self else { return }
+                    self.activeSessions.remove(closedSession)
+                    self.scheduleCountSync(queue: queue, onCountUpdate: onCountUpdate)
+                }
+            }
+        )
+        activeSessions.insert(session)
+        scheduleCountSync(queue: queue, onCountUpdate: onCountUpdate)
+        session.start()
+    }
+
+    func stopAllSessions() {
+        isRunning = false
+        httpListenerID = nil
+        socksListenerID = nil
+        countSyncScheduled = false
+        for session in activeSessions {
+            session.cancel()
+        }
+        activeSessions.removeAll()
+    }
+
+    private func scheduleCountSync(
+        queue: DispatchQueue,
+        onCountUpdate: @escaping @Sendable (Int) -> Void
+    ) {
+        let now = DispatchTime.now().uptimeNanoseconds
+        let count = activeSessions.count
+        if count == 0 || now &- lastCountPublishNs >= Self.countSyncIntervalNs {
+            lastCountPublishNs = now
+            onCountUpdate(count)
+            return
+        }
+        guard !countSyncScheduled else { return }
+        countSyncScheduled = true
+        let remainingNs = Self.countSyncIntervalNs &- (now &- lastCountPublishNs)
+        queue.asyncAfter(deadline: .now() + .nanoseconds(Int(remainingNs))) { [weak self] in
+            guard let self else { return }
+            self.countSyncScheduled = false
+            self.lastCountPublishNs = DispatchTime.now().uptimeNanoseconds
+            onCountUpdate(self.activeSessions.count)
+        }
     }
 }
 
@@ -1404,6 +1552,13 @@ final class LANProxySession: Hashable, @unchecked Sendable {
 
     private func startSOCKS5UDPAssociate(claimedHost: String?, claimedPort: Int) {
         _ = claimedPort
+        // When routing through a TCP-only in-process `outboundTransport`, refuse
+        // UDP ASSOCIATE cleanly (RFC 1928 status 0x07 = Command not supported)
+        // instead of opening raw host UDP sockets that bypass the transport.
+        if outboundTransport != nil {
+            sendSOCKS5Reply(status: 7)
+            return
+        }
         let expectedClientIP = Self.extractEndpointIPAddress(clientConnection.endpoint)
             ?? (clientIsLoopback ? "127.0.0.1" : nil)
         guard let expectedClientIP, !expectedClientIP.isEmpty else {
@@ -1883,8 +2038,8 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         let normalized = Self.normalizeHostString(host)
         if let outboundTransport, let targetPort = UInt16(exactly: port) {
             // Preserve the domain name so the in-process protocol engine can match
-            // DOMAIN / GEOSITE rules directly without local DNS pre-resolution,
-            // while still blocking loopback/private SSRF targets for literal IPs.
+            // DOMAIN / GEOSITE rules directly, while still blocking loopback/private
+            // SSRF targets for literal IPs and DNS-rebinding domains from LAN clients.
             if let literal = Self.parseLiteralIP(normalized) {
                 let info = Self.classifyIP(literal)
                 guard !Self.shouldRejectClassifiedIP(
@@ -1898,52 +2053,56 @@ final class LANProxySession: Hashable, @unchecked Sendable {
                     fireConnectCompletion(completion, result: false)
                     return
                 }
+                openOutboundTCPFlow(
+                    transport: outboundTransport,
+                    host: normalized,
+                    port: targetPort,
+                    completion: completion
+                )
+                return
             }
-            let sourceHost = Self.extractEndpointIPAddress(clientConnection.endpoint)
-            let sourcePort: UInt16?
-            if case let .hostPort(_, clientPort) = clientConnection.endpoint {
-                sourcePort = clientPort.rawValue
-            } else {
-                sourcePort = nil
-            }
-            outboundTransport.openTCPFlow(
-                host: normalized,
-                port: targetPort,
-                sourceHost: sourceHost,
-                sourcePort: sourcePort
-            ) { [weak self] result in
-                guard let self else {
-                    if case let .success(flow) = result {
-                        flow.cancel()
-                    }
-                    return
-                }
-                self.queue.async { [weak self] in
-                    guard let self else {
-                        if case let .success(flow) = result {
-                            flow.cancel()
-                        }
+
+            if !clientIsLoopback && blockPrivateTargets {
+                let isLoopbackClient = clientIsLoopback
+                let ports = selfPorts
+                let localIPs = localAddresses
+                let blockPrivate = blockPrivateTargets
+                let callbackQueue = queue
+                Self.dnsResolutionQueue.async { [weak self] in
+                    guard let self, !self.isCancelled else {
+                        self?.fireConnectCompletion(completion, result: false)
                         return
                     }
-                    switch result {
-                    case let .success(flow):
-                        os_unfair_lock_lock(&self.lock)
-                        if self.isCancelledInternal {
-                            os_unfair_lock_unlock(&self.lock)
-                            flow.cancel()
-                            self.fireConnectCompletion(completion, result: false)
+                    let allowed = Self.validateDomainForOutboundTransport(
+                        normalized,
+                        port: port,
+                        clientIsLoopback: isLoopbackClient,
+                        selfPorts: ports,
+                        localAddresses: localIPs,
+                        blockPrivateTargets: blockPrivate
+                    )
+                    callbackQueue.async { [weak self] in
+                        guard let self, !self.isCancelled, allowed else {
+                            self?.fireConnectCompletion(completion, result: false)
                             return
                         }
-                        let previousFlow = self.remoteFlowInternal
-                        self.remoteFlowInternal = flow
-                        os_unfair_lock_unlock(&self.lock)
-                        previousFlow?.cancel()
-                        self.fireConnectCompletion(completion, result: true)
-                    case .failure:
-                        self.fireConnectCompletion(completion, result: false)
+                        self.openOutboundTCPFlow(
+                            transport: outboundTransport,
+                            host: normalized,
+                            port: targetPort,
+                            completion: completion
+                        )
                     }
                 }
+                return
             }
+
+            openOutboundTCPFlow(
+                transport: outboundTransport,
+                host: normalized,
+                port: targetPort,
+                completion: completion
+            )
             return
         }
 
@@ -1993,6 +2152,82 @@ final class LANProxySession: Hashable, @unchecked Sendable {
                     return
                 }
                 self.dialVerifiedHosts(verifiedHosts, index: 0, port: nwPort, completion: completion)
+            }
+        }
+    }
+
+    static func validateDomainForOutboundTransport(
+        _ normalizedHost: String,
+        port: Int,
+        clientIsLoopback: Bool,
+        selfPorts: Set<Int>,
+        localAddresses: Set<String>,
+        blockPrivateTargets: Bool
+    ) -> Bool {
+        guard !clientIsLoopback && blockPrivateTargets else {
+            return true
+        }
+        let rawAddresses = resolveDomainAddressesSync(normalizedHost, port: port)
+        let verifiedHosts = validateResolvedAddresses(
+            rawAddresses,
+            port: port,
+            clientIsLoopback: clientIsLoopback,
+            selfPorts: selfPorts,
+            localAddresses: localAddresses,
+            blockPrivateTargets: blockPrivateTargets
+        )
+        return !verifiedHosts.isEmpty
+    }
+
+    private func openOutboundTCPFlow(
+        transport: any LANProxyOutboundTransport,
+        host: String,
+        port: UInt16,
+        completion: @escaping @Sendable (Bool) -> Void
+    ) {
+        let sourceHost = Self.extractEndpointIPAddress(clientConnection.endpoint)
+        let sourcePort: UInt16?
+        if case let .hostPort(_, clientPort) = clientConnection.endpoint {
+            sourcePort = clientPort.rawValue
+        } else {
+            sourcePort = nil
+        }
+        transport.openTCPFlow(
+            host: host,
+            port: port,
+            sourceHost: sourceHost,
+            sourcePort: sourcePort
+        ) { [weak self] result in
+            guard let self else {
+                if case let .success(flow) = result {
+                    flow.cancel()
+                }
+                return
+            }
+            self.queue.async { [weak self] in
+                guard let self else {
+                    if case let .success(flow) = result {
+                        flow.cancel()
+                    }
+                    return
+                }
+                switch result {
+                case let .success(flow):
+                    os_unfair_lock_lock(&self.lock)
+                    if self.isCancelledInternal {
+                        os_unfair_lock_unlock(&self.lock)
+                        flow.cancel()
+                        self.fireConnectCompletion(completion, result: false)
+                        return
+                    }
+                    let previousFlow = self.remoteFlowInternal
+                    self.remoteFlowInternal = flow
+                    os_unfair_lock_unlock(&self.lock)
+                    previousFlow?.cancel()
+                    self.fireConnectCompletion(completion, result: true)
+                case .failure:
+                    self.fireConnectCompletion(completion, result: false)
+                }
             }
         }
     }

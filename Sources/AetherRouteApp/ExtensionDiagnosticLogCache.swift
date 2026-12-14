@@ -119,7 +119,7 @@ final class ExtensionDiagnosticLogDiskCache: @unchecked Sendable {
         let url: URL? = lock.withLock { resolvedURLUnlocked() }
         guard let url,
               let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
-              let content = String(data: data.suffix(maximumBytes + 128), encoding: .utf8),
+              let content = String(data: Self.validUTF8Suffix(of: data, maximumBytes: maximumBytes + 128), encoding: .utf8),
               let firstNewline = content.firstIndex(of: "\n") else {
             return nil
         }
@@ -145,7 +145,7 @@ final class ExtensionDiagnosticLogDiskCache: @unchecked Sendable {
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
-        let utf8 = Data(text.utf8).suffix(maximumBytes)
+        let utf8 = Self.validUTF8Suffix(of: Data(text.utf8), maximumBytes: maximumBytes)
         var payload = Data("# process=\(process)\n".utf8)
         payload.append(utf8)
         try? payload.write(to: url, options: [.atomic])
@@ -154,5 +154,20 @@ final class ExtensionDiagnosticLogDiskCache: @unchecked Sendable {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? resourceURL.setResourceValues(values)
+    }
+
+    /// Returns the trailing `maximumBytes` of `data`, advancing past up to 3
+    /// leading UTF-8 continuation bytes (`10xxxxxx`, `0x80...0xBF`) so slicing a
+    /// multi-byte UTF-8 sequence never yields invalid UTF-8.
+    static func validUTF8Suffix(of data: Data, maximumBytes: Int) -> Data {
+        guard maximumBytes > 0 else { return Data() }
+        guard data.count > maximumBytes else { return data }
+        var slice = data.suffix(maximumBytes)
+        var skipped = 0
+        while skipped < 3, let first = slice.first, (first & 0xC0) == 0x80 {
+            slice = slice.dropFirst()
+            skipped += 1
+        }
+        return Data(slice)
     }
 }

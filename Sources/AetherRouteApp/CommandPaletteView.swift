@@ -588,7 +588,7 @@ private struct CommandPaletteContentView: View {
         }
         .overlay {
             Capsule()
-                .stroke(
+                .strokeBorder(
                     isSearchFocused
                         ? AetherVisual.liquidAccentBlue.opacity(AetherVisual.focusRingOpacity)
                         : AetherVisual.cardStroke,
@@ -596,8 +596,9 @@ private struct CommandPaletteContentView: View {
                 )
         }
 
+        let isSolid = reduceTransparency || effectiveTransparency <= 0.001
         return Group {
-            if #available(macOS 26, *), !reduceTransparency {
+            if #available(macOS 26, *), !isSolid {
                 base.glassEffectID("command-palette-search", in: glassNamespace)
             } else {
                 base
@@ -620,8 +621,9 @@ private struct CommandPaletteContentView: View {
         .help(AppLocalization.string("Clear"))
         .accessibilityLabel(AppLocalization.string("Clear"))
 
+        let isSolid = reduceTransparency || effectiveTransparency <= 0.001
         return Group {
-            if #available(macOS 26, *), !reduceTransparency {
+            if #available(macOS 26, *), !isSolid {
                 button.glassEffectID("command-palette-clear", in: glassNamespace)
             } else {
                 button
@@ -686,9 +688,6 @@ private struct CommandPaletteContentView: View {
                 }
             }
             .background(AetherVisual.dynamicPopoverCardFill, in: listWellShape)
-            .overlay {
-                listWellShape.strokeBorder(AetherVisual.cardStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
-            }
             .padding(AetherVisual.s2)
 
             Divider()
@@ -764,7 +763,10 @@ private struct CommandPaletteContentView: View {
             Text(verbatim: key)
                 .font(.caption.monospaced())
                 .padding(.horizontal, AetherVisual.s1)
-                .background(AetherVisual.neutralFill, in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius))
+                .background(
+                    AetherVisual.neutralFill,
+                    in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                )
             Text(title)
         }
     }

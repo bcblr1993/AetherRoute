@@ -80,9 +80,15 @@ struct AtmosphereTests {
 
     @MainActor
     private static func testAtmosphereControllerPersistenceAndFallback() {
-        let suite = "com.aetherroute.test.atmosphere.\(UUID().uuidString)"
+        let suite = "com.aetherroute.test.atmosphere"
         let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.removePersistentDomain(forName: suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            let plistURL = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Preferences/\(suite).plist")
+            try? FileManager.default.removeItem(at: plistURL)
+        }
 
         let initial = AppAtmosphereController(defaults: defaults)
         precondition(initial.style == .none, "Fresh controller must default to .none")
@@ -1170,19 +1176,23 @@ struct AtmosphereTests {
             "AetherGlassFormStyle ScrollView must hide legacy scrollbar gutter so Settings panes keep identical width"
         )
 
-        // 16. Main-page ScrollViews hide legacy scrollbar gutters across all pages.
+        // 16. Main-page ScrollViews hide legacy scrollbar gutters across card pages,
+        // while LiveLogsPageView preserves automatic bidirectional scrollbars for long log lines.
         for (name, src) in [
             ("ProfilesPageView.swift", profilesSrc),
             ("ProxiesPageView.swift", proxiesSrc),
             ("RulesPageView.swift", rulesSrc),
             ("DNSPageView.swift", dnsSrc),
-            ("LiveLogsPageView.swift", logsSrc),
         ] {
             precondition(
                 src.contains(".scrollIndicators(.hidden)"),
                 "\(name) ScrollView must hide legacy scrollbar gutter"
             )
         }
+        precondition(
+            logsSrc.contains(".scrollIndicators(.automatic)"),
+            "LiveLogsPageView.swift bidirectional log stream must show automatic scrollbars"
+        )
 
         // 17. Connections header buttons unify on compact 32pt height.
         for connID in ["connections-view-menu", "connections-clear-recently-closed", "connections-more-menu"] {
@@ -1298,9 +1308,15 @@ struct AtmosphereTests {
             "Unexpected transparency storageKey"
         )
 
-        let suite = "com.aetherroute.test.window-transparency.\(UUID().uuidString)"
+        let suite = "com.aetherroute.test.window-transparency"
         let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.removePersistentDomain(forName: suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            let plistURL = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Preferences/\(suite).plist")
+            try? FileManager.default.removeItem(at: plistURL)
+        }
 
         let initial = AppWindowTransparencyController(defaults: defaults)
         precondition(
@@ -1385,8 +1401,8 @@ struct AtmosphereTests {
         let blur70 = AetherWindowTransparencyMetrics.backdropBlurAlpha(for: 0.70)
         let blur100 = AetherWindowTransparencyMetrics.backdropBlurAlpha(for: 1.0)
         precondition(
-            blur70 < 1.0 && blur100 < blur70 && (0.10...0.18).contains(blur100) && abs(blur100 - 0.14) < 0.0001,
-            "backdropBlurAlpha must strictly decrease 0.35->0.70->1.0 and end at 0.14"
+            blur70 < 1.0 && blur100 < blur70 && blur100 >= 0.30 - 0.0001 && blur100 <= 0.40,
+            "backdropBlurAlpha must strictly decrease 0.35->0.70->1.0 and preserve Crystal readability floor (>= 0.30), got \(blur100)"
         )
 
         precondition(abs(AetherWindowTransparencyMetrics.sidebarBlurAlpha(for: 0.35) - 1.0) < 0.0001)
@@ -1432,8 +1448,12 @@ struct AtmosphereTests {
 
             let panel100 = AetherWindowTransparencyMetrics.panelFillAlpha(for: 1.0, isDark: isDark)
             let tint100 = AetherWindowTransparencyMetrics.windowBackdropTintAlpha(for: 1.0, isDark: isDark)
-            precondition((0.08...0.16).contains(panel100), "100% panelFillAlpha out of range: \(panel100)")
-            precondition((0.03...0.08).contains(tint100), "100% windowBackdropTintAlpha out of range: \(tint100)")
+            let expectedPanelFloor = isDark ? 0.24 : 0.28
+            precondition(
+                panel100 >= expectedPanelFloor - 0.0001 && panel100 <= 0.36,
+                "100% panelFillAlpha must stay at/above Crystal readability floor (\(expectedPanelFloor)): \(panel100)"
+            )
+            precondition((0.03...0.14).contains(tint100), "100% windowBackdropTintAlpha out of range: \(tint100)")
         }
 
         precondition(abs(AetherWindowTransparencyMetrics.panelStrokeBoost(for: 0.0)) < 0.0001)

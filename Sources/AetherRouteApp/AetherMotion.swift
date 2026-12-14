@@ -313,7 +313,6 @@ struct AetherCopyButton: View {
             }
         }
         .scaleEffect(didCopy && !shouldReduceMotion ? 1.03 : 1.0)
-        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: didCopy)
         .animation(AetherVisual.animation(AetherVisual.confirmPulseSpring, reduceMotion: reduceMotion), value: didCopy)
         .onDisappear { resetTask?.cancel() }
     }

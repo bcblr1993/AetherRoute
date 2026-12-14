@@ -101,38 +101,42 @@ struct DiagnosticLogViewer: View {
                     .lineLimit(1)
                     .fixedSize()
                 Spacer(minLength: AetherVisual.s2)
-                Button {
-                    scrollToLatestTrigger &+= 1
-                } label: {
-                    Label(AppLocalization.string("Jump to Latest"), systemImage: "arrow.down.to.line")
-                }
-                .aetherButton()
-                .lineLimit(1)
-                .fixedSize()
-                .disabled(filtered.isEmpty)
-                .accessibilityIdentifier("logs-jump-latest")
+                Menu {
+                    Button {
+                        scrollToLatestTrigger &+= 1
+                    } label: {
+                        Label(AppLocalization.string("Jump to Latest"), systemImage: "arrow.down.to.line")
+                    }
+                    .disabled(filtered.isEmpty)
+                    .accessibilityIdentifier("logs-jump-latest")
 
-                Button {
-                    clearVisible()
-                } label: {
-                    Label(AppLocalization.string("Clear"), systemImage: "trash")
-                }
-                .aetherButton()
-                .lineLimit(1)
-                .fixedSize()
-                .disabled(lines.isEmpty)
-                .accessibilityIdentifier("logs-clear")
+                    Button {
+                        prepareExport(filtered)
+                    } label: {
+                        Label(AppLocalization.string("Export .log…"), systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(filtered.isEmpty)
+                    .accessibilityIdentifier("logs-export")
 
-                Button {
-                    prepareExport(filtered)
+                    Divider()
+
+                    Button(role: .destructive) {
+                        clearVisible()
+                    } label: {
+                        Label(AppLocalization.string("Clear"), systemImage: "trash")
+                    }
+                    .disabled(lines.isEmpty)
+                    .accessibilityIdentifier("logs-clear")
                 } label: {
-                    Label(AppLocalization.string("Export .log…"), systemImage: "square.and.arrow.up")
+                    Label(AppLocalization.string("More actions"), systemImage: "ellipsis.circle")
+                        .labelStyle(.iconOnly)
                 }
-                .aetherButton()
-                .lineLimit(1)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
                 .fixedSize()
-                .disabled(filtered.isEmpty)
-                .accessibilityIdentifier("logs-export")
+                .help(AppLocalization.string("More actions"))
+                .accessibilityLabel(AppLocalization.string("More actions"))
+                .accessibilityIdentifier("logs-more-actions")
 
                 AetherCopyButton(
                     title: Text(AppLocalization.string("Copy")),

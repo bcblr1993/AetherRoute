@@ -25,3 +25,17 @@ grep -Fq 'isTunnelConnected: isConnected && !needsTUNReconnect' "$ROOT/Sources/A
   echo "FAIL: updateLocalProxySettings must keep host LAN listener stopped while needsTUNReconnect is true" >&2
   exit 1
 }
+# Verify acceptConnection runs on serverQueue with cached local interface addresses (no per-connection getifaddrs or @MainActor hop)
+if awk '/private func acceptConnection/,/^    }/' "$ROOT/Sources/AetherRouteApp/LANProxyServer.swift" | grep -Fq 'currentLocalInterfaceAddresses'; then
+  echo "FAIL: LANProxyServer acceptConnection must use cached localInterfaceAddresses instead of calling getifaddrs() per connection" >&2
+  exit 1
+fi
+if grep -Fq 'self?.acceptConnection(' "$ROOT/Sources/AetherRouteApp/LANProxyServer.swift"; then
+  echo "FAIL: LANProxyServer newConnectionHandler must dispatch acceptance on serverQueue, not @MainActor" >&2
+  exit 1
+fi
+# Verify AppAutomationController lazily initializes CLLocationManager only when Wi-Fi SSID automation is enabled
+if awk '/private func setupLocationAuthorizationMonitor/,/^    }/' "$ROOT/Sources/AetherRouteApp/AppAutomationController.swift" | grep -Fq 'WiFiLocationAuthorizationBox('; then
+  echo "FAIL: AppAutomationController must lazily construct CLLocationManager only when Wi-Fi SSID automation rules are enabled" >&2
+  exit 1
+fi

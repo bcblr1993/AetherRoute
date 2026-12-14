@@ -15,6 +15,9 @@ struct MITMCertificateOnboardingSheet: View {
     @State private var isRootCATrusted = false
     @State private var isCheckingTrust = false
     @State private var isInstalling = false
+    @State private var qrImage: NSImage?
+
+    private static let qrCIContext = CIContext()
 
     private var lanDownloadURL: String? {
         guard lanProxy.isRunning, !lanProxy.isLoopbackOnly else { return nil }
@@ -51,6 +54,12 @@ struct MITMCertificateOnboardingSheet: View {
         .aetherSheetFrame()
         .task(id: tunnel.mitmCAFingerprint) {
             await refreshTrustStatus()
+        }
+        .task(id: lanDownloadURL) {
+            qrImage = lanDownloadURL.flatMap { Self.makeQRCodeImage(from: $0) }
+        }
+        .onDisappear {
+            qrImage = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await refreshTrustStatus() }
@@ -99,10 +108,13 @@ struct MITMCertificateOnboardingSheet: View {
                 }
                 .padding(AetherVisual.s3)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(AetherVisual.subtleFill, in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius))
+                .background(
+                    AetherVisual.subtleFill,
+                    in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)
+                )
             }
 
-            HStack(spacing: AetherVisual.s2) {
+            AetherFlowLayout(spacing: AetherVisual.s2) {
                 Button {
                     isInstalling = true
                     Task {
@@ -130,8 +142,6 @@ struct MITMCertificateOnboardingSheet: View {
                 }
                 .aetherButton()
 
-                Spacer(minLength: AetherVisual.s2)
-
                 Button(AppLocalization.string("Recheck")) {
                     Task { await refreshTrustStatus() }
                 }
@@ -150,14 +160,17 @@ struct MITMCertificateOnboardingSheet: View {
 
             if let urlString = lanDownloadURL {
                 HStack(alignment: .top, spacing: AetherVisual.s4) {
-                    if let qrImage = Self.makeQRCodeImage(from: urlString) {
+                    if let qrImage {
                         Image(nsImage: qrImage)
                             .interpolation(.none)
                             .resizable()
                             .scaledToFit()
                             .frame(width: 132, height: 132)
                             .padding(AetherVisual.s2)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius))
+                            .background(
+                                Color.white,
+                                in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)
+                            )
                     }
 
                     VStack(alignment: .leading, spacing: AetherVisual.s2) {
@@ -219,8 +232,7 @@ struct MITMCertificateOnboardingSheet: View {
         filter.correctionLevel = "M"
         guard let output = filter.outputImage else { return nil }
         let transformed = output.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
-        let context = CIContext()
-        guard let cgImage = context.createCGImage(transformed, from: transformed.extent) else {
+        guard let cgImage = Self.qrCIContext.createCGImage(transformed, from: transformed.extent) else {
             return nil
         }
         return NSImage(cgImage: cgImage, size: NSSize(width: 132, height: 132))

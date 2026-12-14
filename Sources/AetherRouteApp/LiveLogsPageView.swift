@@ -3,7 +3,7 @@ import AppKit
 import SwiftUI
 
 struct LiveLogsPageView: View {
-    @EnvironmentObject private var tunnel: TunnelManager
+    let tunnel: TunnelManager
     @ObservedObject private var windowManager = AppWindowManager.shared
     @StateObject private var store = LiveLogStore()
 
@@ -19,6 +19,9 @@ struct LiveLogsPageView: View {
                 streamActions
             }
             toolbarHeader
+            if let exportError = store.exportErrorMessage {
+                AetherInlineMessage(text: exportError, kind: .failure, isCompact: true)
+            }
             logStreamPanel
             footerBar
         }
@@ -62,19 +65,22 @@ struct LiveLogsPageView: View {
         .fixedSize()
         .accessibilityIdentifier("live-logs-pause-button")
 
-        Button {
-            let text = LiveLogRingBuffer.exportText(entries: store.filteredEntries)
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-        } label: {
-            Label(AppLocalization.string("Copy"), systemImage: "doc.on.doc")
-        }
+        AetherCopyButton(
+            title: Text(AppLocalization.string("Copy")),
+            systemImage: "doc.on.doc",
+            copiedTitle: Text(AppLocalization.string("Copied")),
+            action: {
+                let text = LiveLogRingBuffer.exportText(entries: store.filteredEntries)
+                NSPasteboard.general.clearContents()
+                return NSPasteboard.general.setString(text, forType: .string)
+            }
+        )
         .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .fixedSize()
         .disabled(store.filteredEntries.isEmpty)
 
         Button {
-            store.exportFilteredLogs()
+            Task { await store.exportFilteredLogs() }
         } label: {
             Label(AppLocalization.string("Export…"), systemImage: "square.and.arrow.up")
         }
@@ -187,7 +193,7 @@ struct LiveLogsPageView: View {
                         }
                         .padding(AetherVisual.s4)
                     }
-                    .scrollIndicators(.hidden)
+                    .scrollIndicators(.automatic)
                     .onChange(of: displayed.last?.id) { _, lastID in
                         guard store.autoScroll, !store.isPaused, let lastID else { return }
                         proxy.scrollTo(lastID, anchor: .bottom)

@@ -206,7 +206,21 @@ final class AppAutomationController: ObservableObject {
         locationManagerBox?.stop()
     }
 
+    private func hasEnabledWiFiSSIDRule(in preferences: NetworkAutomationPreferences) -> Bool {
+        preferences.isEnabled && preferences.rules.contains { $0.isEnabled && $0.triggerKind == .wifiSSID }
+    }
+
     private func setupLocationAuthorizationMonitor() {
+        // Lazily initialize CLLocationManager only when Wi-Fi SSID automation rules
+        // are actually enabled so startup never triggers unnecessary locationd XPC calls.
+        guard hasEnabledWiFiSSIDRule(in: networkAutomationPreferences) else {
+            return
+        }
+        ensureLocationAuthorizationMonitor()
+    }
+
+    private func ensureLocationAuthorizationMonitor() {
+        guard locationManagerBox == nil else { return }
         let box = WiFiLocationAuthorizationBox { [weak self] status in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -223,6 +237,7 @@ final class AppAutomationController: ObservableObject {
 
     func requestLocationAuthorizationForWiFiSSID() {
         guard !isUIReviewMode else { return }
+        ensureLocationAuthorizationMonitor()
         locationManagerBox?.requestAuthorizationIfNeeded()
         if let status = locationManagerBox?.currentAuthorizationStatus() {
             locationPermission = Self.mapLocationAuthorization(status)

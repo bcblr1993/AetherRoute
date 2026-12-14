@@ -77,7 +77,7 @@ enum AetherWindowTransparencyMetrics: Sendable {
         if t <= 0.35 {
             return 1.0
         }
-        return interpolate(t, anchors: [(0.35, 1.0), (0.70, 0.50), (1.0, 0.14)])
+        return interpolate(t, anchors: [(0.35, 1.0), (0.70, 0.56), (1.0, 0.30)])
     }
 
     static func sidebarBlurAlpha(for transparency: Double) -> Double {
@@ -109,8 +109,8 @@ enum AetherWindowTransparencyMetrics: Sendable {
 
     static func panelFillAlpha(for transparency: Double, isDark: Bool) -> Double {
         let anchors: [(Double, Double)] = isDark
-            ? [(0.0, 1.00), (0.35, 0.46), (0.70, 0.24), (1.0, 0.12)]
-            : [(0.0, 1.00), (0.35, 0.64), (0.70, 0.30), (1.0, 0.14)]
+            ? [(0.0, 1.00), (0.35, 0.46), (0.70, 0.32), (1.0, 0.24)]
+            : [(0.0, 1.00), (0.35, 0.64), (0.70, 0.40), (1.0, 0.28)]
         return interpolate(transparency, anchors: anchors)
     }
 

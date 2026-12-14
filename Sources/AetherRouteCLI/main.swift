@@ -1,6 +1,7 @@
+import AppKit
 import Foundation
 
-private let cliVersion = "3.9.1"
+private let cliVersion = "3.9.2"
 
 private enum CLIError: Error, CustomStringConvertible {
     case usage(String)
@@ -756,27 +757,11 @@ private func openControlURLScheme(
     }
     let redactedDisplay = redactedComponents.url?.absoluteString ?? "aetherroute://\(action)"
 
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    process.arguments = ["-g", url.absoluteString]
-    let stderrPipe = Pipe()
-    process.standardError = stderrPipe
-    do {
-        try process.run()
-        process.waitUntilExit()
-    } catch {
-        throw CLIError.urlScheme("Failed to invoke /usr/bin/open for \(redactedDisplay): \(error.localizedDescription)")
-    }
-    guard process.terminationStatus == 0 else {
-        let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        let errText = String(data: errData, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let sanitizedErr = controlToken.isEmpty ? errText : errText.replacingOccurrences(of: controlToken, with: "<redacted>")
-        throw CLIError.urlScheme(
-            sanitizedErr.isEmpty
-                ? "Failed to open \(redactedDisplay) (exit \(process.terminationStatus))"
-                : sanitizedErr
-        )
+    // Open in-process via AppKit/LaunchServices so the control URL (and its
+    // `?token=` query parameter) never appears in `/usr/bin/open` argv (`ps`).
+    let opened = NSWorkspace.shared.open(url)
+    guard opened else {
+        throw CLIError.urlScheme("Failed to open \(redactedDisplay) via LaunchServices")
     }
     return redactedDisplay
 }

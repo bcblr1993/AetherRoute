@@ -25,7 +25,11 @@ printf '%s' "$HELP_OUT" | grep -Fq "select <group> <node>"
 printf '%s' "$HELP_OUT" | grep -Fq "close-all"
 
 VERSION_OUT=$("$BIN" --version)
-printf '%s' "$VERSION_OUT" | grep -Fq "aetherroute 3.9.1"
+printf '%s' "$VERSION_OUT" | grep -Fq "aetherroute 3.9.2"
+if grep -Fq '"/usr/bin/open"' "$SRC"; then
+  echo "FAIL: AetherRouteCLI must open control URLs in-process (e.g. NSWorkspace/LSOpenCFURLRef), never via /usr/bin/open with ?token= in argv" >&2
+  exit 1
+fi
 printf '%s' "$HELP_OUT" | grep -Fq -- "--control-token"
 printf '%s' "$HELP_OUT" | grep -Fq "profiles"
 printf '%s' "$HELP_OUT" | grep -Fq "rule-test"

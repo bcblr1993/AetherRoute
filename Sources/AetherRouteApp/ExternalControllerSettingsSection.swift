@@ -66,6 +66,11 @@ struct ExternalControllerSettingsSection: View {
                                 isSecretRevealed ? "Hide API secret" : "Reveal API secret"
                             )
                         )
+                        .accessibilityLabel(
+                            AppLocalization.string(
+                                isSecretRevealed ? "Hide API secret" : "Reveal API secret"
+                            )
+                        )
 
                         AetherCopyButton(
                             title: Text(AppLocalization.string("Copy")),
@@ -216,6 +221,7 @@ struct ExternalControllerSettingsSection: View {
                             .buttonStyle(.borderless)
                             .fixedSize()
                             .help(AppLocalization.string("Remove listener"))
+                            .accessibilityLabel(AppLocalization.string("Remove listener"))
                         }
                     }
                 }

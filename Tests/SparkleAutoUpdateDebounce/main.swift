@@ -22,8 +22,39 @@ enum AetherVisual {
     static let panelStroke = Color(nsColor: .separatorColor)
     static let cardFill = Color(nsColor: .tertiarySystemFill)
     static let cardStroke = Color(nsColor: .separatorColor)
+    static let stageCanvasBackground = Color(nsColor: .windowBackgroundColor)
     static func tintFill(_ tint: Color) -> Color { tint.opacity(0.14) }
     static func tintWash(_ tint: Color) -> Color { tint.opacity(0.10) }
+}
+
+private struct AetherEffectiveWindowTransparencyKey: EnvironmentKey {
+    static let defaultValue: Double = 0.35
+}
+
+extension EnvironmentValues {
+    var aetherEffectiveWindowTransparency: Double {
+        get { self[AetherEffectiveWindowTransparencyKey.self] }
+        set { self[AetherEffectiveWindowTransparencyKey.self] = newValue }
+    }
+}
+
+enum AetherWindowTransparencyMetrics {
+    static func secondaryTextContrastBoost(for transparency: Double) -> Double {
+        transparency > 0.60 ? 0.04 : 0.0
+    }
+}
+
+@MainActor
+final class AppAppearanceController {
+    static let shared = AppAppearanceController()
+    func apply(to _: NSWindow) {}
+}
+
+extension View {
+    func aetherWindowTransparencyRoot() -> some View { self }
+    func aetherLiveValue() -> some View {
+        self.monospacedDigit().contentTransition(.identity)
+    }
 }
 
 struct AetherWindowFrostedBackdropView: View {
@@ -291,8 +322,23 @@ enum SparkleAutoUpdateDebounceTests {
     }
 
     @MainActor
+    private static func makeCleanedTestDefaults(suite: String) -> (UserDefaults, () -> Void) {
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let cleanup = {
+            defaults.removePersistentDomain(forName: suite)
+            let plistURL = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Preferences/\(suite).plist")
+            try? FileManager.default.removeItem(at: plistURL)
+        }
+        return (defaults, cleanup)
+    }
+
+    @MainActor
     private static func testStartupSilentCheckTriggeredWhenEnabled() async {
         var backgroundCheckCount = 0
+        let (defaults, cleanup) = makeCleanedTestDefaults(suite: "com.aetherroute.test.sparkle.startup-enabled")
+        defer { cleanup() }
         let controller = SparkleUpdaterController(
             updaterController: nil,
             startUpdater: false,
@@ -301,7 +347,7 @@ enum SparkleAutoUpdateDebounceTests {
             now: { Date() },
             performBackgroundCheckAction: { _ in backgroundCheckCount += 1 },
             notificationAction: { _ in },
-            userDefaults: UserDefaults(suiteName: "test-sparkle-startup-enabled-\(UUID().uuidString)")!,
+            userDefaults: defaults,
             startupDelay: .milliseconds(20)
         )
 
@@ -315,6 +361,8 @@ enum SparkleAutoUpdateDebounceTests {
     @MainActor
     private static func testStartupSilentCheckSuppressedWhenDisabled() async {
         var backgroundCheckCount = 0
+        let (defaults, cleanup) = makeCleanedTestDefaults(suite: "com.aetherroute.test.sparkle.startup-disabled")
+        defer { cleanup() }
         let controller = SparkleUpdaterController(
             updaterController: nil,
             startUpdater: false,
@@ -323,7 +371,7 @@ enum SparkleAutoUpdateDebounceTests {
             now: { Date() },
             performBackgroundCheckAction: { _ in backgroundCheckCount += 1 },
             notificationAction: { _ in },
-            userDefaults: UserDefaults(suiteName: "test-sparkle-startup-disabled-\(UUID().uuidString)")!,
+            userDefaults: defaults,
             startupDelay: .milliseconds(20)
         )
 
@@ -338,7 +386,8 @@ enum SparkleAutoUpdateDebounceTests {
     @MainActor
     private static func testNotificationDeduplicationPerVersion() async {
         var notifiedVersions: [String] = []
-        let defaults = UserDefaults(suiteName: "test-sparkle-notify-\(UUID().uuidString)")!
+        let (defaults, cleanup) = makeCleanedTestDefaults(suite: "com.aetherroute.test.sparkle.notify")
+        defer { cleanup() }
         let controller = SparkleUpdaterController(
             updaterController: nil,
             startUpdater: false,
@@ -387,6 +436,8 @@ enum SparkleAutoUpdateDebounceTests {
     private static func testPrivacyConsentBlocksAutoCheckUntilAccepted() async {
         var backgroundCheckCount = 0
         var consentAccepted = false
+        let (defaults, cleanup) = makeCleanedTestDefaults(suite: "com.aetherroute.test.sparkle.privacy")
+        defer { cleanup() }
         let controller = SparkleUpdaterController(
             updaterController: nil,
             startUpdater: false,
@@ -395,7 +446,7 @@ enum SparkleAutoUpdateDebounceTests {
             now: { Date() },
             performBackgroundCheckAction: { _ in backgroundCheckCount += 1 },
             notificationAction: { _ in },
-            userDefaults: UserDefaults(suiteName: "test-sparkle-privacy-\(UUID().uuidString)")!,
+            userDefaults: defaults,
             startupDelay: .milliseconds(20),
             isPrivacyConsentAccepted: { consentAccepted }
         )
@@ -419,6 +470,8 @@ enum SparkleAutoUpdateDebounceTests {
 
     @MainActor
     private static func testScheduledUpdateWindowSuppressedWithoutImmediateFocus() async {
+        let (defaults, cleanup) = makeCleanedTestDefaults(suite: "com.aetherroute.test.sparkle.focus")
+        defer { cleanup() }
         let controller = SparkleUpdaterController(
             updaterController: nil,
             startUpdater: false,
@@ -427,7 +480,7 @@ enum SparkleAutoUpdateDebounceTests {
             now: { Date() },
             performBackgroundCheckAction: { _ in },
             notificationAction: { _ in },
-            userDefaults: UserDefaults(suiteName: "test-sparkle-focus-\(UUID().uuidString)")!
+            userDefaults: defaults
         )
         precondition(
             !controller.shouldShowScheduledUpdateWindow(immediateFocus: false),

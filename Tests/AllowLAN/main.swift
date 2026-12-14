@@ -41,6 +41,9 @@ struct AllowLANTestMain {
         // Case 9: SOCKS5 UDP Relay FD Cleanup, Fail-Closed LAN Auth, and Invalid Port Safety
         await testSOCKS5UDPRelayFDCleanupAndAuthFailClosed()
 
+        // Case 10: outboundTransport UDP ASSOCIATE refusal (0x07) & DNS-rebinding pre-validation
+        await testOutboundTransportUDPRefusalAndDomainSSRFValidation()
+
         print("Allow LAN model tests passed; production socket tests run separately.")
     }
 
@@ -592,10 +595,13 @@ struct AllowLANTestMain {
         assert(LANProxySession.caCertificateEndpointKind(method: "POST", target: "/ca.crt") == nil)
     }
 
-    private static func countOpenFileDescriptors() -> Int {
+    private static func countOpenUDPSocketFileDescriptors() -> Int {
         var count = 0
         for fd in Int32(3)..<Int32(2048) {
-            if Darwin.fcntl(fd, F_GETFD) != -1 {
+            var sockType: Int32 = 0
+            var len = socklen_t(MemoryLayout<Int32>.size)
+            if Darwin.getsockopt(fd, SOL_SOCKET, SO_TYPE, &sockType, &len) == 0,
+               sockType == SOCK_DGRAM {
                 count += 1
             }
         }
@@ -606,8 +612,9 @@ struct AllowLANTestMain {
         print("  -> Testing SOCKS5 UDP relay FD cleanup, fail-closed LAN auth, and invalid port safety...")
         let queue = DispatchQueue(label: "test.lan.udp.cleanup")
 
-        // Drain any incidental FDs first and establish baseline
-        let baselineFDs = countOpenFileDescriptors()
+        // Count specifically SOCK_DGRAM socket FDs so async NECP/libnetwork FDs from
+        // NWPathMonitor do not pollute the SOCKS5UDPAssociationRelay leak check.
+        let baselineFDs = countOpenUDPSocketFileDescriptors()
 
         // Create both unstarted and started relays, cancel them, and immediately drop the sole strong reference
         for idx in 0..<8 {
@@ -639,7 +646,7 @@ struct AllowLANTestMain {
             queue.sync {}
             try? await Task.sleep(for: .milliseconds(30))
         }
-        let afterFDs = countOpenFileDescriptors()
+        let afterFDs = countOpenUDPSocketFileDescriptors()
         assert(
             afterFDs <= baselineFDs,
             "SOCKS5UDPAssociationRelay leaked UDP file descriptors on cancel() (baseline=\(baselineFDs), after=\(afterFDs))"
@@ -696,6 +703,109 @@ struct AllowLANTestMain {
             assert(!controller.isRunning, "Overflow SOCKS port must not start listener")
             assert(controller.statusFailure?.kind == .invalidPort(70_001), "Expected invalidPort(70001), got \(String(describing: controller.statusFailure))")
             controller.stop()
+        }
+    }
+
+    private final class StubOutboundTransport: LANProxyOutboundTransport, @unchecked Sendable {
+        func openTCPFlow(
+            host: String,
+            port: UInt16,
+            sourceHost: String?,
+            sourcePort: UInt16?,
+            completion: @escaping @Sendable (Result<any LANProxyOutboundFlow, Error>) -> Void
+        ) {
+            completion(.failure(NSError(domain: "StubOutboundTransport", code: 1)))
+        }
+    }
+
+    private static func testOutboundTransportUDPRefusalAndDomainSSRFValidation() async {
+        print("  -> Testing outboundTransport UDP ASSOCIATE refusal (0x07) and domain SSRF validation...")
+        let selfPorts: Set<Int> = [7_890, 7_891]
+        let localIPs: Set<String> = ["127.0.0.1", "::1", "192.168.1.50"]
+
+        // Non-loopback LAN client with blockPrivateTargets=true must reject private-resolving domains
+        // even when outboundTransport != nil.
+        assert(
+            !LANProxySession.validateDomainForOutboundTransport(
+                "localhost",
+                port: 80,
+                clientIsLoopback: false,
+                selfPorts: selfPorts,
+                localAddresses: localIPs,
+                blockPrivateTargets: true
+            ),
+            "Non-loopback LAN client must reject 'localhost' before dialing outboundTransport"
+        )
+        assert(
+            LANProxySession.validateDomainForOutboundTransport(
+                "localhost",
+                port: 80,
+                clientIsLoopback: true,
+                selfPorts: selfPorts,
+                localAddresses: localIPs,
+                blockPrivateTargets: true
+            ),
+            "Loopback client remains permitted to resolve localhost for local services"
+        )
+
+        // Live SOCKS5 UDP ASSOCIATE with outboundTransport != nil must reply 0x07 (Command Not Supported)
+        let testPort = 29_895
+        await MainActor.run {
+            let controller = LANProxyServerController.shared
+            controller.stop()
+            controller.outboundTransport = StubOutboundTransport()
+            controller.start(httpPort: testPort, socksPort: testPort, loopbackOnly: true)
+        }
+        defer {
+            Task { @MainActor in
+                let controller = LANProxyServerController.shared
+                controller.stop()
+                controller.outboundTransport = nil
+            }
+        }
+
+        // Wait up to 2s for listener ready
+        for _ in 0..<40 {
+            let ready = await MainActor.run { LANProxyServerController.shared.isReady }
+            if ready { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        assert(fd >= 0, "Failed to create client socket")
+        defer { Darwin.close(fd) }
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = UInt16(testPort).bigEndian
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let connected = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        assert(connected == 0, "Failed to connect to local SOCKS5 listener on port \(testPort)")
+
+        var greeting: [UInt8] = [0x05, 0x01, 0x00]
+        _ = Darwin.send(fd, &greeting, greeting.count, 0)
+        var methodReply = [UInt8](repeating: 0, count: 2)
+        let mRead = Darwin.recv(fd, &methodReply, methodReply.count, 0)
+        assert(mRead == 2 && methodReply[0] == 0x05 && methodReply[1] == 0x00, "Unexpected SOCKS5 method reply: \(methodReply)")
+
+        var udpAssocReq: [UInt8] = [0x05, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        _ = Darwin.send(fd, &udpAssocReq, udpAssocReq.count, 0)
+        var assocReply = [UInt8](repeating: 0, count: 10)
+        let rRead = Darwin.recv(fd, &assocReply, assocReply.count, 0)
+        assert(
+            rRead >= 2 && assocReply[0] == 0x05 && assocReply[1] == 0x07,
+            "Expected SOCKS5 UDP ASSOCIATE to return status 0x07 when outboundTransport != nil, got \(assocReply.prefix(max(0, rRead)))"
+        )
+
+        await MainActor.run {
+            let controller = LANProxyServerController.shared
+            controller.stop()
+            controller.outboundTransport = nil
         }
     }
 

@@ -147,8 +147,9 @@ private struct OverviewEgressRowContent: View {
         .padding(.horizontal, AetherVisual.s4)
     }
 
+    @ViewBuilder
     private var headerLabel: some View {
-        HStack(spacing: AetherVisual.s3) {
+        let content = HStack(spacing: AetherVisual.s3) {
             AetherSubtleRowIcon(
                 symbol: "network.badge.shield.half.filled",
                 color: .teal,
@@ -161,6 +162,31 @@ private struct OverviewEgressRowContent: View {
                 .truncationMode(.tail)
         }
         .layoutPriority(1)
+
+        if tunnel.isConnected {
+            Button {
+                withAnimation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)) {
+                    isExpanded.toggle()
+                }
+            } label: {
+                content
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(
+                isExpanded
+                    ? AppLocalization.string("Collapse Egress & AI availability")
+                    : AppLocalization.string("Expand Egress & AI availability")
+            )
+            .accessibilityLabel(AppLocalization.string("Egress & AI availability"))
+            .accessibilityValue(
+                isExpanded
+                    ? AppLocalization.string("Expanded")
+                    : AppLocalization.string("Collapsed")
+            )
+        } else {
+            content
+        }
     }
 
     @ViewBuilder
@@ -260,10 +286,6 @@ private struct OverviewEgressRowContent: View {
         } label: {
             AetherDisclosureChevron(isExpanded: isExpanded)
                 .frame(width: AetherVisual.iconButtonSize, height: AetherVisual.iconButtonSize)
-                .background(
-                    AetherVisual.neutralFill,
-                    in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
-                )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.aetherPressable)
@@ -609,13 +631,9 @@ private struct OverviewEgressRowContent: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(AetherVisual.s3)
         .background(
-            AetherVisual.cardFill,
+            AetherVisual.subtleFill,
             in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
         )
-        .overlay {
-            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-                .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
-        }
     }
 
     private func copyEgressIP(_ ip: String) {
@@ -662,13 +680,9 @@ private struct OverviewEgressRowContent: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(AetherVisual.s3)
         .background(
-            AetherVisual.cardFill,
+            AetherVisual.subtleFill,
             in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
         )
-        .overlay {
-            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-                .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
-        }
     }
 
     private func purityInsetCard(identity: EgressIdentity?) -> some View {
@@ -710,13 +724,9 @@ private struct OverviewEgressRowContent: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(AetherVisual.s3)
         .background(
-            AetherVisual.cardFill,
+            AetherVisual.subtleFill,
             in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
         )
-        .overlay {
-            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-                .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
-        }
     }
 
     private func serviceGridSection(

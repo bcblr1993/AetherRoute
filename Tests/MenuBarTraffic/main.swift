@@ -101,8 +101,9 @@ enum AppLocalization {
         // 2. Verify MenuBarTrafficController persistence & defaults
         // ---------------------------------------------------------
         print("2. Testing MenuBarTrafficController persistence...")
-        let suiteName = "com.aetherroute.test.menubartraffic.\(UUID().uuidString)"
+        let suiteName = "com.aetherroute.test.menubartraffic"
         let testDefaults = UserDefaults(suiteName: suiteName)!
+        testDefaults.removePersistentDomain(forName: suiteName)
         defer {
             testDefaults.removePersistentDomain(forName: suiteName)
             let plistURL = FileManager.default.homeDirectoryForCurrentUser
