@@ -6,12 +6,12 @@
         <description>Most recent updates for AetherRoute</description>
         <language>en</language>
         <item>
-            <title>Version 3.9.1 (Build 2026121301)</title>
-            <pubDate>Sun, 13 Dec 2026 16:47:49 +0800</pubDate>
-            <sparkle:version>2026121301</sparkle:version>
-            <sparkle:shortVersionString>3.9.1</sparkle:shortVersionString>
+            <title>Version 3.9.2 (Build 2026121401)</title>
+            <pubDate>Mon, 14 Dec 2026 13:23:07 +0800</pubDate>
+            <sparkle:version>2026121401</sparkle:version>
+            <sparkle:shortVersionString>3.9.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.9.1/</sparkle:fullReleaseNotesLink>
+            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.9.2/</sparkle:fullReleaseNotesLink>
             <description xml:lang="en"><![CDATA[
 <style>
   :root {
@@ -120,36 +120,35 @@
 </style>
 
 <div class="release-header">
-  <span class="release-title">AetherRoute 3.9.1 更新要点</span>
-  <span class="release-badge">Build 2026121301 · 正式发布</span>
+  <span class="release-title">AetherRoute 3.9.2 更新要点</span>
+  <span class="release-badge">Build 2026121401 · 正式发布</span>
 </div>
-<p class="summary">深度稳定性与能效专项修复版本：覆盖 Rust 引擎、TUN/透明代理系统扩展与 macOS 客户端全链路，消除高负载写放大、UDP 文件描述符泄漏、DNS/回退边界崩溃与并发竞态，并显著优化热重载原子性、协议互通鲁棒性与日常界面流畅度。</p>
+<p class="summary">能效、视觉质感与安全工程全面打磨版本：彻底消除非前台窗口主线程 52% CPU 动画空转，补齐 MITM 静态 Mock/本地映射端到端引擎接线与脚本 SSRF/Fake-IP 隔离，重构 MITM 工作台与局域网代理并发路径，并全面提升 Liquid Glass 可读性、深浅外观与辅助功能体验。</p>
 <div class="section">
   <span class="section-tag tag-improve">体验优化</span>
   <ul>
-    <li><strong>诊断日志降噪去重与实时日志休眠</strong>：缓存 App Group 诊断日志路径并引入 30 秒磁盘节流与内容去重（断开/退出时强制落盘），杜绝每秒重复写盘与 ContainerManager XPC 风暴；主窗口隐藏或最小化时自动暂停实时日志轮询，队列去重升级为 O(1) 环形缓冲区。</li>
-    <li><strong>节点页分享载荷按需解析与原生微加载指示器</strong>：移除切换至「节点」页时的全量 YAML 分享载荷预解析，改为点击分享时流式按需提取；以纯 SwiftUI 整数尺寸 <code>AetherMiniSpinner</code> 替换全部 11 处 <code>.mini</code> <code>ProgressView</code>，消除 macOS 27 布局告警与空闲 CPU 抖动，并支持减弱动态效果与非活动窗口自动暂停。</li>
-    <li><strong>引擎热路径并发与路由效率提升</strong>：<code>FlowCoreEngine</code> 句柄哈希右移 4 位使 16 字节对齐句柄均匀分布至全部 32 条并发队列；<code>FlowRegistry</code> 改用读写锁允许多连接并发关闭；路由器单 IP GeoIP 查询去重至最多一次；UDP 源应用查询增加 512 条四元组缓存与 50ms 未命中退避；物理上行优先选择具备有效默认网关的活跃网卡。</li>
+    <li><strong>视觉质感、Liquid Glass 可读性与界面布局精修</strong>：提升「晶透」窗口透明度档位的可读性下限并同步浅/深色与独立更新窗口外观；消除菜单栏弹窗内层玻璃叠加，为 <code>aetherGlass</code> 与 <code>AetherLensSlider</code> 补齐减弱透明度与实色回退；重构「连接」表格列宽分配，为全部 19 处纯图标按钮补齐辅助功能标签与提示、关键实时数值补齐等宽数字防抖，并精简 MITM 证书引导与日志/工作台弹出页次要操作布局。</li>
+    <li><strong>MITM 工作台真实交互与性能升级</strong>：重构抓包观察点与事后审查体验，1.5 秒轮询期间保留本地编辑状态、清理已过期观察点集合并缓存预编译正则表达式与 JSON 美化树；证书引导页二维码改用共享 <code>CIContext</code> 异步缓存并在关闭时释放。</li>
+    <li><strong>局域网代理与核心并发优化</strong>：<code>LANProxyServer</code> 连接接入、CIDR 校验与会话表全部迁移至独立 <code>serverQueue</code> 并缓存本地网卡地址；<code>RuleHitCountStore</code> 改用顺序无关指纹与身份去重集合；<code>AppAutomationController</code> 按需延迟初始化 <code>CLLocationManager</code>；<code>Core/Engine</code> QUIC 协议族（Juicity、MASQUE、TUIC）网络切换时立即关闭陈旧连接并在后台释放，彻底消除重连阻塞。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-fix">问题修复</span>
   <ul>
-    <li><strong>Rust 引擎与协议层加固</strong>：始终注册内置 <code>DIRECT</code>/<code>REJECT</code> 并消除空出站回退 panic；修复 DNS <code>resolve_v4</code>/<code>resolve_v6</code> 异族记录 panic 并从 TUN 配置剥离递归系统 DNS；<code>hot_reload_core_components</code> 先暂存后原子提交，防止重载失败污染在线解析器与注册表；修复 <code>FlowCoreABIBackend</code> 动态派发、<code>QuicFlowSniCache</code> 120s 滑动 TTL 与纯 IP 嗅探复用、AnyTLS 半关闭截断、NaiveProxy 关流冲刷/8 帧后原生透传/CRLF 注入防护、MASQUE IPv6 百分号编码与多目标 UDP 隧道、ShadowQUIC <code>server_name</code> 去端口、DHCP 接收容错及 netstack 无活跃连接时 ICMP/RST 轮询。</li>
-    <li><strong>TUN 与透明代理系统扩展并发安全修复</strong>：<code>NetworkExtensionTCPFlowAccess</code> 将全部读写关闭标志收敛至串行执行器并拦截终端错误后的重复写入（严格保留 TCP 半关闭）；修复 <code>PacketTunnelOutputRingBuffer</code> 溢出淘汰误丢新包、<code>reloadRules</code> 未同步 IPv6 开关、<code>.exhausted</code> 恢复后未记录重置账本、并发热重载/恢复锁顺序与超回滚门控、透明代理异步启动与 <code>stopProxy</code> 竞态、以及热重载出站后策略选择恢复。</li>
-    <li><strong>配置文件预处理与证书安全边界修复</strong>：<code>ProfileConfigurationSummary</code> 识别 <code>dns.nameserver-policy</code> / <code>fallback-filter</code> 的 GeoSite/GeoIP 依赖；<code>BypassPolicy</code> 与 <code>DomesticRoutingOptimizer</code> 正确处理行内注释、单引号转义、流式 <code>dns: {}</code> 与嵌套块缩进；<code>ProfileCertificateAuthorityInliner</code> 限制相对路径不得越界逃逸并拒绝包含 <code>PRIVATE KEY</code> 的 PEM。</li>
-    <li><strong>局域网代理、连接筛选、外部控制器与 CLI 修复</strong>：修复 <code>SOCKS5UDPAssociationRelay.cancel()</code> UDP 文件描述符泄漏；局域网认证缺少凭据时强制 Fail-Closed 停止监听，修复启动密码透传、端口安全转换与 <code>/ca.crt</code> 公钥 DER 缓存供应；修复「连接」页传输协议/规则筛选刷新与 TUN 重连端口竞态；修复 <code>ExternalProfileFileWatcher</code> 重绑丢失、静默升级抢占、退出取消后恢复外部控制器、阻塞 DNS 卸载超时及 CLI <code>3.9.1</code> IPv6/超时兼容。</li>
+    <li><strong>消除非前台主线程 52% CPU 空转与微加载器回归</strong>：将 <code>OverviewTrafficAreaChart</code>、<code>ConnectionMedallion</code>、<code>AetherStatusBeacon</code>、<code>ConnectionLuminousBar</code>、<code>MenuUpdateStatus</code> 与 <code>MenuLiveTrafficGraph</code> 的动画严格限定在窗口活跃可见且未开启减弱动态效果时运行，移除外层容器重复动画；修复非激活菜单栏面板中 <code>AetherMiniSpinner</code> 静止与描边裁切问题，并将帧率节流至 30 FPS。</li>
+    <li><strong>MITM 静态 Mock/本地映射接线与脚本安全加固</strong>：补齐 Swift 到 Rust 的 <code>staticMocks</code>（含 HTTP Method 过滤）与 <code>mapLocalRules</code>（宿主机安全边界读取并内联，拒绝 <code>..</code> 路径穿越）端到端下发，修复大体积流式请求体脚本替换不生效的问题；QuickJS 沙盒 <code>$httpClient</code> 拦截 RFC 2544 Fake-IP（<code>198.18.0.0/15</code>）与 IPv6 NAT64（<code>64:ff9b::/96</code>）并绑定物理出站接口，防止回环与 SSRF 风险；统一客户端与引擎配置大小上限为 10 MiB。</li>
+    <li><strong>系统唤醒去重、外部控制器路由与安全边界修复</strong>：为 TUN 与透明代理引入 5 秒唤醒去重冷却与 DarkWake 健康探测，避免未变更网卡时误触发全量重置；修复外部控制器 <code>%2F</code> 百分号编码斜杠与字面 <code>%</code> 路径误判 404/双重解码；使用 JavaScriptCore 原生执行超时 API 替换正则循环注入；透明代理 <code>stopProxy</code> 完整等待旧运行时排空；局域网代理拒绝 <code>UDP ASSOCIATE</code> 并在直连回环外校验域名解析 IP；修复多字节中文日志截断、CLI 通过 <code>NSWorkspace</code> 打开面板避免命令行泄漏 Token 及单元测试偏好文件残留。</li>
   </ul>
 </div>
 <div class="footer-bar">
   <span>已通过 Apple 官方公证 · Ed25519 签名验证</span>
-  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.9.1/" target="_blank">查看网页完整更新日志 ↗</a>
+  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.9.2/" target="_blank">查看网页完整更新日志 ↗</a>
 </div>
             ]]></description>
             <enclosure
-                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.9.1/AetherRoute-3.9.1-build-2026121301-arm64.dmg"
-                sparkle:edSignature="OoLRmIuI7ltmP+f7ldMu8N+cVT2cQoOlKusKGN8E0y56ReLB/OuBg6/x9ECfG7SBkfly+HhzZL+O9trrbX1IBA=="
-                length="39323022"
+                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.9.2/AetherRoute-3.9.2-build-2026121401-arm64.dmg"
+                sparkle:edSignature="sBYrw1bJjEi7Khw1rWAnWmabsXQI10ebmEnfP9wSgNlpsB6ILJnFd7FXRrVoMRbk+8n4uG4I8mCay0ZXWwt1DA=="
+                length="38791536"
                 type="application/octet-stream" />
         </item>
     </channel>
