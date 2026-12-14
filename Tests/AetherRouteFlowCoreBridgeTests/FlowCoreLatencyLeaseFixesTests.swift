@@ -41,12 +41,12 @@ final class FlowCoreLatencyLeaseFixesTests: XCTestCase {
         }
     }
 
-    func testEngineAccepts12MiBProfileAndCapsTelemetryConnectionCount() throws {
+    func testEngineAcceptsMaxProfileSizeAndCapsTelemetryConnectionCount() throws {
         let backend = LatencyBlockingMockFlowCoreABI()
-        let largeProfile = Data(repeating: UInt8(ascii: "#"), count: 12 * 1_024 * 1_024)
+        let largeProfile = Data(repeating: UInt8(ascii: "#"), count: FlowCoreEngine.maximumProfileBytes)
         let engine = try FlowCoreEngine(
             profile: largeProfile,
-            runtimeDirectory: URL(fileURLWithPath: "/tmp/aetherroute-flow-12mb-test"),
+            runtimeDirectory: URL(fileURLWithPath: "/tmp/aetherroute-flow-10mb-test"),
             configuration: .default,
             backend: backend
         )

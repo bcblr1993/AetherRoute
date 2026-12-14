@@ -112,7 +112,7 @@ public typealias ProxySelectionSnapshot = ProxySelectionState
 /// Swift facade starts the same safe shutdown path; no process-global runtime
 /// or protocol state is used by this bridge.
 public final class FlowCoreEngine: @unchecked Sendable {
-    public static let maximumProfileBytes = 16 * 1_024 * 1_024
+    public static let maximumProfileBytes = 10 * 1_024 * 1_024
     public static let maximumSafeTelemetryConnections: UInt16 = 160
     private let storage: FlowCoreEngineStorage
 

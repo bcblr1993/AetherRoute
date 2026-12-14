@@ -86,6 +86,39 @@ final class FlowCoreBridgeTests: XCTestCase {
         )
     }
 
+    func testProfileSizeLimitIsAlignedToTenMiB() throws {
+        let tenMiB = 10 * 1_024 * 1_024
+        XCTAssertEqual(FlowCoreEngine.maximumProfileBytes, tenMiB)
+        XCTAssertEqual(
+            FlowCoreEngine.maximumProfileBytes,
+            ProfileImportValidator.maximumProfileBytes
+        )
+
+        let backend = MockFlowCoreABI()
+        let exact = Data(repeating: 0x20, count: tenMiB)
+        let engine = try FlowCoreEngine(
+            profile: exact,
+            runtimeDirectory: FileManager.default.temporaryDirectory,
+            configuration: .default,
+            backend: backend
+        )
+        let stopped = expectation(description: "stopped")
+        engine.shutdown { stopped.fulfill() }
+        wait(for: [stopped], timeout: 2)
+
+        let oversized = Data(repeating: 0x20, count: tenMiB + 1)
+        XCTAssertThrowsError(
+            try FlowCoreEngine(
+                profile: oversized,
+                runtimeDirectory: FileManager.default.temporaryDirectory,
+                configuration: .default,
+                backend: MockFlowCoreABI()
+            )
+        ) { error in
+            XCTAssertEqual(error as? FlowCoreEngineError, .invalidProfile)
+        }
+    }
+
     func testRoutingModeUpdatesLiveEngineWithoutRecreation() throws {
         let backend = MockFlowCoreABI()
         let engine = try makeEngine(backend: backend)
