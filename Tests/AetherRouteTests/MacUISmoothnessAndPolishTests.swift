@@ -506,8 +506,8 @@ struct MacUISmoothnessAndPolishTests {
         if !contentView.contains("paused: reduceMotion || !isRealtime || !model.history.hasActiveTraffic") {
             violations.append("LiveTrafficHistoryGraphActive must pause TimelineView when reduceMotion is active")
         }
-        if !appFile.contains("paused: reduceMotion || !model.history.hasActiveTraffic") {
-            violations.append("MenuLiveTrafficGraph must pause TimelineView when reduceMotion is active")
+        if !appFile.contains("paused: effectiveReduceMotion || !isLive || !model.history.hasActiveTraffic") {
+            violations.append("MenuLiveTrafficGraph must pause TimelineView when reduceMotion is active or menu is not live")
         }
         if commandPalette.contains(".onTapGesture") {
             violations.append("CommandPaletteView rows must use Button rather than .onTapGesture")
@@ -4021,11 +4021,15 @@ struct MacUISmoothnessAndPolishTests {
 
         // 4. Liquid Glass control primitives structural guards in AetherRouteVisualSystem.swift.
         if let glassSlice = swiftBraceBlock(in: visualSys, from: "func aetherGlass<") {
-            precondition(glassSlice.contains("#available(macOS 26, *)"), "aetherGlass must gate native glassEffect on #available(macOS 26, *)")
-            precondition(glassSlice.contains("glassEffect("), "aetherGlass must use native glassEffect on macOS 26+")
-            precondition(glassSlice.contains(".regularMaterial"), "aetherGlass must keep .regularMaterial macOS 15 fallback")
+            let modifierSlice = swiftBraceBlock(in: visualSys, from: "struct AetherGlassModifier") ?? ""
+            let combinedGlass = glassSlice + "\n" + modifierSlice
+            precondition(glassSlice.contains("AetherGlassModifier"), "aetherGlass must delegate to AetherGlassModifier for Reduce Transparency and window transparency guards")
+            precondition(combinedGlass.contains("reduceTransparency"), "AetherGlassModifier must respect accessibilityReduceTransparency")
+            precondition(combinedGlass.contains("#available(macOS 26, *)"), "aetherGlass must gate native glassEffect on #available(macOS 26, *)")
+            precondition(combinedGlass.contains("glassEffect("), "aetherGlass must use native glassEffect on macOS 26+")
+            precondition(combinedGlass.contains(".regularMaterial"), "aetherGlass must keep .regularMaterial macOS 15 fallback")
             precondition(
-                glassSlice.contains("glassSpecularStroke") || glassSlice.contains("AetherGlassSpecularStroke"),
+                combinedGlass.contains("glassSpecularStroke") || combinedGlass.contains("AetherGlassSpecularStroke"),
                 "aetherGlass macOS 15 fallback must include specular top highlight hairline"
             )
         } else {

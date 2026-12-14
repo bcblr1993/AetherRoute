@@ -295,8 +295,9 @@ struct MITMHTTPWorkbenchSheet: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
             .menuIndicator(.hidden)
+            .buttonStyle(.aetherGlassCapsule(tier: .compact))
             .fixedSize()
             .help(AppLocalization.string("More actions"))
             .accessibilityLabel(AppLocalization.string("More actions"))

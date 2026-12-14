@@ -27,8 +27,39 @@ enum AetherVisual {
     static let panelStroke = Color(nsColor: .separatorColor)
     static let cardFill = Color(nsColor: .tertiarySystemFill)
     static let cardStroke = Color(nsColor: .separatorColor)
+    static let stageCanvasBackground = Color(nsColor: .windowBackgroundColor)
     static func tintFill(_ tint: Color) -> Color { tint.opacity(0.14) }
     static func tintWash(_ tint: Color) -> Color { tint.opacity(0.10) }
+}
+
+private struct AetherEffectiveWindowTransparencyKey: EnvironmentKey {
+    static let defaultValue: Double = 0.35
+}
+
+extension EnvironmentValues {
+    var aetherEffectiveWindowTransparency: Double {
+        get { self[AetherEffectiveWindowTransparencyKey.self] }
+        set { self[AetherEffectiveWindowTransparencyKey.self] = newValue }
+    }
+}
+
+enum AetherWindowTransparencyMetrics {
+    static func secondaryTextContrastBoost(for transparency: Double) -> Double {
+        transparency > 0.60 ? 0.04 : 0.0
+    }
+}
+
+@MainActor
+final class AppAppearanceController {
+    static let shared = AppAppearanceController()
+    func apply(to _: NSWindow) {}
+}
+
+extension View {
+    func aetherWindowTransparencyRoot() -> some View { self }
+    func aetherLiveValue() -> some View {
+        self.monospacedDigit().contentTransition(.identity)
+    }
 }
 
 struct AetherWindowFrostedBackdropView: View {

@@ -131,8 +131,9 @@ struct DiagnosticLogViewer: View {
                     Label(AppLocalization.string("More actions"), systemImage: "ellipsis.circle")
                         .labelStyle(.iconOnly)
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
                 .menuIndicator(.hidden)
+                .aetherButton()
                 .fixedSize()
                 .help(AppLocalization.string("More actions"))
                 .accessibilityLabel(AppLocalization.string("More actions"))
