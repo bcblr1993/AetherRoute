@@ -20,21 +20,55 @@ public struct UplinkResetLedger: Sendable, Equatable {
         "physicalLinkChanged",
     ]
 
+    /// Wake and host-wake reasons that can reuse a healthy unchanged uplink
+    /// (or deduplicate back-to-back triggers within the cooldown window).
+    public static let wakeDrivenReasons: Set<String> = [
+        "wake",
+        "appMessage",
+    ]
+
+    /// Default cooldown window (in seconds) within which a repeated wake/appMessage
+    /// on the exact same uplink after a successful reset or healthy probe is skipped.
+    public static let defaultWakeDeduplicationCooldown: TimeInterval = 5.0
+
+    public enum SkipCause: String, Sendable, Equatable {
+        case unchangedUplink
+        case deduplicated
+    }
+
+    public enum ResetAction: Sendable, Equatable {
+        /// Perform a full core reset (uplink changed, prior reset invalidated, or forced reason).
+        case reset
+        /// Skip core reset without probing (path-driven unchanged uplink or wake/appMessage within cooldown).
+        case skip(SkipCause)
+        /// Wake/appMessage on an unchanged uplink beyond cooldown: probe data path health first,
+        /// and only invalidate + reset if the probe fails.
+        case probeFirst
+    }
+
     /// Whether the last reset succeeded and nothing has invalidated it since.
     /// The health check is meaningless before one has.
     public private(set) var resetSucceeded = false
     public private(set) var rebuiltDuringRun = false
+    public private(set) var lastResetTimestamp: Date?
+    public let wakeDeduplicationCooldown: TimeInterval
     private var lastResetInterface: UInt32?
     private var lastResetSignature: String?
 
-    public init() {}
+    public init(wakeDeduplicationCooldown: TimeInterval = UplinkResetLedger.defaultWakeDeduplicationCooldown) {
+        self.wakeDeduplicationCooldown = max(0, wakeDeduplicationCooldown)
+    }
 
-    public mutating func runStarted(reason: String) {
+    public mutating func runStarted(reason: String, preserveWakeRecord: Bool = false) {
         rebuiltDuringRun = false
         guard !Self.pathDrivenReasons.contains(reason) else { return }
+        if preserveWakeRecord, Self.wakeDrivenReasons.contains(reason) {
+            return
+        }
         resetSucceeded = false
         lastResetInterface = nil
         lastResetSignature = nil
+        lastResetTimestamp = nil
     }
 
     /// Whether resetting onto this uplink would change anything.
@@ -44,15 +78,62 @@ public struct UplinkResetLedger: Sendable, Equatable {
             || lastResetSignature != signature
     }
 
+    /// Decides whether a recovery attempt should immediately reset, skip, or probe first.
+    ///
+    /// - Real interface/signature changes and invalidated ledgers always return `.reset`.
+    /// - Path-driven reasons (`pathChanged`, `physicalLinkChanged`) on an unchanged uplink
+    ///   return `.skip(.unchangedUplink)`.
+    /// - Wake-driven reasons (`wake`, `appMessage`) on an unchanged uplink return:
+    ///   - `.skip(.deduplicated)` if `now` is within `wakeDeduplicationCooldown` of `lastResetTimestamp`;
+    ///   - `.probeFirst` otherwise, so DarkWake / healthy wakes avoid dropping live connections
+    ///     while truly stale sockets still fall back to full `coreReset`.
+    public func resetAction(
+        reason: String,
+        interfaceIndex: UInt32,
+        signature: String?,
+        at now: Date = Date()
+    ) -> ResetAction {
+        guard !needsReset(interfaceIndex: interfaceIndex, signature: signature) else {
+            return .reset
+        }
+        if Self.pathDrivenReasons.contains(reason) {
+            return .skip(.unchangedUplink)
+        }
+        if Self.wakeDrivenReasons.contains(reason) {
+            if let lastResetTimestamp {
+                let elapsed = now.timeIntervalSince(lastResetTimestamp)
+                if elapsed >= 0, elapsed < wakeDeduplicationCooldown {
+                    return .skip(.deduplicated)
+                }
+            }
+            return .probeFirst
+        }
+        return .reset
+    }
+
     /// Call before a reset, and when no uplink is available.
     public mutating func invalidate() {
         resetSucceeded = false
+        lastResetTimestamp = nil
     }
 
-    public mutating func resetCompleted(interfaceIndex: UInt32, signature: String?) {
+    public mutating func resetCompleted(
+        interfaceIndex: UInt32,
+        signature: String?,
+        at now: Date = Date()
+    ) {
         lastResetInterface = interfaceIndex
         lastResetSignature = signature
+        lastResetTimestamp = now
         resetSucceeded = true
+    }
+
+    /// Refreshes the cooldown timestamp after a `.probeFirst` check proves the
+    /// unchanged uplink is still healthy, so a follow-up `appMessage` arriving
+    /// shortly after `wake` is cleanly deduplicated.
+    public mutating func recordHealthyProbe(at now: Date = Date()) {
+        guard resetSucceeded else { return }
+        lastResetTimestamp = now
     }
 
     /// Returns `true` the first time in a run, so a run rebuilds at most once.

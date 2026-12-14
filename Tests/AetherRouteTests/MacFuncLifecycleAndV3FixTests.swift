@@ -325,6 +325,91 @@ private func waitForPortListening(_ port: Int) async throws {
     throw TestFailure(message: "Timed out waiting for listener on port \(port)")
 }
 
+/// Pure in-memory `UserDefaults` subclass so unit tests never touch `cfprefsd`
+/// or accumulate empty 42-byte `.plist` files in `~/Library/Preferences/`.
+private final class InMemoryUserDefaults: UserDefaults, @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String: Any] = [:]
+    private var registeredDefaults: [String: Any] = [:]
+
+    init() {
+        super.init(suiteName: nil)!
+    }
+
+    override func object(forKey defaultName: String) -> Any? {
+        lock.withLock {
+            if let value = storage[defaultName] {
+                return value
+            }
+            return registeredDefaults[defaultName]
+        }
+    }
+
+    override func set(_ value: Any?, forKey defaultName: String) {
+        lock.withLock {
+            if let value {
+                storage[defaultName] = value
+            } else {
+                _ = storage.removeValue(forKey: defaultName)
+            }
+        }
+    }
+
+    override func set(_ value: Int, forKey defaultName: String) {
+        set(NSNumber(value: value), forKey: defaultName)
+    }
+
+    override func set(_ value: Float, forKey defaultName: String) {
+        set(NSNumber(value: value), forKey: defaultName)
+    }
+
+    override func set(_ value: Double, forKey defaultName: String) {
+        set(NSNumber(value: value), forKey: defaultName)
+    }
+
+    override func set(_ value: Bool, forKey defaultName: String) {
+        set(NSNumber(value: value), forKey: defaultName)
+    }
+
+    override func set(_ url: URL?, forKey defaultName: String) {
+        if let url {
+            set(url.absoluteString, forKey: defaultName)
+        } else {
+            removeObject(forKey: defaultName)
+        }
+    }
+
+    override func removeObject(forKey defaultName: String) {
+        lock.withLock {
+            _ = storage.removeValue(forKey: defaultName)
+        }
+    }
+
+    override func register(defaults registrationDictionary: [String: Any]) {
+        lock.withLock {
+            for (k, v) in registrationDictionary {
+                registeredDefaults[k] = v
+            }
+        }
+    }
+
+    override func dictionaryRepresentation() -> [String: Any] {
+        lock.withLock {
+            registeredDefaults.merging(storage) { _, stored in stored }
+        }
+    }
+
+    override func synchronize() -> Bool {
+        true
+    }
+
+    override func removePersistentDomain(forName domainName: String) {
+        lock.withLock {
+            storage.removeAll()
+        }
+    }
+}
+
 @MainActor
 private func makeTestTunnel(
     reviewState: String? = "disconnected",
@@ -333,9 +418,8 @@ private func makeTestTunnel(
     ruleProviderEngine: RuleProviderEngine = .shared,
     proxyProviderEngine: ProxyProviderEngine = .shared
 ) -> (tunnel: TunnelManager, defaults: UserDefaults, suiteName: String) {
-    let suiteName = "com.aetherroute.macfunc.tests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suiteName)!
-    defaults.removePersistentDomain(forName: suiteName)
+    let suiteName = "in-memory.com.aetherroute.macfunc.tests"
+    let defaults: UserDefaults = InMemoryUserDefaults()
     var env = extraEnvironment
     if let reviewState {
         env["AETHERROUTE_UI_REVIEW"] = reviewState
@@ -359,7 +443,8 @@ private func makeTestTunnel(
 }
 
 private func cleanupDefaults(_ suiteName: String) {
-    UserDefaults.standard.removePersistentDomain(forName: suiteName)
+    // No-op: tests use `InMemoryUserDefaults`, avoiding `cfprefsd` plist creation.
+    _ = suiteName
 }
 
 // MARK: - Test Suite
@@ -1320,8 +1405,8 @@ enum MacFuncLifecycleAndV3FixTests {
     private static func testSystemProxyUnmountedInRecoveringDisconnectedAndPortConflict() async throws {
         let mock = MockNetworkSetupExecutor()
         // Non-UIReview TunnelManager so real SystemProxy state transitions run against MockNetworkSetupExecutor
-        let suiteName = "com.aetherroute.macfunc.sysproxy.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let suiteName = "in-memory.com.aetherroute.macfunc.sysproxy"
+        let defaults: UserDefaults = InMemoryUserDefaults()
         defer { cleanupDefaults(suiteName) }
         PrivacyConsentStore(defaults: defaults).acceptCurrentDisclosure()
 
@@ -1545,8 +1630,8 @@ enum MacFuncLifecycleAndV3FixTests {
         _ = try store.installUserProvided(data: asnMMDB, kind: .asnMMDB)
         _ = try store.installUserProvided(data: geoSiteDat, kind: .geoSite)
 
-        let suiteName = "com.aetherroute.macfunc.reloadstage.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let suiteName = "in-memory.com.aetherroute.macfunc.reloadstage"
+        let defaults: UserDefaults = InMemoryUserDefaults()
         defer { cleanupDefaults(suiteName) }
         PrivacyConsentStore(defaults: defaults).acceptCurrentDisclosure()
 
@@ -2126,8 +2211,8 @@ enum MacFuncLifecycleAndV3FixTests {
 
     @MainActor
     private static func testV314_MENU19_AppLanguageControllerUpdatesLocaleBridgeAndSparkleFormat() async throws {
-        let suiteName = "com.aetherroute.macfunc.lang.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let suiteName = "in-memory.com.aetherroute.macfunc.lang"
+        let defaults: UserDefaults = InMemoryUserDefaults()
         defer {
             AppLocalization.configure(.system)
             cleanupDefaults(suiteName)
@@ -2261,8 +2346,8 @@ enum MacFuncLifecycleAndV3FixTests {
         try FileManager.default.createDirectory(at: tempSupport, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tempSupport) }
 
-        let suiteName = "com.aetherroute.macfunc.rules.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let suiteName = "in-memory.com.aetherroute.macfunc.rules"
+        let defaults: UserDefaults = InMemoryUserDefaults()
         defer { cleanupDefaults(suiteName) }
 
         let tunnel = TunnelManager(

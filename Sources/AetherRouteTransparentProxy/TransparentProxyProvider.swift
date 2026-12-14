@@ -173,7 +173,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                 case let .started(reason):
                     guard let self else { break }
                     self.resetLedgerLock.withLock {
-                        self.resetLedger.runStarted(reason: reason)
+                        self.resetLedger.runStarted(reason: reason, preserveWakeRecord: true)
                     }
                 case .exhausted:
                     // Resets and one rebuild did not bring the data path back.
@@ -377,6 +377,15 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                               self.startSessionGate.isCurrentStartActive(startGeneration) {
                         DiagnosticFlowOpenObserver.shared.attach(Self.aggregator)
                         Self.aggregator.start()
+                        if let uplink = self.currentPhysicalUplink() {
+                            let signature = self.pathSignature(for: uplink)
+                            self.resetLedgerLock.withLock {
+                                self.resetLedger.resetCompleted(
+                                    interfaceIndex: UInt32(uplink.index),
+                                    signature: signature
+                                )
+                            }
+                        }
                         self.startPathMonitoring()
                         Self.runtimeLog.lifecycle("stage=startProxy success")
                     }
@@ -545,18 +554,37 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
         }
         let index = UInt32(uplink.index)
         let signature = pathSignature(for: uplink)
-        let needsReset = resetLedgerLock.withLock {
-            resetLedger.needsReset(interfaceIndex: index, signature: signature)
+        let resetAction = resetLedgerLock.withLock {
+            resetLedger.resetAction(
+                reason: reason,
+                interfaceIndex: index,
+                signature: signature
+            )
         }
-        guard needsReset else {
+        switch resetAction {
+        case let .skip(cause):
             if attempt == 0 {
-                // A path change an earlier run (usually the wake run) already
-                // reset onto. Resetting again would close every connection.
+                // A path change or duplicate wake an earlier run already reset
+                // onto. Resetting again would close every live connection.
                 Self.runtimeLog.aggregate(
-                    "stage=networkRecovery coreReset skipped reason=\(reason) interface=\(uplink.name) index=\(index) cause=unchangedUplink"
+                    "stage=networkRecovery coreReset skipped reason=\(reason) interface=\(uplink.name) index=\(index) cause=\(cause.rawValue)"
                 )
             }
             return
+        case .probeFirst:
+            if dataPathIsHealthy() {
+                resetLedgerLock.withLock {
+                    resetLedger.recordHealthyProbe()
+                }
+                if attempt == 0 {
+                    Self.runtimeLog.aggregate(
+                        "stage=networkRecovery coreReset skipped reason=\(reason) interface=\(uplink.name) index=\(index) cause=unchangedUplink"
+                    )
+                }
+                return
+            }
+        case .reset:
+            break
         }
         resetLedgerLock.withLock {
             resetLedger.invalidate()

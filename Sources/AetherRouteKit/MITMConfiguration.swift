@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public enum MITMURLRewriteMode: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
@@ -268,6 +269,7 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
     ]
     public static let maximumRewriteRules = 256
     public static let maximumScripts = 64
+    public static let maximumMapLocalFileBytes = 4 * 1024 * 1024
 
     public var version: Int
     public var isEnabled: Bool
@@ -394,13 +396,23 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
     /// Serializes configuration together with transient Keychain CA PEMs for in-memory
     /// core activation (`caCertPEM` & `caKeyPEM` are never written to disk by the core).
     public func corePayloadData(caCertPEM: String, caKeyPEM: String) throws -> Data {
+        struct CoreURLRewriteRule: Encodable {
+            let pattern: String
+            let replacement: String
+            let mode: String
+            let method: String?
+            let mockStatus: Int?
+            let mockHeaders: [String: String]?
+            let mockBody: String?
+            let isEnabled: Bool
+        }
         struct CorePayload: Encodable {
             let enabled: Bool
             let hostPatterns: [String]
             let bypassHosts: [String]
             let caCertPEM: String
             let caKeyPEM: String
-            let urlRewrites: [MITMURLRewriteRule]
+            let urlRewrites: [CoreURLRewriteRule]
             let headerBodyRewrites: [MITMHeaderBodyRewriteRule]
             let scripts: [MITMJSScriptRule]
             let staticMocks: [MITMStaticMockRule]
@@ -414,13 +426,78 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
         let cleanedBypass = validated.bypassHosts
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+
+        var translatedURLRewrites: [CoreURLRewriteRule] = []
+        translatedURLRewrites.reserveCapacity(
+            min(
+                Self.maximumRewriteRules,
+                validated.urlRewrites.count + validated.staticMocks.count + validated.mapLocalRules.count
+            )
+        )
+
+        for rule in validated.urlRewrites where rule.isEnabled {
+            translatedURLRewrites.append(
+                CoreURLRewriteRule(
+                    pattern: rule.pattern,
+                    replacement: rule.replacement,
+                    mode: rule.mode.rawValue,
+                    method: nil,
+                    mockStatus: nil,
+                    mockHeaders: nil,
+                    mockBody: nil,
+                    isEnabled: true
+                )
+            )
+        }
+
+        for mock in validated.staticMocks where mock.isEnabled {
+            translatedURLRewrites.append(
+                CoreURLRewriteRule(
+                    pattern: mock.urlPattern,
+                    replacement: "",
+                    mode: "mock",
+                    method: Self.normalizedMockMethod(mock.method),
+                    mockStatus: mock.statusCode,
+                    mockHeaders: mock.responseHeaders,
+                    mockBody: mock.responseBody,
+                    isEnabled: true
+                )
+            )
+        }
+
+        for mapLocal in validated.mapLocalRules where mapLocal.isEnabled {
+            guard let bodyText = Self.readSafeMapLocalUTF8File(at: mapLocal.localFilePath) else {
+                continue
+            }
+            let contentType = Self.resolvedMapLocalContentType(
+                explicit: mapLocal.contentType,
+                filePath: mapLocal.localFilePath
+            )
+            translatedURLRewrites.append(
+                CoreURLRewriteRule(
+                    pattern: mapLocal.urlPattern,
+                    replacement: "",
+                    mode: "mock",
+                    method: nil,
+                    mockStatus: mapLocal.statusCode,
+                    mockHeaders: ["Content-Type": contentType],
+                    mockBody: bodyText,
+                    isEnabled: true
+                )
+            )
+        }
+
+        if translatedURLRewrites.count > Self.maximumRewriteRules {
+            translatedURLRewrites = Array(translatedURLRewrites.prefix(Self.maximumRewriteRules))
+        }
+
         let payload = CorePayload(
             enabled: validated.isEnabled && !cleanedHosts.isEmpty && !caCertPEM.isEmpty && !caKeyPEM.isEmpty,
             hostPatterns: cleanedHosts,
             bypassHosts: cleanedBypass,
             caCertPEM: caCertPEM,
             caKeyPEM: caKeyPEM,
-            urlRewrites: validated.urlRewrites,
+            urlRewrites: translatedURLRewrites,
             headerBodyRewrites: validated.headerBodyRewrites,
             scripts: validated.scripts,
             staticMocks: validated.staticMocks,
@@ -428,6 +505,88 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
             breakpoints: validated.breakpoints
         )
         return try JSONEncoder().encode(payload)
+    }
+
+    private static func normalizedMockMethod(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if trimmed.isEmpty || trimmed == "*" || trimmed == "ALL" {
+            return nil
+        }
+        return trimmed
+    }
+
+    private static func readSafeMapLocalUTF8File(at rawPath: String) -> String? {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard !(trimmed as NSString).pathComponents.contains("..") else { return nil }
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        guard !(expanded as NSString).pathComponents.contains("..") else { return nil }
+
+        let fd = Darwin.open(expanded, O_RDONLY | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        defer { _ = Darwin.close(fd) }
+
+        var st = stat()
+        guard Darwin.fstat(fd, &st) == 0 else { return nil }
+        guard (st.st_mode & S_IFMT) == S_IFREG else { return nil }
+        guard st.st_size >= 0, st.st_size <= Int64(Self.maximumMapLocalFileBytes) else { return nil }
+
+        var data = Data()
+        data.reserveCapacity(Int(st.st_size))
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        while true {
+            let remaining = Self.maximumMapLocalFileBytes + 1 - data.count
+            guard remaining > 0 else { return nil }
+            let toRead = min(buffer.count, remaining)
+            let bytesRead = buffer.withUnsafeMutableBytes { ptr -> Int in
+                guard let base = ptr.baseAddress else { return -1 }
+                return Darwin.read(fd, base, toRead)
+            }
+            if bytesRead < 0 {
+                if errno == EINTR { continue }
+                return nil
+            }
+            if bytesRead == 0 {
+                break
+            }
+            data.append(buffer, count: bytesRead)
+            if data.count > Self.maximumMapLocalFileBytes {
+                return nil
+            }
+        }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func resolvedMapLocalContentType(explicit: String?, filePath: String) -> String {
+        if let explicit {
+            let trimmed = explicit.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+        }
+        switch (filePath as NSString).pathExtension.lowercased() {
+        case "json":
+            return "application/json; charset=utf-8"
+        case "js", "mjs", "cjs":
+            return "application/javascript; charset=utf-8"
+        case "html", "htm":
+            return "text/html; charset=utf-8"
+        case "css":
+            return "text/css; charset=utf-8"
+        case "xml":
+            return "application/xml; charset=utf-8"
+        case "svg":
+            return "image/svg+xml"
+        case "yaml", "yml":
+            return "application/yaml; charset=utf-8"
+        case "csv":
+            return "text/csv; charset=utf-8"
+        case "txt", "text", "log", "md", "conf", "ini":
+            return "text/plain; charset=utf-8"
+        default:
+            return "application/octet-stream"
+        }
     }
 
     private func validateRegex(_ pattern: String) throws {

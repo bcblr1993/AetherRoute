@@ -619,6 +619,7 @@ public final class ExternalControllerServer: @unchecked Sendable {
     private struct ParsedRequest {
         let method: String
         let path: String
+        let percentEncodedPath: String
         let query: [String: String]
         let headers: [String: String]
         let body: Data
@@ -1106,19 +1107,21 @@ public final class ExternalControllerServer: @unchecked Sendable {
                 try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: LogsEnvelope(logs: Array(filtered.suffix(limit))))
 
             default:
-                if request.path.hasPrefix("/group/") {
-                    let remainder = String(request.path.dropFirst("/group/".count))
+                let rawPath = request.percentEncodedPath
+                if rawPath.hasPrefix("/group/") {
+                    let remainder = String(rawPath.dropFirst("/group/".count))
                     if request.method == "GET", remainder.hasSuffix("/delay") {
                         let rawName = String(remainder.dropLast("/delay".count))
-                        let groupName = rawName.removingPercentEncoding ?? rawName
-                        let targetURL = request.query["url"] ?? LatencyTestPreferences.probeURL
-                        let timeout = Int(request.query["timeout"] ?? "") ?? Int(LatencyTestPreferences.timeoutMilliseconds)
-                        let delays = try await delegate.measureGroupDelay(name: groupName, url: targetURL, timeoutMs: timeout)
-                        try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: delays)
-                        return
-                    }
-                    let groupName = remainder.removingPercentEncoding ?? remainder
-                    if request.method == "GET", !groupName.contains("/") {
+                        if !rawName.isEmpty, !rawName.contains("/") {
+                            let groupName = rawName.removingPercentEncoding ?? rawName
+                            let targetURL = request.query["url"] ?? LatencyTestPreferences.probeURL
+                            let timeout = Int(request.query["timeout"] ?? "") ?? Int(LatencyTestPreferences.timeoutMilliseconds)
+                            let delays = try await delegate.measureGroupDelay(name: groupName, url: targetURL, timeoutMs: timeout)
+                            try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: delays)
+                            return
+                        }
+                    } else if request.method == "GET", !remainder.isEmpty, !remainder.contains("/") {
+                        let groupName = remainder.removingPercentEncoding ?? remainder
                         let proxies = await delegate.controllerProxies()
                         guard let info = proxies[groupName], info.all != nil else {
                             sendJSONError(connection: connection, status: 404, reason: "Not Found", allowedOrigin: allowedOrigin, message: "Proxy group not found")
@@ -1127,38 +1130,45 @@ public final class ExternalControllerServer: @unchecked Sendable {
                         try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: info)
                         return
                     }
-                } else if request.method == "PUT", request.path.hasPrefix("/providers/proxies/") {
-                    let rawName = String(request.path.dropFirst("/providers/proxies/".count))
-                    let name = rawName.removingPercentEncoding ?? rawName
-                    try await delegate.refreshProxyProvider(name: name)
-                    sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
-                    return
-                } else if request.method == "PUT", request.path.hasPrefix("/providers/rules/") {
-                    let rawName = String(request.path.dropFirst("/providers/rules/".count))
-                    let name = rawName.removingPercentEncoding ?? rawName
-                    try await delegate.refreshRuleProvider(name: name)
-                    sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
-                    return
-                } else if request.method == "PUT", request.path.hasPrefix("/aether/profiles/") {
-                    let rawID = String(request.path.dropFirst("/aether/profiles/".count))
-                    let idOrName = rawID.removingPercentEncoding ?? rawID
-                    try await delegate.activateControllerProfile(idOrName: idOrName)
-                    sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
-                    return
-                } else if request.path.hasPrefix("/proxies/") {
-                    let remainder = String(request.path.dropFirst("/proxies/".count))
-                    if request.method == "GET", remainder.hasSuffix("/delay") {
-                        let rawName = String(remainder.dropLast("/delay".count))
+                } else if request.method == "PUT", rawPath.hasPrefix("/providers/proxies/") {
+                    let rawName = String(rawPath.dropFirst("/providers/proxies/".count))
+                    if !rawName.isEmpty, !rawName.contains("/") {
                         let name = rawName.removingPercentEncoding ?? rawName
-                        let targetURL = request.query["url"] ?? "https://www.gstatic.com/generate_204"
-                        let timeout = Int(request.query["timeout"] ?? "") ?? 5_000
-                        let delay = try await delegate.measureProxyDelay(name: name, url: targetURL, timeoutMs: timeout)
-                        struct DelayPayload: Encodable { let delay: UInt32 }
-                        try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: DelayPayload(delay: delay))
+                        try await delegate.refreshProxyProvider(name: name)
+                        sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
                         return
                     }
-                    let name = remainder.removingPercentEncoding ?? remainder
-                    if request.method == "GET", !name.contains("/") {
+                } else if request.method == "PUT", rawPath.hasPrefix("/providers/rules/") {
+                    let rawName = String(rawPath.dropFirst("/providers/rules/".count))
+                    if !rawName.isEmpty, !rawName.contains("/") {
+                        let name = rawName.removingPercentEncoding ?? rawName
+                        try await delegate.refreshRuleProvider(name: name)
+                        sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
+                        return
+                    }
+                } else if request.method == "PUT", rawPath.hasPrefix("/aether/profiles/") {
+                    let rawID = String(rawPath.dropFirst("/aether/profiles/".count))
+                    if !rawID.isEmpty, !rawID.contains("/") {
+                        let idOrName = rawID.removingPercentEncoding ?? rawID
+                        try await delegate.activateControllerProfile(idOrName: idOrName)
+                        sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
+                        return
+                    }
+                } else if rawPath.hasPrefix("/proxies/") {
+                    let remainder = String(rawPath.dropFirst("/proxies/".count))
+                    if request.method == "GET", remainder.hasSuffix("/delay") {
+                        let rawName = String(remainder.dropLast("/delay".count))
+                        if !rawName.isEmpty, !rawName.contains("/") {
+                            let name = rawName.removingPercentEncoding ?? rawName
+                            let targetURL = request.query["url"] ?? "https://www.gstatic.com/generate_204"
+                            let timeout = Int(request.query["timeout"] ?? "") ?? 5_000
+                            let delay = try await delegate.measureProxyDelay(name: name, url: targetURL, timeoutMs: timeout)
+                            struct DelayPayload: Encodable { let delay: UInt32 }
+                            try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: DelayPayload(delay: delay))
+                            return
+                        }
+                    } else if request.method == "GET", !remainder.isEmpty, !remainder.contains("/") {
+                        let name = remainder.removingPercentEncoding ?? remainder
                         let proxies = await delegate.controllerProxies()
                         guard let info = proxies[name] else {
                             sendJSONError(connection: connection, status: 404, reason: "Not Found", allowedOrigin: allowedOrigin, message: "Proxy not found")
@@ -1166,20 +1176,22 @@ public final class ExternalControllerServer: @unchecked Sendable {
                         }
                         try sendEncodable(connection: connection, status: 200, reason: "OK", allowedOrigin: allowedOrigin, value: info)
                         return
-                    }
-                    if request.method == "PUT", !name.contains("/") {
+                    } else if request.method == "PUT", !remainder.isEmpty, !remainder.contains("/") {
+                        let name = remainder.removingPercentEncoding ?? remainder
                         struct SelectBody: Decodable { let name: String }
                         let body = try JSONDecoder().decode(SelectBody.self, from: request.body)
                         try await delegate.selectProxy(group: name, name: body.name)
                         sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
                         return
                     }
-                } else if request.method == "DELETE", request.path.hasPrefix("/connections/") {
-                    let rawID = String(request.path.dropFirst("/connections/".count))
-                    let connID = rawID.removingPercentEncoding ?? rawID
-                    try await delegate.closeConnection(id: connID)
-                    sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
-                    return
+                } else if request.method == "DELETE", rawPath.hasPrefix("/connections/") {
+                    let rawID = String(rawPath.dropFirst("/connections/".count))
+                    if !rawID.isEmpty, !rawID.contains("/") {
+                        let connID = rawID.removingPercentEncoding ?? rawID
+                        try await delegate.closeConnection(id: connID)
+                        sendHTTPResponseAndClose(connection: connection, status: 204, reason: "No Content", allowedOrigin: allowedOrigin, body: Data())
+                        return
+                    }
                 }
                 sendJSONError(connection: connection, status: 404, reason: "Not Found", allowedOrigin: allowedOrigin, message: "Not found")
             }
@@ -1545,8 +1557,14 @@ public final class ExternalControllerServer: @unchecked Sendable {
         let method = String(parts[0]).uppercased()
         let rawTarget = String(parts[1])
 
-        let components = URLComponents(string: "http://127.0.0.1" + (rawTarget.hasPrefix("/") ? rawTarget : "/\(rawTarget)"))
-        let path = components?.path ?? rawTarget
+        let normalizedTarget = rawTarget.hasPrefix("/") ? rawTarget : "/\(rawTarget)"
+        let components = URLComponents(string: "http://127.0.0.1" + normalizedTarget)
+        let path = components?.path ?? normalizedTarget
+        let rawPathFallback = normalizedTarget
+            .split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+            .first
+            .map(String.init) ?? normalizedTarget
+        let percentEncodedPath = components?.percentEncodedPath ?? rawPathFallback
         var query: [String: String] = [:]
         for item in components?.queryItems ?? [] {
             if let value = item.value {
@@ -1565,6 +1583,7 @@ public final class ExternalControllerServer: @unchecked Sendable {
         return ParsedRequest(
             method: method,
             path: path,
+            percentEncodedPath: percentEncodedPath,
             query: query,
             headers: headers,
             body: body

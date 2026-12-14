@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import AetherRouteKit
 
@@ -77,5 +78,144 @@ struct UplinkResetLedgerTests {
         ledger.runStarted(reason: "pathChanged")
         let nextRun = ledger.claimRebuild()
         #expect([first, second, nextRun] == [true, false, true])
+    }
+
+    /// Plays one provider recovery attempt (preserveWakeRecord: true + resetAction).
+    private static func runProviderAttempt(
+        _ ledger: inout UplinkResetLedger,
+        reason: String,
+        onto uplink: (UInt32, String),
+        at now: Date,
+        probeHealthy: () -> Bool
+    ) -> (didReset: Bool, didProbe: Bool, skippedCause: UplinkResetLedger.SkipCause?) {
+        ledger.runStarted(reason: reason, preserveWakeRecord: true)
+        switch ledger.resetAction(reason: reason, interfaceIndex: uplink.0, signature: uplink.1, at: now) {
+        case let .skip(cause):
+            return (false, false, cause)
+        case .probeFirst:
+            if probeHealthy() {
+                ledger.recordHealthyProbe(at: now)
+                return (false, true, .unchangedUplink)
+            }
+            ledger.invalidate()
+            ledger.resetCompleted(interfaceIndex: uplink.0, signature: uplink.1, at: now)
+            return (true, true, nil)
+        case .reset:
+            ledger.invalidate()
+            ledger.resetCompleted(interfaceIndex: uplink.0, signature: uplink.1, at: now)
+            return (true, false, nil)
+        }
+    }
+
+    @Test("DarkWake on unchanged uplink probes health: healthy skips coreReset, unhealthy runs full coreReset")
+    func darkWakeProbesHealthBeforeResettingUnchangedUplink() {
+        var ledger = UplinkResetLedger(wakeDeduplicationCooldown: 5.0)
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+        // Initial connect/reset on Wi-Fi at t0
+        ledger.resetCompleted(interfaceIndex: Self.wifi.0, signature: Self.wifi.1, at: t0)
+
+        // DarkWake 10 minutes later on unchanged Wi-Fi with healthy data path -> probes, skips coreReset
+        let darkWakeHealthy = Self.runProviderAttempt(
+            &ledger,
+            reason: "wake",
+            onto: Self.wifi,
+            at: t0.addingTimeInterval(600),
+            probeHealthy: { true }
+        )
+        #expect(darkWakeHealthy.didProbe == true)
+        #expect(darkWakeHealthy.didReset == false)
+        #expect(ledger.resetSucceeded)
+
+        // Real wake another 10 minutes later where sockets went stale -> probes unhealthy, runs full coreReset
+        let realWakeStale = Self.runProviderAttempt(
+            &ledger,
+            reason: "wake",
+            onto: Self.wifi,
+            at: t0.addingTimeInterval(1_200),
+            probeHealthy: { false }
+        )
+        #expect(realWakeStale.didProbe == true)
+        #expect(realWakeStale.didReset == true)
+        #expect(ledger.resetSucceeded)
+    }
+
+    @Test("wake followed 500ms later by appMessage on unchanged uplink executes at most one coreReset")
+    func wakeAndAppMessageWithinCooldownDeduplicate() {
+        var ledger = UplinkResetLedger(wakeDeduplicationCooldown: 5.0)
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+        // Seed initial state before sleep
+        ledger.resetCompleted(interfaceIndex: Self.wifi.0, signature: Self.wifi.1, at: t0)
+
+        // Case A: Real wake (stale sockets) runs 1 coreReset at t0 + 300s,
+        // then appMessage arrives 500ms later -> deduplicated (0 additional coreReset, 0 extra probe)
+        let wakeResult = Self.runProviderAttempt(
+            &ledger,
+            reason: "wake",
+            onto: Self.wifi,
+            at: t0.addingTimeInterval(300.0),
+            probeHealthy: { false }
+        )
+        let appMessageResult = Self.runProviderAttempt(
+            &ledger,
+            reason: "appMessage",
+            onto: Self.wifi,
+            at: t0.addingTimeInterval(300.5),
+            probeHealthy: { false }
+        )
+        #expect(wakeResult.didReset == true)
+        #expect(appMessageResult.didReset == false)
+        #expect(appMessageResult.didProbe == false)
+        #expect(appMessageResult.skippedCause == .deduplicated)
+
+        // Case B: Healthy DarkWake probes at t0 + 600s (0 resets),
+        // then appMessage arrives 500ms later -> deduplicated (0 resets, 0 extra probes)
+        let darkWake = Self.runProviderAttempt(
+            &ledger,
+            reason: "wake",
+            onto: Self.wifi,
+            at: t0.addingTimeInterval(600.0),
+            probeHealthy: { true }
+        )
+        let darkAppMessage = Self.runProviderAttempt(
+            &ledger,
+            reason: "appMessage",
+            onto: Self.wifi,
+            at: t0.addingTimeInterval(600.5),
+            probeHealthy: { true }
+        )
+        #expect(darkWake.didReset == false && darkWake.didProbe == true)
+        #expect(darkAppMessage.didReset == false && darkAppMessage.didProbe == false)
+        #expect(darkAppMessage.skippedCause == .deduplicated)
+    }
+
+    @Test("real interface or signature changes always trigger immediate coreReset even within cooldown")
+    func realInterfaceSwitchOverridesCooldown() {
+        var ledger = UplinkResetLedger(wakeDeduplicationCooldown: 5.0)
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        ledger.resetCompleted(interfaceIndex: Self.wifi.0, signature: Self.wifi.1, at: t0)
+
+        // Switch to Ethernet 0.5s later during appMessage -> MUST reset immediately without probing
+        let switchRes = Self.runProviderAttempt(
+            &ledger,
+            reason: "appMessage",
+            onto: Self.ethernet,
+            at: t0.addingTimeInterval(0.5),
+            probeHealthy: { true }
+        )
+        #expect(switchRes.didReset == true)
+        #expect(switchRes.didProbe == false)
+
+        // IP change on same interface 0.5s later via physicalLinkChanged -> MUST reset immediately
+        let ipChangeRes = Self.runProviderAttempt(
+            &ledger,
+            reason: "physicalLinkChanged",
+            onto: (Self.ethernet.0, "en11:36|10.8.5.254"),
+            at: t0.addingTimeInterval(1.0),
+            probeHealthy: { true }
+        )
+        #expect(ipChangeRes.didReset == true)
+        #expect(ipChangeRes.didProbe == false)
     }
 }

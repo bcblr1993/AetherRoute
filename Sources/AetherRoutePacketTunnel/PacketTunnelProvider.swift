@@ -134,7 +134,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 switch event {
                 case let .started(reason):
                     self.resetLedgerLock.withLock {
-                        self.resetLedger.runStarted(reason: reason)
+                        self.resetLedger.runStarted(reason: reason, preserveWakeRecord: true)
                     }
                     // Enter `.reasserting` immediately if there is no physical
                     // uplink or the core has unexpectedly exited.
@@ -304,6 +304,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                             configuration: configuration,
                             snapshot: snapshot
                         )
+                    }
+                    if let uplink = self.currentPhysicalUplink() {
+                        let store = SCDynamicStoreCreate(
+                            nil,
+                            "AetherRoute startTunnel signature" as CFString,
+                            nil,
+                            nil
+                        )
+                        let signature = store.flatMap {
+                            PhysicalUplinkDetector.pathSignature(store: $0, uplink: uplink)
+                        }
+                        self.resetLedgerLock.withLock {
+                            self.resetLedger.resetCompleted(
+                                interfaceIndex: UInt32(uplink.index),
+                                signature: signature
+                            )
+                        }
                     }
                     self.startPathMonitoring()
                     self.dataPlaneSampler.start()
@@ -823,17 +840,38 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
         // Once an interface and IP signature was reset, retry the probe without destroying the
         // connections/DNS transports that are only just becoming usable, unless the physical uplink
-        // signature changed or reset has not yet succeeded.
-        let needsReset = resetLedgerLock.withLock {
-            resetLedger.needsReset(interfaceIndex: index, signature: signature)
+        // signature changed or reset has not yet succeeded. For wake/appMessage on an unchanged
+        // uplink, deduplicate within the cooldown window and otherwise probe health before forcing
+        // a destructive reset.
+        let resetAction = resetLedgerLock.withLock {
+            resetLedger.resetAction(
+                reason: reason,
+                interfaceIndex: index,
+                signature: signature
+            )
         }
-        guard needsReset else {
+        switch resetAction {
+        case let .skip(cause):
             if attempt == 0 {
                 Self.runtimeLogger.info(
-                    "stage=networkRecovery coreReset skipped reason=\(reason, privacy: .public) interface=\(interface.name, privacy: .public) index=\(index, privacy: .public) cause=unchangedUplink"
+                    "stage=networkRecovery coreReset skipped reason=\(reason, privacy: .public) interface=\(interface.name, privacy: .public) index=\(index, privacy: .public) cause=\(cause.rawValue, privacy: .public)"
                 )
             }
             return
+        case .probeFirst:
+            if dataPathIsHealthy() {
+                resetLedgerLock.withLock {
+                    resetLedger.recordHealthyProbe()
+                }
+                if attempt == 0 {
+                    Self.runtimeLogger.info(
+                        "stage=networkRecovery coreReset skipped reason=\(reason, privacy: .public) interface=\(interface.name, privacy: .public) index=\(index, privacy: .public) cause=unchangedUplink"
+                    )
+                }
+                return
+            }
+        case .reset:
+            break
         }
         resetLedgerLock.withLock {
             resetLedger.invalidate()

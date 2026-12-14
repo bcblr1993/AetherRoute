@@ -144,4 +144,172 @@ final class MITMTests: XCTestCase {
         XCTAssertEqual(query[kSecUseDataProtectionKeychain as String] as? Bool, true)
         XCTAssertEqual(query[kSecAttrSynchronizable as String] as? Bool, false)
     }
+
+    func testCorePayloadTranslatesEnabledStaticMocksAndMapLocalIntoURLRewrites() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aetherroute-mitm-maplocal-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let jsonFixture = tempDir.appendingPathComponent("fixture.json")
+        try "{\"mapped\":true}".write(to: jsonFixture, atomically: true, encoding: .utf8)
+
+        let htmlFixture = tempDir.appendingPathComponent("page.html")
+        try "<h1>Hello</h1>".write(to: htmlFixture, atomically: true, encoding: .utf8)
+
+        let oversizedFixture = tempDir.appendingPathComponent("oversized.txt")
+        try Data(repeating: 0x41, count: (4 * 1024 * 1024) + 1).write(to: oversizedFixture)
+
+        let config = MITMConfiguration(
+            isEnabled: true,
+            hostPatterns: ["api.example.com"],
+            urlRewrites: [
+                MITMURLRewriteRule(
+                    pattern: "^https://api\\.example\\.com/v1/(.*)$",
+                    replacement: "https://api.example.com/v2/$1",
+                    mode: .redirect307,
+                    isEnabled: true
+                ),
+                MITMURLRewriteRule(
+                    pattern: "^https://api\\.example\\.com/disabled$",
+                    replacement: "",
+                    mode: .reject,
+                    isEnabled: false
+                ),
+            ],
+            staticMocks: [
+                MITMStaticMockRule(
+                    name: "POST Mock",
+                    urlPattern: "^https://api\\.example\\.com/orders$",
+                    method: " post ",
+                    statusCode: 201,
+                    responseHeaders: ["Content-Type": "application/json", "X-Mock": "1"],
+                    responseBody: "{\"created\":true}",
+                    isEnabled: true
+                ),
+                MITMStaticMockRule(
+                    name: "Wildcard Method Mock",
+                    urlPattern: "^https://api\\.example\\.com/any$",
+                    method: "ALL",
+                    statusCode: 200,
+                    responseHeaders: ["Content-Type": "text/plain"],
+                    responseBody: "ok",
+                    isEnabled: true
+                ),
+                MITMStaticMockRule(
+                    name: "Star Method Mock",
+                    urlPattern: "^https://api\\.example\\.com/star$",
+                    method: "*",
+                    statusCode: 204,
+                    responseHeaders: [:],
+                    responseBody: "",
+                    isEnabled: true
+                ),
+                MITMStaticMockRule(
+                    name: "Disabled Mock",
+                    urlPattern: "^https://api\\.example\\.com/off$",
+                    method: "GET",
+                    statusCode: 500,
+                    responseHeaders: [:],
+                    responseBody: "no",
+                    isEnabled: false
+                ),
+            ],
+            mapLocalRules: [
+                MITMMapLocalRule(
+                    name: "Inferred JSON Map Local",
+                    urlPattern: "^https://api\\.example\\.com/config$",
+                    localFilePath: jsonFixture.path,
+                    contentType: nil,
+                    statusCode: 200,
+                    isEnabled: true
+                ),
+                MITMMapLocalRule(
+                    name: "Explicit Content-Type Map Local",
+                    urlPattern: "^https://api\\.example\\.com/page$",
+                    localFilePath: htmlFixture.path,
+                    contentType: "text/html; charset=utf-8",
+                    statusCode: 202,
+                    isEnabled: true
+                ),
+                MITMMapLocalRule(
+                    name: "Disabled Map Local",
+                    urlPattern: "^https://api\\.example\\.com/disabled-local$",
+                    localFilePath: jsonFixture.path,
+                    contentType: nil,
+                    statusCode: 200,
+                    isEnabled: false
+                ),
+                MITMMapLocalRule(
+                    name: "Oversized Map Local",
+                    urlPattern: "^https://api\\.example\\.com/too-big$",
+                    localFilePath: oversizedFixture.path,
+                    contentType: "text/plain",
+                    statusCode: 200,
+                    isEnabled: true
+                ),
+                MITMMapLocalRule(
+                    name: "Directory Map Local",
+                    urlPattern: "^https://api\\.example\\.com/dir$",
+                    localFilePath: tempDir.path,
+                    contentType: nil,
+                    statusCode: 200,
+                    isEnabled: true
+                ),
+                MITMMapLocalRule(
+                    name: "Traversal Map Local",
+                    urlPattern: "^https://api\\.example\\.com/traversal$",
+                    localFilePath: tempDir.path + "/../" + tempDir.lastPathComponent + "/fixture.json",
+                    contentType: nil,
+                    statusCode: 200,
+                    isEnabled: true
+                ),
+            ]
+        )
+
+        let payloadData = try config.corePayloadData(caCertPEM: "CERT", caKeyPEM: "KEY")
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: payloadData) as? [String: Any])
+        let rewrites = try XCTUnwrap(root["urlRewrites"] as? [[String: Any]])
+
+        // Expected: 1 enabled urlRewrite + 3 enabled staticMocks + 2 valid enabled mapLocalRules = 6
+        XCTAssertEqual(rewrites.count, 6)
+
+        // 0: existing redirect307
+        XCTAssertEqual(rewrites[0]["pattern"] as? String, "^https://api\\.example\\.com/v1/(.*)$")
+        XCTAssertEqual(rewrites[0]["mode"] as? String, "redirect307")
+        XCTAssertNil(rewrites[0]["method"])
+
+        // 1: POST static mock
+        XCTAssertEqual(rewrites[1]["pattern"] as? String, "^https://api\\.example\\.com/orders$")
+        XCTAssertEqual(rewrites[1]["mode"] as? String, "mock")
+        XCTAssertEqual(rewrites[1]["method"] as? String, "POST")
+        XCTAssertEqual(rewrites[1]["mockStatus"] as? Int, 201)
+        XCTAssertEqual(rewrites[1]["mockBody"] as? String, "{\"created\":true}")
+        XCTAssertEqual((rewrites[1]["mockHeaders"] as? [String: String])?["X-Mock"], "1")
+        XCTAssertEqual(rewrites[1]["isEnabled"] as? Bool, true)
+
+        // 2 & 3: ALL and * methods normalized to nil (match all methods)
+        XCTAssertEqual(rewrites[2]["mode"] as? String, "mock")
+        XCTAssertNil(rewrites[2]["method"])
+        XCTAssertEqual(rewrites[3]["mode"] as? String, "mock")
+        XCTAssertNil(rewrites[3]["method"])
+        XCTAssertEqual(rewrites[3]["mockStatus"] as? Int, 204)
+
+        // 4: Inferred JSON Map Local (inlined body, no localFile path leaked to extension)
+        XCTAssertEqual(rewrites[4]["pattern"] as? String, "^https://api\\.example\\.com/config$")
+        XCTAssertEqual(rewrites[4]["mode"] as? String, "mock")
+        XCTAssertNil(rewrites[4]["method"])
+        XCTAssertEqual(rewrites[4]["mockStatus"] as? Int, 200)
+        XCTAssertEqual(rewrites[4]["mockBody"] as? String, "{\"mapped\":true}")
+        XCTAssertNil(rewrites[4]["localFile"])
+        let inferredCT = (rewrites[4]["mockHeaders"] as? [String: String])?["Content-Type"]
+        XCTAssertEqual(inferredCT, "application/json; charset=utf-8")
+
+        // 5: Explicit Content-Type Map Local
+        XCTAssertEqual(rewrites[5]["pattern"] as? String, "^https://api\\.example\\.com/page$")
+        XCTAssertEqual(rewrites[5]["mode"] as? String, "mock")
+        XCTAssertEqual(rewrites[5]["mockStatus"] as? Int, 202)
+        XCTAssertEqual(rewrites[5]["mockBody"] as? String, "<h1>Hello</h1>")
+        XCTAssertEqual((rewrites[5]["mockHeaders"] as? [String: String])?["Content-Type"], "text/html; charset=utf-8")
+    }
 }

@@ -689,6 +689,10 @@ public final class TransparentProxyProviderLifecycleController:
     private var stopCompletions: [ProviderStopCompletion] = []
     private var rebuildInFlight = false
     private var lifecycleEpoch: UInt64 = 0
+    private var drainingRuntimes: [ObjectIdentifier: TransparentProxyFlowRuntime] = [:]
+    private var awaitingRuntimeDrainCompletion = false
+    private var activeRuntimeStopped = false
+    private var drainingStopHadActiveRuntime = false
 
     public init(
         identityGuard: TransparentProxySelfIdentityGuard = .init(),
@@ -840,17 +844,29 @@ public final class TransparentProxyProviderLifecycleController:
                             TransparentLifecycleLog.logger.info(
                                 "stage=runtimeRebuild discarded reason=stale"
                             )
-                            fresh.stop {
+                            let discardedID = ObjectIdentifier(fresh)
+                            drainingRuntimes[discardedID] = fresh
+                            fresh.stop { [self] in
+                                lifecycleQueue.async { [self] in
+                                    drainingRuntimes.removeValue(forKey: discardedID)
+                                    completeStopIfAllRuntimesDrained()
+                                }
                                 self.callbackQueue.async { completion(false) }
                             }
                             return
                         }
                         runtime = fresh
+                        let previousID = ObjectIdentifier(current)
+                        drainingRuntimes[previousID] = current
                         TransparentLifecycleLog.logger.info("stage=runtimeRebuild swapped")
-                        current.stop {
-                            TransparentLifecycleLog.logger.info(
-                                "stage=runtimeRebuild previousRuntimeStopped"
-                            )
+                        current.stop { [self] in
+                            lifecycleQueue.async { [self] in
+                                drainingRuntimes.removeValue(forKey: previousID)
+                                TransparentLifecycleLog.logger.info(
+                                    "stage=runtimeRebuild previousRuntimeStopped"
+                                )
+                                completeStopIfAllRuntimesDrained()
+                            }
                         }
                         callbackQueue.async { completion(true) }
                     }
@@ -1179,14 +1195,39 @@ public final class TransparentProxyProviderLifecycleController:
 
     private func providerDrainFinished() {
         TransparentLifecycleLog.logger.info("stage=providerDrain finished")
-        guard let runtime else {
+        guard runtime != nil || !drainingRuntimes.isEmpty else {
             finishWithoutRuntime()
             return
         }
-        runtime.stop { [self] in
-            lifecycleQueue.async { [self] in
-                finishRuntimeStop()
+        awaitingRuntimeDrainCompletion = true
+        drainingStopHadActiveRuntime = (runtime != nil)
+        if let activeRuntime = runtime {
+            activeRuntimeStopped = false
+            activeRuntime.stop { [self] in
+                lifecycleQueue.async { [self] in
+                    activeRuntimeStopped = true
+                    completeStopIfAllRuntimesDrained()
+                }
             }
+        } else {
+            activeRuntimeStopped = true
+            completeStopIfAllRuntimesDrained()
+        }
+    }
+
+    private func completeStopIfAllRuntimesDrained() {
+        guard awaitingRuntimeDrainCompletion,
+              activeRuntimeStopped,
+              drainingRuntimes.isEmpty else {
+            return
+        }
+        let hadActiveRuntime = drainingStopHadActiveRuntime
+        awaitingRuntimeDrainCompletion = false
+        drainingStopHadActiveRuntime = false
+        if hadActiveRuntime {
+            finishRuntimeStop()
+        } else {
+            finishWithoutRuntime()
         }
     }
 
@@ -1213,6 +1254,9 @@ public final class TransparentProxyProviderLifecycleController:
     private func resetToIdle() {
         lifecycleEpoch &+= 1
         rebuildInFlight = false
+        awaitingRuntimeDrainCompletion = false
+        activeRuntimeStopped = false
+        drainingStopHadActiveRuntime = false
         phase = .idle
         TransparentLifecycleLog.logger.info("stage=lifecyclePhase value=idle")
         operationID = nil

@@ -326,6 +326,97 @@ final class TransparentProxyConcurrencyAndBudgetFixesTests: XCTestCase, @uncheck
         controller.stop { finalStop.fulfill() }
         wait(for: [finalStop], timeout: 2.0)
     }
+
+    func testStopWaitsForDrainingPredecessorRuntimeAfterRebuildSwap() throws {
+        let predecessorEngine = HeldShutdownMockEngine()
+        let freshEngine = InstantUDPEvictionMockEngine()
+        let controller = TransparentProxyProviderLifecycleController {
+            try TransparentProxyFlowRuntime(engine: predecessorEngine)
+        }
+
+        let started = expectation(description: "controller started")
+        controller.start(
+            installNetworkSettings: { $0(true) },
+            completion: { error in
+                XCTAssertNil(error)
+                started.fulfill()
+            }
+        )
+        wait(for: [started], timeout: 2.0)
+
+        let rebuilt = expectation(description: "runtime rebuilt")
+        controller.rebuildRuntime(
+            runtimeFactory: {
+                try TransparentProxyFlowRuntime(engine: freshEngine)
+            },
+            completion: { swapped in
+                XCTAssertTrue(swapped)
+                rebuilt.fulfill()
+            }
+        )
+        wait(for: [rebuilt], timeout: 2.0)
+        XCTAssertTrue(predecessorEngine.waitForShutdownStart(timeout: 2.0))
+
+        // Immediately stop while predecessor shutdown is still held.
+        let stopCompleted = DispatchSemaphore(value: 0)
+        controller.stop {
+            stopCompleted.signal()
+        }
+
+        // Stop completion MUST NOT fire before predecessor finishes draining.
+        XCTAssertEqual(
+            stopCompleted.wait(timeout: .now() + 0.25),
+            .timedOut,
+            "stop() completed before predecessor runtime finished shutting down"
+        )
+
+        predecessorEngine.releaseShutdown()
+        XCTAssertEqual(
+            stopCompleted.wait(timeout: .now() + 2.0),
+            .success,
+            "stop() must complete once both predecessor and fresh runtimes finish shutting down"
+        )
+    }
+}
+
+private final class HeldShutdownMockEngine: TransparentProxyFlowEngine, @unchecked Sendable {
+    private let shutdownStarted = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var pendingShutdownCompletion: (@Sendable () -> Void)?
+    private var released = false
+
+    func makeTCPFlow(source _: FlowEndpoint?, destination _: FlowEndpoint, sourceApp _: FlowSourceApp?) throws -> any RustTCPFlowBridge {
+        InstantDestroyTCPRustBridge()
+    }
+    func makeUDPFlow(source _: FlowEndpoint, sourceApp _: FlowSourceApp?) throws -> any RustUDPFlowBridge {
+        HangingUDPRustBridge()
+    }
+    func resetNetworkState(interfaceIndex _: UInt32) throws -> EngineNetworkResetOutcome { .reset }
+    func shutdown(completion: @escaping @Sendable () -> Void) {
+        let callNow: Bool = lock.withLock {
+            if released {
+                return true
+            }
+            pendingShutdownCompletion = completion
+            return false
+        }
+        shutdownStarted.signal()
+        if callNow {
+            completion()
+        }
+    }
+    func waitForShutdownStart(timeout: TimeInterval) -> Bool {
+        shutdownStarted.wait(timeout: .now() + timeout) == .success
+    }
+    func releaseShutdown() {
+        let completion: (@Sendable () -> Void)? = lock.withLock {
+            released = true
+            let cb = pendingShutdownCompletion
+            pendingShutdownCompletion = nil
+            return cb
+        }
+        completion?()
+    }
 }
 
 private final class LockedBox<Value: Sendable>: @unchecked Sendable {

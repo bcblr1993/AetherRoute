@@ -703,4 +703,114 @@ final class ExternalControllerTests: XCTestCase {
             box.lock.withLock { box.disconnectCalls += 1 }
         }
     }
+
+    func testPercentEncodedSlashAndLiteralPercentInProxyAndGroupRoutes() async throws {
+        let box = SendableStateBox()
+        final class SpecialNamesDelegate: ExternalControllerDelegate, @unchecked Sendable {
+            let lock = NSLock()
+            var selectedGroup: String?
+            var selectedMember: String?
+            var measuredProxy: String?
+            var measuredGroup: String?
+
+            func controllerVersion() -> ExternalControllerVersionPayload {
+                ExternalControllerVersionPayload(version: "3.9.2", meta: true, premium: false)
+            }
+            func controllerConfigs() -> ExternalControllerConfigsPayload {
+                ExternalControllerConfigsPayload(port: 7890, socksPort: 7891, mixedPort: 7890, allowLan: false, mode: "rule", logLevel: "info", tunEnabled: true)
+            }
+            func patchControllerConfigs(_ patch: ExternalControllerConfigPatch) async throws {}
+            func controllerProxies() -> [String: ExternalControllerProxyInfo] {
+                [
+                    "HK/01": ExternalControllerProxyInfo(name: "HK/01", type: "Trojan", now: nil, all: [], history: [], udp: true),
+                    "Netflix / Disney+": ExternalControllerProxyInfo(name: "Netflix / Disney+", type: "Selector", now: "HK/01", all: ["HK/01"], history: [], udp: true),
+                    "US/West": ExternalControllerProxyInfo(name: "US/West", type: "Selector", now: "HK/01", all: ["HK/01"], history: [], udp: true),
+                ]
+            }
+            func selectProxy(group: String, name: String) async throws {
+                lock.withLock {
+                    selectedGroup = group
+                    selectedMember = name
+                }
+            }
+            func measureProxyDelay(name: String, url: String, timeoutMs: Int) async throws -> UInt32 {
+                lock.withLock { measuredProxy = name }
+                return 33
+            }
+            func measureGroupDelay(name: String, url: String, timeoutMs: Int) async throws -> [String: UInt32] {
+                lock.withLock { measuredGroup = name }
+                return ["HK/01": 33]
+            }
+            func controllerRules() -> [ExternalControllerRuleInfo] { [] }
+            func controllerConnectionsSnapshot() -> ExternalControllerConnectionsPayload {
+                ExternalControllerConnectionsPayload(downloadTotal: 0, uploadTotal: 0, connections: [], memory: 0)
+            }
+            func closeConnection(id: String) async throws {}
+            func closeAllConnections() async throws {}
+            func controllerTrafficSample() -> ExternalControllerTrafficSample { ExternalControllerTrafficSample(up: 0, down: 0) }
+            func controllerMemorySample() -> ExternalControllerMemorySample { ExternalControllerMemorySample(inuse: 0, oslimit: 0) }
+            func controllerRecentLogs() -> [ExternalControllerLogSample] { [] }
+            func connectTunnel() async throws {}
+            func disconnectTunnel() async throws {}
+        }
+
+        _ = box
+        let delegate = SpecialNamesDelegate()
+        let secret = "SuperSecretToken32Chars1234567890"
+        let server = ExternalControllerServer(secret: secret, delegate: delegate)
+        let port = try await server.start(port: 0)
+        defer { server.stop() }
+
+        let base = "http://127.0.0.1:\(port)"
+        let auth = ["Authorization": "Bearer \(secret)"]
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+
+        // 1. GET /proxies/HK%2F01 -> 200 and exact decoded name "HK/01"
+        let getSlash = try await request(session: session, method: "GET", url: "\(base)/proxies/HK%2F01", headers: auth)
+        XCTAssertEqual(getSlash.status, 200, "Encoded slash proxy name must not 404: \(getSlash.bodyString)")
+        XCTAssertTrue(getSlash.bodyString.contains("\"HK\\/01\"") || getSlash.bodyString.contains("\"HK/01\""))
+
+        // 2. PUT /proxies/Netflix%20%2F%20Disney%2B -> 204 and exact decoded group "Netflix / Disney+"
+        var putHeaders = auth
+        putHeaders["Content-Type"] = "application/json"
+        let putGroup = try await request(
+            session: session,
+            method: "PUT",
+            url: "\(base)/proxies/Netflix%20%2F%20Disney%2B",
+            headers: putHeaders,
+            body: Data("{\"name\":\"HK/01\"}".utf8)
+        )
+        XCTAssertEqual(putGroup.status, 204, "Encoded slash+plus group select must not 404: \(putGroup.bodyString)")
+        XCTAssertEqual(delegate.lock.withLock { delegate.selectedGroup }, "Netflix / Disney+")
+        XCTAssertEqual(delegate.lock.withLock { delegate.selectedMember }, "HK/01")
+
+        // 3. GET /proxies/100%2520/delay -> 200 and single-decoded "100%20" (not double-decoded "100 ")
+        let delayPercent = try await request(
+            session: session,
+            method: "GET",
+            url: "\(base)/proxies/100%2520/delay?url=https://www.gstatic.com/generate_204&timeout=1000",
+            headers: auth
+        )
+        XCTAssertEqual(delayPercent.status, 200)
+        XCTAssertEqual(delegate.lock.withLock { delegate.measuredProxy }, "100%20")
+
+        // 4. GET /group/US%2FWest/delay -> 200 and exact decoded group "US/West"
+        let groupDelay = try await request(
+            session: session,
+            method: "GET",
+            url: "\(base)/group/US%2FWest/delay?url=https://www.gstatic.com/generate_204&timeout=1000",
+            headers: auth
+        )
+        XCTAssertEqual(groupDelay.status, 200)
+        XCTAssertEqual(delegate.lock.withLock { delegate.measuredGroup }, "US/West")
+
+        // 5. GET /group/US%2FWest -> 200
+        let getGroup = try await request(session: session, method: "GET", url: "\(base)/group/US%2FWest", headers: auth)
+        XCTAssertEqual(getGroup.status, 200)
+
+        // 6. Unencoded extra slash MUST still return 404
+        let unencodedSlash = try await request(session: session, method: "GET", url: "\(base)/proxies/HK/01", headers: auth)
+        XCTAssertEqual(unencodedSlash.status, 404)
+    }
 }

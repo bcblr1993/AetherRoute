@@ -196,6 +196,55 @@ final class Phase2ProfileWorkflowTests: XCTestCase {
         XCTAssertEqual(timeoutOutcome.yaml, baseYAML)
     }
 
+    func testJSOverridePreservesLoopKeywordsInStringsAndTerminatesBracelessInfiniteLoop() throws {
+        let baseYAML = """
+        mode: rule
+        proxies:
+          - { name: HK-01, type: trojan, server: 203.0.113.10, port: 443, password: pwd }
+        proxy-groups:
+          - { name: Proxy, type: select, proxies: [HK-01, DIRECT] }
+        rules:
+          - MATCH,Proxy
+        """
+
+        // 1. String literals containing while(...) { / for(...) { / do { must round-trip untouched
+        let stringLiteralScript = """
+        function main(c) {
+          c.note = "while (true) { for (let i=0; i<1; i++) { do { } } }";
+          return c;
+        }
+        """
+        let stringOutcome = ProfileJSOverrideEngine.apply(script: stringLiteralScript, to: baseYAML)
+        XCTAssertNil(stringOutcome.diagnostic, "Unexpected diagnostic: \(String(describing: stringOutcome.diagnostic))")
+        XCTAssertFalse(
+            stringOutcome.yaml.contains("__aetherCheck"),
+            "JS override must not mutate string literals with watchdog injections: \(stringOutcome.yaml)"
+        )
+        XCTAssertTrue(
+            stringOutcome.yaml.contains("while (true) { for (let i=0; i<1; i++) { do { } } }"),
+            "Expected original string literal to round-trip intact: \(stringOutcome.yaml)"
+        )
+
+        // 2. Brace-less infinite loop must time out cleanly via JSC execution time limit
+        //    AND its worker closure must exit promptly (no leaked spinning thread).
+        let workerFinished = DispatchSemaphore(value: 0)
+        let bracelessOutcome = ProfileJSOverrideEngine.apply(
+            script: "function main(c) { while(true); }",
+            to: baseYAML,
+            timeoutSeconds: 0.2,
+            onWorkerFinished: {
+                workerFinished.signal()
+            }
+        )
+        XCTAssertEqual(bracelessOutcome.diagnostic, .jsScriptTimedOut)
+        XCTAssertEqual(bracelessOutcome.yaml, baseYAML)
+        XCTAssertEqual(
+            workerFinished.wait(timeout: .now() + 2.0),
+            .success,
+            "JSC worker closure must terminate promptly on brace-less infinite loop instead of leaking a spinning thread"
+        )
+    }
+
     func testProfileSnapshotStoreEncryptsAndRetainsLatestFiveSnapshots() throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("aetherroute-snapshots-\(UUID().uuidString)", isDirectory: true)

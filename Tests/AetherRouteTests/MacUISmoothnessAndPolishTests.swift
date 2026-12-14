@@ -60,13 +60,95 @@ struct MacUISmoothnessAndPolishTests {
         return URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
     }
 
+    /// Pure in-memory `UserDefaults` subclass so tests never create empty `.plist` files in `~/Library/Preferences/`.
+    private final class InMemoryUserDefaults: UserDefaults, @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [String: Any] = [:]
+        private var registeredDefaults: [String: Any] = [:]
+
+        init() {
+            super.init(suiteName: nil)!
+        }
+
+        override func object(forKey defaultName: String) -> Any? {
+            lock.withLock {
+                if let value = storage[defaultName] {
+                    return value
+                }
+                return registeredDefaults[defaultName]
+            }
+        }
+
+        override func set(_ value: Any?, forKey defaultName: String) {
+            lock.withLock {
+                if let value {
+                    storage[defaultName] = value
+                } else {
+                    _ = storage.removeValue(forKey: defaultName)
+                }
+            }
+        }
+
+        override func set(_ value: Int, forKey defaultName: String) {
+            set(NSNumber(value: value), forKey: defaultName)
+        }
+
+        override func set(_ value: Float, forKey defaultName: String) {
+            set(NSNumber(value: value), forKey: defaultName)
+        }
+
+        override func set(_ value: Double, forKey defaultName: String) {
+            set(NSNumber(value: value), forKey: defaultName)
+        }
+
+        override func set(_ value: Bool, forKey defaultName: String) {
+            set(NSNumber(value: value), forKey: defaultName)
+        }
+
+        override func set(_ url: URL?, forKey defaultName: String) {
+            if let url {
+                set(url.absoluteString, forKey: defaultName)
+            } else {
+                removeObject(forKey: defaultName)
+            }
+        }
+
+        override func removeObject(forKey defaultName: String) {
+            lock.withLock {
+                _ = storage.removeValue(forKey: defaultName)
+            }
+        }
+
+        override func register(defaults registrationDictionary: [String: Any]) {
+            lock.withLock {
+                for (k, v) in registrationDictionary {
+                    registeredDefaults[k] = v
+                }
+            }
+        }
+
+        override func dictionaryRepresentation() -> [String: Any] {
+            lock.withLock {
+                registeredDefaults.merging(storage) { _, stored in stored }
+            }
+        }
+
+        override func synchronize() -> Bool {
+            true
+        }
+
+        override func removePersistentDomain(forName domainName: String) {
+            lock.withLock {
+                storage.removeAll()
+            }
+        }
+    }
+
     // 1. MenuBarTrafficController & MenuBarBadgedIcon must memoize rendered NSImage instances
     //    when inputs have not changed, while still retaining fixed Retina bitmap rasterization.
     @MainActor
     private static func testMenuBarImageMemoization() {
-        let controllerSuite = "com.aetherroute.test.macui.menubar.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: controllerSuite)!
-        defer { defaults.removePersistentDomain(forName: controllerSuite) }
+        let defaults: UserDefaults = InMemoryUserDefaults()
 
         let controller = MenuBarTrafficController(defaults: defaults)
         controller.setEnabled(true)

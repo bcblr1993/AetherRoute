@@ -117,9 +117,35 @@ public enum ProfileYAMLMixinMerger {
     }
 }
 
+@_silgen_name("JSContextGroupSetExecutionTimeLimit")
+private func _aetherJSContextGroupSetExecutionTimeLimit(
+    _ group: JSContextGroupRef,
+    _ limit: Double,
+    _ callback: (@convention(c) (JSContextRef?, UnsafeMutableRawPointer?) -> Bool)?,
+    _ context: UnsafeMutableRawPointer?
+)
+
+@_silgen_name("JSContextGroupClearExecutionTimeLimit")
+private func _aetherJSContextGroupClearExecutionTimeLimit(
+    _ group: JSContextGroupRef
+)
+
+private final class JSTimeoutFlagBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var timedOut = false
+
+    func markTimedOut() {
+        lock.withLock { timedOut = true }
+    }
+
+    var didTimeout: Bool {
+        lock.withLock { timedOut }
+    }
+}
+
 /// Executes a user-authored JavaScript override script (`function main(config)`)
 /// inside an isolated `JavaScriptCore` VM with zero host bindings, deterministic
-/// timeout protection, and strict post-execution security validation.
+/// JSC execution time limit termination, and strict post-execution security validation.
 public enum ProfileJSOverrideEngine {
     public static let defaultTimeoutSeconds: TimeInterval = 1.5
 
@@ -139,8 +165,23 @@ public enum ProfileJSOverrideEngine {
         to baseYAML: String,
         timeoutSeconds: TimeInterval = defaultTimeoutSeconds
     ) -> ProfileTransformOutcome {
+        apply(
+            script: script,
+            to: baseYAML,
+            timeoutSeconds: timeoutSeconds,
+            onWorkerFinished: nil
+        )
+    }
+
+    internal static func apply(
+        script: String,
+        to baseYAML: String,
+        timeoutSeconds: TimeInterval = defaultTimeoutSeconds,
+        onWorkerFinished: (@Sendable () -> Void)?
+    ) -> ProfileTransformOutcome {
         let trimmedScript = script.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedScript.isEmpty else {
+            onWorkerFinished?()
             return ProfileTransformOutcome(yaml: baseYAML)
         }
 
@@ -150,6 +191,7 @@ public enum ProfileJSOverrideEngine {
             let jsonObject = parsed.toJSONObject()
             let jsonData = try JSONSerialization.data(withJSONObject: jsonObject, options: [])
             guard let string = String(data: jsonData, encoding: .utf8) else {
+                onWorkerFinished?()
                 return ProfileTransformOutcome(
                     yaml: baseYAML,
                     diagnostic: .jsScriptFailed("Unable to encode profile to JSON.")
@@ -157,6 +199,7 @@ public enum ProfileJSOverrideEngine {
             }
             baseJSONString = string
         } catch {
+            onWorkerFinished?()
             return ProfileTransformOutcome(
                 yaml: baseYAML,
                 diagnostic: .jsScriptFailed(error.localizedDescription)
@@ -166,20 +209,20 @@ public enum ProfileJSOverrideEngine {
         let clampedTimeout = min(max(timeoutSeconds, 0.05), 10.0)
         let semaphore = DispatchSemaphore(value: 0)
         let box = OutcomeBox()
-        let deadlineMillis = Int64((Date().timeIntervalSince1970 + clampedTimeout) * 1_000)
 
         DispatchQueue.global(qos: .userInitiated).async {
             let result = executeSandboxed(
                 script: trimmedScript,
                 baseJSONString: baseJSONString,
                 baseYAML: baseYAML,
-                deadlineMillis: deadlineMillis
+                timeoutSeconds: clampedTimeout
             )
             box.set(result)
             semaphore.signal()
+            onWorkerFinished?()
         }
 
-        let waitResult = semaphore.wait(timeout: .now() + clampedTimeout + 0.1)
+        let waitResult = semaphore.wait(timeout: .now() + clampedTimeout + 1.0)
         if waitResult == .timedOut {
             return ProfileTransformOutcome(
                 yaml: baseYAML,
@@ -196,7 +239,7 @@ public enum ProfileJSOverrideEngine {
         script: String,
         baseJSONString: String,
         baseYAML: String,
-        deadlineMillis: Int64
+        timeoutSeconds: TimeInterval
     ) -> ProfileTransformOutcome {
         guard let vm = JSVirtualMachine(),
               let context = JSContext(virtualMachine: vm) else {
@@ -211,18 +254,11 @@ public enum ProfileJSOverrideEngine {
             jsExceptionMessage = exception?.toString() ?? "Unknown JavaScript error"
         }
 
-        let guardedScript = injectLoopWatchdog(into: script)
         let escapedBaseJSON = jsonStringLiteral(baseJSONString)
         let wrapper = """
         (function() {
           "use strict";
-          var __aetherDeadline = \(deadlineMillis);
-          var __aetherCheck = function() {
-            if (Date.now() > __aetherDeadline) {
-              throw new Error("__AETHER_JS_TIMEOUT__");
-            }
-          };
-          \(guardedScript)
+          \(script)
           if (typeof main !== "function") {
             throw new Error("Override script must define function main(config).");
           }
@@ -235,11 +271,32 @@ public enum ProfileJSOverrideEngine {
         })();
         """
 
-        let resultValue = context.evaluateScript(wrapper)
-        if let err = jsExceptionMessage {
-            if err.contains("__AETHER_JS_TIMEOUT__") {
-                return ProfileTransformOutcome(yaml: baseYAML, diagnostic: .jsScriptTimedOut)
+        let timeoutFlag = JSTimeoutFlagBox()
+        let group: JSContextGroupRef? = JSContextGetGroup(context.jsGlobalContextRef)
+        let shouldTerminate: @convention(c) (JSContextRef?, UnsafeMutableRawPointer?) -> Bool = { _, rawContext in
+            if let rawContext {
+                Unmanaged<JSTimeoutFlagBox>.fromOpaque(rawContext).takeUnretainedValue().markTimedOut()
             }
+            return true
+        }
+
+        let resultValue: JSValue? = withExtendedLifetime(timeoutFlag) {
+            let rawFlagPtr = Unmanaged.passUnretained(timeoutFlag).toOpaque()
+            if let group {
+                _aetherJSContextGroupSetExecutionTimeLimit(group, timeoutSeconds, shouldTerminate, rawFlagPtr)
+            }
+            defer {
+                if let group {
+                    _aetherJSContextGroupClearExecutionTimeLimit(group)
+                }
+            }
+            return context.evaluateScript(wrapper)
+        }
+
+        if timeoutFlag.didTimeout {
+            return ProfileTransformOutcome(yaml: baseYAML, diagnostic: .jsScriptTimedOut)
+        }
+        if let err = jsExceptionMessage {
             return ProfileTransformOutcome(yaml: baseYAML, diagnostic: .jsScriptFailed(err))
         }
 
@@ -268,28 +325,6 @@ public enum ProfileJSOverrideEngine {
         }
 
         return ProfileTransformOutcome(yaml: renderedYAML)
-    }
-
-    /// Injects a lightweight `__aetherCheck();` call at the start of JS loop bodies
-    /// (`while (...) {`, `for (...) {`, `do {`) so accidental infinite loops abort
-    /// deterministically inside the VM without spinning a leaked background thread.
-    private static func injectLoopWatchdog(into script: String) -> String {
-        let patterns = [
-            #"(while\s*\([^)]*\)\s*\{)"#,
-            #"(for\s*\([^)]*\)\s*\{)"#,
-            #"(\bdo\s*\{)"#,
-        ]
-        var result = script
-        for pattern in patterns {
-            if let regex = try? NSRegularExpression(pattern: pattern) {
-                result = regex.stringByReplacingMatches(
-                    in: result,
-                    range: NSRange(result.startIndex..., in: result),
-                    withTemplate: "$1 __aetherCheck();"
-                )
-            }
-        }
-        return result
     }
 
     private static func jsonStringLiteral(_ raw: String) -> String {
