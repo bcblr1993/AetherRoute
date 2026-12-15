@@ -6,6 +6,55 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.9.3] - 2026-12-15
+
+### Added & Improved
+- **SwiftUI 状态更新零告警与聚焦窗口动效修复（[AetherRouteApp.swift](Sources/AetherRouteApp/AetherRouteApp.swift)、[AppWindowManager.swift](Sources/AetherRouteApp/AppWindowManager.swift)、[ContentView.swift](Sources/AetherRouteApp/ContentView.swift)、[LiveLogsPageView.swift](Sources/AetherRouteApp/LiveLogsPageView.swift)、[AetherRouteVisualSystem.swift](Sources/AetherRouteApp/AetherRouteVisualSystem.swift)）**：
+  - 将 `WindowChromeView.update` 与 `viewDidMoveToWindow` 中的 `AppWindowManager.shared.registerMainWindow(window)` 统一延迟至 `DispatchQueue.main.async` 并增加窗口一致性与幂等检查；新增 `EnvironmentValues.aetherMainWindowVisible`，仅在 `ContentView` 根节点单一观察 `AppWindowManager.shared` 并向 `ConnectionMedallion`、`OverviewTrafficAreaChart`、`LiveLogsPageView` 广播，彻底消除 481 条 `Publishing changes from within view updates` 告警，切页延迟实测再降 6%–9%；
+  - 将 `ConnectionLuminousBar.shouldAnimate` 与 `OverviewTrafficAreaChart.shouldPulseTip` 的 `controlActiveState == .active` 修正为 `controlActiveState != .inactive`（macOS 聚焦主窗口为 `.key` 而非 `.active`），恢复聚焦窗口下的实时流量脉冲与连接进度光条动效，并在 [scripts/test_mini_spinner_guard.sh](scripts/test_mini_spinner_guard.sh) 增加全局静态守卫禁用 `controlActiveState == .active`。
+- **CLI 零抢焦点、MITM 后台载荷序列化与双语校验提示（[Sources/AetherRouteCLI/main.swift](Sources/AetherRouteCLI/main.swift)、[ExternalControllerCoordinator.swift](Sources/AetherRouteApp/ExternalControllerCoordinator.swift)、[TunnelManager+MITM.swift](Sources/AetherRouteApp/TunnelManager+MITM.swift)、[MITMWorkbenchController.swift](Sources/AetherRouteApp/MITMWorkbenchController.swift)、[Localizable.xcstrings](Sources/AetherRouteApp/Localizable.xcstrings)）**：
+  - `AetherRouteCLI` 移除 `AppKit` 依赖与 `NSWorkspace.shared.open(url)`，改用 `CoreServices` `LSOpenFromURLSpec`（`launchFlags: [.defaults, .dontSwitch]`）静默打开控制面板，不再抢占终端焦点；
+  - `TunnelManager+MITM.syncMITMConfigToProvider()` 将 `config.corePayloadData(caCertPEM:caKeyPEM:)` 迁至 `Task.detached(priority: .userInitiated)` 执行，避免大体积 MITM 载荷阻塞 `@MainActor`，并为 `MITMValidationError` 新增 3 条中英双语提示（`mapLocalFileUnreadable`、`mapLocalFileTooLarge`、`payloadTooLarge`）；为 `MITMWorkbenchController.RuleFingerprint` 补齐 `name: String` 字段，确保重命名抓包观察点时立即失效预编译正则缓存。
+- **UI 性能门禁采样去混叠（[scripts/test_ui_performance_gate.sh](scripts/test_ui_performance_gate.sh)）**：
+  - 全部 5 项预算（`p95 <= 180 ms`、`max <= 300 ms`、`median <= 98 MB`、`max <= 117 MB`、`growth <= +8 MB`）及 300 秒/档时长保持 100% 不变；将 `ri_phys_footprint` 采样步长由 `5s`（与 7 页 `~5.0s` 轮询周期产生频闪混叠）加密至互质的 `2s`（2.5× 样本密度、更严格捕获峰值）并在每档期间启用 `caffeinate -d -i -u` 防止 VM 显示器空闲事件干扰。
+
+### Fixed
+- **纯系统代理局域网转发零宿主机 DNS 泄漏与回环 SSRF 隔离（[LANProxyServer.swift](Sources/AetherRouteApp/LANProxyServer.swift)）**：
+  - 当经 `outboundTransport` 转发域名时移除宿主机 `Darwin.getaddrinfo` 预解析，消除本地 DNS 泄漏与仅远端可达/被污染域名失败；新增 `isLocalhostDomainName`（大小写与尾点规范化拦截 `localhost`、`*.localhost`、`localhost.localdomain`、`*.localhost.localdomain`），对非回环局域网客户端无论 `blockPrivateTargets` 开关均无条件拒绝，并扩展 `LANProxyOutboundTransport.openTCPFlow(..., clientIsLoopback:blockPrivateTargets:completion:)` 完整透传 SSRF 上下文。
+- **MITM 引擎 DNS 解析、二进制本地映射（`mockBodyBase64`）、XPC 载荷上限与流式正文重写守卫（`Core/Engine` `8fc667b`、[MITMConfiguration.swift](Sources/AetherRouteKit/MITMConfiguration.swift)）**：
+  - QuickJS 沙盒 `$httpClient` 接入 `Dispatcher::resolver()`（`resolve_v4/v6(..., false)` 绕过 Fake-IP），仅在无引擎解析器时回退系统解析，并将 `new_tcp_stream` 改为异步物理出站接口绑定（`None -> current_outbound_interface().await`），保留 RFC 2544 / NAT64 SSRF 拦截；
+  - Swift `CorePayload` 移除冗余 `staticMocks` / `mapLocalRules` / `breakpoints` 数组，为 `CoreURLRewriteRule` 与 Rust `UrlRewriteRule` 对齐新增 `mockBodyBase64` 字段支持二进制本地映射文件（UTF-8 走 `mockBody`、非 UTF-8 走 `mockBodyBase64`，Rust 侧解码优先并安全跳过非法 base64）；在 Swift 侧强制单文件 `<= 256 KiB`、总载荷 `<= 900 KiB` 与合计启用规则 `<= 256`（超限抛出 `MITMValidationError` / `MITMConfigurationError.tooManyRules` 而非静默截断）；
+  - 修复 `MitmEngine::handle_http_request` 中 `HttpRequest` 脚本改写 `modif.body` 时未剥离 `content-encoding` 请求头、以及大于 4 MiB 流式请求误对 4 KiB 预览切片执行 `RequestBody` 重写的问题（`RequestHeader` 重写照常保留）。
+- **1.5 秒无直连回退唤醒预探测与移除 Apple 私有 JSC SPI（[NetworkRecoveryCoordinator.swift](Sources/AetherRouteKit/NetworkRecoveryCoordinator.swift)、[PacketTunnelProvider.swift](Sources/AetherRoutePacketTunnel/PacketTunnelProvider.swift)、[TransparentProxyProvider.swift](Sources/AetherRouteTransparentProxy/TransparentProxyProvider.swift)、[ProfileMixinAndScriptEngine.swift](Sources/AetherRouteKit/ProfileMixinAndScriptEngine.swift)）**：
+  - 新增 `NetworkRecoveryHealthPolicy.wakePreResetProbeTimeoutMilliseconds = 1_500`、`wakePreResetProbeGroups(routingMode:)`（规则/全局模式仅探测代理组不回退 `DIRECT`）与 `isWakePreResetReachable`（仅探测首个主 URL，最坏 `<= 1.5s`），并接入 TUN 与透明代理的 `.probeFirst` 唤醒路径；
+  - 彻底删除私有符号 `@_silgen_name("JSContextGroupSetExecutionTimeLimit")` / `ClearExecutionTimeLimit`（构建产物 `nm -u` 零私有符号、零 `_dlsym`），改以纯 Swift 词法分析器 `JSLexerWatchdogInstrumenter` 精确跳过单/双引号字符串、嵌套 `${...}` 模板字面量、单/多行注释与正则字面量，向所有循环（含无大括号单语句循环）与函数体安全注入超时检查。
+
+### Verification & Performance
+- **TDD 先红后绿（全部先在旧代码观察失败、实现后转绿并接入自动化门禁）**：
+  - Rust（`Core/Engine` `8fc667b`）：`app::mitm::script::tests::http_client_uses_engine_resolver_bypassing_fake_ip_and_blocks_ssrf`、`app::mitm::interceptor::tests::binary_map_local_mock_body_base64_serves_exact_bytes`、`rewrite::tests::url_rewrite_mock_body_base64_decodes_binary_precedence_and_rejects_invalid`、`http_request_script_body_replacement_strips_content_encoding`、`streamed_large_request_skips_request_body_rewrite_on_preview`；
+  - Swift Kit / Extensions：[NetworkRecoveryCoordinatorTests.swift](Tests/AetherRouteKitTests/NetworkRecoveryCoordinatorTests.swift)（16/16）、[MITMTests.swift](Tests/AetherRouteKitTests/MITMTests.swift)（6/6）与 [Phase3EcosystemAndMITMTests.swift](Tests/AetherRouteKitTests/Phase3EcosystemAndMITMTests.swift)（10/10）、[Phase2ProfileWorkflowTests.swift](Tests/AetherRouteKitTests/Phase2ProfileWorkflowTests.swift)（7/7，覆盖字符串/模板/注释/正则保真与 6 类死循环/递归超时退出）；
+  - Swift App / CLI（全部接入 [scripts/test.sh](scripts/test.sh)）：[Tests/AllowLAN/run.sh](Tests/AllowLAN/run.sh)（模型 + SSRF 上下文透传 + 25 socket 测试）、[Tests/MITMWorkbench/run.sh](Tests/MITMWorkbench/run.sh)（off-MainActor 载荷与观察点重命名缓存失效）、[scripts/test_mini_spinner_guard.sh](scripts/test_mini_spinner_guard.sh)（静态守卫 + Swift 6 运行时验证）、[Tests/CLI/run.sh](Tests/CLI/run.sh)（零 `AppKit` / `.dontSwitch` / `3.9.3`）。
+- **核心与本地全量门禁**：
+  - `./scripts/test_fast_lane.sh`：**`14/14 PASS`**（`561s`，含 `engine-unit` **707 passed / 0 failed**、`engine-capabilities` `outbound=21 rules=37 networks=12 plugins=3`、`differential-e2e`、`recovery-subscription-compat`）；
+  - `./scripts/test.sh` 全量 PASS（`AetherRouteTests.xctest` **858 XCTest + 159 Swift Testing** 覆盖 23 suites、`AetherRouteTransparentProxySupportTests.xctest` **123**、`AetherRouteFlowCoreBridgeTests.xctest` **32**、`MacFuncLifecycleAndV3FixTests` **54/54**、`ProfileNodeUXFlowTests` **6/6**、`Localizable.xcstrings` 2670 direct / 2962 catalog `en+zh-Hans`、Protocol compatibility `66 cases / 19 protocols / 132 core_surfaces`、0 failures）；`./scripts/test_distribution_web.sh` PASS。
+- **12 协议互通、真实站点与实网对照**（`Core/Engine` 提交 `8fc667b3c5746c274aa2b7516020a65482cdd1c0`，静态库 [libclashrs.a](Core/Artifacts/macos-arm64/libclashrs.a) `cf4c46f0...` / [libclashrs-direct.a](Core/Artifacts/macos-arm64/libclashrs-direct.a) `097e474b...`）：
+  - `./scripts/test_protocol_interop_all.sh` 默认指纹（`outputs/interop-20261215T092445Z`）与 `AETHER_INTEROP_CLIENT_FINGERPRINT=chrome`（`outputs/interop-20261215T094022Z`）均 **`12/12 suites PASS`**（各 68 用例 passes + 34 证书拒签，测试二进制 SHA-256 `66bb5c6a5dd1d830fd4dc3e196348fdef7bd5de5a099190a6764bad43b48fca5`）；
+  - `real_site_tests`：**`2/2 PASS`**（`6.42s`，9 站点 Chrome ALPN + `crypto.cloudflare.com` ECH）；
+  - `vm:macos27` 43 节点 `protocol_lab` Real-Network Diff（`outputs/protocol-lab-diff-3.9.3-2026121501/report.md`）：**`both_ok=42`**, `both_fail=1`, `mihomo_fail=0`, `ours_fail=0`, `ours_missing=0`。
+- **VM 6 维矩阵、Remote Arm64 与公证候选 DMG 运行时证据（`vm:macos27`）**：
+  - `vm-matrix`（`macos27` 6 维矩阵，`outputs/acceptance-3.9.3-2026121501-20261215-182215/vm-acceptance`）：`210` 项校验 **`160 PASS, 0 FAIL, 50 SKIP`**（透明代理 5 项专项门禁各 3/3 PASS）；`remote-arm64`（`macos27`, `fast`，`outputs/test-evidence/remote-arm64-20261215T103917Z-fast`）：PASS；
+  - 公证候选 DMG 运行时证据（App Notary `4ad11965-1805-414b-b465-25dd18c22395`、Candidate DMG Notary `b1d92fc1-c391-485f-92c1-569f9c0cdb0f`，Candidate SHA-256 `950a611a73ff4894f46aa3499d47584edfc70a82025824621e7fe87d0b8ece68`，`outputs/physical-runtime-3.9.3-2026121501`）：
+    - TUN：50s 空闲复用 PASS、2 MiB 上传 **`2.834105s`** PASS、3 轮 6 次网卡切换恢复 **`1s / 1s / 1s / 1s / 0s / 0s`**（限期 15s）PASS；
+    - Transparent Proxy：50s 空闲复用 PASS、2 MiB 上传 **`2.808015s`** PASS、3 轮 6 次网卡切换恢复 **`1s / 1s / 2s / 0s / 0s / 0s`**（限期 15s）PASS。
+- **UI 卡顿与内存预算门禁（`vm:macos27`, 默认 300s/profile, 2s 互质采样，全部 5 项预算零放宽，`outputs/perf-gate-3.9.3-2026121501-verified`）**：
+  - `showcase`（420 次切页）：p50 **`103.3 ms`**（较 v3.9.2 `110.0 ms` 降 6.1%） / p95 **`144.6 ms`**（`<= 180 ms`，较 v3.9.2 `152.0 ms` 降 4.9%） / max **`162.2 ms`**（`<= 300 ms`，较 v3.9.2 `164.2 ms` 降 1.2%）；内存中位数 **`93 MB`**（`<= 98 MB`） / 峰值 **`115 MB`**（`<= 117 MB`） / 尾端增长 **`+6 MB`**（`<= +8 MB`，较 v3.9.2 `+7 MB` 再降 1 MB）；
+  - `large`（420 次切页）：p50 **`102.0 ms`**（较 v3.9.2 `112.5 ms` 降 9.3%） / p95 **`141.6 ms`**（`<= 180 ms`，较 v3.9.2 `155.6 ms` 降 9.0%） / max **`152.5 ms`**（`<= 300 ms`，较 v3.9.2 `163.3 ms` 降 6.6%）；内存中位数 **`94 MB`**（`<= 98 MB`） / 峰值 **`115 MB`**（`<= 117 MB`） / 尾端增长 **`+8 MB`**（`<= +8 MB`）。
+
+### Distribution
+- **DMG**: `AetherRoute-3.9.3-build-2026121501-arm64.dmg` (`38984971` bytes)
+- **SHA-256**: `453d7b18e1d9d4e1a909c83eb02eabc6e72595eb0017da8bb5607f235d44167b`
+- **Sparkle Ed25519**: `UezRNlR9ANIlUHeTxFmm79waXNUS9Mk25oJvH0+POj4Bu4od6rl6oMRDvzfRKvAAaq0PWyZnapfrMzcq0DaUBw==`
+
 ## [3.9.2] - 2026-12-14
 
 ### Added & Improved

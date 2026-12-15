@@ -6,12 +6,12 @@
         <description>Most recent updates for AetherRoute</description>
         <language>en</language>
         <item>
-            <title>Version 3.9.2 (Build 2026121401)</title>
-            <pubDate>Mon, 14 Dec 2026 13:23:07 +0800</pubDate>
-            <sparkle:version>2026121401</sparkle:version>
-            <sparkle:shortVersionString>3.9.2</sparkle:shortVersionString>
+            <title>Version 3.9.3 (Build 2026121501)</title>
+            <pubDate>Tue, 15 Dec 2026 22:09:28 +0800</pubDate>
+            <sparkle:version>2026121501</sparkle:version>
+            <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.9.2/</sparkle:fullReleaseNotesLink>
+            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/3.9.3/</sparkle:fullReleaseNotesLink>
             <description xml:lang="en"><![CDATA[
 <style>
   :root {
@@ -120,35 +120,34 @@
 </style>
 
 <div class="release-header">
-  <span class="release-title">AetherRoute 3.9.2 更新要点</span>
-  <span class="release-badge">Build 2026121401 · 正式发布</span>
+  <span class="release-title">AetherRoute 3.9.3 更新要点</span>
+  <span class="release-badge">Build 2026121501 · 正式发布</span>
 </div>
-<p class="summary">能效、视觉质感与安全工程全面打磨版本：彻底消除非前台窗口主线程 52% CPU 动画空转，补齐 MITM 静态 Mock/本地映射端到端引擎接线与脚本 SSRF/Fake-IP 隔离，重构 MITM 工作台与局域网代理并发路径，并全面提升 Liquid Glass 可读性、深浅外观与辅助功能体验。</p>
+<p class="summary">稳定性、安全性与 macOS 原生流畅度全面加固版本：彻底消除 481 条 SwiftUI 视图更新期状态发布告警并修复聚焦窗口动画冻结，实现纯系统代理局域网转发零宿主机 DNS 泄漏与严格回环隔离，为 MITM 补齐二进制本地映射（<code>mockBodyBase64</code>）、XPC 体积预算与引擎 DNS 解析，全面移除 Apple 私有 JSC SPI 改用纯 Swift 词法级超时守卫，并将系统唤醒预探测收紧至 1.5 秒无直连误判。</p>
 <div class="section">
   <span class="section-tag tag-improve">体验优化</span>
   <ul>
-    <li><strong>视觉质感、Liquid Glass 可读性与界面布局精修</strong>：提升「晶透」窗口透明度档位的可读性下限并同步浅/深色与独立更新窗口外观；消除菜单栏弹窗内层玻璃叠加，为 <code>aetherGlass</code> 与 <code>AetherLensSlider</code> 补齐减弱透明度与实色回退；重构「连接」表格列宽分配，为全部 19 处纯图标按钮补齐辅助功能标签与提示、关键实时数值补齐等宽数字防抖，并精简 MITM 证书引导与日志/工作台弹出页次要操作布局。</li>
-    <li><strong>MITM 工作台真实交互与性能升级</strong>：重构抓包观察点与事后审查体验，1.5 秒轮询期间保留本地编辑状态、清理已过期观察点集合并缓存预编译正则表达式与 JSON 美化树；证书引导页二维码改用共享 <code>CIContext</code> 异步缓存并在关闭时释放。</li>
-    <li><strong>局域网代理与核心并发优化</strong>：<code>LANProxyServer</code> 连接接入、CIDR 校验与会话表全部迁移至独立 <code>serverQueue</code> 并缓存本地网卡地址；<code>RuleHitCountStore</code> 改用顺序无关指纹与身份去重集合；<code>AppAutomationController</code> 按需延迟初始化 <code>CLLocationManager</code>；<code>Core/Engine</code> QUIC 协议族（Juicity、MASQUE、TUIC）网络切换时立即关闭陈旧连接并在后台释放，彻底消除重连阻塞。</li>
+    <li><strong>消除 481 条 SwiftUI 状态告警并修复聚焦窗口动效</strong>：将 <code>WindowChromeView</code> 主窗口注册延迟至 <code>DispatchQueue.main.async</code>，并由 <code>ContentView</code> 根节点单一观察 <code>AppWindowManager.shared</code> 通过 <code>@Environment(\.aetherMainWindowVisible)</code> 向下广播，消除主线程切页告警（实测大配置切页 p50/p95 较 v3.9.2 再降 9%）；修复 <code>controlActiveState == .active</code> 导致聚焦窗口（<code>.key</code>）下实时流量脉冲与连接光条静止的问题。</li>
+    <li><strong>CLI 零抢焦点与 MITM 异步载荷/双语报错优化</strong>：<code>AetherRouteCLI</code> 移除 <code>AppKit</code> 依赖，改用 <code>CoreServices</code> <code>LSOpenFromURLSpec</code>（<code>.dontSwitch</code>）静默唤起面板不再抢夺终端焦点；<code>TunnelManager+MITM</code> 将配置载荷构建迁出 <code>@MainActor</code> 至后台任务执行，并为本地映射文件不可读、超限及 XPC 载荷超限补充完整中英双语提示；修复抓包观察点重命名未刷新预编译正则缓存的问题。</li>
   </ul>
 </div>
 <div class="section">
   <span class="section-tag tag-fix">问题修复</span>
   <ul>
-    <li><strong>消除非前台主线程 52% CPU 空转与微加载器回归</strong>：将 <code>OverviewTrafficAreaChart</code>、<code>ConnectionMedallion</code>、<code>AetherStatusBeacon</code>、<code>ConnectionLuminousBar</code>、<code>MenuUpdateStatus</code> 与 <code>MenuLiveTrafficGraph</code> 的动画严格限定在窗口活跃可见且未开启减弱动态效果时运行，移除外层容器重复动画；修复非激活菜单栏面板中 <code>AetherMiniSpinner</code> 静止与描边裁切问题，并将帧率节流至 30 FPS。</li>
-    <li><strong>MITM 静态 Mock/本地映射接线与脚本安全加固</strong>：补齐 Swift 到 Rust 的 <code>staticMocks</code>（含 HTTP Method 过滤）与 <code>mapLocalRules</code>（宿主机安全边界读取并内联，拒绝 <code>..</code> 路径穿越）端到端下发，修复大体积流式请求体脚本替换不生效的问题；QuickJS 沙盒 <code>$httpClient</code> 拦截 RFC 2544 Fake-IP（<code>198.18.0.0/15</code>）与 IPv6 NAT64（<code>64:ff9b::/96</code>）并绑定物理出站接口，防止回环与 SSRF 风险；统一客户端与引擎配置大小上限为 10 MiB。</li>
-    <li><strong>系统唤醒去重、外部控制器路由与安全边界修复</strong>：为 TUN 与透明代理引入 5 秒唤醒去重冷却与 DarkWake 健康探测，避免未变更网卡时误触发全量重置；修复外部控制器 <code>%2F</code> 百分号编码斜杠与字面 <code>%</code> 路径误判 404/双重解码；使用 JavaScriptCore 原生执行超时 API 替换正则循环注入；透明代理 <code>stopProxy</code> 完整等待旧运行时排空；局域网代理拒绝 <code>UDP ASSOCIATE</code> 并在直连回环外校验域名解析 IP；修复多字节中文日志截断、CLI 通过 <code>NSWorkspace</code> 打开面板避免命令行泄漏 Token 及单元测试偏好文件残留。</li>
+    <li><strong>纯系统代理局域网转发零 DNS 泄漏与回环 SSRF 隔离</strong>：移除 <code>LANProxyServer</code> 经出站传输通道转发前的宿主机 <code>getaddrinfo</code> 预解析，彻底消除本地 DNS 泄漏与被污染/仅远端可达域名失败；对非回环局域网客户端无条件拦截 RFC 6761 <code>localhost</code> / <code>*.localhost</code> / <code>localhost.localdomain</code> 目标并向出站传输完整传递局域网 SSRF 上下文。</li>
+    <li><strong>MITM 引擎 DNS 解析、二进制本地映射与 XPC 预算保护</strong>：QuickJS 沙盒 <code>$httpClient</code> 改为复用引擎 <code>ClashResolver</code>（<code>enhanced = false</code> 绕过 Fake-IP）解析并采用异步物理出站接口绑定，同时保持 RFC 2544/NAT64 SSRF 拦截；移除冗余载荷字段并新增 <code>mockBodyBase64</code> 完整支持二进制本地映射，强制执行单文件 256 KiB、总载荷 900 KiB 与合计 256 条规则上限；修复 <code>HttpRequest</code> 脚本改写请求体未剥离 <code>content-encoding</code> 及大于 4 MiB 流式请求误对 4 KiB 预览执行正文重写的问题。</li>
+    <li><strong>唤醒预探测收紧与移除 Apple 私有 JSC SPI</strong>：TUN 与透明代理唤醒预探测（<code>.probeFirst</code>）收紧至 1.5 秒单主探测地址，规则/全局模式不再回退 <code>DIRECT</code>，避免墙内直连可达时误判代理健康而跳过重连；彻底删除私有符号 <code>JSContextGroupSetExecutionTimeLimit</code> / <code>ClearExecutionTimeLimit</code>，以纯 Swift 词法分析级 <code>JSLexerWatchdogInstrumenter</code> 精准保护字符串、模板字面量、注释与正则字面量并安全终止各类死循环与递归。</li>
   </ul>
 </div>
 <div class="footer-bar">
   <span>已通过 Apple 官方公证 · Ed25519 签名验证</span>
-  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.9.2/" target="_blank">查看网页完整更新日志 ↗</a>
+  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/3.9.3/" target="_blank">查看网页完整更新日志 ↗</a>
 </div>
             ]]></description>
             <enclosure
-                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.9.2/AetherRoute-3.9.2-build-2026121401-arm64.dmg"
-                sparkle:edSignature="sBYrw1bJjEi7Khw1rWAnWmabsXQI10ebmEnfP9wSgNlpsB6ILJnFd7FXRrVoMRbk+8n4uG4I8mCay0ZXWwt1DA=="
-                length="38791536"
+                url="https://github.com/bcblr1993/AetherRoute/releases/download/v3.9.3/AetherRoute-3.9.3-build-2026121501-arm64.dmg"
+                sparkle:edSignature="UezRNlR9ANIlUHeTxFmm79waXNUS9Mk25oJvH0+POj4Bu4od6rl6oMRDvzfRKvAAaq0PWyZnapfrMzcq0DaUBw=="
+                length="38984971"
                 type="application/octet-stream" />
         </item>
     </channel>
