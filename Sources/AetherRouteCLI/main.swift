@@ -1,7 +1,7 @@
-import AppKit
+import CoreServices
 import Foundation
 
-private let cliVersion = "3.9.2"
+private let cliVersion = "3.9.3"
 
 private enum CLIError: Error, CustomStringConvertible {
     case usage(String)
@@ -757,11 +757,23 @@ private func openControlURLScheme(
     }
     let redactedDisplay = redactedComponents.url?.absoluteString ?? "aetherroute://\(action)"
 
-    // Open in-process via AppKit/LaunchServices so the control URL (and its
-    // `?token=` query parameter) never appears in `/usr/bin/open` argv (`ps`).
-    let opened = NSWorkspace.shared.open(url)
-    guard opened else {
-        throw CLIError.urlScheme("Failed to open \(redactedDisplay) via LaunchServices")
+    // Open in-process via CoreServices LaunchServices with `.dontSwitch` so the
+    // control URL (and its `?token=` query parameter) never appears in
+    // `/usr/bin/open` argv (`ps`), Terminal keeps focus (preserving `-g`), and
+    // AppKit / WindowServer are never initialized.
+    let itemURLs = [url as CFURL] as CFArray
+    let status: OSStatus = withExtendedLifetime(itemURLs) {
+        var spec = LSLaunchURLSpec(
+            appURL: nil,
+            itemURLs: Unmanaged.passUnretained(itemURLs),
+            passThruParams: nil,
+            launchFlags: [.defaults, .dontSwitch],
+            asyncRefCon: nil
+        )
+        return LSOpenFromURLSpec(&spec, nil)
+    }
+    guard status == noErr else {
+        throw CLIError.urlScheme("Failed to open \(redactedDisplay) via LaunchServices (OSStatus \(status))")
     }
     return redactedDisplay
 }

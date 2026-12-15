@@ -28,6 +28,7 @@ final class MITMWorkbenchController: ObservableObject {
 
     private struct RuleFingerprint: Equatable {
         let id: UUID
+        let name: String
         let urlPattern: String
         let method: String?
         let phase: MITMBreakpointPhase
@@ -230,6 +231,7 @@ final class MITMWorkbenchController: ObservableObject {
         let fingerprints = enabled.map {
             RuleFingerprint(
                 id: $0.id,
+                name: $0.name,
                 urlPattern: $0.urlPattern,
                 method: $0.method,
                 phase: $0.phase

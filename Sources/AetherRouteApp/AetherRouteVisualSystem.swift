@@ -666,7 +666,7 @@ struct ConnectionLuminousBar: View {
 
     private var shouldAnimate: Bool {
         !effectiveReduceMotion
-            && controlActiveState == .active
+            && controlActiveState != .inactive
             && isVisible
     }
 

@@ -230,3 +230,14 @@ final class AppWindowManager: NSObject, ObservableObject, NSWindowDelegate {
         #endif
     }
 }
+
+private struct AetherMainWindowVisibleKey: EnvironmentKey {
+    static let defaultValue: Bool = true
+}
+
+extension EnvironmentValues {
+    var aetherMainWindowVisible: Bool {
+        get { self[AetherMainWindowVisibleKey.self] }
+        set { self[AetherMainWindowVisibleKey.self] = newValue }
+    }
+}

@@ -4,7 +4,7 @@ import SwiftUI
 
 struct LiveLogsPageView: View {
     let tunnel: TunnelManager
-    @ObservedObject private var windowManager = AppWindowManager.shared
+    @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
     @StateObject private var store = LiveLogStore()
 
     private static let timeFormatter: DateFormatter = {
@@ -30,10 +30,9 @@ struct LiveLogsPageView: View {
         .padding(.bottom, AetherVisual.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
-            let initialVisible = windowManager.mainWindow == nil ? true : windowManager.isMainWindowVisible
-            store.activate(tunnel: tunnel, isWindowVisible: initialVisible)
+            store.activate(tunnel: tunnel, isWindowVisible: isMainWindowVisible)
         }
-        .onChange(of: windowManager.isMainWindowVisible) { _, isVisible in
+        .onChange(of: isMainWindowVisible) { _, isVisible in
             store.setWindowVisible(isVisible)
         }
         .onDisappear {

@@ -28,6 +28,39 @@ protocol LANProxyOutboundTransport: AnyObject, Sendable {
         sourcePort: UInt16?,
         completion: @escaping @Sendable (Result<any LANProxyOutboundFlow, Error>) -> Void
     )
+
+    /// Opens an outbound TCP flow with LAN-origin SSRF context so Pure System
+    /// Proxy `DIRECT` dialers can enforce loopback/private target filtering on
+    /// the actual dialed IP without performing host `getaddrinfo` preflights.
+    func openTCPFlow(
+        host: String,
+        port: UInt16,
+        sourceHost: String?,
+        sourcePort: UInt16?,
+        clientIsLoopback: Bool,
+        blockPrivateTargets: Bool,
+        completion: @escaping @Sendable (Result<any LANProxyOutboundFlow, Error>) -> Void
+    )
+}
+
+extension LANProxyOutboundTransport {
+    func openTCPFlow(
+        host: String,
+        port: UInt16,
+        sourceHost: String?,
+        sourcePort: UInt16?,
+        clientIsLoopback: Bool,
+        blockPrivateTargets: Bool,
+        completion: @escaping @Sendable (Result<any LANProxyOutboundFlow, Error>) -> Void
+    ) {
+        openTCPFlow(
+            host: host,
+            port: port,
+            sourceHost: sourceHost,
+            sourcePort: sourcePort,
+            completion: completion
+        )
+    }
 }
 
 /// High-performance local area network (LAN) proxy gateway.
@@ -1891,10 +1924,20 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         }
     }
 
+    /// Returns true for RFC 6761 localhost hostnames (`localhost`, `*.localhost`,
+    /// `localhost.localdomain`, `*.localhost.localdomain`) after host normalization
+    /// (case-insensitive, trailing dots stripped).
+    nonisolated static func isLocalhostDomainName(_ normalizedHost: String) -> Bool {
+        normalizedHost == "localhost"
+            || normalizedHost.hasSuffix(".localhost")
+            || normalizedHost == "localhost.localdomain"
+            || normalizedHost.hasSuffix(".localhost.localdomain")
+    }
+
     nonisolated static func isLoopbackTargetHost(_ rawHost: String) -> Bool {
         let host = normalizeHostString(rawHost)
         guard !host.isEmpty else { return false }
-        if host == "localhost" || host.hasSuffix(".localhost") {
+        if isLocalhostDomainName(host) {
             return true
         }
         if let literal = parseLiteralIP(host) {
@@ -1916,7 +1959,7 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         let normalized = normalizeHostString(host)
         guard !normalized.isEmpty else { return true }
 
-        if normalized == "localhost" || normalized.hasSuffix(".localhost") {
+        if isLocalhostDomainName(normalized) {
             if !clientIsLoopback || selfPorts.contains(port) {
                 return true
             }
@@ -2037,9 +2080,12 @@ final class LANProxySession: Hashable, @unchecked Sendable {
 
         let normalized = Self.normalizeHostString(host)
         if let outboundTransport, let targetPort = UInt16(exactly: port) {
-            // Preserve the domain name so the in-process protocol engine can match
-            // DOMAIN / GEOSITE rules directly, while still blocking loopback/private
-            // SSRF targets for literal IPs and DNS-rebinding domains from LAN clients.
+            // Preserve domain names so the in-process protocol engine matches
+            // DOMAIN / GEOSITE rules directly without leaking plaintext queries
+            // to host DNS or breaking remote-only / GFW-poisoned domains.
+            // Literal IPs are checked via `shouldRejectClassifiedIP`, and RFC 6761
+            // localhost names are ALWAYS blocked for non-loopback LAN clients
+            // regardless of `blockPrivateTargets`.
             if let literal = Self.parseLiteralIP(normalized) {
                 let info = Self.classifyIP(literal)
                 guard !Self.shouldRejectClassifiedIP(
@@ -2062,38 +2108,15 @@ final class LANProxySession: Hashable, @unchecked Sendable {
                 return
             }
 
-            if !clientIsLoopback && blockPrivateTargets {
-                let isLoopbackClient = clientIsLoopback
-                let ports = selfPorts
-                let localIPs = localAddresses
-                let blockPrivate = blockPrivateTargets
-                let callbackQueue = queue
-                Self.dnsResolutionQueue.async { [weak self] in
-                    guard let self, !self.isCancelled else {
-                        self?.fireConnectCompletion(completion, result: false)
-                        return
-                    }
-                    let allowed = Self.validateDomainForOutboundTransport(
-                        normalized,
-                        port: port,
-                        clientIsLoopback: isLoopbackClient,
-                        selfPorts: ports,
-                        localAddresses: localIPs,
-                        blockPrivateTargets: blockPrivate
-                    )
-                    callbackQueue.async { [weak self] in
-                        guard let self, !self.isCancelled, allowed else {
-                            self?.fireConnectCompletion(completion, result: false)
-                            return
-                        }
-                        self.openOutboundTCPFlow(
-                            transport: outboundTransport,
-                            host: normalized,
-                            port: targetPort,
-                            completion: completion
-                        )
-                    }
-                }
+            guard Self.validateDomainForOutboundTransport(
+                normalized,
+                port: port,
+                clientIsLoopback: clientIsLoopback,
+                selfPorts: selfPorts,
+                localAddresses: localAddresses,
+                blockPrivateTargets: blockPrivateTargets
+            ) else {
+                fireConnectCompletion(completion, result: false)
                 return
             }
 
@@ -2157,26 +2180,45 @@ final class LANProxySession: Hashable, @unchecked Sendable {
     }
 
     static func validateDomainForOutboundTransport(
-        _ normalizedHost: String,
+        _ rawHost: String,
         port: Int,
         clientIsLoopback: Bool,
         selfPorts: Set<Int>,
         localAddresses: Set<String>,
         blockPrivateTargets: Bool
     ) -> Bool {
-        guard !clientIsLoopback && blockPrivateTargets else {
-            return true
+        guard (1...65_535).contains(port) else { return false }
+        let normalized = normalizeHostString(rawHost)
+        guard !normalized.isEmpty else { return false }
+
+        // Always reject RFC 6761 localhost names for non-loopback LAN clients
+        // regardless of `blockPrivateTargets`, and reject self-loopback ports
+        // for all clients.
+        if isLocalhostDomainName(normalized) {
+            return clientIsLoopback && !selfPorts.contains(port)
         }
-        let rawAddresses = resolveDomainAddressesSync(normalizedHost, port: port)
-        let verifiedHosts = validateResolvedAddresses(
-            rawAddresses,
-            port: port,
-            clientIsLoopback: clientIsLoopback,
-            selfPorts: selfPorts,
-            localAddresses: localAddresses,
-            blockPrivateTargets: blockPrivateTargets
-        )
-        return !verifiedHosts.isEmpty
+
+        if let literal = parseLiteralIP(normalized) {
+            let info = classifyIP(literal)
+            return !shouldRejectClassifiedIP(
+                info,
+                port: port,
+                clientIsLoopback: clientIsLoopback,
+                selfPorts: selfPorts,
+                localAddresses: localAddresses,
+                blockPrivateTargets: blockPrivateTargets
+            )
+        }
+
+        if (!clientIsLoopback || selfPorts.contains(port)) && localAddresses.contains(normalized) {
+            return false
+        }
+
+        // Do NOT run host `Darwin.getaddrinfo` here: doing so leaks plaintext
+        // DNS queries locally and breaks remote-only / GFW-poisoned domains.
+        // Downstream Pure System Proxy `DIRECT` dialers receive `clientIsLoopback`
+        // and `blockPrivateTargets` to enforce SSRF checks on actual dialed IPs.
+        return true
     }
 
     private func openOutboundTCPFlow(
@@ -2196,7 +2238,9 @@ final class LANProxySession: Hashable, @unchecked Sendable {
             host: host,
             port: port,
             sourceHost: sourceHost,
-            sourcePort: sourcePort
+            sourcePort: sourcePort,
+            clientIsLoopback: clientIsLoopback,
+            blockPrivateTargets: blockPrivateTargets
         ) { [weak self] result in
             guard let self else {
                 if case let .success(flow) = result {

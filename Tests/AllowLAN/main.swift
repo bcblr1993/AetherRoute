@@ -718,23 +718,94 @@ struct AllowLANTestMain {
         }
     }
 
+    private final class ContextCapturingOutboundTransport: LANProxyOutboundTransport, @unchecked Sendable {
+        struct CapturedCall: Sendable {
+            let host: String
+            let port: UInt16
+            let clientIsLoopback: Bool
+            let blockPrivateTargets: Bool
+        }
+        private let lock = NSLock()
+        private var captured: [CapturedCall] = []
+
+        var calls: [CapturedCall] {
+            lock.withLock { captured }
+        }
+
+        func openTCPFlow(
+            host: String,
+            port: UInt16,
+            sourceHost: String?,
+            sourcePort: UInt16?,
+            completion: @escaping @Sendable (Result<any LANProxyOutboundFlow, Error>) -> Void
+        ) {
+            completion(.failure(NSError(domain: "ContextCapturingOutboundTransport", code: 2)))
+        }
+
+        func openTCPFlow(
+            host: String,
+            port: UInt16,
+            sourceHost: String?,
+            sourcePort: UInt16?,
+            clientIsLoopback: Bool,
+            blockPrivateTargets: Bool,
+            completion: @escaping @Sendable (Result<any LANProxyOutboundFlow, Error>) -> Void
+        ) {
+            lock.withLock {
+                captured.append(
+                    CapturedCall(
+                        host: host,
+                        port: port,
+                        clientIsLoopback: clientIsLoopback,
+                        blockPrivateTargets: blockPrivateTargets
+                    )
+                )
+            }
+            completion(.failure(NSError(domain: "ContextCapturingOutboundTransport", code: 1)))
+        }
+    }
+
     private static func testOutboundTransportUDPRefusalAndDomainSSRFValidation() async {
         print("  -> Testing outboundTransport UDP ASSOCIATE refusal (0x07) and domain SSRF validation...")
         let selfPorts: Set<Int> = [7_890, 7_891]
         let localIPs: Set<String> = ["127.0.0.1", "::1", "192.168.1.50"]
 
-        // Non-loopback LAN client with blockPrivateTargets=true must reject private-resolving domains
-        // even when outboundTransport != nil.
+        // (a) Non-loopback LAN client MUST ALWAYS reject RFC 6761 localhost names on outboundTransport
+        // regardless of blockPrivateTargets (both true and false), case-insensitively and with trailing dots.
+        for blockPrivate in [true, false] {
+            for (host, port) in [
+                ("localhost", 9_090),
+                ("LOCALHOST.", 8_080),
+                ("sub.localhost", 7_890),
+                ("sub.LOCALHOST..", 80),
+                ("localhost.localdomain", 9_090),
+                ("sub.localhost.localdomain.", 80),
+            ] {
+                assert(
+                    !LANProxySession.validateDomainForOutboundTransport(
+                        host,
+                        port: port,
+                        clientIsLoopback: false,
+                        selfPorts: selfPorts,
+                        localAddresses: localIPs,
+                        blockPrivateTargets: blockPrivate
+                    ),
+                    "Non-loopback LAN client must reject '\(host):\(port)' on outboundTransport even when blockPrivateTargets=\(blockPrivate)"
+                )
+            }
+        }
+        // (b) Non-loopback LAN client with blockPrivateTargets=true MUST ALLOW remote-only domains
+        // without failing on host Darwin.getaddrinfo (avoids local DNS leak and GFW/NXDOMAIN breakage).
         assert(
-            !LANProxySession.validateDomainForOutboundTransport(
-                "localhost",
-                port: 80,
+            LANProxySession.validateDomainForOutboundTransport(
+                "remote-only.invalid.example",
+                port: 443,
                 clientIsLoopback: false,
                 selfPorts: selfPorts,
                 localAddresses: localIPs,
                 blockPrivateTargets: true
             ),
-            "Non-loopback LAN client must reject 'localhost' before dialing outboundTransport"
+            "Non-loopback LAN client must allow remote-only domain on outboundTransport without local getaddrinfo preflight"
         )
         assert(
             LANProxySession.validateDomainForOutboundTransport(
@@ -746,6 +817,17 @@ struct AllowLANTestMain {
                 blockPrivateTargets: true
             ),
             "Loopback client remains permitted to resolve localhost for local services"
+        )
+        assert(
+            !LANProxySession.validateDomainForOutboundTransport(
+                "localhost",
+                port: 7_890,
+                clientIsLoopback: true,
+                selfPorts: selfPorts,
+                localAddresses: localIPs,
+                blockPrivateTargets: false
+            ),
+            "Loopback client must still be blocked from self-looping into proxy selfPorts via localhost"
         )
 
         // Live SOCKS5 UDP ASSOCIATE with outboundTransport != nil must reply 0x07 (Command Not Supported)
@@ -800,6 +882,60 @@ struct AllowLANTestMain {
         assert(
             rRead >= 2 && assocReply[0] == 0x05 && assocReply[1] == 0x07,
             "Expected SOCKS5 UDP ASSOCIATE to return status 0x07 when outboundTransport != nil, got \(assocReply.prefix(max(0, rRead)))"
+        )
+
+        await MainActor.run {
+            let controller = LANProxyServerController.shared
+            controller.stop()
+            controller.outboundTransport = nil
+        }
+
+        // Verify live HTTP CONNECT forwards SSRF context (`clientIsLoopback`, `blockPrivateTargets`)
+        // to the `LANProxyOutboundTransport` overload without host getaddrinfo preflight.
+        let contextTransport = ContextCapturingOutboundTransport()
+        let connectPort = 29_896
+        await MainActor.run {
+            let controller = LANProxyServerController.shared
+            controller.stop()
+            controller.outboundTransport = contextTransport
+            controller.start(
+                httpPort: connectPort,
+                socksPort: connectPort,
+                loopbackOnly: true
+            )
+        }
+        for _ in 0..<40 {
+            let ready = await MainActor.run { LANProxyServerController.shared.isReady }
+            if ready { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        let cfd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        assert(cfd >= 0, "Failed to create HTTP CONNECT socket")
+        defer { Darwin.close(cfd) }
+        var caddr = sockaddr_in()
+        caddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        caddr.sin_family = sa_family_t(AF_INET)
+        caddr.sin_port = UInt16(connectPort).bigEndian
+        caddr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let cConnected = withUnsafePointer(to: &caddr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(cfd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        assert(cConnected == 0, "Failed to connect to local HTTP listener on port \(connectPort)")
+        let req = Array("CONNECT remote-only.invalid.example:443 HTTP/1.1\r\nHost: remote-only.invalid.example:443\r\n\r\n".utf8)
+        _ = Darwin.send(cfd, req, req.count, 0)
+        var respBuf = [UInt8](repeating: 0, count: 256)
+        _ = Darwin.recv(cfd, &respBuf, respBuf.count, 0)
+
+        let capturedCalls = contextTransport.calls
+        assert(
+            capturedCalls.count == 1
+                && capturedCalls[0].host == "remote-only.invalid.example"
+                && capturedCalls[0].port == 443
+                && capturedCalls[0].clientIsLoopback == true
+                && capturedCalls[0].blockPrivateTargets == true,
+            "Expected outboundTransport SSRF context overload to receive remote-only.invalid.example:443 with clientIsLoopback=true, blockPrivateTargets=true; got \(capturedCalls)"
         )
 
         await MainActor.run {

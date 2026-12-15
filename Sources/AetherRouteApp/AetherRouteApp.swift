@@ -290,9 +290,7 @@ final class WindowChromeView: NSView {
         self.isMainWindow = isMainWindow
         self.usesNativeToolbar = usesNativeToolbar
         scheduleApplyWindowChrome()
-        if isMainWindow, let window {
-            AppWindowManager.shared.registerMainWindow(window)
-        }
+        scheduleRegisterMainWindowIfNeeded()
     }
 
     override func viewDidMoveToWindow() {
@@ -301,9 +299,7 @@ final class WindowChromeView: NSView {
         visibilityCoordinator.stopObserving()
         observedWindow = window
         visibilityCoordinator.observe(window)
-        if isMainWindow, let window {
-            AppWindowManager.shared.registerMainWindow(window)
-        }
+        scheduleRegisterMainWindowIfNeeded()
         titleObservation = window?.observe(\.title, options: [.new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in
                 self?.applyWindowChrome()
@@ -327,6 +323,19 @@ final class WindowChromeView: NSView {
             await Task.yield()
             self?.applyWindowChrome()
             self?.visibilityCoordinator.recoverIfNeeded()
+        }
+    }
+
+    private func scheduleRegisterMainWindowIfNeeded() {
+        guard isMainWindow, let targetWindow = window else { return }
+        guard AppWindowManager.shared.mainWindow !== targetWindow else { return }
+        DispatchQueue.main.async { [weak self, weak targetWindow] in
+            guard let self,
+                  self.isMainWindow,
+                  let window = self.window,
+                  let targetWindow,
+                  window === targetWindow else { return }
+            AppWindowManager.shared.registerMainWindow(window)
         }
     }
 

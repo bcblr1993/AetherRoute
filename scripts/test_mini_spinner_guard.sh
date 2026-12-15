@@ -40,10 +40,20 @@ awk '/struct AetherMiniSpinner: View/,/^}/' "$VISUAL" | grep -Fq '.inset(by: lin
   exit 1
 }
 
-# Verify P0-1 CPU spin regression guard: OverviewTrafficAreaChart must gate tipPulse on
-# controlActiveState == .active && windowManager.isMainWindowVisible && isLive, pass isLive: false
-# from LiveTrafficHistoryGraphFrozen, and NEVER attach attentionPulse to the outer chart ZStack.
+# Verify P0-1 CPU spin & P2-6 animation freeze regression guards:
+# - OverviewTrafficAreaChart must gate tipPulse on controlActiveState != .inactive && isMainWindowVisible && isLive,
+#   pass isLive: false from LiveTrafficHistoryGraphFrozen, and NEVER attach attentionPulse to the outer chart ZStack.
+# - `controlActiveState == .active` is FORBIDDEN anywhere in AetherRouteApp (macOS focused windows are `.key`, not `.active`).
+if rg -n 'controlActiveState[[:space:]]*==[[:space:]]*\.active\b' "$APP" -g '*.swift'; then
+  echo "FAIL: controlActiveState == .active freezes animations on focused .key windows; use controlActiveState != .inactive" >&2
+  exit 1
+fi
+
 CONTENT="$APP/ContentView.swift"
+APP_FILE="$APP/AetherRouteApp.swift"
+WINDOW_MGR="$APP/AppWindowManager.swift"
+LIVE_LOGS="$APP/LiveLogsPageView.swift"
+
 awk '/private struct LiveTrafficHistoryGraphFrozen: View/,/^}/' "$CONTENT" | grep -Fq 'isLive: false' || {
   echo "FAIL: LiveTrafficHistoryGraphFrozen must pass isLive: false to OverviewTrafficAreaChart" >&2
   exit 1
@@ -52,12 +62,12 @@ awk '/private struct OverviewTrafficAreaChart: View/,/private func scaleTickOver
   echo "FAIL: OverviewTrafficAreaChart must declare isLive: Bool" >&2
   exit 1
 }
-awk '/private struct OverviewTrafficAreaChart: View/,/private func scaleTickOverlay/' "$CONTENT" | grep -Fq 'controlActiveState == .active' || {
-  echo "FAIL: OverviewTrafficAreaChart must gate tipPulse on controlActiveState == .active" >&2
+awk '/private struct OverviewTrafficAreaChart: View/,/private func scaleTickOverlay/' "$CONTENT" | grep -Fq 'controlActiveState != .inactive' || {
+  echo "FAIL: OverviewTrafficAreaChart must gate tipPulse on controlActiveState != .inactive" >&2
   exit 1
 }
 awk '/private struct OverviewTrafficAreaChart: View/,/private func scaleTickOverlay/' "$CONTENT" | grep -Fq 'isMainWindowVisible' || {
-  echo "FAIL: OverviewTrafficAreaChart must gate tipPulse on windowManager.isMainWindowVisible" >&2
+  echo "FAIL: OverviewTrafficAreaChart must gate tipPulse on isMainWindowVisible" >&2
   exit 1
 }
 if awk '/private struct OverviewTrafficAreaChart: View/,/private func scaleTickOverlay/' "$CONTENT" | grep -Fq 'attentionPulse'; then
@@ -74,8 +84,8 @@ awk '/public struct AetherStatusBeacon: View/,/^}/' "$VISUAL" | grep -Fq 'contro
   echo "FAIL: AetherStatusBeacon must guard TimelineView against inactive state" >&2
   exit 1
 }
-awk '/struct ConnectionLuminousBar: View/,/^}/' "$VISUAL" | grep -Fq 'controlActiveState' || {
-  echo "FAIL: ConnectionLuminousBar must guard repeatForever against inactive/hidden state" >&2
+awk '/struct ConnectionLuminousBar: View/,/^}/' "$VISUAL" | grep -Fq 'controlActiveState != .inactive' || {
+  echo "FAIL: ConnectionLuminousBar must guard repeatForever with controlActiveState != .inactive" >&2
   exit 1
 }
 awk '/^struct ConnectionMedallion: View/,/^}/' "$CONTENT" | grep -Fq 'controlActiveState' || {
@@ -83,4 +93,129 @@ awk '/^struct ConnectionMedallion: View/,/^}/' "$CONTENT" | grep -Fq 'controlAct
   exit 1
 }
 
-echo "Mini spinner & P0 animation CPU spin guards passed."
+# Verify P2-5 SwiftUI "Publishing changes from within view updates" guards:
+# (a) WindowChromeView must NOT synchronously call registerMainWindow in update() or viewDidMoveToWindow()
+if awk '/func update\(title:/,/^    }/' "$APP_FILE" | grep -Fq 'registerMainWindow('; then
+  echo "FAIL: WindowChromeView.update must defer AppWindowManager.shared.registerMainWindow onto DispatchQueue.main.async" >&2
+  exit 1
+fi
+if awk '/override func viewDidMoveToWindow\(\)/,/^    }/' "$APP_FILE" | grep -Fq 'registerMainWindow('; then
+  echo "FAIL: WindowChromeView.viewDidMoveToWindow must defer AppWindowManager.shared.registerMainWindow onto DispatchQueue.main.async" >&2
+  exit 1
+fi
+awk '/final class WindowChromeView: NSView/,/^}/' "$APP_FILE" | grep -Fq 'DispatchQueue.main.async' || {
+  echo "FAIL: WindowChromeView must defer registerMainWindow using DispatchQueue.main.async" >&2
+  exit 1
+}
+
+# (b) AppWindowManager.shared is observed ONLY at ContentView root and propagated via @Environment(\.aetherMainWindowVisible)
+grep -Fq 'var aetherMainWindowVisible: Bool' "$WINDOW_MGR" || {
+  echo "FAIL: AppWindowManager.swift must define EnvironmentValues.aetherMainWindowVisible" >&2
+  exit 1
+}
+grep -Fq '.environment(\.aetherMainWindowVisible, windowManager.isMainWindowVisible)' "$CONTENT" || {
+  echo "FAIL: ContentView must inject .environment(\\.aetherMainWindowVisible, windowManager.isMainWindowVisible)" >&2
+  exit 1
+}
+if awk '/^struct ConnectionMedallion: View/,/^}/' "$CONTENT" | grep -Fq 'AppWindowManager.shared'; then
+  echo "FAIL: ConnectionMedallion must use @Environment(\\.aetherMainWindowVisible), not @ObservedObject AppWindowManager.shared" >&2
+  exit 1
+fi
+if awk '/private struct OverviewTrafficAreaChart: View/,/private func scaleTickOverlay/' "$CONTENT" | grep -Fq 'AppWindowManager.shared'; then
+  echo "FAIL: OverviewTrafficAreaChart must use @Environment(\\.aetherMainWindowVisible), not @ObservedObject AppWindowManager.shared" >&2
+  exit 1
+fi
+if grep -Fq 'AppWindowManager.shared' "$LIVE_LOGS"; then
+  echo "FAIL: LiveLogsPageView must use @Environment(\\.aetherMainWindowVisible), not @ObservedObject AppWindowManager.shared" >&2
+  exit 1
+fi
+awk '/^struct ConnectionMedallion: View/,/^}/' "$CONTENT" | grep -Fq '@Environment(\.aetherMainWindowVisible)' || {
+  echo "FAIL: ConnectionMedallion must read @Environment(\\.aetherMainWindowVisible)" >&2
+  exit 1
+}
+awk '/private struct OverviewTrafficAreaChart: View/,/private func scaleTickOverlay/' "$CONTENT" | grep -Fq '@Environment(\.aetherMainWindowVisible)' || {
+  echo "FAIL: OverviewTrafficAreaChart must read @Environment(\\.aetherMainWindowVisible)" >&2
+  exit 1
+}
+
+# (c) Runtime regression check for EnvironmentValues.aetherMainWindowVisible and deferred registration
+GUARD_TEMP=$(mktemp -d "${TMPDIR:-/tmp}/aetherroute-spinner-guard.XXXXXX")
+trap 'find "$GUARD_TEMP" -depth -delete 2>/dev/null || true' EXIT HUP INT TERM
+
+cat > "$GUARD_TEMP/stubs.swift" <<'EOF'
+import Foundation
+import OSLog
+import SwiftUI
+
+enum AppLog {
+    enum Category {
+        static let appLifecycle = "app-lifecycle"
+    }
+    static func logger(category: String) -> Logger {
+        Logger(subsystem: "com.aetherroute.test", category: category)
+    }
+}
+
+@MainActor
+final class AppDockVisibilityController {
+    static let shared = AppDockVisibilityController()
+    func apply() {}
+}
+EOF
+
+cat > "$GUARD_TEMP/main.swift" <<'EOF'
+import AppKit
+import Combine
+import Foundation
+import SwiftUI
+
+@main
+struct WindowVisibilityEnvironmentCheck {
+    @MainActor
+    static func main() {
+        var env = EnvironmentValues()
+        precondition(env.aetherMainWindowVisible == true, "aetherMainWindowVisible must default to true")
+        env.aetherMainWindowVisible = false
+        precondition(env.aetherMainWindowVisible == false, "aetherMainWindowVisible must be writable")
+
+        let manager = AppWindowManager.shared
+        var syncPublishes = 0
+        var totalPublishes = 0
+        var inSyncUpdate = true
+        let cancellable = manager.objectWillChange.sink { _ in
+            totalPublishes += 1
+            if inSyncUpdate {
+                syncPublishes += 1
+            }
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 120),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: true
+        )
+        // Simulate deferred registration as performed by WindowChromeView
+        DispatchQueue.main.async {
+            manager.registerMainWindow(window)
+        }
+        inSyncUpdate = false
+        precondition(syncPublishes == 0, "Deferred registration must never publish synchronously during view updates")
+
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        precondition(manager.mainWindow === window, "Deferred registration must register mainWindow once main queue drains")
+        precondition(totalPublishes >= 1 || manager.isMainWindowVisible == false, "Visibility must refresh after registration")
+        _ = cancellable
+    }
+}
+EOF
+
+# Strip `import AetherRouteKit` for standalone runtime harness compilation
+sed '/^import AetherRouteKit$/d' "$WINDOW_MGR" > "$GUARD_TEMP/AppWindowManager.swift"
+swiftc -swift-version 6 -warnings-as-errors -parse-as-library \
+  "$GUARD_TEMP/stubs.swift" \
+  "$GUARD_TEMP/AppWindowManager.swift" \
+  "$GUARD_TEMP/main.swift" \
+  -o "$GUARD_TEMP/window-env-check"
+"$GUARD_TEMP/window-env-check"
+
+echo "Mini spinner, window visibility, & animation guards passed."

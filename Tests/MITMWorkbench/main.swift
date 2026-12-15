@@ -102,6 +102,26 @@ struct MITMWorkbenchTestRunner {
         expect(tree != nil && !(tree?.isEmpty ?? true), "Expected non-empty JSON tree on demand")
         expect(controller.cachedJSONTreeCount == 1, "Expected 1 cached JSON tree entry")
 
+        // 5. Renaming a watchpoint rule invalidates compiled rule cache so subsequent hits carry the updated name
+        let renameController = MITMWorkbenchController()
+        renameController.ingestPolledCaptures([makeCapture(id: 3_001)], breakpoints: [rule])
+        guard let initialHit = renameController.pendingBreakpoints.first(where: { $0.captureID == 3_001 }) else {
+            expect(false, "Expected initial watchpoint hit for capture 3001")
+            return
+        }
+        expect(initialHit.ruleName == "Watch API", "Expected initial watchpoint rule name 'Watch API'")
+        var renamedRule = rule
+        renamedRule.name = "Renamed Watch API"
+        renameController.ingestPolledCaptures([makeCapture(id: 3_001), makeCapture(id: 3_002)], breakpoints: [renamedRule])
+        guard let renamedHit = renameController.pendingBreakpoints.first(where: { $0.captureID == 3_002 }) else {
+            expect(false, "Expected watchpoint hit for capture 3002 after rename")
+            return
+        }
+        expect(
+            renamedHit.ruleName == "Renamed Watch API",
+            "Expected renamed watchpoint rule name 'Renamed Watch API', got '\(renamedHit.ruleName)'"
+        )
+
         print("MITMWorkbench tests passed.")
     }
 }

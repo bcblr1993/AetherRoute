@@ -75,37 +75,44 @@ extension TunnelManager {
         mitmSyncTask = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let caMaterial: (certPEM: String, keyPEM: String, fingerprint: String?, certDER: Data?) = try await Task.detached(
+                let prepared: (fingerprint: String?, certDER: Data?, payloadData: Data) = try await Task.detached(
                     priority: .userInitiated
                 ) {
-                    guard config.isEnabled else {
-                        return ("", "", nil, nil)
+                    let certPEM: String
+                    let keyPEM: String
+                    let fingerprint: String?
+                    let certDER: Data?
+                    if config.isEnabled {
+                        let bundle = try authority.loadOrCreateCA()
+                        certPEM = bundle.certificatePEM
+                        keyPEM = bundle.privateKeyPKCS8PEM
+                        fingerprint = bundle.sha256Fingerprint
+                        certDER = bundle.certificateDER
+                    } else {
+                        certPEM = ""
+                        keyPEM = ""
+                        fingerprint = nil
+                        certDER = nil
                     }
-                    let bundle = try authority.loadOrCreateCA()
-                    return (
-                        bundle.certificatePEM,
-                        bundle.privateKeyPKCS8PEM,
-                        bundle.sha256Fingerprint,
-                        bundle.certificateDER
+                    let payloadData = try config.corePayloadData(
+                        caCertPEM: certPEM,
+                        caKeyPEM: keyPEM
                     )
+                    return (fingerprint, certDER, payloadData)
                 }.value
 
                 try Task.checkCancellation()
                 guard self.state == .connected else { return }
 
-                if let certDER = caMaterial.certDER {
+                if let certDER = prepared.certDER {
                     certCache.update(publicCertificateDER: certDER)
                 }
-                if let fingerprint = caMaterial.fingerprint {
+                if let fingerprint = prepared.fingerprint {
                     self.mitmCAFingerprint = fingerprint
                 }
 
-                let payloadData = try config.corePayloadData(
-                    caCertPEM: caMaterial.certPEM,
-                    caKeyPEM: caMaterial.keyPEM
-                )
                 let client = self.makeProxySelectionProviderClient()
-                try await client.setMITMConfig(payloadData)
+                try await client.setMITMConfig(prepared.payloadData)
 
                 if self.mitmMessageIsError {
                     self.mitmMessage = nil
@@ -871,6 +878,11 @@ extension TunnelManager {
             case .tooManyRules:
                 return AppLocalization.string("Too many MITM rules configured.")
             }
+        }
+        if let localizedError = error as? LocalizedError,
+           let description = localizedError.errorDescription,
+           !description.isEmpty {
+            return description
         }
         return error.localizedDescription
     }

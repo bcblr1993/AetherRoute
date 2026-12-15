@@ -25,11 +25,35 @@ printf '%s' "$HELP_OUT" | grep -Fq "select <group> <node>"
 printf '%s' "$HELP_OUT" | grep -Fq "close-all"
 
 VERSION_OUT=$("$BIN" --version)
-printf '%s' "$VERSION_OUT" | grep -Fq "aetherroute 3.9.2"
+printf '%s' "$VERSION_OUT" | grep -Fq "aetherroute 3.9.3"
 if grep -Fq '"/usr/bin/open"' "$SRC"; then
-  echo "FAIL: AetherRouteCLI must open control URLs in-process (e.g. NSWorkspace/LSOpenCFURLRef), never via /usr/bin/open with ?token= in argv" >&2
+  echo "FAIL: AetherRouteCLI must open control URLs in-process (LSOpenFromURLSpec), never via /usr/bin/open with ?token= in argv" >&2
   exit 1
 fi
+if grep -Eq '^[[:space:]]*import[[:space:]]+AppKit\b' "$SRC"; then
+  echo "FAIL: AetherRouteCLI must not import AppKit (avoid WindowServer initialization in CLI/SSH sessions)" >&2
+  exit 1
+fi
+if grep -Fq 'NSWorkspace.shared.open' "$SRC"; then
+  echo "FAIL: AetherRouteCLI must not call NSWorkspace.shared.open (steals Terminal focus)" >&2
+  exit 1
+fi
+grep -Eq '^[[:space:]]*import[[:space:]]+CoreServices\b' "$SRC" || {
+  echo "FAIL: AetherRouteCLI must import CoreServices for LSOpenFromURLSpec" >&2
+  exit 1
+}
+grep -Fq 'LSOpenFromURLSpec' "$SRC" || {
+  echo "FAIL: AetherRouteCLI must open control URLs via LSOpenFromURLSpec" >&2
+  exit 1
+}
+grep -Fq '.dontSwitch' "$SRC" || {
+  echo "FAIL: AetherRouteCLI must pass .dontSwitch to LSOpenFromURLSpec to preserve background (-g) semantics" >&2
+  exit 1
+}
+grep -Fq '?? "3.9.3"' "$ROOT/Sources/AetherRouteApp/ExternalControllerCoordinator.swift" || {
+  echo "FAIL: ExternalControllerCoordinator fallback version must match 3.9.3" >&2
+  exit 1
+}
 printf '%s' "$HELP_OUT" | grep -Fq -- "--control-token"
 printf '%s' "$HELP_OUT" | grep -Fq "profiles"
 printf '%s' "$HELP_OUT" | grep -Fq "rule-test"

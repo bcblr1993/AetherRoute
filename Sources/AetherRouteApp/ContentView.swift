@@ -228,6 +228,7 @@ struct ContentView: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @EnvironmentObject private var language: AppLanguageController
     @ObservedObject private var appearance = AppAppearanceController.shared
+    @ObservedObject private var windowManager = AppWindowManager.shared
     @Environment(\.openSettings) private var openSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -310,6 +311,7 @@ struct ContentView: View {
         .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: tunnel.isNetworkSetupRequired)
         .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: tunnel.hasAcceptedPrivacyDisclosure)
         .environment(\.locale, language.locale)
+        .environment(\.aetherMainWindowVisible, windowManager.isMainWindowVisible)
         .preferredColorScheme(uiReviewColorScheme ?? appearance.preference.colorScheme)
         .environment(\.dynamicTypeSize, effectiveDynamicTypeSize)
         .overlay(alignment: .topLeading) {
@@ -2169,8 +2171,8 @@ struct ConnectionMedallion: View {
     static let heroSize: CGFloat = AetherVisual.overviewHeroMedallionSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
     @ObservedObject private var menuBarIconController: AppMenuBarIconController
-    @ObservedObject private var windowManager = AppWindowManager.shared
     let phase: Phase
     var size: CGFloat = ConnectionMedallion.heroSize
     let pausesWhenInactive: Bool
@@ -2203,7 +2205,7 @@ struct ConnectionMedallion: View {
 
     var body: some View {
         let effectiveReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
-        let isContextPaused = !isVisible || (pausesWhenInactive && (controlActiveState == .inactive || !windowManager.isMainWindowVisible))
+        let isContextPaused = !isVisible || (pausesWhenInactive && (controlActiveState == .inactive || !isMainWindowVisible))
         let shouldPauseMotion = effectiveReduceMotion || isContextPaused
         let syncEnabled = menuBarIconController.syncInAppIcons
         let option = menuBarIconController.currentIcon
@@ -4492,14 +4494,14 @@ private struct OverviewTrafficAreaChart: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlActiveState
-    @ObservedObject private var windowManager = AppWindowManager.shared
+    @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
     @State private var hoverX: CGFloat?
     @State private var tipPulse = false
 
     private var shouldPulseTip: Bool {
         isLive
-            && controlActiveState == .active
-            && windowManager.isMainWindowVisible
+            && controlActiveState != .inactive
+            && isMainWindowVisible
             && !AetherVisual.isReduceMotionEffective(reduceMotion)
     }
 
@@ -4731,7 +4733,7 @@ private struct OverviewTrafficAreaChart: View {
         .onChange(of: controlActiveState) { _, _ in
             syncTipPulse()
         }
-        .onChange(of: windowManager.isMainWindowVisible) { _, _ in
+        .onChange(of: isMainWindowVisible) { _, _ in
             syncTipPulse()
         }
         .onChange(of: isLive) { _, _ in

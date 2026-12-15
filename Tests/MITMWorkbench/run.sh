@@ -39,6 +39,21 @@ if awk '/private static func makeQRCodeImage/,/^    }/' "$CERT_VIEW" | grep -Fq 
   exit 1
 fi
 
+# Verify P1-4 App half: syncMITMConfigToProvider builds corePayloadData inside Task.detached, never on @MainActor
+TUNNEL_MITM="$ROOT/Sources/AetherRouteApp/TunnelManager+MITM.swift"
+if ! awk '/func syncMITMConfigToProvider\(/,/^\    }/' "$TUNNEL_MITM" \
+  | awk '/Task\.detached/,/}\.value/' \
+  | grep -Fq 'config.corePayloadData('; then
+  echo "FAIL: TunnelManager+MITM.swift must run config.corePayloadData(...) inside Task.detached off @MainActor" >&2
+  exit 1
+fi
+if awk '/func syncMITMConfigToProvider\(/,/^\    }/' "$TUNNEL_MITM" \
+  | awk '/}\.value/,0' \
+  | grep -Fq 'corePayloadData('; then
+  echo "FAIL: TunnelManager+MITM.swift must not call corePayloadData(...) on @MainActor after Task.detached" >&2
+  exit 1
+fi
+
 swiftc -swift-version 6 -warnings-as-errors -emit-library -emit-module \
   -module-name AetherRouteKit \
   "$ROOT/Sources/AetherRouteKit/MITMConfiguration.swift" \
