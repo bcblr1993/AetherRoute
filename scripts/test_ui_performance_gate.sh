@@ -155,9 +155,14 @@ run_profile() {
   $SSH "$REMOTE" "pkill -f '$REMOTE_DIR/AetherRoute.app' 2>/dev/null; find '$REMOTE_DIR/Home' -depth -delete 2>/dev/null; rm -f '$REMOTE_DIR/footprint.txt' '$REMOTE_DIR/app.log'; mkdir -p '$REMOTE_DIR/Home/tmp'"
   # `open` starts the app in the logged-in GUI session; cfprefsd ignores
   # HOME, so the review bundle's defaults are cleared before and after.
+  # Keep the VM display awake for the profile run, and sample every 2 s
+  # (coprime to the ~5.0 s 7-page cycle) so every quarter samples all 7 pages
+  # evenly instead of aliasing onto one page per quarter at 5 s stride.
   $SSH "$REMOTE" "defaults delete com.aetherroute.desktop.ui-review >/dev/null 2>&1; \
     defaults write com.aetherroute.desktop.ui-review SUEnableAutomaticChecks -bool NO; \
     defaults write com.aetherroute.desktop.ui-review AetherRouteMenuBarTrafficEnabled -bool YES; \
+    caffeinate -d -i -u -t $((SECONDS_PER_PROFILE + 120)) >/dev/null 2>&1 & \
+    CAFF_PID=\$!; \
     open -n -F --stdout '$REMOTE_DIR/app.log' --stderr '$REMOTE_DIR/app.log' \
       --env HOME='$REMOTE_DIR/Home' --env CFFIXED_USER_HOME='$REMOTE_DIR/Home' \
       --env TMPDIR='$REMOTE_DIR/Home/tmp' \
@@ -184,15 +189,15 @@ while pid > 0:
     if l.proc_pid_rusage(pid, 4, ctypes.byref(b)) == 0:
         with open('$REMOTE_DIR/footprint.txt', 'a') as f:
             f.write(f'{round(b[9] / 1048576)}\\n')
-    time.sleep(5)
-    waited += 5
+    time.sleep(2)
+    waited += 2
     if waited > limit:
         try: os.kill(pid, 9)
         except OSError: pass
         with open('$REMOTE_DIR/app.log', 'a') as f:
             f.write('timed out\\n')
         break
-\"; true"
+\"; kill \$CAFF_PID 2>/dev/null || true; true"
   rsync -a -e "$SSH" "$REMOTE:$REMOTE_DIR/Home/samples.csv" \
     "$REMOTE:$REMOTE_DIR/footprint.txt" "$REMOTE:$REMOTE_DIR/app.log" \
     "$evidence/" 2>/dev/null || true
