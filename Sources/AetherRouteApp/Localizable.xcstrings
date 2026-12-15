@@ -17942,6 +17942,23 @@
         }
       }
     },
+    "MITM configuration payload (%@ KiB) exceeds the %@ KiB XPC limit.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MITM configuration payload (%1$@ KiB) exceeds the %2$@ KiB XPC limit."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MITM 配置载荷（%1$@ KiB）超出了 %2$@ KiB 的 XPC 传输上限。"
+          }
+        }
+      }
+    },
     "MITM configuration version is unsupported.": {
       "extractionState": "manual",
       "localizations": {
@@ -18170,6 +18187,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "本地映射名称"
+          }
+        }
+      }
+    },
+    "Map Local rule '%@' could not read file at '%@'.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Map Local rule '%1$@' could not read file at '%2$@'."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地映射规则“%1$@”无法读取文件“%2$@”。"
+          }
+        }
+      }
+    },
+    "Map Local rule '%@' exceeds the %@ KiB file size limit.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Map Local rule '%1$@' exceeds the %2$@ KiB file size limit."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地映射规则“%1$@”超出了 %2$@ KiB 的文件大小上限。"
           }
         }
       }

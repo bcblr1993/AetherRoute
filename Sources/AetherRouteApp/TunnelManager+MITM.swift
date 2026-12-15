@@ -879,6 +879,29 @@ extension TunnelManager {
                 return AppLocalization.string("Too many MITM rules configured.")
             }
         }
+        if let validationError = error as? MITMValidationError {
+            switch validationError {
+            case let .mapLocalFileUnreadable(ruleName, path):
+                return AppLocalization.format(
+                    "Map Local rule '%@' could not read file at '%@'.",
+                    ruleName,
+                    path
+                )
+            case let .mapLocalFileTooLarge(ruleName, maxBytes):
+                return AppLocalization.format(
+                    "Map Local rule '%@' exceeds the %@ KiB file size limit.",
+                    ruleName,
+                    String(maxBytes / 1024)
+                )
+            case let .payloadTooLarge(byteCount, maxBytes):
+                let actualKiB = (byteCount + 1023) / 1024
+                return AppLocalization.format(
+                    "MITM configuration payload (%@ KiB) exceeds the %@ KiB XPC limit.",
+                    String(actualKiB),
+                    String(maxBytes / 1024)
+                )
+            }
+        }
         if let localizedError = error as? LocalizedError,
            let description = localizedError.errorDescription,
            !description.isEmpty {
