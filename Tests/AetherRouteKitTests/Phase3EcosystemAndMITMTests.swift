@@ -256,6 +256,11 @@ final class Phase3EcosystemAndMITMTests: XCTestCase {
     // MARK: - 2. MITM Workbench Models (307, Static Mock, Map Local, Breakpoint, JSON Inspector)
 
     func testMITMConfigurationExtendedRulesValidationAndSerialization() throws {
+        let tempFixture = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aetherroute-phase3-fixture-\(UUID().uuidString).json")
+        try "{\"ok\":true}".write(to: tempFixture, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: tempFixture) }
+
         let config = MITMConfiguration(
             isEnabled: true,
             hostPatterns: ["api.example.com"],
@@ -280,7 +285,7 @@ final class Phase3EcosystemAndMITMTests: XCTestCase {
                 MITMMapLocalRule(
                     name: "Local Fixture",
                     urlPattern: "^https://api\\.example\\.com/config\\.json$",
-                    localFilePath: "/tmp/fixture.json",
+                    localFilePath: tempFixture.path,
                     contentType: "application/json",
                     statusCode: 200
                 ),
@@ -303,9 +308,10 @@ final class Phase3EcosystemAndMITMTests: XCTestCase {
 
         let coreData = try validated.corePayloadData(caCertPEM: "CERT", caKeyPEM: "KEY")
         let coreObj = try XCTUnwrap(JSONSerialization.jsonObject(with: coreData) as? [String: Any])
-        XCTAssertEqual((coreObj["staticMocks"] as? [[String: Any]])?.count, 1)
-        XCTAssertEqual((coreObj["mapLocalRules"] as? [[String: Any]])?.count, 1)
-        XCTAssertEqual((coreObj["breakpoints"] as? [[String: Any]])?.count, 1)
+        XCTAssertNil(coreObj["staticMocks"])
+        XCTAssertNil(coreObj["mapLocalRules"])
+        XCTAssertNil(coreObj["breakpoints"])
+        XCTAssertEqual((coreObj["urlRewrites"] as? [[String: Any]])?.count, 3)
 
         // Backwards compatibility: v1 JSON without staticMocks/mapLocalRules/breakpoints decodes cleanly
         let legacyJSON = """

@@ -859,7 +859,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             }
             return
         case .probeFirst:
-            if dataPathIsHealthy() {
+            if wakePreResetPathIsHealthy() {
                 resetLedgerLock.withLock {
                     resetLedger.recordHealthyProbe()
                 }
@@ -892,6 +892,40 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
         // Physical egress changes do not change our utun addresses, routes or
         // DNS server. Keep installed settings intact throughout recovery.
+    }
+
+    /// Fast, non-fallback pre-reset wake probe.
+    ///
+    /// Probes only the single primary URL for the active routing mode's target
+    /// group (`GLOBAL` without `DIRECT` fallback in `.rule`/`.global`, `DIRECT`
+    /// in `.direct`) with a 1.5s timeout so stale proxy/QUIC pools are never
+    /// masked by `DIRECT` and a blackholed link fails fast into a core reset.
+    private func wakePreResetPathIsHealthy() -> Bool {
+        let activeCore = currentCore()
+        guard !uplinkLock.withLock({ providerStopping }),
+              activeCore.isBridgeRunning,
+              let uplink = currentPhysicalUplink() else { return false }
+        let store = SCDynamicStoreCreate(nil, "AetherRoute wake health signature" as CFString, nil, nil)
+        let signature = store.flatMap { PhysicalUplinkDetector.pathSignature(store: $0, uplink: uplink) }
+        let needsReset = resetLedgerLock.withLock {
+            resetLedger.needsReset(interfaceIndex: UInt32(uplink.index), signature: signature)
+        }
+        guard !needsReset else {
+            return false
+        }
+        let routingMode = uplinkLock.withLock { recoveryRoutingMode }
+        let healthy = NetworkRecoveryHealthPolicy.isWakePreResetReachable(
+            routingMode: routingMode
+        ) { group, url in
+            let state = try activeCore.testActiveProxyLatency(
+                group: group,
+                url: url,
+                timeoutMilliseconds: NetworkRecoveryHealthPolicy.wakePreResetProbeTimeoutMilliseconds
+            )
+            return state.results.contains { $0.delayMilliseconds != nil }
+        }
+        Self.runtimeLogger.info("stage=wakePreResetHealthProbe healthy=\(healthy, privacy: .public)")
+        return healthy
     }
 
     /// Probes the currently selected route end to end.

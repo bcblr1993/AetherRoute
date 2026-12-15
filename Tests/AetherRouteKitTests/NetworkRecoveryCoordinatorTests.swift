@@ -71,6 +71,65 @@ struct NetworkRecoveryCoordinatorTests {
         })
     }
 
+    @Test("wake pre-reset probe checks only GLOBAL primary URL in rule/global modes without DIRECT fallback, and only DIRECT primary URL in direct mode")
+    func wakePreResetProbeUsesSinglePrimaryURLWithoutDirectFallback() {
+        #expect(NetworkRecoveryHealthPolicy.wakePreResetProbeTimeoutMilliseconds == 1_500)
+        #expect(NetworkRecoveryHealthPolicy.wakePreResetProbeGroups(routingMode: .direct) == ["DIRECT"])
+        #expect(NetworkRecoveryHealthPolicy.wakePreResetProbeGroups(routingMode: .rule) == ["GLOBAL"])
+        #expect(NetworkRecoveryHealthPolicy.wakePreResetProbeGroups(routingMode: .global) == ["GLOBAL"])
+
+        // Rule mode: GLOBAL fails, DIRECT would succeed -> must return false and NEVER query DIRECT or secondary URLs.
+        var ruleVisited: [(String, String)] = []
+        let ruleHealthy = NetworkRecoveryHealthPolicy.isWakePreResetReachable(routingMode: .rule) { group, url in
+            ruleVisited.append((group, url))
+            return group == "DIRECT"
+        }
+        #expect(!ruleHealthy)
+        #expect(ruleVisited.count == 1)
+        #expect(ruleVisited.first?.0 == "GLOBAL")
+        #expect(ruleVisited.first?.1 == NetworkRecoveryHealthPolicy.probeURLStrings(forTargetGroup: "GLOBAL").first)
+
+        // Global mode: GLOBAL fails -> only 1 probe, returns false even if DIRECT would succeed.
+        var globalVisited: [(String, String)] = []
+        let globalHealthy = NetworkRecoveryHealthPolicy.isWakePreResetReachable(routingMode: .global) { group, url in
+            globalVisited.append((group, url))
+            return group == "DIRECT"
+        }
+        #expect(!globalHealthy)
+        #expect(globalVisited.count == 1)
+        #expect(globalVisited.first?.0 == "GLOBAL")
+        #expect(globalVisited.first?.1 == NetworkRecoveryHealthPolicy.probeURLStrings(forTargetGroup: "GLOBAL").first)
+
+        // Global mode: GLOBAL primary URL succeeds -> returns true in 1 probe.
+        var globalOkVisited: [(String, String)] = []
+        let globalOk = NetworkRecoveryHealthPolicy.isWakePreResetReachable(routingMode: .global) { group, url in
+            globalOkVisited.append((group, url))
+            return group == "GLOBAL"
+        }
+        #expect(globalOk)
+        #expect(globalOkVisited.count == 1)
+
+        // Direct mode: queries DIRECT with ONLY 1 primary URL; stops immediately on failure.
+        var directVisited: [(String, String)] = []
+        let directHealthy = NetworkRecoveryHealthPolicy.isWakePreResetReachable(routingMode: .direct) { group, url in
+            directVisited.append((group, url))
+            return false
+        }
+        #expect(!directHealthy)
+        #expect(directVisited.count == 1)
+        #expect(directVisited.first?.0 == "DIRECT")
+        #expect(directVisited.first?.1 == NetworkRecoveryHealthPolicy.probeURLStrings(forTargetGroup: "DIRECT").first)
+
+        // Direct mode: succeeds when DIRECT primary URL answers.
+        var directOkVisited: [(String, String)] = []
+        let directOk = NetworkRecoveryHealthPolicy.isWakePreResetReachable(routingMode: .direct) { group, url in
+            directOkVisited.append((group, url))
+            return group == "DIRECT" && url == NetworkRecoveryHealthPolicy.directProbeURLs.first
+        }
+        #expect(directOk)
+        #expect(directOkVisited.count == 1)
+    }
+
     @Test("a blocked primary endpoint falls back without resetting the provider")
     func blockedPrimaryProbeFallsBack() {
         var visited: [String] = []

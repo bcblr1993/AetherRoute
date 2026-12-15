@@ -258,6 +258,24 @@ public enum MITMConfigurationError: LocalizedError, Equatable, Sendable {
     }
 }
 
+public enum MITMValidationError: LocalizedError, Equatable, Sendable {
+    case mapLocalFileUnreadable(ruleName: String, path: String)
+    case mapLocalFileTooLarge(ruleName: String, maxBytes: Int)
+    case payloadTooLarge(byteCount: Int, maxBytes: Int)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .mapLocalFileUnreadable(ruleName, path):
+            return "Map Local rule '\(ruleName)' could not read file at '\(path)'."
+        case let .mapLocalFileTooLarge(ruleName, maxBytes):
+            return "Map Local rule '\(ruleName)' exceeds the \(maxBytes / 1024) KiB file size limit."
+        case let .payloadTooLarge(byteCount, maxBytes):
+            let actualKiB = (byteCount + 1023) / 1024
+            return "MITM configuration payload (\(actualKiB) KiB) exceeds the \(maxBytes / 1024) KiB XPC limit."
+        }
+    }
+}
+
 public struct MITMConfiguration: Codable, Equatable, Sendable {
     public static let currentVersion = 1
     public static let defaultBypassHosts: [String] = [
@@ -269,7 +287,8 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
     ]
     public static let maximumRewriteRules = 256
     public static let maximumScripts = 64
-    public static let maximumMapLocalFileBytes = 4 * 1024 * 1024
+    public static let maximumMapLocalFileBytes = 256 * 1024
+    public static let maximumCorePayloadBytes = 900 * 1024
 
     public var version: Int
     public var isEnabled: Bool
@@ -337,12 +356,16 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
         guard version == Self.currentVersion else {
             throw MITMConfigurationError.unsupportedVersion
         }
+        let combinedEnabledRewriteCount = urlRewrites.lazy.filter(\.isEnabled).count
+            + staticMocks.lazy.filter(\.isEnabled).count
+            + mapLocalRules.lazy.filter(\.isEnabled).count
         guard urlRewrites.count <= Self.maximumRewriteRules,
               headerBodyRewrites.count <= Self.maximumRewriteRules,
               scripts.count <= Self.maximumScripts,
               staticMocks.count <= Self.maximumRewriteRules,
               mapLocalRules.count <= Self.maximumRewriteRules,
-              breakpoints.count <= Self.maximumScripts else {
+              breakpoints.count <= Self.maximumScripts,
+              combinedEnabledRewriteCount <= Self.maximumRewriteRules else {
             throw MITMConfigurationError.tooManyRules
         }
 
@@ -404,6 +427,7 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
             let mockStatus: Int?
             let mockHeaders: [String: String]?
             let mockBody: String?
+            let mockBodyBase64: String?
             let isEnabled: Bool
         }
         struct CorePayload: Encodable {
@@ -415,9 +439,6 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
             let urlRewrites: [CoreURLRewriteRule]
             let headerBodyRewrites: [MITMHeaderBodyRewriteRule]
             let scripts: [MITMJSScriptRule]
-            let staticMocks: [MITMStaticMockRule]
-            let mapLocalRules: [MITMMapLocalRule]
-            let breakpoints: [MITMBreakpointRule]
         }
         let validated = try self.validated()
         let cleanedHosts = validated.hostPatterns
@@ -426,6 +447,20 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
         let cleanedBypass = validated.bypassHosts
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+
+        guard validated.isEnabled else {
+            let disabledPayload = CorePayload(
+                enabled: false,
+                hostPatterns: cleanedHosts,
+                bypassHosts: cleanedBypass,
+                caCertPEM: "",
+                caKeyPEM: "",
+                urlRewrites: [],
+                headerBodyRewrites: [],
+                scripts: []
+            )
+            return try JSONEncoder().encode(disabledPayload)
+        }
 
         var translatedURLRewrites: [CoreURLRewriteRule] = []
         translatedURLRewrites.reserveCapacity(
@@ -445,6 +480,7 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
                     mockStatus: nil,
                     mockHeaders: nil,
                     mockBody: nil,
+                    mockBodyBase64: nil,
                     isEnabled: true
                 )
             )
@@ -460,19 +496,23 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
                     mockStatus: mock.statusCode,
                     mockHeaders: mock.responseHeaders,
                     mockBody: mock.responseBody,
+                    mockBodyBase64: nil,
                     isEnabled: true
                 )
             )
         }
 
         for mapLocal in validated.mapLocalRules where mapLocal.isEnabled {
-            guard let bodyText = Self.readSafeMapLocalUTF8File(at: mapLocal.localFilePath) else {
-                continue
-            }
+            let fileData = try Self.readSafeMapLocalFileData(
+                at: mapLocal.localFilePath,
+                ruleName: mapLocal.name
+            )
             let contentType = Self.resolvedMapLocalContentType(
                 explicit: mapLocal.contentType,
                 filePath: mapLocal.localFilePath
             )
+            let utf8Body = String(data: fileData, encoding: .utf8)
+            let base64Body = utf8Body == nil ? fileData.base64EncodedString() : nil
             translatedURLRewrites.append(
                 CoreURLRewriteRule(
                     pattern: mapLocal.urlPattern,
@@ -481,14 +521,15 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
                     method: nil,
                     mockStatus: mapLocal.statusCode,
                     mockHeaders: ["Content-Type": contentType],
-                    mockBody: bodyText,
+                    mockBody: utf8Body,
+                    mockBodyBase64: base64Body,
                     isEnabled: true
                 )
             )
         }
 
-        if translatedURLRewrites.count > Self.maximumRewriteRules {
-            translatedURLRewrites = Array(translatedURLRewrites.prefix(Self.maximumRewriteRules))
+        guard translatedURLRewrites.count <= Self.maximumRewriteRules else {
+            throw MITMConfigurationError.tooManyRules
         }
 
         let payload = CorePayload(
@@ -499,12 +540,16 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
             caKeyPEM: caKeyPEM,
             urlRewrites: translatedURLRewrites,
             headerBodyRewrites: validated.headerBodyRewrites,
-            scripts: validated.scripts,
-            staticMocks: validated.staticMocks,
-            mapLocalRules: validated.mapLocalRules,
-            breakpoints: validated.breakpoints
+            scripts: validated.scripts
         )
-        return try JSONEncoder().encode(payload)
+        let encoded = try JSONEncoder().encode(payload)
+        guard encoded.count <= Self.maximumCorePayloadBytes else {
+            throw MITMValidationError.payloadTooLarge(
+                byteCount: encoded.count,
+                maxBytes: Self.maximumCorePayloadBytes
+            )
+        }
+        return encoded
     }
 
     private static func normalizedMockMethod(_ raw: String?) -> String? {
@@ -516,28 +561,47 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
         return trimmed
     }
 
-    private static func readSafeMapLocalUTF8File(at rawPath: String) -> String? {
+    private static func readSafeMapLocalFileData(at rawPath: String, ruleName: String) throws -> Data {
         let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        guard !(trimmed as NSString).pathComponents.contains("..") else { return nil }
+        guard !trimmed.isEmpty,
+              !(trimmed as NSString).pathComponents.contains("..") else {
+            throw MITMValidationError.mapLocalFileUnreadable(ruleName: ruleName, path: rawPath)
+        }
         let expanded = (trimmed as NSString).expandingTildeInPath
-        guard !(expanded as NSString).pathComponents.contains("..") else { return nil }
+        guard !(expanded as NSString).pathComponents.contains("..") else {
+            throw MITMValidationError.mapLocalFileUnreadable(ruleName: ruleName, path: rawPath)
+        }
 
         let fd = Darwin.open(expanded, O_RDONLY | O_NONBLOCK)
-        guard fd >= 0 else { return nil }
+        guard fd >= 0 else {
+            throw MITMValidationError.mapLocalFileUnreadable(ruleName: ruleName, path: rawPath)
+        }
         defer { _ = Darwin.close(fd) }
 
         var st = stat()
-        guard Darwin.fstat(fd, &st) == 0 else { return nil }
-        guard (st.st_mode & S_IFMT) == S_IFREG else { return nil }
-        guard st.st_size >= 0, st.st_size <= Int64(Self.maximumMapLocalFileBytes) else { return nil }
+        guard Darwin.fstat(fd, &st) == 0,
+              (st.st_mode & S_IFMT) == S_IFREG,
+              st.st_size >= 0 else {
+            throw MITMValidationError.mapLocalFileUnreadable(ruleName: ruleName, path: rawPath)
+        }
+        guard st.st_size <= Int64(Self.maximumMapLocalFileBytes) else {
+            throw MITMValidationError.mapLocalFileTooLarge(
+                ruleName: ruleName,
+                maxBytes: Self.maximumMapLocalFileBytes
+            )
+        }
 
         var data = Data()
         data.reserveCapacity(Int(st.st_size))
         var buffer = [UInt8](repeating: 0, count: 65_536)
         while true {
             let remaining = Self.maximumMapLocalFileBytes + 1 - data.count
-            guard remaining > 0 else { return nil }
+            guard remaining > 0 else {
+                throw MITMValidationError.mapLocalFileTooLarge(
+                    ruleName: ruleName,
+                    maxBytes: Self.maximumMapLocalFileBytes
+                )
+            }
             let toRead = min(buffer.count, remaining)
             let bytesRead = buffer.withUnsafeMutableBytes { ptr -> Int in
                 guard let base = ptr.baseAddress else { return -1 }
@@ -545,17 +609,20 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
             }
             if bytesRead < 0 {
                 if errno == EINTR { continue }
-                return nil
+                throw MITMValidationError.mapLocalFileUnreadable(ruleName: ruleName, path: rawPath)
             }
             if bytesRead == 0 {
                 break
             }
             data.append(buffer, count: bytesRead)
             if data.count > Self.maximumMapLocalFileBytes {
-                return nil
+                throw MITMValidationError.mapLocalFileTooLarge(
+                    ruleName: ruleName,
+                    maxBytes: Self.maximumMapLocalFileBytes
+                )
             }
         }
-        return String(data: data, encoding: .utf8)
+        return data
     }
 
     private static func resolvedMapLocalContentType(explicit: String?, filePath: String) -> String {
@@ -578,6 +645,20 @@ public struct MITMConfiguration: Codable, Equatable, Sendable {
             return "application/xml; charset=utf-8"
         case "svg":
             return "image/svg+xml"
+        case "png":
+            return "image/png"
+        case "jpg", "jpeg":
+            return "image/jpeg"
+        case "gif":
+            return "image/gif"
+        case "webp":
+            return "image/webp"
+        case "ico":
+            return "image/x-icon"
+        case "pdf":
+            return "application/pdf"
+        case "wasm":
+            return "application/wasm"
         case "yaml", "yml":
             return "application/yaml; charset=utf-8"
         case "csv":

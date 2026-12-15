@@ -117,35 +117,739 @@ public enum ProfileYAMLMixinMerger {
     }
 }
 
-@_silgen_name("JSContextGroupSetExecutionTimeLimit")
-private func _aetherJSContextGroupSetExecutionTimeLimit(
-    _ group: JSContextGroupRef,
-    _ limit: Double,
-    _ callback: (@convention(c) (JSContextRef?, UnsafeMutableRawPointer?) -> Bool)?,
-    _ context: UnsafeMutableRawPointer?
-)
+/// Pure-Swift JavaScript lexer-aware watchdog instrumenter.
+///
+/// Injects `__aetherCheck();` into loop bodies (`while`, `for`, `do` — both braced
+/// and brace-less single-statement forms) and function bodies (`function ... {`,
+/// `=> {`) without mutating string literals, template literals, comments, or
+/// regular expression literals, eliminating any need for private WebKit/JSC SPIs.
+public enum JSLexerWatchdogInstrumenter {
+    private static let checkCall = "__aetherCheck();"
 
-@_silgen_name("JSContextGroupClearExecutionTimeLimit")
-private func _aetherJSContextGroupClearExecutionTimeLimit(
-    _ group: JSContextGroupRef
-)
-
-private final class JSTimeoutFlagBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var timedOut = false
-
-    func markTimedOut() {
-        lock.withLock { timedOut = true }
+    private enum TokenKind {
+        case whitespace
+        case comment
+        case string
+        case templateNoSub
+        case templateHead
+        case templateMiddle
+        case templateTail
+        case regex
+        case identifier
+        case number
+        case punctuator
     }
 
-    var didTimeout: Bool {
-        lock.withLock { timedOut }
+    private struct Token {
+        let kind: TokenKind
+        let text: String
+        let containsLineTerminator: Bool
+    }
+
+    private static let regexPrecedingKeywords: Set<String> = [
+        "return", "case", "throw", "in", "instanceof", "typeof",
+        "void", "delete", "new", "do", "else", "yield", "await", "of",
+    ]
+
+    private static let controlConditionKeywords: Set<String> = [
+        "if", "while", "for", "with",
+    ]
+
+    private static let asiPrevContinuationTokens: Set<String> = [
+        "+", "-", "*", "/", "%", "**", "=", "+=", "-=", "*=", "/=", "%=",
+        "&&", "||", "??", "&", "|", "^", "<<", ">>", ">>>",
+        "==", "!=", "===", "!==", "<", "<=", ">", ">=",
+        ",", "?", ":", ".", "?.", "=>", "(", "[", "{", "!", "~",
+        "typeof", "void", "delete", "new", "await", "in", "instanceof",
+    ]
+
+    private static let asiNextContinuationTokens: Set<String> = [
+        ".", "?.", "?", ":", "+", "-", "*", "/", "%", "**",
+        "&&", "||", "??", "&", "|", "^", "<<", ">>", ">>>",
+        "==", "!=", "===", "!==", "<", "<=", ">", ">=",
+        ",", ";", ")", "]", "=", "+=", "-=", "*=", "/=", "%=",
+        "in", "instanceof",
+    ]
+
+    private static let asiRestrictedKeywords: Set<String> = [
+        "return", "throw", "break", "continue", "yield",
+    ]
+
+    public static func instrument(_ script: String) -> String {
+        let tokens = tokenize(script)
+        guard !tokens.isEmpty else { return script }
+
+        var sigIndices: [Int] = []
+        sigIndices.reserveCapacity(tokens.count / 2)
+        for (idx, tok) in tokens.enumerated() {
+            if tok.kind != .whitespace && tok.kind != .comment {
+                sigIndices.append(idx)
+            }
+        }
+        guard !sigIndices.isEmpty else { return script }
+
+        var insertBefore: [Int: [String]] = [:]
+        var insertAfter: [Int: [String]] = [:]
+        var injectedBraces: Set<Int> = []
+        var doWhileHeaderSigs: Set<Int> = []
+
+        func sigToken(_ s: Int) -> Token? {
+            guard s >= 0 && s < sigIndices.count else { return nil }
+            return tokens[sigIndices[s]]
+        }
+
+        func isPrecededByDot(_ s: Int) -> Bool {
+            guard let prev = sigToken(s - 1) else { return false }
+            return prev.kind == .punctuator && (prev.text == "." || prev.text == "?.")
+        }
+
+        func hasLineTerminatorBetween(_ sA: Int, _ sB: Int) -> Bool {
+            guard sA >= 0, sB < sigIndices.count, sA < sB else { return false }
+            let start = sigIndices[sA] + 1
+            let end = sigIndices[sB]
+            for idx in start..<end {
+                if tokens[idx].containsLineTerminator {
+                    return true
+                }
+            }
+            return false
+        }
+
+        func findMatchingDelimiter(openSig: Int, open: String, close: String) -> Int? {
+            guard let first = sigToken(openSig), first.kind == .punctuator, first.text == open else {
+                return nil
+            }
+            var depth = 0
+            var cursor = openSig
+            while cursor < sigIndices.count {
+                let tok = tokens[sigIndices[cursor]]
+                if open == "{" {
+                    if (tok.kind == .punctuator && tok.text == "{") || tok.kind == .templateHead {
+                        depth += 1
+                    } else if (tok.kind == .punctuator && tok.text == "}") || tok.kind == .templateTail {
+                        depth -= 1
+                        if depth == 0 { return cursor }
+                    }
+                } else if tok.kind == .punctuator {
+                    if tok.text == open {
+                        depth += 1
+                    } else if tok.text == close {
+                        depth -= 1
+                        if depth == 0 { return cursor }
+                    }
+                }
+                cursor += 1
+            }
+            return nil
+        }
+
+        func findSingleStatementEnd(startingAt startSig: Int) -> Int {
+            guard startSig < sigIndices.count else { return sigIndices.count - 1 }
+            let first = tokens[sigIndices[startSig]]
+
+            if first.kind == .punctuator {
+                if first.text == ";" {
+                    return startSig
+                }
+                if first.text == "{" {
+                    return findMatchingDelimiter(openSig: startSig, open: "{", close: "}") ?? (sigIndices.count - 1)
+                }
+            }
+
+            if first.kind == .identifier {
+                switch first.text {
+                case "while", "with":
+                    if let closeParen = findMatchingDelimiter(openSig: startSig + 1, open: "(", close: ")") {
+                        return findSingleStatementEnd(startingAt: closeParen + 1)
+                    }
+                case "for":
+                    var headerOpen = startSig + 1
+                    if let maybeAwait = sigToken(headerOpen),
+                       maybeAwait.kind == .identifier,
+                       maybeAwait.text == "await" {
+                        headerOpen += 1
+                    }
+                    if let closeParen = findMatchingDelimiter(openSig: headerOpen, open: "(", close: ")") {
+                        return findSingleStatementEnd(startingAt: closeParen + 1)
+                    }
+                case "do":
+                    let bodyEnd = findSingleStatementEnd(startingAt: startSig + 1)
+                    if let maybeWhile = sigToken(bodyEnd + 1),
+                       maybeWhile.kind == .identifier,
+                       maybeWhile.text == "while",
+                       let closeParen = findMatchingDelimiter(openSig: bodyEnd + 2, open: "(", close: ")") {
+                        if let semi = sigToken(closeParen + 1), semi.kind == .punctuator, semi.text == ";" {
+                            return closeParen + 1
+                        }
+                        return closeParen
+                    }
+                    return bodyEnd
+                case "if":
+                    if let closeParen = findMatchingDelimiter(openSig: startSig + 1, open: "(", close: ")") {
+                        let thenEnd = findSingleStatementEnd(startingAt: closeParen + 1)
+                        if let maybeElse = sigToken(thenEnd + 1),
+                           maybeElse.kind == .identifier,
+                           maybeElse.text == "else" {
+                            return findSingleStatementEnd(startingAt: thenEnd + 2)
+                        }
+                        return thenEnd
+                    }
+                case "switch":
+                    if let closeParen = findMatchingDelimiter(openSig: startSig + 1, open: "(", close: ")"),
+                       let closeBrace = findMatchingDelimiter(openSig: closeParen + 1, open: "{", close: "}") {
+                        return closeBrace
+                    }
+                case "try":
+                    if var end = findMatchingDelimiter(openSig: startSig + 1, open: "{", close: "}") {
+                        if let maybeCatch = sigToken(end + 1),
+                           maybeCatch.kind == .identifier,
+                           maybeCatch.text == "catch" {
+                            var catchBodyStart = end + 2
+                            if let maybeOpen = sigToken(catchBodyStart),
+                               maybeOpen.kind == .punctuator,
+                               maybeOpen.text == "(",
+                               let catchClose = findMatchingDelimiter(openSig: catchBodyStart, open: "(", close: ")") {
+                                catchBodyStart = catchClose + 1
+                            }
+                            if let catchBodyEnd = findMatchingDelimiter(openSig: catchBodyStart, open: "{", close: "}") {
+                                end = catchBodyEnd
+                            }
+                        }
+                        if let maybeFinally = sigToken(end + 1),
+                           maybeFinally.kind == .identifier,
+                           maybeFinally.text == "finally",
+                           let finallyEnd = findMatchingDelimiter(openSig: end + 2, open: "{", close: "}") {
+                            end = finallyEnd
+                        }
+                        return end
+                    }
+                default:
+                    if let colon = sigToken(startSig + 1), colon.kind == .punctuator, colon.text == ":" {
+                        return findSingleStatementEnd(startingAt: startSig + 2)
+                    }
+                }
+            }
+
+            var parenDepth = 0
+            var bracketDepth = 0
+            var braceDepth = 0
+            var cursor = startSig
+            while cursor < sigIndices.count {
+                let tok = tokens[sigIndices[cursor]]
+                if parenDepth == 0 && bracketDepth == 0 && braceDepth == 0 {
+                    if tok.kind == .punctuator && tok.text == ";" {
+                        return cursor
+                    }
+                    if tok.kind == .punctuator && tok.text == "}" {
+                        return max(startSig, cursor - 1)
+                    }
+                    if cursor > startSig && hasLineTerminatorBetween(cursor - 1, cursor) {
+                        let prev = tokens[sigIndices[cursor - 1]]
+                        if prev.kind == .identifier && asiRestrictedKeywords.contains(prev.text) {
+                            return cursor - 1
+                        }
+                        let prevContinues = asiPrevContinuationTokens.contains(prev.text)
+                        let nextContinues = asiNextContinuationTokens.contains(tok.text)
+                        if !prevContinues && !nextContinues {
+                            return cursor - 1
+                        }
+                    }
+                }
+
+                if tok.kind == .templateHead {
+                    braceDepth += 1
+                } else if tok.kind == .templateTail {
+                    braceDepth = max(0, braceDepth - 1)
+                } else if tok.kind == .punctuator {
+                    switch tok.text {
+                    case "(": parenDepth += 1
+                    case ")": parenDepth = max(0, parenDepth - 1)
+                    case "[": bracketDepth += 1
+                    case "]": bracketDepth = max(0, bracketDepth - 1)
+                    case "{": braceDepth += 1
+                    case "}": braceDepth = max(0, braceDepth - 1)
+                    default: break
+                    }
+                }
+                cursor += 1
+            }
+            return sigIndices.count - 1
+        }
+
+        func injectAfterBrace(sigIndex: Int) {
+            let tokIdx = sigIndices[sigIndex]
+            guard injectedBraces.insert(tokIdx).inserted else { return }
+            insertAfter[tokIdx, default: []].append(" \(checkCall) ")
+        }
+
+        func wrapStatement(startSig: Int, endSig: Int) {
+            let startTok = sigIndices[startSig]
+            let endTok = sigIndices[endSig]
+            insertBefore[startTok, default: []].append("{ \(checkCall) ")
+            insertAfter[endTok, default: []].insert(" }", at: 0)
+        }
+
+        for s in 0..<sigIndices.count {
+            let tok = tokens[sigIndices[s]]
+
+            // Arrow function block body: `=> {`
+            if tok.kind == .punctuator && tok.text == "=>" {
+                if let next = sigToken(s + 1), next.kind == .punctuator, next.text == "{" {
+                    injectAfterBrace(sigIndex: s + 1)
+                }
+                continue
+            }
+
+            guard tok.kind == .identifier, !isPrecededByDot(s) else { continue }
+
+            switch tok.text {
+            case "while":
+                guard !doWhileHeaderSigs.contains(s) else { continue }
+                guard let closeParen = findMatchingDelimiter(openSig: s + 1, open: "(", close: ")") else {
+                    continue
+                }
+                let bodySig = closeParen + 1
+                guard let bodyTok = sigToken(bodySig) else { continue }
+                if bodyTok.kind == .punctuator && bodyTok.text == "{" {
+                    injectAfterBrace(sigIndex: bodySig)
+                } else {
+                    let endSig = findSingleStatementEnd(startingAt: bodySig)
+                    wrapStatement(startSig: bodySig, endSig: endSig)
+                }
+
+            case "for":
+                var openParenSig = s + 1
+                if let maybeAwait = sigToken(openParenSig),
+                   maybeAwait.kind == .identifier,
+                   maybeAwait.text == "await" {
+                    openParenSig += 1
+                }
+                guard let closeParen = findMatchingDelimiter(openSig: openParenSig, open: "(", close: ")") else {
+                    continue
+                }
+                let bodySig = closeParen + 1
+                guard let bodyTok = sigToken(bodySig) else { continue }
+                if bodyTok.kind == .punctuator && bodyTok.text == "{" {
+                    injectAfterBrace(sigIndex: bodySig)
+                } else {
+                    let endSig = findSingleStatementEnd(startingAt: bodySig)
+                    wrapStatement(startSig: bodySig, endSig: endSig)
+                }
+
+            case "do":
+                let bodySig = s + 1
+                guard let bodyTok = sigToken(bodySig) else { continue }
+                if bodyTok.kind == .punctuator && bodyTok.text == "{" {
+                    injectAfterBrace(sigIndex: bodySig)
+                    if let closeBrace = findMatchingDelimiter(openSig: bodySig, open: "{", close: "}"),
+                       let maybeWhile = sigToken(closeBrace + 1),
+                       maybeWhile.kind == .identifier,
+                       maybeWhile.text == "while" {
+                        doWhileHeaderSigs.insert(closeBrace + 1)
+                    }
+                } else {
+                    // Reject object key `{ do: 1 }`
+                    if bodyTok.kind == .punctuator && bodyTok.text == ":" {
+                        continue
+                    }
+                    let endSig = findSingleStatementEnd(startingAt: bodySig)
+                    wrapStatement(startSig: bodySig, endSig: endSig)
+                    if let maybeWhile = sigToken(endSig + 1),
+                       maybeWhile.kind == .identifier,
+                       maybeWhile.text == "while" {
+                        doWhileHeaderSigs.insert(endSig + 1)
+                    }
+                }
+
+            case "function":
+                var cursor = s + 1
+                if let star = sigToken(cursor), star.kind == .punctuator, star.text == "*" {
+                    cursor += 1
+                }
+                if let name = sigToken(cursor), name.kind == .identifier {
+                    cursor += 1
+                }
+                guard let closeParen = findMatchingDelimiter(openSig: cursor, open: "(", close: ")"),
+                      let openBrace = sigToken(closeParen + 1),
+                      openBrace.kind == .punctuator,
+                      openBrace.text == "{" else {
+                    continue
+                }
+                injectAfterBrace(sigIndex: closeParen + 1)
+
+            default:
+                break
+            }
+        }
+
+        var output = ""
+        output.reserveCapacity(script.count + (insertBefore.count + insertAfter.count) * 24)
+        for (idx, tok) in tokens.enumerated() {
+            if let prefixes = insertBefore[idx] {
+                for prefix in prefixes {
+                    output.append(prefix)
+                }
+            }
+            output.append(tok.text)
+            if let suffixes = insertAfter[idx] {
+                for suffix in suffixes {
+                    output.append(suffix)
+                }
+            }
+        }
+        return output
+    }
+
+    private static func tokenize(_ source: String) -> [Token] {
+        let scalars = Array(source.unicodeScalars)
+        let count = scalars.count
+        var i = 0
+        var tokens: [Token] = []
+        tokens.reserveCapacity(max(16, count / 4))
+
+        var lastSig: Token?
+        var prevOfLastSig: Token?
+        var parenIsControlStack: [Bool] = []
+        var lastCloseParenWasControl = false
+        var braceDepth = 0
+        var templateBraceDepthStack: [Int] = []
+
+        func isLineTerminator(_ s: UnicodeScalar) -> Bool {
+            s == "\n" || s == "\r" || s == "\u{2028}" || s == "\u{2029}"
+        }
+
+        func isWhitespace(_ s: UnicodeScalar) -> Bool {
+            s == " " || s == "\t" || s == "\u{000B}" || s == "\u{000C}"
+                || s == "\u{00A0}" || s == "\u{FEFF}" || isLineTerminator(s)
+        }
+
+        func isIdentifierStart(_ s: UnicodeScalar) -> Bool {
+            let v = s.value
+            if (v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A) || v == 0x5F || v == 0x24 {
+                return true
+            }
+            return v > 0x7F && CharacterSet.letters.contains(s)
+        }
+
+        func isIdentifierPart(_ s: UnicodeScalar) -> Bool {
+            let v = s.value
+            if isIdentifierStart(s) || (v >= 0x30 && v <= 0x39) {
+                return true
+            }
+            return v > 0x7F && (CharacterSet.alphanumerics.contains(s) || s == "\u{200C}" || s == "\u{200D}")
+        }
+
+        func isDigit(_ s: UnicodeScalar) -> Bool {
+            s.value >= 0x30 && s.value <= 0x39
+        }
+
+        func sliceString(_ start: Int, _ end: Int) -> String {
+            String(String.UnicodeScalarView(scalars[start..<end]))
+        }
+
+        func recordSignificant(_ token: Token) {
+            prevOfLastSig = lastSig
+            lastSig = token
+        }
+
+        func canStartRegex() -> Bool {
+            guard let prev = lastSig else { return true }
+            switch prev.kind {
+            case .number, .string, .templateNoSub, .templateTail, .regex:
+                return false
+            case .templateHead, .templateMiddle:
+                return true
+            case .identifier:
+                if let beforePrev = prevOfLastSig,
+                   beforePrev.kind == .punctuator,
+                   beforePrev.text == "." || beforePrev.text == "?." {
+                    return false
+                }
+                return regexPrecedingKeywords.contains(prev.text)
+            case .punctuator:
+                switch prev.text {
+                case ")":
+                    return lastCloseParenWasControl
+                case "]", "++", "--":
+                    return false
+                default:
+                    return true
+                }
+            case .whitespace, .comment:
+                return true
+            }
+        }
+
+        func scanTemplate(from start: Int, isHead: Bool) -> Token {
+            var cursor = start + 1
+            var hasNL = false
+            var escaped = false
+            while cursor < count {
+                let s = scalars[cursor]
+                if isLineTerminator(s) { hasNL = true }
+                if escaped {
+                    escaped = false
+                    cursor += 1
+                    continue
+                }
+                if s == "\\" {
+                    escaped = true
+                    cursor += 1
+                    continue
+                }
+                if s == "`" {
+                    cursor += 1
+                    i = cursor
+                    return Token(
+                        kind: isHead ? .templateNoSub : .templateTail,
+                        text: sliceString(start, cursor),
+                        containsLineTerminator: hasNL
+                    )
+                }
+                if s == "$", cursor + 1 < count, scalars[cursor + 1] == "{" {
+                    cursor += 2
+                    i = cursor
+                    templateBraceDepthStack.append(braceDepth)
+                    braceDepth += 1
+                    return Token(
+                        kind: isHead ? .templateHead : .templateMiddle,
+                        text: sliceString(start, cursor),
+                        containsLineTerminator: hasNL
+                    )
+                }
+                cursor += 1
+            }
+            i = cursor
+            return Token(
+                kind: isHead ? .templateNoSub : .templateTail,
+                text: sliceString(start, cursor),
+                containsLineTerminator: hasNL
+            )
+        }
+
+        while i < count {
+            let ch = scalars[i]
+
+            // 1. Whitespace
+            if isWhitespace(ch) {
+                let start = i
+                var hasNL = false
+                while i < count && isWhitespace(scalars[i]) {
+                    if isLineTerminator(scalars[i]) { hasNL = true }
+                    i += 1
+                }
+                tokens.append(Token(kind: .whitespace, text: sliceString(start, i), containsLineTerminator: hasNL))
+                continue
+            }
+
+            // 2. Comments (`//` and `/* ... */`)
+            if ch == "/", i + 1 < count, scalars[i + 1] == "/" {
+                let start = i
+                i += 2
+                while i < count && !isLineTerminator(scalars[i]) {
+                    i += 1
+                }
+                tokens.append(Token(kind: .comment, text: sliceString(start, i), containsLineTerminator: false))
+                continue
+            }
+            if ch == "/", i + 1 < count, scalars[i + 1] == "*" {
+                let start = i
+                i += 2
+                var hasNL = false
+                while i < count {
+                    if isLineTerminator(scalars[i]) { hasNL = true }
+                    if scalars[i] == "*", i + 1 < count, scalars[i + 1] == "/" {
+                        i += 2
+                        break
+                    }
+                    i += 1
+                }
+                tokens.append(Token(kind: .comment, text: sliceString(start, i), containsLineTerminator: hasNL))
+                continue
+            }
+
+            // 3. String literals (`'...'` and `"..."`)
+            if ch == "\"" || ch == "'" {
+                let quote = ch
+                let start = i
+                i += 1
+                var escaped = false
+                var hasNL = false
+                while i < count {
+                    let c = scalars[i]
+                    if isLineTerminator(c) { hasNL = true }
+                    if escaped {
+                        escaped = false
+                    } else if c == "\\" {
+                        escaped = true
+                    } else if c == quote {
+                        i += 1
+                        break
+                    }
+                    i += 1
+                }
+                let tok = Token(kind: .string, text: sliceString(start, i), containsLineTerminator: hasNL)
+                tokens.append(tok)
+                recordSignificant(tok)
+                lastCloseParenWasControl = false
+                continue
+            }
+
+            // 4. Template literals (`` `...` ``)
+            if ch == "`" {
+                let tok = scanTemplate(from: i, isHead: true)
+                tokens.append(tok)
+                recordSignificant(tok)
+                lastCloseParenWasControl = false
+                continue
+            }
+
+            // 5. Closing `}` of a template expression `${ ... }`
+            if ch == "}", let expectedDepth = templateBraceDepthStack.last, expectedDepth == braceDepth - 1 {
+                templateBraceDepthStack.removeLast()
+                braceDepth -= 1
+                let tok = scanTemplate(from: i, isHead: false)
+                tokens.append(tok)
+                recordSignificant(tok)
+                lastCloseParenWasControl = false
+                continue
+            }
+
+            // 6. Regular expression literals (`/pattern/flags`)
+            if ch == "/" && canStartRegex() {
+                let start = i
+                var cursor = i + 1
+                var escaped = false
+                var inCharClass = false
+                var closed = false
+                while cursor < count {
+                    let c = scalars[cursor]
+                    if isLineTerminator(c) {
+                        break
+                    }
+                    if escaped {
+                        escaped = false
+                    } else if c == "\\" {
+                        escaped = true
+                    } else if c == "[" {
+                        inCharClass = true
+                    } else if c == "]" {
+                        inCharClass = false
+                    } else if c == "/" && !inCharClass {
+                        cursor += 1
+                        while cursor < count && isIdentifierPart(scalars[cursor]) {
+                            cursor += 1
+                        }
+                        closed = true
+                        break
+                    }
+                    cursor += 1
+                }
+                if closed {
+                    i = cursor
+                    let tok = Token(kind: .regex, text: sliceString(start, i), containsLineTerminator: false)
+                    tokens.append(tok)
+                    recordSignificant(tok)
+                    lastCloseParenWasControl = false
+                    continue
+                }
+            }
+
+            // 7. Identifiers & keywords
+            if isIdentifierStart(ch) {
+                let start = i
+                i += 1
+                while i < count && isIdentifierPart(scalars[i]) {
+                    i += 1
+                }
+                let tok = Token(kind: .identifier, text: sliceString(start, i), containsLineTerminator: false)
+                tokens.append(tok)
+                recordSignificant(tok)
+                lastCloseParenWasControl = false
+                continue
+            }
+
+            // 8. Numbers
+            if isDigit(ch) || (ch == "." && i + 1 < count && isDigit(scalars[i + 1])) {
+                let start = i
+                i += 1
+                while i < count {
+                    let c = scalars[i]
+                    if isDigit(c) || isIdentifierPart(c) || c == "." || c == "_" {
+                        i += 1
+                    } else if (c == "+" || c == "-"),
+                              i > start,
+                              (scalars[i - 1] == "e" || scalars[i - 1] == "E") {
+                        i += 1
+                    } else {
+                        break
+                    }
+                }
+                let tok = Token(kind: .number, text: sliceString(start, i), containsLineTerminator: false)
+                tokens.append(tok)
+                recordSignificant(tok)
+                lastCloseParenWasControl = false
+                continue
+            }
+
+            // 9. Punctuators (longest-match for multi-char JS operators)
+            let start = i
+            let remaining = count - i
+            let text: String
+            if remaining >= 4, sliceString(i, i + 4) == ">>>=" {
+                i += 4
+                text = ">>>="
+            } else if remaining >= 3, [
+                "===", "!==", ">>>", "...", "<<=", ">>=", "**=", "&&=", "||=", "??=",
+            ].contains(sliceString(i, i + 3)) {
+                text = sliceString(i, i + 3)
+                i += 3
+            } else if remaining >= 2, [
+                "=>", "++", "--", "==", "!=", "<=", ">=", "&&", "||", "??",
+                "**", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "?.",
+            ].contains(sliceString(i, i + 2)) {
+                text = sliceString(i, i + 2)
+                i += 2
+            } else {
+                i += 1
+                text = sliceString(start, i)
+            }
+
+            let isControlOpenParen: Bool
+            if text == "(" {
+                if let prev = lastSig,
+                   prev.kind == .identifier,
+                   controlConditionKeywords.contains(prev.text),
+                   !(prevOfLastSig?.kind == .punctuator && (prevOfLastSig?.text == "." || prevOfLastSig?.text == "?.")) {
+                    isControlOpenParen = true
+                } else {
+                    isControlOpenParen = false
+                }
+                parenIsControlStack.append(isControlOpenParen)
+                lastCloseParenWasControl = false
+            } else if text == ")" {
+                lastCloseParenWasControl = parenIsControlStack.popLast() ?? false
+            } else {
+                if text == "{" {
+                    braceDepth += 1
+                } else if text == "}" {
+                    braceDepth = max(0, braceDepth - 1)
+                }
+                lastCloseParenWasControl = false
+            }
+
+            let tok = Token(kind: .punctuator, text: text, containsLineTerminator: false)
+            tokens.append(tok)
+            recordSignificant(tok)
+        }
+
+        return tokens
     }
 }
 
 /// Executes a user-authored JavaScript override script (`function main(config)`)
-/// inside an isolated `JavaScriptCore` VM with zero host bindings, deterministic
-/// JSC execution time limit termination, and strict post-execution security validation.
+/// inside an isolated `JavaScriptCore` VM with zero host bindings, pure-Swift
+/// lexer-aware loop/recursion watchdog termination, and strict post-execution security validation.
 public enum ProfileJSOverrideEngine {
     public static let defaultTimeoutSeconds: TimeInterval = 1.5
 
@@ -255,48 +959,50 @@ public enum ProfileJSOverrideEngine {
         }
 
         let escapedBaseJSON = jsonStringLiteral(baseJSONString)
+        let timeoutMilliseconds = Int((timeoutSeconds * 1_000.0).rounded())
+        let timeoutToken = "__AETHER_JS_TIMEOUT_\(UUID().uuidString)__"
+        let instrumentedScript = JSLexerWatchdogInstrumenter.instrument(script)
+
         let wrapper = """
         (function() {
           "use strict";
-          \(script)
-          if (typeof main !== "function") {
-            throw new Error("Override script must define function main(config).");
-          }
-          var __input = JSON.parse(\(escapedBaseJSON));
-          var __output = main(__input);
-          if (!__output || typeof __output !== "object" || Array.isArray(__output)) {
-            throw new Error("main(config) must return a configuration object.");
-          }
-          return JSON.stringify(__output);
+          const __aetherNow = Date.now;
+          const __aetherErr = Error;
+          const __aetherJSONParse = JSON.parse;
+          const __aetherJSONStringify = JSON.stringify;
+          const __aetherDeadline = __aetherNow() + \(timeoutMilliseconds);
+          const __aetherTimeoutToken = "\(timeoutToken)";
+          let __aetherTimedOut = false;
+          const __aetherCheck = function() {
+            if (__aetherTimedOut || __aetherNow() > __aetherDeadline) {
+              __aetherTimedOut = true;
+              throw new __aetherErr(__aetherTimeoutToken);
+            }
+          };
+          return (function() {
+            \(instrumentedScript)
+            if (typeof main !== "function") {
+              throw new __aetherErr("Override script must define function main(config).");
+            }
+            const __input = __aetherJSONParse(\(escapedBaseJSON));
+            const __output = main(__input);
+            if (__aetherTimedOut) {
+              throw new __aetherErr(__aetherTimeoutToken);
+            }
+            if (!__output || typeof __output !== "object" || Array.isArray(__output)) {
+              throw new __aetherErr("main(config) must return a configuration object.");
+            }
+            return __aetherJSONStringify(__output);
+          })();
         })();
         """
 
-        let timeoutFlag = JSTimeoutFlagBox()
-        let group: JSContextGroupRef? = JSContextGetGroup(context.jsGlobalContextRef)
-        let shouldTerminate: @convention(c) (JSContextRef?, UnsafeMutableRawPointer?) -> Bool = { _, rawContext in
-            if let rawContext {
-                Unmanaged<JSTimeoutFlagBox>.fromOpaque(rawContext).takeUnretainedValue().markTimedOut()
-            }
-            return true
-        }
+        let resultValue: JSValue? = context.evaluateScript(wrapper)
 
-        let resultValue: JSValue? = withExtendedLifetime(timeoutFlag) {
-            let rawFlagPtr = Unmanaged.passUnretained(timeoutFlag).toOpaque()
-            if let group {
-                _aetherJSContextGroupSetExecutionTimeLimit(group, timeoutSeconds, shouldTerminate, rawFlagPtr)
-            }
-            defer {
-                if let group {
-                    _aetherJSContextGroupClearExecutionTimeLimit(group)
-                }
-            }
-            return context.evaluateScript(wrapper)
-        }
-
-        if timeoutFlag.didTimeout {
-            return ProfileTransformOutcome(yaml: baseYAML, diagnostic: .jsScriptTimedOut)
-        }
         if let err = jsExceptionMessage {
+            if err.contains(timeoutToken) {
+                return ProfileTransformOutcome(yaml: baseYAML, diagnostic: .jsScriptTimedOut)
+            }
             return ProfileTransformOutcome(yaml: baseYAML, diagnostic: .jsScriptFailed(err))
         }
 

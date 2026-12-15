@@ -572,7 +572,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
             }
             return
         case .probeFirst:
-            if dataPathIsHealthy() {
+            if wakePreResetPathIsHealthy() {
                 resetLedgerLock.withLock {
                     resetLedger.recordHealthyProbe()
                 }
@@ -665,6 +665,30 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
             nil,
             nil
         ).flatMap { PhysicalUplinkDetector.pathSignature(store: $0, uplink: uplink) }
+    }
+
+    /// Fast, non-fallback pre-reset wake probe.
+    ///
+    /// Probes only the single primary URL for the active routing mode's target
+    /// group (`GLOBAL` without `DIRECT` fallback in `.rule`/`.global`, `DIRECT`
+    /// in `.direct`) with a 1.5s timeout so stale proxy/QUIC pools are never
+    /// masked by `DIRECT` and a blackholed link fails fast into a core reset.
+    private func wakePreResetPathIsHealthy() -> Bool {
+        guard !uplinkLock.withLock({ providerStopping }),
+              resetLedgerLock.withLock({ resetLedger.resetSucceeded }) else { return false }
+        let routingMode = recipeLock.withLock { runtimeRecipe?.routingMode } ?? .rule
+        let healthy = NetworkRecoveryHealthPolicy.isWakePreResetReachable(
+            routingMode: routingMode
+        ) { group, url in
+            let state = try runtimeController.testActiveProxyLatency(
+                group: group,
+                url: url,
+                timeoutMilliseconds: NetworkRecoveryHealthPolicy.wakePreResetProbeTimeoutMilliseconds
+            )
+            return state.results.contains { $0.delayMilliseconds != nil }
+        }
+        Self.runtimeLog.aggregate("stage=wakePreResetHealthProbe healthy=\(healthy)")
+        return healthy
     }
 
     /// Probes the live route end to end. The provider's own sockets do not pass

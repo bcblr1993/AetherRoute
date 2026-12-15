@@ -158,7 +158,7 @@ final class MITMTests: XCTestCase {
         try "<h1>Hello</h1>".write(to: htmlFixture, atomically: true, encoding: .utf8)
 
         let oversizedFixture = tempDir.appendingPathComponent("oversized.txt")
-        try Data(repeating: 0x41, count: (4 * 1024 * 1024) + 1).write(to: oversizedFixture)
+        try Data(repeating: 0x41, count: MITMConfiguration.maximumMapLocalFileBytes + 1).write(to: oversizedFixture)
 
         let config = MITMConfiguration(
             isEnabled: true,
@@ -233,42 +233,22 @@ final class MITMTests: XCTestCase {
                     isEnabled: true
                 ),
                 MITMMapLocalRule(
-                    name: "Disabled Map Local",
+                    name: "Disabled Oversized Map Local",
                     urlPattern: "^https://api\\.example\\.com/disabled-local$",
-                    localFilePath: jsonFixture.path,
+                    localFilePath: oversizedFixture.path,
                     contentType: nil,
                     statusCode: 200,
                     isEnabled: false
-                ),
-                MITMMapLocalRule(
-                    name: "Oversized Map Local",
-                    urlPattern: "^https://api\\.example\\.com/too-big$",
-                    localFilePath: oversizedFixture.path,
-                    contentType: "text/plain",
-                    statusCode: 200,
-                    isEnabled: true
-                ),
-                MITMMapLocalRule(
-                    name: "Directory Map Local",
-                    urlPattern: "^https://api\\.example\\.com/dir$",
-                    localFilePath: tempDir.path,
-                    contentType: nil,
-                    statusCode: 200,
-                    isEnabled: true
-                ),
-                MITMMapLocalRule(
-                    name: "Traversal Map Local",
-                    urlPattern: "^https://api\\.example\\.com/traversal$",
-                    localFilePath: tempDir.path + "/../" + tempDir.lastPathComponent + "/fixture.json",
-                    contentType: nil,
-                    statusCode: 200,
-                    isEnabled: true
                 ),
             ]
         )
 
         let payloadData = try config.corePayloadData(caCertPEM: "CERT", caKeyPEM: "KEY")
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: payloadData) as? [String: Any])
+        XCTAssertNil(root["staticMocks"], "CorePayload must omit redundant staticMocks array")
+        XCTAssertNil(root["mapLocalRules"], "CorePayload must omit redundant mapLocalRules array")
+        XCTAssertNil(root["breakpoints"], "CorePayload must omit redundant breakpoints array")
+
         let rewrites = try XCTUnwrap(root["urlRewrites"] as? [[String: Any]])
 
         // Expected: 1 enabled urlRewrite + 3 enabled staticMocks + 2 valid enabled mapLocalRules = 6
@@ -301,6 +281,7 @@ final class MITMTests: XCTestCase {
         XCTAssertNil(rewrites[4]["method"])
         XCTAssertEqual(rewrites[4]["mockStatus"] as? Int, 200)
         XCTAssertEqual(rewrites[4]["mockBody"] as? String, "{\"mapped\":true}")
+        XCTAssertNil(rewrites[4]["mockBodyBase64"])
         XCTAssertNil(rewrites[4]["localFile"])
         let inferredCT = (rewrites[4]["mockHeaders"] as? [String: String])?["Content-Type"]
         XCTAssertEqual(inferredCT, "application/json; charset=utf-8")
@@ -310,6 +291,153 @@ final class MITMTests: XCTestCase {
         XCTAssertEqual(rewrites[5]["mode"] as? String, "mock")
         XCTAssertEqual(rewrites[5]["mockStatus"] as? Int, 202)
         XCTAssertEqual(rewrites[5]["mockBody"] as? String, "<h1>Hello</h1>")
+        XCTAssertNil(rewrites[5]["mockBodyBase64"])
         XCTAssertEqual((rewrites[5]["mockHeaders"] as? [String: String])?["Content-Type"], "text/html; charset=utf-8")
+    }
+
+    func testCorePayloadEncodesBinaryMapLocalAsBase64AndEnforcesXPCBudgetsAndCombinedLimit() throws {
+        XCTAssertEqual(MITMConfiguration.maximumMapLocalFileBytes, 256 * 1024)
+        XCTAssertEqual(MITMConfiguration.maximumCorePayloadBytes, 900 * 1024)
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aetherroute-mitm-p14-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        // (a) Binary PNG Map Local encodes mockBodyBase64 and omits mockBody
+        let pngBytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0xFF, 0x00, 0xFE, 0x01])
+        let pngFixture = tempDir.appendingPathComponent("logo.png")
+        try pngBytes.write(to: pngFixture)
+
+        let binaryConfig = MITMConfiguration(
+            isEnabled: true,
+            hostPatterns: ["cdn.example.com"],
+            mapLocalRules: [
+                MITMMapLocalRule(
+                    name: "PNG Logo",
+                    urlPattern: "^https://cdn\\.example\\.com/logo\\.png$",
+                    localFilePath: pngFixture.path,
+                    contentType: "image/png",
+                    statusCode: 200,
+                    isEnabled: true
+                ),
+            ]
+        )
+        let binaryPayloadData = try binaryConfig.corePayloadData(caCertPEM: "CERT", caKeyPEM: "KEY")
+        let binaryRoot = try XCTUnwrap(JSONSerialization.jsonObject(with: binaryPayloadData) as? [String: Any])
+        // (b) CorePayload JSON omits redundant arrays
+        XCTAssertNil(binaryRoot["staticMocks"])
+        XCTAssertNil(binaryRoot["mapLocalRules"])
+        XCTAssertNil(binaryRoot["breakpoints"])
+
+        let binaryRewrites = try XCTUnwrap(binaryRoot["urlRewrites"] as? [[String: Any]])
+        XCTAssertEqual(binaryRewrites.count, 1)
+        XCTAssertNil(binaryRewrites[0]["mockBody"])
+        XCTAssertEqual(binaryRewrites[0]["mockBodyBase64"] as? String, pngBytes.base64EncodedString())
+        XCTAssertEqual((binaryRewrites[0]["mockHeaders"] as? [String: String])?["Content-Type"], "image/png")
+
+        // (c) >256 KiB Map Local file throws explicit error, as do directory/traversal/missing paths
+        let tooBigFile = tempDir.appendingPathComponent("too-big.bin")
+        try Data(repeating: 0x42, count: (256 * 1024) + 1).write(to: tooBigFile)
+
+        let tooBigConfig = MITMConfiguration(
+            isEnabled: true,
+            hostPatterns: ["cdn.example.com"],
+            mapLocalRules: [
+                MITMMapLocalRule(
+                    name: "Oversized Local",
+                    urlPattern: "^https://cdn\\.example\\.com/big$",
+                    localFilePath: tooBigFile.path,
+                    statusCode: 200,
+                    isEnabled: true
+                ),
+            ]
+        )
+        XCTAssertThrowsError(try tooBigConfig.corePayloadData(caCertPEM: "CERT", caKeyPEM: "KEY")) { error in
+            XCTAssertEqual(
+                error as? MITMValidationError,
+                .mapLocalFileTooLarge(ruleName: "Oversized Local", maxBytes: 256 * 1024)
+            )
+            XCTAssertFalse(error.localizedDescription.isEmpty)
+        }
+
+        for (name, path) in [
+            ("Directory", tempDir.path),
+            ("Traversal", tempDir.path + "/../" + tempDir.lastPathComponent + "/logo.png"),
+            ("Missing", tempDir.appendingPathComponent("does-not-exist.json").path),
+        ] {
+            let badPathConfig = MITMConfiguration(
+                isEnabled: true,
+                hostPatterns: ["cdn.example.com"],
+                mapLocalRules: [
+                    MITMMapLocalRule(
+                        name: name,
+                        urlPattern: "^https://cdn\\.example\\.com/bad$",
+                        localFilePath: path,
+                        statusCode: 200,
+                        isEnabled: true
+                    ),
+                ]
+            )
+            XCTAssertThrowsError(try badPathConfig.corePayloadData(caCertPEM: "CERT", caKeyPEM: "KEY")) { error in
+                XCTAssertEqual(
+                    error as? MITMValidationError,
+                    .mapLocalFileUnreadable(ruleName: name, path: path)
+                )
+            }
+        }
+
+        // (d) Combined >900 KiB payload throws explicit error
+        let chunkFile = tempDir.appendingPathComponent("chunk-240k.txt")
+        try Data(repeating: 0x61, count: 240 * 1024).write(to: chunkFile)
+        let hugeCombinedConfig = MITMConfiguration(
+            isEnabled: true,
+            hostPatterns: ["cdn.example.com"],
+            mapLocalRules: (0..<4).map { idx in
+                MITMMapLocalRule(
+                    name: "Chunk \(idx)",
+                    urlPattern: "^https://cdn\\.example\\.com/chunk/\(idx)$",
+                    localFilePath: chunkFile.path,
+                    statusCode: 200,
+                    isEnabled: true
+                )
+            }
+        )
+        XCTAssertThrowsError(try hugeCombinedConfig.corePayloadData(caCertPEM: "CERT", caKeyPEM: "KEY")) { error in
+            guard case let .payloadTooLarge(byteCount, maxBytes) = error as? MITMValidationError else {
+                XCTFail("Expected MITMValidationError.payloadTooLarge, got \(error)")
+                return
+            }
+            XCTAssertGreaterThan(byteCount, 900 * 1024)
+            XCTAssertEqual(maxBytes, 900 * 1024)
+        }
+
+        // (e) >256 combined enabled rewrite/mock/mapLocal rules throws explicit error in validated()
+        let combinedTooManyConfig = MITMConfiguration(
+            isEnabled: true,
+            hostPatterns: ["api.example.com"],
+            urlRewrites: (0..<100).map { i in
+                MITMURLRewriteRule(pattern: "^https://api\\.example\\.com/r/\(i)$", mode: .reject, isEnabled: true)
+            },
+            staticMocks: (0..<100).map { i in
+                MITMStaticMockRule(name: "M\(i)", urlPattern: "^https://api\\.example\\.com/m/\(i)$", isEnabled: true)
+            },
+            mapLocalRules: (0..<57).map { i in
+                MITMMapLocalRule(
+                    name: "L\(i)",
+                    urlPattern: "^https://api\\.example\\.com/l/\(i)$",
+                    localFilePath: pngFixture.path,
+                    isEnabled: true
+                )
+            }
+        )
+        XCTAssertThrowsError(try combinedTooManyConfig.validated()) { error in
+            XCTAssertEqual(error as? MITMConfigurationError, .tooManyRules)
+        }
+
+        // Disabled rules beyond 256 combined total (while enabled <= 256 and per-category <= 256) remain valid
+        var withinEnabledLimit = combinedTooManyConfig
+        withinEnabledLimit.mapLocalRules[56].isEnabled = false
+        XCTAssertNoThrow(try withinEnabledLimit.validated())
     }
 }

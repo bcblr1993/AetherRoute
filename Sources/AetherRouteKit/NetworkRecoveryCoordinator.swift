@@ -55,6 +55,36 @@ public enum NetworkRecoveryHealthPolicy {
             : [ProxyConnectionReadinessPolicy.globalGroupName, "DIRECT"]
     }
 
+    /// Fast pre-reset wake probe timeout (1.5s) so a blackholed link after sleep
+    /// triggers a full core network reset promptly instead of stalling up to 18s.
+    public static let wakePreResetProbeTimeoutMilliseconds: UInt32 = 1_500
+
+    /// Engine groups to probe before deciding to skip a wake reset.
+    ///
+    /// Unlike post-reset `probeGroups(routingMode:)`, `.rule` and `.global`
+    /// MUST NOT fall back to `DIRECT`: after sleep or NAT expiry, a dead proxy
+    /// or QUIC pool can still allow `DIRECT` traffic out, which would falsely
+    /// skip the core reset and leave proxied traffic stalled.
+    public static func wakePreResetProbeGroups(routingMode: RoutingMode) -> [String] {
+        routingMode == .direct
+            ? ["DIRECT"]
+            : [ProxyConnectionReadinessPolicy.globalGroupName]
+    }
+
+    /// Probes only the single primary URL for each wake pre-reset group, capping
+    /// worst-case pre-reset latency to one probe timeout (`<= 1.5s`).
+    public static func isWakePreResetReachable(
+        routingMode: RoutingMode,
+        probe: (_ group: String, _ url: String) throws -> Bool
+    ) -> Bool {
+        wakePreResetProbeGroups(routingMode: routingMode).contains { group in
+            guard let primaryURL = probeURLStrings(forTargetGroup: group).first else {
+                return false
+            }
+            return (try? probe(group, primaryURL)) == true
+        }
+    }
+
     /// Whether any of `groups` reaches any probe URL.
     public static func isReachable(
         groups: [String],

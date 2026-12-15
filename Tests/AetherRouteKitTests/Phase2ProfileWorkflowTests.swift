@@ -225,7 +225,7 @@ final class Phase2ProfileWorkflowTests: XCTestCase {
             "Expected original string literal to round-trip intact: \(stringOutcome.yaml)"
         )
 
-        // 2. Brace-less infinite loop must time out cleanly via JSC execution time limit
+        // 2. Brace-less infinite loop must time out cleanly via pure-Swift watchdog
         //    AND its worker closure must exit promptly (no leaked spinning thread).
         let workerFinished = DispatchSemaphore(value: 0)
         let bracelessOutcome = ProfileJSOverrideEngine.apply(
@@ -243,6 +243,106 @@ final class Phase2ProfileWorkflowTests: XCTestCase {
             .success,
             "JSC worker closure must terminate promptly on brace-less infinite loop instead of leaking a spinning thread"
         )
+    }
+
+    func testJSLexerWatchdogPreservesLiteralsCommentsRegexAndTerminatesAllInfiniteFormsWithoutPrivateSPI() throws {
+        // (c) Verify source removes hard-linked private Apple JSC SPI and avoids dlsym
+        let engineSourceURL = repoRoot
+            .appendingPathComponent("Sources/AetherRouteKit/ProfileMixinAndScriptEngine.swift")
+        let engineSource = try String(contentsOf: engineSourceURL, encoding: .utf8)
+        XCTAssertFalse(
+            engineSource.contains("JSContextGroupSetExecutionTimeLimit"),
+            "Must not reference undocumented private Apple JSC SPI JSContextGroupSetExecutionTimeLimit"
+        )
+        XCTAssertFalse(
+            engineSource.contains("JSContextGroupClearExecutionTimeLimit"),
+            "Must not reference undocumented private Apple JSC SPI JSContextGroupClearExecutionTimeLimit"
+        )
+        XCTAssertFalse(
+            engineSource.contains("dlsym"),
+            "Must not use dlsym (forbidden by product metadata verification)"
+        )
+
+        let baseYAML = """
+        mode: rule
+        proxies:
+          - { name: HK-01, type: trojan, server: 203.0.113.10, port: 443, password: pwd }
+        proxy-groups:
+          - { name: Proxy, type: select, proxies: [HK-01, DIRECT] }
+        rules:
+          - MATCH,Proxy
+        """
+
+        // (a) Strings, template literals (including nested ${...}), comments, regex literals,
+        //     division, do-while, switch, and finite brace-less loops must round-trip cleanly.
+        let complexValidScript = #"""
+        function main(c) {
+          /* while(true){} for(;;); do { } */
+          // while(true); function f(){return f();}
+          c.str = "while (true) { do { } }";
+          c.single = 'for(;;){ while(true); }';
+          c.tpl = `for(;;){} ${1 + 2} while(true){}`;
+          c.re = /while\s*\(true\)[/]{/g.source;
+          let count = 0;
+          do { count += 1; } while (count < 3);
+          let j = 0;
+          while (j < 2) j += 1;
+          const div = 10 / 2;
+          let sw = 0;
+          switch (div) {
+            case 5: sw = 5; break;
+            default: sw = 0;
+          }
+          c.summary = count + ":" + j + ":" + sw;
+          return c;
+        }
+        """#
+
+        let instrumented = JSLexerWatchdogInstrumenter.instrument(complexValidScript)
+        XCTAssertTrue(instrumented.contains("\"while (true) { do { } }\""))
+        XCTAssertTrue(instrumented.contains("`for(;;){} ${"))
+        XCTAssertTrue(instrumented.contains("/* while(true){} for(;;); do { } */"))
+        XCTAssertTrue(instrumented.contains("/while\\s*\\(true\\)[/]{/g"))
+
+        let validOutcome = ProfileJSOverrideEngine.apply(script: complexValidScript, to: baseYAML)
+        XCTAssertNil(validOutcome.diagnostic, "Unexpected diagnostic: \(String(describing: validOutcome.diagnostic))")
+        XCTAssertFalse(validOutcome.yaml.contains("__aetherCheck"))
+        XCTAssertTrue(validOutcome.yaml.contains("while (true) { do { } }"))
+        XCTAssertTrue(validOutcome.yaml.contains("for(;;){} 3 while(true){}"))
+        XCTAssertTrue(validOutcome.yaml.contains("3:2:5"))
+
+        // (b) All infinite loop & recursion forms must return .jsScriptTimedOut AND exit worker promptly.
+        let infiniteScripts: [(name: String, script: String)] = [
+            ("braceless-while", "function main(c) { while(true); }"),
+            ("braceless-for", "function main(c) { for(;;); }"),
+            ("braced-while", "function main(c) { while(true){} }"),
+            ("do-while", "function main(c) { do {} while(true); }"),
+            ("function-recursion", "function main(c) { function f(){ return f(); } return f(); }"),
+            ("arrow-recursion", "function main(c) { const f = () => { return f(); }; return f(); }"),
+        ]
+
+        for testCase in infiniteScripts {
+            let workerFinished = DispatchSemaphore(value: 0)
+            let outcome = ProfileJSOverrideEngine.apply(
+                script: testCase.script,
+                to: baseYAML,
+                timeoutSeconds: 0.15,
+                onWorkerFinished: {
+                    workerFinished.signal()
+                }
+            )
+            XCTAssertEqual(
+                outcome.diagnostic,
+                .jsScriptTimedOut,
+                "Expected .jsScriptTimedOut for \(testCase.name), got \(String(describing: outcome.diagnostic))"
+            )
+            XCTAssertEqual(outcome.yaml, baseYAML)
+            XCTAssertEqual(
+                workerFinished.wait(timeout: .now() + 2.0),
+                .success,
+                "Worker thread leaked or stalled for \(testCase.name)"
+            )
+        }
     }
 
     func testProfileSnapshotStoreEncryptsAndRetainsLatestFiveSnapshots() throws {
