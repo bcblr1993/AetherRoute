@@ -138,6 +138,50 @@ awk '/private struct OverviewTrafficAreaChart: View/,/private func scaleTickOver
   exit 1
 }
 
+# (d) v3.9.4 guards:
+# - AppWindowManager.pendingSettingsTab must NOT be @Published (otherwise SettingsView.init -> consumePendingSettingsTab
+#   publishes objectWillChange synchronously during App.body view updates).
+# - MenuBarVisibilityTrackerView.notifyVisibility must defer asynchronously onto DispatchQueue.main.async.
+# - AetherWindowFrostedBackdropView and AetherAtmosphere* views must honor aetherMainWindowVisible to stop off-screen compositing.
+# - TransparentProxyProvider & PacketTunnelProvider must gate path/recovery during sleep via providerSleeping.
+if grep -Eq '@Published[[:space:]].*var pendingSettingsTab' "$WINDOW_MGR"; then
+  echo "FAIL: AppWindowManager.pendingSettingsTab must not be @Published (triggers Publishing changes from within view updates)" >&2
+  exit 1
+fi
+awk '/private final class MenuBarVisibilityTrackerView: NSView/,/^}/' "$APP_FILE" | grep -Fq 'DispatchQueue.main.async' || {
+  echo "FAIL: MenuBarVisibilityTrackerView.viewDidMoveToWindow must defer initial visibility check on DispatchQueue.main.async" >&2
+  exit 1
+}
+awk '/struct AetherWindowFrostedBackdropView: View/,/^}/' "$VISUAL" | grep -Fq '@Environment(\.aetherMainWindowVisible)' || {
+  echo "FAIL: AetherWindowFrostedBackdropView must read @Environment(\\.aetherMainWindowVisible) to pause behind-window compositing when hidden" >&2
+  exit 1
+}
+ATMO="$APP/AetherAtmosphereView.swift"
+awk '/struct AetherAtmosphereBackdropView: View/,/^}/' "$ATMO" | grep -Fq '@Environment(\.aetherMainWindowVisible)' || {
+  echo "FAIL: AetherAtmosphereBackdropView must pause when !isMainWindowVisible" >&2
+  exit 1
+}
+awk '/struct AetherAtmosphereGroundView: View/,/^}/' "$ATMO" | grep -Fq '@Environment(\.aetherMainWindowVisible)' || {
+  echo "FAIL: AetherAtmosphereGroundView must pause when !isMainWindowVisible" >&2
+  exit 1
+}
+awk '/struct AetherHeroTopSnowRidgeView: View/,/^}/' "$ATMO" | grep -Fq '@Environment(\.aetherMainWindowVisible)' || {
+  echo "FAIL: AetherHeroTopSnowRidgeView must pause when !isMainWindowVisible" >&2
+  exit 1
+}
+grep -Fq 'providerSleeping' "$ROOT/Sources/AetherRouteTransparentProxy/TransparentProxyProvider.swift" || {
+  echo "FAIL: TransparentProxyProvider must gate path/recovery triggers with providerSleeping during sleep/DarkWake" >&2
+  exit 1
+}
+grep -Fq 'providerSleeping' "$ROOT/Sources/AetherRoutePacketTunnel/PacketTunnelProvider.swift" || {
+  echo "FAIL: PacketTunnelProvider must gate path/recovery triggers with providerSleeping during sleep/DarkWake" >&2
+  exit 1
+}
+if awk '/struct AetherRouteApp: App/,/^}/' "$APP_FILE" | grep -Eq '@StateObject[[:space:]]+private[[:space:]]+var[[:space:]]+tunnel:'; then
+  echo "FAIL: AetherRouteApp must not subscribe directly to TunnelManager via @StateObject (causes global scene fan-out on every telemetry/subscription tick)" >&2
+  exit 1
+fi
+
 # (c) Runtime regression check for EnvironmentValues.aetherMainWindowVisible and deferred registration
 GUARD_TEMP=$(mktemp -d "${TMPDIR:-/tmp}/aetherroute-spinner-guard.XXXXXX")
 trap 'find "$GUARD_TEMP" -depth -delete 2>/dev/null || true' EXIT HUP INT TERM
@@ -204,6 +248,15 @@ struct WindowVisibilityEnvironmentCheck {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         precondition(manager.mainWindow === window, "Deferred registration must register mainWindow once main queue drains")
         precondition(totalPublishes >= 1 || manager.isMainWindowVisible == false, "Visibility must refresh after registration")
+
+        // v3.9.4: consumePendingSettingsTab() must NEVER trigger objectWillChange (neither when nil nor when populated)
+        let publishesBeforeConsume = totalPublishes
+        _ = manager.consumePendingSettingsTab()
+        manager.requestSettingsTab("network")
+        let consumed = manager.consumePendingSettingsTab()
+        precondition(consumed == "network", "consumePendingSettingsTab must still return the requested tab")
+        precondition(manager.consumePendingSettingsTab() == nil, "Second consume must return nil")
+        precondition(totalPublishes == publishesBeforeConsume, "pendingSettingsTab request/consume must NEVER publish objectWillChange")
         _ = cancellable
     }
 }

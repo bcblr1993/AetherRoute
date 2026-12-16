@@ -106,6 +106,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private let resetLedgerLock = NSLock()
     private var resetLedger = UplinkResetLedger()
     private var providerStopping = false
+    private var providerSleeping = false
     private var recoveryRoutingMode: RoutingMode = .rule
     /// Launch-only inputs a live profile reload must carry forward: the
     /// reload payload comes from the app without them, and the root-run
@@ -381,6 +382,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         // core swap either aborts before installing or is captured here and stopped.
         let activeCoreToStop = uplinkLock.withLock { () -> (any CoreBridge)? in
             providerStopping = true
+            providerSleeping = false
             lastPathSignature = nil
             return coreLock.withLock { coreStorage }
         }
@@ -410,6 +412,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     override func sleep(completionHandler: @escaping () -> Void) {
         Self.runtimeLogger.info("stage=sleep requested")
         Self.diagnosticLog.lifecycle("stage=sleep requested")
+        uplinkLock.withLock {
+            providerSleeping = true
+        }
+        let pendingWork = pathStateLock.withLock { () -> DispatchWorkItem? in
+            let work = pendingPathChangeWorkItem
+            pendingPathChangeWorkItem = nil
+            return work
+        }
+        pendingWork?.cancel()
         recovery.cancel(reason: "sleep")
         completionHandler()
     }
@@ -417,6 +428,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     override func wake() {
         Self.runtimeLogger.info("stage=wake requested")
         Self.diagnosticLog.lifecycle("stage=wake requested")
+        uplinkLock.withLock {
+            providerSleeping = false
+        }
         recovery.trigger(reason: "wake", supersedes: true)
     }
 
@@ -679,9 +693,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// notification storms during network reconfiguration and avoid redundant
     /// dynamic store queries.
     private func physicalPathDidChange(reason: String) {
-        guard !uplinkLock.withLock({ providerStopping }) else { return }
+        guard !uplinkLock.withLock({ providerStopping || providerSleeping }) else { return }
         let workItem = DispatchWorkItem { [weak self] in
-            guard let self, !self.uplinkLock.withLock({ self.providerStopping }) else { return }
+            guard let self, !self.uplinkLock.withLock({ self.providerStopping || self.providerSleeping }) else { return }
             self.evaluatePhysicalPathChange(reason: reason)
         }
         pathStateLock.withLock {
@@ -695,7 +709,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     private func evaluatePhysicalPathChange(reason: String) {
-        guard !uplinkLock.withLock({ providerStopping }) else { return }
+        guard !uplinkLock.withLock({ providerStopping || providerSleeping }) else { return }
         let existingStore = pathStateLock.withLock { uplinkStore }
         let store = existingStore ?? SCDynamicStoreCreate(nil, "AetherRoute uplink identity" as CFString, nil, nil)
         guard let store else { return }
@@ -813,7 +827,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     private func performNetworkRecovery(reason: String, attempt: Int) {
-        guard !uplinkLock.withLock({ providerStopping }) else { return }
+        guard !uplinkLock.withLock({ providerStopping || providerSleeping }) else { return }
         let coreAlive = currentCore().isBridgeRunning
         guard let interface = currentPhysicalUplink() else {
             resetLedgerLock.withLock {
@@ -826,8 +840,22 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let store = SCDynamicStoreCreate(nil, "AetherRoute recovery signature" as CFString, nil, nil)
         let signature = store.flatMap { PhysicalUplinkDetector.pathSignature(store: $0, uplink: interface) }
 
-        if !coreAlive || (attempt >= Self.rebuildAttemptIndex && resetLedgerLock.withLock({ resetLedger.claimRebuild() })) {
+        let shouldRebuild = !coreAlive || resetLedgerLock.withLock {
+            resetLedger.claimRebuildIfEligible(minimumFailedUplinkAttempts: Self.rebuildAttemptIndex)
+        }
+        if shouldRebuild {
             if rebuildCoreForRecovery(reason: reason) {
+                let pendingWork = pathStateLock.withLock { () -> DispatchWorkItem? in
+                    let work = pendingPathChangeWorkItem
+                    pendingPathChangeWorkItem = nil
+                    return work
+                }
+                pendingWork?.cancel()
+                uplinkLock.withLock {
+                    if let signature {
+                        lastPathSignature = signature
+                    }
+                }
                 resetLedgerLock.withLock {
                     resetLedger.resetCompleted(interfaceIndex: index, signature: signature)
                 }
@@ -836,6 +864,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             if !currentCore().isBridgeRunning {
                 return
             }
+        }
+        _ = resetLedgerLock.withLock {
+            resetLedger.recordUplinkAttempt()
         }
 
         // Once an interface and IP signature was reset, retry the probe without destroying the

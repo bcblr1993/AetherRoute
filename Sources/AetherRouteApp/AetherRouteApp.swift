@@ -20,6 +20,10 @@ final class AetherRouteApplicationDelegate: NSObject, NSApplicationDelegate, NSM
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Cap shared URLCache so long-running background refreshes and Sparkle
+        // checks never accumulate multi-megabyte SQLite WAL or heap buffers.
+        URLCache.shared.memoryCapacity = 4 * 1024 * 1024
+        URLCache.shared.diskCapacity = 16 * 1024 * 1024
         AppDockVisibilityController.shared.apply(force: true)
         DispatchQueue.main.async {
             AppDockVisibilityController.shared.apply(force: true)
@@ -470,25 +474,26 @@ struct AetherRouteApp: App {
     private var applicationDelegate
     @StateObject private var language: AppLanguageController
     @StateObject private var appearance: AppAppearanceController
-    @StateObject private var dockVisibility: AppDockVisibilityController
+    private let dockVisibility: AppDockVisibilityController
     private let menuBarIconController: AppMenuBarIconController
     private let menuBarTrafficController: MenuBarTrafficController
-    @StateObject private var startup: AppStartupController
-    @StateObject private var tunnel: TunnelManager
-    @StateObject private var automation: AppAutomationController
-    @StateObject private var distribution:
-        IndependentDistributionController
-    @StateObject private var runtimeEnvironment:
-        AppRuntimeEnvironmentController
-    @ObservedObject private var updater = SparkleUpdaterController.shared
+    private let startup: AppStartupController
+    // Owned for the singleton lifetime of the App without subscribing `App.body`
+    // to TunnelManager's 40+ @Published properties (avoids global scene fan-out
+    // to Settings/MenuBarExtra on background telemetry & subscription refreshes).
+    private let tunnel: TunnelManager
+    private let automation: AppAutomationController
+    private let distribution: IndependentDistributionController
+    private let runtimeEnvironment: AppRuntimeEnvironmentController
+    private let updater = SparkleUpdaterController.shared
 
     init() {
         _appearance = StateObject(wrappedValue: AppAppearanceController.shared)
         let dockVisibility = AppDockVisibilityController.shared
-        _dockVisibility = StateObject(wrappedValue: dockVisibility)
+        self.dockVisibility = dockVisibility
         menuBarIconController = AppMenuBarIconController.shared
         menuBarTrafficController = MenuBarTrafficController.shared
-        _startup = StateObject(wrappedValue: AppStartupController.shared)
+        startup = AppStartupController.shared
 #if DEBUG || AETHERROUTE_UI_RESPONSIVENESS
         if ProcessInfo.processInfo.environment["AETHERROUTE_UI_REVIEW"] != nil {
             // MenuBarExtra can cause XCTest to observe a newly launched app as
@@ -515,17 +520,13 @@ struct AetherRouteApp: App {
         let distribution = IndependentDistributionController()
         distribution.loadLocalReceipt()
         _language = StateObject(wrappedValue: language)
-        _tunnel = StateObject(wrappedValue: tunnel)
-        _distribution = StateObject(wrappedValue: distribution)
-        _automation = StateObject(
-            wrappedValue: AppAutomationController(
-                tunnel: tunnel,
-                distribution: distribution
-            )
+        self.tunnel = tunnel
+        self.distribution = distribution
+        self.automation = AppAutomationController(
+            tunnel: tunnel,
+            distribution: distribution
         )
-        _runtimeEnvironment = StateObject(
-            wrappedValue: AppRuntimeEnvironmentController(tunnel: tunnel)
-        )
+        self.runtimeEnvironment = AppRuntimeEnvironmentController(tunnel: tunnel)
         applicationDelegate.tunnel = tunnel
         NavigationShortcutMonitor.install(tunnel: tunnel)
     }
@@ -543,14 +544,13 @@ struct AetherRouteApp: App {
                 .preferredColorScheme(appearance.preference.colorScheme)
                 .id(language.preference)
         } label: {
-            MenuBarStatusItemView(
+            MenuBarExtraLabelHost(
+                tunnel: tunnel,
+                updater: updater,
                 iconController: menuBarIconController,
                 trafficController: menuBarTrafficController,
-                isConnected: tunnel.isConnected,
-                hasUpdate: updater.availability.availableVersion != nil
+                productDisplayName: productDisplayName
             )
-            .equatable()
-            .accessibilityLabel(menuBarAccessibilityLabel)
         }
         .menuBarExtraStyle(.window)
 
@@ -620,137 +620,8 @@ struct AetherRouteApp: App {
         // with its content, and scrolls beneath the glass.
         .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .commands {
-            CommandGroup(after: .appInfo) {
-                CheckForUpdatesCommandButton()
-#if AETHERROUTE_INDEPENDENT
-                UninstallCommandButton()
-#endif
-            }
-            CommandMenu(AppLocalization.string("Tunnel")) {
-                Button(tunnel.primaryActionTitle) {
-                    Task {
-                        await tunnel.setEnabled(!tunnel.isEnabled)
-                    }
-                }
-                .disabled(!tunnel.canPerformPrimaryAction)
-                .keyboardShortcut("k", modifiers: [.command, .shift])
-
-                Button(AppLocalization.string("Reconnect")) {
-                    Task {
-                        await tunnel.reconnect()
-                    }
-                }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(!tunnel.isConnected)
-
-                Divider()
-
-                Menu(AppLocalization.string("Routing Mode")) {
-                    Button(AppLocalization.string("Rule")) {
-                        Task { await tunnel.setRoutingMode(.rule) }
-                    }
-                    .keyboardShortcut("1", modifiers: [.command, .option])
-
-                    Button(AppLocalization.string("Global")) {
-                        Task { await tunnel.setRoutingMode(.global) }
-                    }
-                    .keyboardShortcut("2", modifiers: [.command, .option])
-
-                    Button(AppLocalization.string("Direct")) {
-                        Task { await tunnel.setRoutingMode(.direct) }
-                    }
-                    .keyboardShortcut("3", modifiers: [.command, .option])
-                }
-                .disabled(!tunnel.canChangeRoutingMode)
-
-#if !AETHERROUTE_APP_STORE
-                Divider()
-
-                Button(AppLocalization.string("Check for Updates…")) {
-                    SparkleUpdaterController.shared.checkForUpdates()
-                }
-                .keyboardShortcut("u", modifiers: [.command, .shift])
-#endif
-            }
-            CommandMenu(AppLocalization.string("Navigate")) {
-                Button(AppLocalization.string("Command Palette…")) {
-                    AppWindowManager.shared.showMainWindow()
-                    NotificationCenter.default.post(name: .aetherRouteToggleCommandPalette, object: nil)
-                }
-                .keyboardShortcut("k", modifiers: .command)
-                .disabled(!tunnel.hasAcceptedPrivacyDisclosure || tunnel.isNetworkSetupRequired)
-                Divider()
-                ForEach(AppSection.allCases) { section in
-                    Button(section.title) {
-                        AppWindowManager.shared.showMainWindow()
-                        NotificationCenter.default.post(
-                            name: .aetherRouteNavigateToSection,
-                            object: section.rawValue
-                        )
-                    }
-                    .keyboardShortcut(
-                        section.keyboardShortcut,
-                        modifiers: .command
-                    )
-                    .disabled(!tunnel.hasAcceptedPrivacyDisclosure || tunnel.isNetworkSetupRequired)
-                }
-                Divider()
-                Button(AppLocalization.string("Previous proxy node")) {
-                    Task {
-                        await tunnel.cycleManualProxySelection(.previous)
-                    }
-                }
-                .keyboardShortcut(
-                    .leftArrow,
-                    modifiers: [.command, .option]
-                )
-                .disabled(!tunnel.canCycleManualProxySelection)
-
-                Button(AppLocalization.string("Next proxy node")) {
-                    Task {
-                        await tunnel.cycleManualProxySelection(.next)
-                    }
-                }
-                .keyboardShortcut(
-                    .rightArrow,
-                    modifiers: [.command, .option]
-                )
-                .disabled(!tunnel.canCycleManualProxySelection)
-            }
-
-            CommandMenu(AppLocalization.string("Proxy")) {
-                Button(AppLocalization.string("Copy Terminal Export Command")) {
-                    guard let command = try? tunnel.localProxySettings
-                        .shellEnvironmentCommand() else { return }
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(command, forType: .string)
-                }
-                .keyboardShortcut("c", modifiers: [.command, .control])
-                .disabled(!tunnel.canCopyTerminalProxyCommand)
-
-                Button(AppLocalization.string("Copy Terminal Unset Command")) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(
-                        LocalProxySettings.clearShellEnvironmentCommand,
-                        forType: .string
-                    )
-                }
-                .keyboardShortcut("u", modifiers: [.command, .control])
-            }
+            AetherRouteAppCommands(tunnel: tunnel)
         }
-    }
-
-    private var menuBarIcon: String {
-        menuBarIconController.currentSymbol(isConnected: tunnel.isConnected)
-    }
-
-    /// The menu bar shows no text, so connection state has to reach VoiceOver
-    /// through the accessibility label instead. It reuses the same status
-    /// wording as the window rather than inventing a second vocabulary.
-    private var menuBarAccessibilityLabel: String {
-        let base = "\(productDisplayName) · \(tunnel.statusTitle)"
-        guard updater.availability.availableVersion != nil else { return base }
-        return "\(base) · \(AppLocalization.string("Update available"))"
     }
 
     private var productDisplayName: String {
@@ -758,6 +629,155 @@ struct AetherRouteApp: App {
             ?? "AetherRoute"
     }
 
+}
+
+private struct AetherRouteAppCommands: Commands {
+    @ObservedObject var tunnel: TunnelManager
+
+    var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            CheckForUpdatesCommandButton()
+#if AETHERROUTE_INDEPENDENT
+            UninstallCommandButton()
+#endif
+        }
+        CommandMenu(AppLocalization.string("Tunnel")) {
+            Button(tunnel.primaryActionTitle) {
+                Task {
+                    await tunnel.setEnabled(!tunnel.isEnabled)
+                }
+            }
+            .disabled(!tunnel.canPerformPrimaryAction)
+            .keyboardShortcut("k", modifiers: [.command, .shift])
+
+            Button(AppLocalization.string("Reconnect")) {
+                Task {
+                    await tunnel.reconnect()
+                }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(!tunnel.isConnected)
+
+            Divider()
+
+            Menu(AppLocalization.string("Routing Mode")) {
+                Button(AppLocalization.string("Rule")) {
+                    Task { await tunnel.setRoutingMode(.rule) }
+                }
+                .keyboardShortcut("1", modifiers: [.command, .option])
+
+                Button(AppLocalization.string("Global")) {
+                    Task { await tunnel.setRoutingMode(.global) }
+                }
+                .keyboardShortcut("2", modifiers: [.command, .option])
+
+                Button(AppLocalization.string("Direct")) {
+                    Task { await tunnel.setRoutingMode(.direct) }
+                }
+                .keyboardShortcut("3", modifiers: [.command, .option])
+            }
+            .disabled(!tunnel.canChangeRoutingMode)
+
+#if !AETHERROUTE_APP_STORE
+            Divider()
+
+            Button(AppLocalization.string("Check for Updates…")) {
+                SparkleUpdaterController.shared.checkForUpdates()
+            }
+            .keyboardShortcut("u", modifiers: [.command, .shift])
+#endif
+        }
+        CommandMenu(AppLocalization.string("Navigate")) {
+            Button(AppLocalization.string("Command Palette…")) {
+                AppWindowManager.shared.showMainWindow()
+                NotificationCenter.default.post(name: .aetherRouteToggleCommandPalette, object: nil)
+            }
+            .keyboardShortcut("k", modifiers: .command)
+            .disabled(!tunnel.hasAcceptedPrivacyDisclosure || tunnel.isNetworkSetupRequired)
+            Divider()
+            ForEach(AppSection.allCases) { section in
+                Button(section.title) {
+                    AppWindowManager.shared.showMainWindow()
+                    NotificationCenter.default.post(
+                        name: .aetherRouteNavigateToSection,
+                        object: section.rawValue
+                    )
+                }
+                .keyboardShortcut(
+                    section.keyboardShortcut,
+                    modifiers: .command
+                )
+                .disabled(!tunnel.hasAcceptedPrivacyDisclosure || tunnel.isNetworkSetupRequired)
+            }
+            Divider()
+            Button(AppLocalization.string("Previous proxy node")) {
+                Task {
+                    await tunnel.cycleManualProxySelection(.previous)
+                }
+            }
+            .keyboardShortcut(
+                .leftArrow,
+                modifiers: [.command, .option]
+            )
+            .disabled(!tunnel.canCycleManualProxySelection)
+
+            Button(AppLocalization.string("Next proxy node")) {
+                Task {
+                    await tunnel.cycleManualProxySelection(.next)
+                }
+            }
+            .keyboardShortcut(
+                .rightArrow,
+                modifiers: [.command, .option]
+            )
+            .disabled(!tunnel.canCycleManualProxySelection)
+        }
+
+        CommandMenu(AppLocalization.string("Proxy")) {
+            Button(AppLocalization.string("Copy Terminal Export Command")) {
+                guard let command = try? tunnel.localProxySettings
+                    .shellEnvironmentCommand() else { return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(command, forType: .string)
+            }
+            .keyboardShortcut("c", modifiers: [.command, .control])
+            .disabled(!tunnel.canCopyTerminalProxyCommand)
+
+            Button(AppLocalization.string("Copy Terminal Unset Command")) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(
+                    LocalProxySettings.clearShellEnvironmentCommand,
+                    forType: .string
+                )
+            }
+            .keyboardShortcut("u", modifiers: [.command, .control])
+        }
+    }
+}
+
+private struct MenuBarExtraLabelHost: View {
+    @ObservedObject var tunnel: TunnelManager
+    @ObservedObject var updater: SparkleUpdaterController
+    let iconController: AppMenuBarIconController
+    let trafficController: MenuBarTrafficController
+    let productDisplayName: String
+
+    private var menuBarAccessibilityLabel: String {
+        let base = "\(productDisplayName) · \(tunnel.statusTitle)"
+        guard updater.availability.availableVersion != nil else { return base }
+        return "\(base) · \(AppLocalization.string("Update available"))"
+    }
+
+    var body: some View {
+        MenuBarStatusItemView(
+            iconController: iconController,
+            trafficController: trafficController,
+            isConnected: tunnel.isConnected,
+            hasUpdate: updater.availability.availableVersion != nil
+        )
+        .equatable()
+        .accessibilityLabel(menuBarAccessibilityLabel)
+    }
 }
 
 private struct MenuBarVisibilitySynchronizer: NSViewRepresentable {
@@ -784,7 +804,10 @@ private final class MenuBarVisibilityTrackerView: NSView {
         super.viewDidMoveToWindow()
         stopObserving()
         guard let window else {
-            notifyVisibility(false)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window == nil else { return }
+                self.notifyVisibility(false)
+            }
             return
         }
         observedWindow = window
@@ -813,7 +836,10 @@ private final class MenuBarVisibilityTrackerView: NSView {
                     AppWindowTransparencyController.shared.syncMenuBarPopoverBackdrop(in: window)
                 }
             }
-        checkVisibility()
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window, self.window === window else { return }
+            self.checkVisibility()
+        }
     }
 
     @objc private func checkVisibility() {
@@ -5920,6 +5946,22 @@ private struct AtmosphereSettingsSection: View {
                 Text(atmosphere.style.localizedTitle)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(AetherVisual.secondaryText)
+            }
+
+            if atmosphere.style.isVisible {
+                HStack(spacing: AetherVisual.s3) {
+                    Image(systemName: atmosphere.style.symbolName)
+                        .font(.title2)
+                    Text(atmosphere.style.localizedTitle)
+                        .font(.headline)
+                    Spacer()
+                }
+                .padding(AetherVisual.s5)
+                .background {
+                    AtmosphereLandscape(style: atmosphere.style, intensity: atmosphere.intensity, compact: true)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous))
+                .accessibilityHidden(true)
             }
 
             LazyVGrid(columns: columns, spacing: AetherVisual.s2) {

@@ -344,6 +344,76 @@ final class ProfileSubscriptionTests: XCTestCase {
         XCTAssertEqual(configuration.connectionProxyDictionary?.isEmpty, true)
     }
 
+    func testAutoRefreshBackoffPermanentHTTPClientErrorsUseLongCooldown() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        for status in [400, 401, 403, 404, 410] {
+            let cooldown = SubscriptionAutoRefreshBackoffPolicy.cooldownInterval(
+                consecutiveFailures: 1,
+                httpStatusCode: status
+            )
+            XCTAssertEqual(
+                cooldown,
+                SubscriptionAutoRefreshBackoffPolicy.permanentErrorCooldown,
+                "HTTP \(status) must immediately apply 6h cooldown"
+            )
+            XCTAssertTrue(
+                SubscriptionAutoRefreshBackoffPolicy.isBackedOff(
+                    failedAt: t0,
+                    consecutiveFailures: 1,
+                    httpStatusCode: status,
+                    now: t0.addingTimeInterval(5 * 3600 + 59 * 60)
+                )
+            )
+            XCTAssertFalse(
+                SubscriptionAutoRefreshBackoffPolicy.isBackedOff(
+                    failedAt: t0,
+                    consecutiveFailures: 1,
+                    httpStatusCode: status,
+                    now: t0.addingTimeInterval(6 * 3600)
+                )
+            )
+        }
+    }
+
+    func testAutoRefreshBackoffTransientErrorsGrowExponentiallyUpToSixHours() {
+        let expectedMinutes: [(Int, Double)] = [
+            (1, 15),
+            (2, 30),
+            (3, 60),
+            (4, 120),
+            (5, 240),
+            (6, 360),
+            (10, 360),
+        ]
+        for (failures, minutes) in expectedMinutes {
+            XCTAssertEqual(
+                SubscriptionAutoRefreshBackoffPolicy.cooldownInterval(
+                    consecutiveFailures: failures,
+                    httpStatusCode: 502
+                ),
+                minutes * 60,
+                "Transient failure #\(failures) expected \(minutes)m cooldown"
+            )
+        }
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(
+            SubscriptionAutoRefreshBackoffPolicy.isBackedOff(
+                failedAt: t0,
+                consecutiveFailures: 2,
+                httpStatusCode: nil,
+                now: t0.addingTimeInterval(29 * 60)
+            )
+        )
+        XCTAssertFalse(
+            SubscriptionAutoRefreshBackoffPolicy.isBackedOff(
+                failedAt: t0,
+                consecutiveFailures: 2,
+                httpStatusCode: nil,
+                now: t0.addingTimeInterval(30 * 60)
+            )
+        )
+    }
+
     private static func validProfileData() -> Data {
         Data(
             """

@@ -11,6 +11,7 @@ struct AetherAtmosphereBackdropView: View {
     @ObservedObject private var controller: AppAtmosphereController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
 
     var overrideStyle: AppAtmosphereStyle? = nil
     var isLive: Bool = true
@@ -37,6 +38,7 @@ struct AetherAtmosphereBackdropView: View {
         if style.isVisible {
             let isPaused = AetherVisual.isReduceMotionEffective(reduceMotion)
                 || !isLive
+                || !isMainWindowVisible
                 || controlActiveState == .inactive
             AtmosphereBackdropRepresentable(
                 style: style,
@@ -162,6 +164,7 @@ struct AetherAtmosphereGroundView: View {
     @ObservedObject private var controller: AppAtmosphereController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
 
     var overrideStyle: AppAtmosphereStyle? = nil
     var isLive: Bool = true
@@ -191,6 +194,7 @@ struct AetherAtmosphereGroundView: View {
         if style.isVisible && (style != .winter || showForWinter) {
             let isPaused = AetherVisual.isReduceMotionEffective(reduceMotion)
                 || !isLive
+                || !isMainWindowVisible
                 || controlActiveState == .inactive
             AtmosphereGroundRepresentable(style: style, isPaused: isPaused)
                 .equatable()
@@ -213,6 +217,7 @@ struct AetherHeroTopSnowRidgeView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
     var overrideStyle: AppAtmosphereStyle? = nil
 
     init(
@@ -237,6 +242,7 @@ struct AetherHeroTopSnowRidgeView: View {
                         .resizable()
                 } else {
                     let isPaused = AetherVisual.isReduceMotionEffective(reduceMotion)
+                        || !isMainWindowVisible
                         || controlActiveState == .inactive
                     AtmosphereHeroTopRepresentable(style: style, isPaused: isPaused)
                         .equatable()
@@ -2300,6 +2306,125 @@ private enum AtmosphereCornerImageCache {
 
 // MARK: - Settings Swatch Preview Card
 
+/// Static vector scenery. Motion stays in the existing pausable layer tree.
+/// The same geometry is used for the overview, the inspector and the swatches.
+struct AtmosphereLandscape: View {
+    let style: AppAtmosphereStyle
+    let intensity: Double
+    let compact: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if style.isVisible {
+            let palette = AetherVisual.AtmospherePalette.forStyle(style)
+            let tint = LinearGradient(
+                colors: [palette.particlePrimary, palette.particleSecondary, palette.particleQuaternary],
+                startPoint: .bottomLeading, endPoint: .topTrailing
+            )
+            ZStack(alignment: .trailing) {
+                LinearGradient(colors: [palette.swatchTop, palette.swatchBottom],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                ZStack {
+                    LandscapePath(style: style, detail: false)
+                        .fill(tint)
+                        .opacity(0.38)
+                    LandscapePath(style: style, detail: true)
+                        .stroke(tint, lineWidth: compact ? 0.8 : 1.1)
+                }
+                .frame(maxWidth: compact ? 320 : 440)
+                .frame(maxHeight: 120, alignment: .bottom)
+            }
+            .clipped()
+            .opacity(intensity * (compact ? 1 : contrast == .increased ? 0.16 : 0.48))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct LandscapePath: Shape {
+    let style: AppAtmosphereStyle
+    let detail: Bool
+
+    func path(in rect: CGRect) -> Path {
+        // Compose in a 320 × 100 space. Keep the left side quiet for labels.
+        var p = Path()
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+        func line(_ x: CGFloat, _ y: CGFloat, _ u: CGFloat, _ v: CGFloat) {
+            p.move(to: point(x, y))
+            p.addLine(to: point(u, v))
+        }
+        func ribbon(_ offset: CGFloat) {
+            p.move(to: point(0, 112))
+            p.addCurve(to: point(212, 47 + offset), control1: point(112, 24 + offset),
+                       control2: point(128, 134 + offset))
+            p.addQuadCurve(to: point(330, 32 + offset), control: point(270, -12 + offset))
+        }
+        switch style {
+        case .winter:
+            p.addLines([point(0, 103), point(68, 77), point(97, 84), point(166, 36),
+                        point(187, 54), point(207, 46), point(259, 73), point(300, 58), point(330, 75)])
+            if detail {
+                p.addLines([point(146, 50), point(159, 48), point(166, 55), point(170, 45), point(181, 49)])
+                p.addLines([point(98, 101), point(178, 72), point(216, 85), point(260, 73)])
+            } else {
+                p.addLine(to: point(330, 105))
+                p.closeSubpath()
+            }
+        case .prism:
+            for n in 0..<(detail ? 9 : 3) {
+                let x = CGFloat(n) * (detail ? 13 : 45)
+                p.addLines([point(32+x, 108), point(142+x, 43), point(112+x*1.8, -8)])
+                if !detail {
+                    p.addLine(to: point(158+x*1.8, -8))
+                    p.addLine(to: point(158+x, 43))
+                    p.closeSubpath()
+                }
+            }
+        case .caustics, .aether:
+            let orbit = style == .aether
+            for n in 1...(detail ? 7 : 1) {
+                let r = CGFloat(n) * (orbit ? 23 : 20)
+                let oval = CGRect(x: -r, y: -r*0.26, width: 2*r, height: r*0.52)
+                let transform = CGAffineTransform(translationX: 192, y: orbit ? 52 : 82)
+                    .rotated(by: orbit ? -0.28 : 0)
+                p.addEllipse(in: oval, transform: transform)
+            }
+        case .aurora:
+            if detail {
+                for n in 0..<9 { ribbon(CGFloat(n*n) * 0.55 - 14) }
+            } else {
+                ribbon(-14)
+                p.addLine(to: point(330, 85))
+                p.addCurve(to: point(0, 112), control1: point(218, 1), control2: point(216, 153))
+                p.closeSubpath()
+            }
+        case .rain, .amber:
+            break
+        case .none:
+            return p
+        }
+        // Fixed positions prevent the specks from jumping on redraw.
+        for index in 0..<(style == .amber ? 19 : 32) {
+            let x = CGFloat((index * 113 + 41) % 279 + 41)
+            let y = CGFloat((index * 79 + index * index * 7) % 97)
+            if style == .rain && detail {
+                line(x, y, x + 5, y - CGFloat(9 + index % 15))
+            } else if style == .amber || (style == .caustics && detail) || (!detail && style != .prism) {
+                let radius: CGFloat
+                switch style {
+                case .amber: radius = detail ? 1 : CGFloat(3 + index % 11)
+                case .caustics: radius = CGFloat(1 + index % 4)
+                default: radius = CGFloat(1 + index % 3) * 0.65
+                }
+                p.addEllipse(in: CGRect(x: x, y: y, width: radius*2, height: radius*2))
+            }
+        }
+        return p.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY)
+            .scaledBy(x: rect.width / 320, y: rect.height / 100))
+    }
+}
+
 struct AetherAtmosphereSwatchCard: View {
     let style: AppAtmosphereStyle
     let isSelected: Bool
@@ -2321,6 +2446,7 @@ struct AetherAtmosphereSwatchCard: View {
                         )
                         .frame(height: AetherVisual.atmosphereSwatchHeight)
                         .overlay {
+                            AtmosphereLandscape(style: style, intensity: 1, compact: true)
                             AetherAtmosphereBackdropView(overrideStyle: style, isLive: isHovered || isSelected, isCompact: true)
                         }
                         .overlay(alignment: .bottom) {

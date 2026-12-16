@@ -105,6 +105,45 @@ public struct ProfileSubscription: Codable, Equatable, Sendable {
     }
 }
 
+/// Exponential backoff policy for automatic background subscription refreshes
+/// so dead/404 or persistently failing subscription URLs do not spin every
+/// 15 minutes indefinitely. Manual user-initiated refreshes always bypass this
+/// cooldown.
+public enum SubscriptionAutoRefreshBackoffPolicy: Sendable {
+    public static let baseTransientCooldown: TimeInterval = 15 * 60
+    public static let maximumCooldown: TimeInterval = 6 * 60 * 60
+    public static let permanentErrorCooldown: TimeInterval = 6 * 60 * 60
+    public static let permanentHTTPStatusCodes: Set<Int> = [400, 401, 403, 404, 410]
+
+    public static func cooldownInterval(
+        consecutiveFailures: Int,
+        httpStatusCode: Int?
+    ) -> TimeInterval {
+        if let httpStatusCode, permanentHTTPStatusCodes.contains(httpStatusCode) {
+            return permanentErrorCooldown
+        }
+        let clampedFailures = max(1, consecutiveFailures)
+        let exponent = min(clampedFailures - 1, 5)
+        let interval = baseTransientCooldown * Double(1 << exponent)
+        return min(interval, maximumCooldown)
+    }
+
+    public static func isBackedOff(
+        failedAt: Date,
+        consecutiveFailures: Int,
+        httpStatusCode: Int?,
+        now: Date = .now
+    ) -> Bool {
+        let elapsed = now.timeIntervalSince(failedAt)
+        guard elapsed >= 0 else { return false }
+        let cooldown = cooldownInterval(
+            consecutiveFailures: consecutiveFailures,
+            httpStatusCode: httpStatusCode
+        )
+        return elapsed < cooldown
+    }
+}
+
 public struct ProfileSubscriptionHTTPRequest: Equatable, Sendable {
     public let url: URL
     public let headers: [String: String]

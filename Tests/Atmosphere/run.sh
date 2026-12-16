@@ -3,7 +3,14 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 TEST_TEMP=$(mktemp -d "${TMPDIR:-/tmp}/aetherroute-atmosphere.XXXXXX")
-trap 'find "$TEST_TEMP" -depth -delete 2>/dev/null; true' EXIT HUP INT TERM
+cleanup() {
+  find "$TEST_TEMP" -depth -delete 2>/dev/null || true
+  for suite in com.aetherroute.test.atmosphere com.aetherroute.test.window-transparency; do
+    defaults delete "$suite" >/dev/null 2>&1 || true
+    rm -f "$HOME/Library/Preferences/$suite.plist" 2>/dev/null || true
+  done
+}
+trap cleanup EXIT HUP INT TERM
 
 SDK_PATH=$(xcrun --sdk macosx --show-sdk-path)
 ARCH=$(uname -m)
@@ -48,9 +55,25 @@ xcrun --sdk macosx swiftc -sdk "$SDK_PATH" -swift-version 6 -warnings-as-errors 
   -emit-module-path "$FW/Versions/A/Modules/AetherRouteKit.swiftmodule/$ARCH-apple-macos.swiftmodule" \
   -o "$FW/Versions/A/AetherRouteKit"
 
+cat > "$TEST_TEMP/WindowVisibilityShim.swift" << 'EOF'
+import SwiftUI
+
+private struct AetherMainWindowVisibleKey: EnvironmentKey {
+    static let defaultValue: Bool = true
+}
+
+extension EnvironmentValues {
+    var aetherMainWindowVisible: Bool {
+        get { self[AetherMainWindowVisibleKey.self] }
+        set { self[AetherMainWindowVisibleKey.self] = newValue }
+    }
+}
+EOF
+
 xcrun --sdk macosx swiftc -sdk "$SDK_PATH" -swift-version 6 -warnings-as-errors \
   -D DEBUG -D AETHERROUTE_INDEPENDENT -parse-as-library \
   -F "$TEST_TEMP" -Xlinker -rpath -Xlinker "$TEST_TEMP" -framework AetherRouteKit \
+  "$TEST_TEMP/WindowVisibilityShim.swift" \
   "$ROOT/Sources/AetherRouteApp/AetherRouteVisualSystem.swift" \
   "$ROOT/Sources/AetherRouteApp/AetherMotion.swift" \
   "$ROOT/Sources/AetherRouteApp/HelpTopics.swift" \

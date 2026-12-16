@@ -92,6 +92,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
     private let uplinkLock = NSLock()
     private var physicalInterfaces: [NWInterface] = []
     private var providerStopping = false
+    private var providerSleeping = false
     private let startSessionGate = TransparentProxyStartSessionGate()
 
     override init() {
@@ -482,6 +483,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
         Self.runtimeLog.lifecycle("stage=stopProxy requested")
         uplinkLock.withLock {
             providerStopping = true
+            providerSleeping = false
             lastPathSignature = nil
             startSessionGate.markStopping()
         }
@@ -507,12 +509,24 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
 
     override func sleep(completionHandler: @escaping () -> Void) {
         Self.runtimeLog.lifecycle("stage=sleep requested")
+        uplinkLock.withLock {
+            providerSleeping = true
+        }
+        let pendingWork = pathStateLock.withLock { () -> DispatchWorkItem? in
+            let work = pendingPathChangeWorkItem
+            pendingPathChangeWorkItem = nil
+            return work
+        }
+        pendingWork?.cancel()
         recovery.cancel(reason: "sleep")
         completionHandler()
     }
 
     override func wake() {
         Self.runtimeLog.lifecycle("stage=wake requested")
+        uplinkLock.withLock {
+            providerSleeping = false
+        }
         // Was a fixed pair of resets at +0s and +1.5s. A laptop reopening onto
         // Wi-Fi is rarely ready that soon, and nothing re-ran afterwards.
         recovery.trigger(reason: "wake", supersedes: true)
@@ -524,10 +538,11 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
     /// (interface or addresses) differs from the last successful reset. An
     /// unchanged uplink is left alone: repeating the reset would close
     /// connections that were only just becoming usable. If the run still has
-    /// no data path at `rebuildAttemptIndex`, the engine is replaced outright,
-    /// once per run, and only once there is an uplink for it to start on.
+    /// no data path after `rebuildAttemptIndex` real uplink attempts, the
+    /// engine is replaced outright, once per run, and only once there is an
+    /// uplink for it to start on.
     private func performNetworkRecovery(reason: String, attempt: Int) {
-        guard !uplinkLock.withLock({ providerStopping }) else { return }
+        guard !uplinkLock.withLock({ providerStopping || providerSleeping }) else { return }
         guard let uplink = currentPhysicalUplink() else {
             resetLedgerLock.withLock {
                 resetLedger.invalidate()
@@ -537,11 +552,25 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
             )
             return
         }
-        if attempt >= Self.rebuildAttemptIndex,
-           resetLedgerLock.withLock({ resetLedger.claimRebuild() }) {
+        if resetLedgerLock.withLock({
+            resetLedger.claimRebuildIfEligible(minimumFailedUplinkAttempts: Self.rebuildAttemptIndex)
+        }) {
             if rebuildRuntimeForRecovery(reason: reason) {
-                // A fresh engine selects its uplink as it starts.
+                // A fresh engine selects its uplink as it starts. Sync path
+                // signature and cancel any queued path-change echo so a stale
+                // monitor notification does not immediately re-trigger recovery.
                 let sig = pathSignature(for: uplink)
+                let pendingWork = pathStateLock.withLock { () -> DispatchWorkItem? in
+                    let work = pendingPathChangeWorkItem
+                    pendingPathChangeWorkItem = nil
+                    return work
+                }
+                pendingWork?.cancel()
+                uplinkLock.withLock {
+                    if let sig {
+                        lastPathSignature = sig
+                    }
+                }
                 resetLedgerLock.withLock {
                     resetLedger.resetCompleted(
                         interfaceIndex: UInt32(uplink.index),
@@ -551,6 +580,9 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                 return
             }
             // The rebuild did not happen; fall through to a plain reset.
+        }
+        _ = resetLedgerLock.withLock {
+            resetLedger.recordUplinkAttempt()
         }
         let index = UInt32(uplink.index)
         let signature = pathSignature(for: uplink)
@@ -813,9 +845,9 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
     /// notification storms during network reconfiguration and avoid redundant
     /// dynamic store queries.
     private func physicalPathDidChange(reason: String) {
-        guard !uplinkLock.withLock({ providerStopping }) else { return }
+        guard !uplinkLock.withLock({ providerStopping || providerSleeping }) else { return }
         let workItem = DispatchWorkItem { [weak self] in
-            guard let self, !self.uplinkLock.withLock({ self.providerStopping }) else { return }
+            guard let self, !self.uplinkLock.withLock({ self.providerStopping || self.providerSleeping }) else { return }
             self.evaluatePhysicalPathChange(reason: reason)
         }
         pathStateLock.withLock {
@@ -829,7 +861,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
     }
 
     private func evaluatePhysicalPathChange(reason: String) {
-        guard !uplinkLock.withLock({ providerStopping }) else { return }
+        guard !uplinkLock.withLock({ providerStopping || providerSleeping }) else { return }
         let existingStore = pathStateLock.withLock { uplinkStore }
         let store = existingStore ?? SCDynamicStoreCreate(nil, "AetherRoute transparent uplink identity" as CFString, nil, nil)
         guard let store else { return }

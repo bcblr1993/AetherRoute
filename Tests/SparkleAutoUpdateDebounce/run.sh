@@ -23,7 +23,20 @@ if [ -z "${AETHERROUTE_PRODUCTS_DIR:-}" ] || [ ! -d "$AETHERROUTE_PRODUCTS_DIR" 
 fi
 
 TEST_TEMP=$(mktemp -d "${TMPDIR:-/tmp}/aetherroute-sparkle-debounce.XXXXXX")
-trap 'find "$TEST_TEMP" -depth -delete 2>/dev/null || true' EXIT HUP INT TERM
+cleanup() {
+  find "$TEST_TEMP" -depth -delete 2>/dev/null || true
+  for suite in \
+    com.aetherroute.test.sparkle.startup-enabled \
+    com.aetherroute.test.sparkle.startup-disabled \
+    com.aetherroute.test.sparkle.notify \
+    com.aetherroute.test.sparkle.privacy \
+    com.aetherroute.test.sparkle.focus
+  do
+    defaults delete "$suite" >/dev/null 2>&1 || true
+    rm -f "$HOME/Library/Preferences/$suite.plist" 2>/dev/null || true
+  done
+}
+trap cleanup EXIT HUP INT TERM
 
 SDK_PATH=$(xcrun --sdk macosx --show-sdk-path)
 xcrun --sdk macosx swiftc -sdk "$SDK_PATH" -swift-version 6 -warnings-as-errors -D DEBUG -parse-as-library \

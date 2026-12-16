@@ -812,11 +812,15 @@ private struct AetherGlassModifier<S: Shape>: ViewModifier {
 struct AetherWindowFrostedBackdropView: View {
     @ObservedObject private var transparencyController = AppWindowTransparencyController.shared
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
 
     var body: some View {
         let effectiveTransparency = reduceTransparency ? 0.0 : transparencyController.transparency
         if !reduceTransparency && effectiveTransparency > 0.001 {
-            WindowFrostedBackdropRepresentable(transparency: effectiveTransparency)
+            WindowFrostedBackdropRepresentable(
+                transparency: effectiveTransparency,
+                isActive: isMainWindowVisible
+            )
                 .equatable()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -911,9 +915,10 @@ final class AetherFrostedBackdropNSView: NSVisualEffectView {
 
 private struct WindowFrostedBackdropRepresentable: NSViewRepresentable, Equatable {
     let transparency: Double
+    let isActive: Bool
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        abs(lhs.transparency - rhs.transparency) < 0.001
+        abs(lhs.transparency - rhs.transparency) < 0.001 && lhs.isActive == rhs.isActive
     }
 
     func makeNSView(context: Context) -> AetherFrostedBackdropNSView {
@@ -940,8 +945,12 @@ private struct WindowFrostedBackdropRepresentable: NSViewRepresentable, Equatabl
         if view.material != targetMaterial {
             view.material = targetMaterial
         }
-        if view.state != .active {
-            view.state = .active
+        if isActive {
+            if view.state != .active {
+                view.state = .active
+            }
+        } else if view.state != .inactive {
+            view.state = .inactive
         }
         let targetAlpha = CGFloat(AetherWindowTransparencyMetrics.backdropBlurAlpha(for: transparency))
         if abs(view.alphaValue - targetAlpha) > 0.001 {

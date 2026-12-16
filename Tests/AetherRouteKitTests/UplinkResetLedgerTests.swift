@@ -218,4 +218,34 @@ struct UplinkResetLedgerTests {
         #expect(ipChangeRes.didReset == true)
         #expect(ipChangeRes.didProbe == false)
     }
+
+    @Test("waitingForPhysicalUplink attempts never escalate directly to full engine rebuild before real uplink resets fail")
+    func waitingForUplinkDoesNotCountTowardRebuildEscalation() {
+        var ledger = UplinkResetLedger()
+        ledger.runStarted(reason: "pathChanged")
+
+        // Attempts 0, 1, 2 had no physical uplink (waitingForPhysicalUplink):
+        // ledger.invalidate() runs, but recordUplinkAttempt() is NOT called.
+        ledger.invalidate()
+        ledger.invalidate()
+        ledger.invalidate()
+        #expect(ledger.uplinkAttemptsInRun == 0)
+
+        // Attempt 3: Wi-Fi finally appears -> MUST NOT rebuild immediately (0 real uplink attempts so far)
+        #expect(ledger.claimRebuildIfEligible(minimumFailedUplinkAttempts: 2) == false)
+        #expect(ledger.recordUplinkAttempt() == 1)
+
+        // Attempt 4: still only 1 failed uplink attempt -> MUST NOT rebuild yet
+        #expect(ledger.claimRebuildIfEligible(minimumFailedUplinkAttempts: 2) == false)
+        #expect(ledger.recordUplinkAttempt() == 2)
+
+        // Attempt 5: 2 real uplink attempts failed -> eligible for exactly ONE rebuild in this run
+        #expect(ledger.claimRebuildIfEligible(minimumFailedUplinkAttempts: 2) == true)
+        #expect(ledger.claimRebuildIfEligible(minimumFailedUplinkAttempts: 2) == false)
+
+        // Next run resets the per-run uplink attempt counter
+        ledger.runStarted(reason: "wake", preserveWakeRecord: true)
+        #expect(ledger.uplinkAttemptsInRun == 0)
+        #expect(ledger.claimRebuildIfEligible(minimumFailedUplinkAttempts: 2) == false)
+    }
 }

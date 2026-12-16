@@ -84,6 +84,35 @@ extension NetworkEngineMode {
 struct SubscriptionUpdateFailureRecord: Codable, Equatable, Sendable {
     let message: String
     let occurredAt: Date
+    let consecutiveFailures: Int
+    let httpStatusCode: Int?
+
+    init(
+        message: String,
+        occurredAt: Date,
+        consecutiveFailures: Int = 1,
+        httpStatusCode: Int? = nil
+    ) {
+        self.message = message
+        self.occurredAt = occurredAt
+        self.consecutiveFailures = max(1, consecutiveFailures)
+        self.httpStatusCode = httpStatusCode
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case message
+        case occurredAt
+        case consecutiveFailures
+        case httpStatusCode
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        message = try container.decode(String.self, forKey: .message)
+        occurredAt = try container.decode(Date.self, forKey: .occurredAt)
+        consecutiveFailures = max(1, try container.decodeIfPresent(Int.self, forKey: .consecutiveFailures) ?? 1)
+        httpStatusCode = try container.decodeIfPresent(Int.self, forKey: .httpStatusCode)
+    }
 }
 
 struct ProfileCatalogProjection: Sendable {
@@ -4165,11 +4194,18 @@ final class TunnelManager: ObservableObject {
         return (fallbackStatus, latencyConfidence(group: groupName, member: selectedMember))
     }
 
-    func recordSubscriptionUpdateError(_ message: String?, for profileID: UUID) {
+    func recordSubscriptionUpdateError(
+        _ message: String?,
+        for profileID: UUID,
+        httpStatusCode: Int? = nil
+    ) {
         if let message, !message.isEmpty {
+            let previousFailures = subscriptionUpdateErrors[profileID]?.consecutiveFailures ?? 0
             subscriptionUpdateErrors[profileID] = SubscriptionUpdateFailureRecord(
                 message: message,
-                occurredAt: Date()
+                occurredAt: Date(),
+                consecutiveFailures: previousFailures + 1,
+                httpStatusCode: httpStatusCode
             )
         } else {
             subscriptionUpdateErrors.removeValue(forKey: profileID)

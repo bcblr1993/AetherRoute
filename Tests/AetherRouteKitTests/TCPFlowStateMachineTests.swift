@@ -1028,6 +1028,55 @@ final class TCPFlowStateMachineTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(text.contains("trigger=halfCloseTimeout outcome=cancelled"), "Got: \(text)")
         XCTAssertTrue(text.contains("halfCloseReclaimed=0"), "Got: \(text)")
     }
+
+    func testEmptyServerHalfCloseReclaimsFastWhileKeepingCancelledSemantics() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aetherroute-empty-server-halfclose-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let sink = RotatingLogSink(configuration: .init(directoryURL: dir, baseName: "tp"))
+        let standardLog = DiagnosticLog(category: "tcp-pump-empty-server-eof", sink: sink, levelProvider: { .standard })
+        let aggregate = DiagnosticAggregator(log: standardLog)
+        DiagnosticFlowOpenObserver.shared.attach(aggregate)
+        defer { DiagnosticFlowOpenObserver.shared.detach() }
+
+        let flow = FakeTCPFlow()
+        let source = FakeRustTCPSource()
+        let bridge = FakeRustTCPSink()
+        let machine = try TCPFlowStateMachine(
+            flow: flow,
+            bridgeSource: source,
+            bridgeSink: bridge,
+            halfCloseIdleTimeout: .seconds(10),
+            emptyServerHalfCloseTimeout: .milliseconds(80),
+            diagnosticLog: standardLog
+        )
+        try await machine.start()
+
+        // Client sends 196 bytes (like TLS ClientHello), bridge writes them, then upstream immediately EOFs with 0 bytes.
+        XCTAssertTrue(flow.completeNextRead(.success(.bytes(Data(repeating: 0x16, count: 196)))))
+        let bridgeWrite1 = await eventually { bridge.writeCallCount == 1 }
+        XCTAssertTrue(bridgeWrite1)
+        XCTAssertTrue(bridge.completeNextWrite(.success(())))
+
+        XCTAssertTrue(source.completeNextRead(.success(.endOfStream)))
+        let flowFinish1 = await eventually { flow.finishCallCount == 1 }
+        XCTAssertTrue(flowFinish1)
+        XCTAssertTrue(flow.completeNextFinish(.success(())))
+
+        let startedWait = ContinuousClock.now
+        let cancelled = await eventually(machine, timeout: .seconds(2)) { $0.lifecycle == .cancelled }
+        let elapsed = startedWait.duration(to: .now)
+        XCTAssertTrue(cancelled, "Empty server EOF must reclaim via short emptyServerHalfCloseTimeout instead of 10s")
+        XCTAssertLessThan(elapsed, .seconds(2))
+
+        aggregate.emit()
+        let flushed = expectation(description: "empty server halfClose flushed")
+        sink.flush { flushed.fulfill() }
+        await fulfillment(of: [flushed], timeout: 5)
+        let text = sink.tail(maximumBytes: 8192)
+        XCTAssertTrue(text.contains("trigger=halfCloseTimeout outcome=cancelled"), "Got: \(text)")
+        XCTAssertTrue(text.contains("halfCloseReclaimed=0"), "Got: \(text)")
+    }
 }
 
 private final class SharedRustTCPBridge:

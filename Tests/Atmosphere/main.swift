@@ -30,6 +30,7 @@ struct AtmosphereTests {
         NSApplication.shared.finishLaunching()
         let rootURL = resolveRepoRoot()
 
+        try testFlightScenes(root: rootURL)
         testAtmosphereStyleCatalog()
         testAtmosphereControllerPersistenceAndFallback()
         testAtmospherePalettesAndGeometryRenderAcrossModes()
@@ -39,6 +40,31 @@ struct AtmosphereTests {
         try testWindowTransparencySourceAndLayoutGuards(rootURL: rootURL)
 
         print("All AtmosphereTests passed.")
+    }
+
+    @MainActor
+    private static func testFlightScenes(root: URL) throws {
+        let app = root.appendingPathComponent("Sources/AetherRouteApp")
+        for file in ["ContentView.swift", "AetherAtmosphereView.swift", "AetherRouteApp.swift"] {
+            let source = try String(contentsOf: app.appendingPathComponent(file), encoding: .utf8)
+            precondition(source.contains("AtmosphereLandscape("), "Missing theme landscape in \(file)")
+        }
+        let content = try String(contentsOf: app.appendingPathComponent("ContentView.swift"), encoding: .utf8)
+        precondition(content.contains("overview-connected-outlet") && content.contains("overview-status-title"),
+                     "Connected outlet and connection status must be distinct elements")
+        for scheme in [ColorScheme.light, .dark] {
+            var images = Set<Data>()
+            for style in AppAtmosphereStyle.allCases {
+                let view = AtmosphereLandscape(style: style, intensity: 1, compact: true)
+                    .frame(width: 280, height: 78)
+                    .environment(\.colorScheme, scheme)
+                let renderer = ImageRenderer(content: view)
+                guard let image = renderer.nsImage, let data = image.tiffRepresentation else {
+                    preconditionFailure("Cannot render \(style)")
+                }
+                precondition(images.insert(data).inserted, "Duplicate theme artwork: \(style)")
+            }
+        }
     }
 
     private static func resolveRepoRoot() -> URL {
@@ -366,6 +392,7 @@ struct AtmosphereTests {
                 && visualSysSrc.contains(".behindWindow")
                 && visualSysSrc.contains(".underWindowBackground")
                 && visualSysSrc.contains("view.state = .active")
+                && visualSysSrc.contains("view.state = .inactive")
                 && visualSysSrc.contains("windowBackdropTint")
                 && visualSysSrc.contains("accessibilityReduceTransparency"),
             "AetherRouteVisualSystem.swift must define AetherWindowFrostedBackdropView using .behindWindow + .underWindowBackground + .active + windowBackdropTint and accessibilityReduceTransparency fallback"

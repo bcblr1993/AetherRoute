@@ -290,6 +290,20 @@ while IFS="	" read -r role bundle_id profile_path network_extensions; do
     fi
   done
 
+  if ! python3 - "$decoded" "$developer_id_identity" <<'PY'
+import hashlib, plistlib, sys
+
+decoded_path, expected_sha1 = sys.argv[1], sys.argv[2].upper()
+with open(decoded_path, "rb") as f:
+    payload = plistlib.load(f)
+certs = payload.get("DeveloperCertificates") or []
+fingerprints = {hashlib.sha1(cert).hexdigest().upper() for cert in certs if isinstance(cert, (bytes, bytearray))}
+sys.exit(0 if expected_sha1 in fingerprints else 1)
+PY
+  then
+    fail "$role profile DeveloperCertificates does not include configured Developer ID identity $developer_id_identity"
+  fi
+
   note "$role profile decoded and matched: bundle=$bundle_id expires=$expiration"
 done <"$profile_rows_file"
 

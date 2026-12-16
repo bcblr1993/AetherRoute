@@ -13,7 +13,7 @@ final class AppWindowManager: NSObject, ObservableObject, NSWindowDelegate {
 
     private(set) weak var mainWindow: NSWindow?
     private weak var forwardedDelegate: (any NSWindowDelegate)?
-    @Published private(set) var pendingSettingsTab: String?
+    private(set) var pendingSettingsTab: String?
     @Published private(set) var isMainWindowVisible: Bool = true
     var isTerminating = false
     var openWindowAction: (() -> Void)?
@@ -62,8 +62,9 @@ final class AppWindowManager: NSObject, ObservableObject, NSWindowDelegate {
 
     @discardableResult
     func consumePendingSettingsTab() -> String? {
-        defer { pendingSettingsTab = nil }
-        return pendingSettingsTab
+        guard let current = pendingSettingsTab else { return nil }
+        pendingSettingsTab = nil
+        return current
     }
 
     func registerMainWindow(_ window: NSWindow) {
@@ -225,6 +226,7 @@ final class AppWindowManager: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     private func trimMemoryFootprint() {
+        URLCache.shared.removeAllCachedResponses()
         #if canImport(Darwin)
         malloc_zone_pressure_relief(malloc_default_zone(), 0)
         #endif

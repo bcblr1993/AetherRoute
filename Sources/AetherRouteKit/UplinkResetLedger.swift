@@ -50,6 +50,9 @@ public struct UplinkResetLedger: Sendable, Equatable {
     /// The health check is meaningless before one has.
     public private(set) var resetSucceeded = false
     public private(set) var rebuiltDuringRun = false
+    /// Counts recovery attempts within the current run where a physical uplink
+    /// actually existed (excluding `waitingForPhysicalUplink` attempts).
+    public private(set) var uplinkAttemptsInRun = 0
     public private(set) var lastResetTimestamp: Date?
     public let wakeDeduplicationCooldown: TimeInterval
     private var lastResetInterface: UInt32?
@@ -61,6 +64,7 @@ public struct UplinkResetLedger: Sendable, Equatable {
 
     public mutating func runStarted(reason: String, preserveWakeRecord: Bool = false) {
         rebuiltDuringRun = false
+        uplinkAttemptsInRun = 0
         guard !Self.pathDrivenReasons.contains(reason) else { return }
         if preserveWakeRecord, Self.wakeDrivenReasons.contains(reason) {
             return
@@ -134,6 +138,29 @@ public struct UplinkResetLedger: Sendable, Equatable {
     public mutating func recordHealthyProbe(at now: Date = Date()) {
         guard resetSucceeded else { return }
         lastResetTimestamp = now
+    }
+
+    /// Records one recovery attempt that ran with an actual physical uplink
+    /// present (do not call when `waitingForPhysicalUplink`), returning the new
+    /// per-run count.
+    @discardableResult
+    public mutating func recordUplinkAttempt() -> Int {
+        uplinkAttemptsInRun += 1
+        return uplinkAttemptsInRun
+    }
+
+    /// Returns `true` at most once per run, and only after at least
+    /// `minimumFailedUplinkAttempts` attempts with an actual physical uplink
+    /// have already failed in this run. Prevents slow Wi-Fi association or
+    /// DarkWake `waitingForPhysicalUplink` retries from escalating straight to
+    /// a full engine rebuild before a single `coreReset` has been tried.
+    public mutating func claimRebuildIfEligible(minimumFailedUplinkAttempts: Int) -> Bool {
+        guard !rebuiltDuringRun,
+              uplinkAttemptsInRun >= max(0, minimumFailedUplinkAttempts) else {
+            return false
+        }
+        rebuiltDuringRun = true
+        return true
     }
 
     /// Returns `true` the first time in a run, so a run rebuilds at most once.

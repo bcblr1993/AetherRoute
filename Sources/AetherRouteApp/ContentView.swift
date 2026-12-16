@@ -1705,6 +1705,7 @@ private struct RecoverySection: View {
 /// glass takes a faint tint of the state colour, so the card itself reads as
 /// connected, idle or failed before any text is read.
 private struct ConnectionHero: View {
+    @ObservedObject private var atmosphere = AppAtmosphereController.shared
     @EnvironmentObject private var tunnel: TunnelManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
@@ -1718,14 +1719,25 @@ private struct ConnectionHero: View {
             HStack(spacing: AetherVisual.s4) {
                 ConnectionMedallion(phase: phase, size: AetherVisual.overviewHeroMedallionSize)
                 VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
-                    Text(tunnel.compactStatusTitle)
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .contentTransition(.opacity)
-                        .accessibilityIdentifier("overview-status-title")
-                        .accessibilityValue(Text(tunnel.statusDetail))
+                    let outlet = connectedOutlet
+                    HStack(spacing: AetherVisual.s2) {
+                        if let outlet {
+                            Text(verbatim: outlet.resolvedNode)
+                                .font(.title2.weight(.bold))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(outlet.resolvedNode)
+                                .accessibilityIdentifier("overview-connected-outlet")
+                        }
+                        Text(tunnel.compactStatusTitle)
+                            .font(outlet == nil ? .title2.weight(.bold) : .callout.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                            .contentTransition(.opacity)
+                            .accessibilityIdentifier("overview-status-title")
+                            .accessibilityValue(Text(tunnel.statusDetail))
+                    }
                     heroSubtitle
                         .font(.callout)
                         // On the tinted card the usual grey measured about 4:1.
@@ -1776,6 +1788,10 @@ private struct ConnectionHero: View {
         // The state colour as a top-leading ambient wash over the card, which
         // the readable grey on it was measured against (strongSecondaryText).
         .background {
+            if atmosphere.style.isVisible {
+                AtmosphereLandscape(style: atmosphere.style, intensity: atmosphere.intensity, compact: false)
+                    .clipShape(RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous))
+            }
             AetherHeroCornerAccentView()
         }
         .background(
@@ -1859,37 +1875,20 @@ private struct ConnectionHero: View {
         .accessibilityIdentifier("extension-approval-controls")
     }
 
-    /// While connected: how long, and through which node. Otherwise the
-    /// state's own explanation.
+    private var connectedOutlet: ActiveOutlet? {
+        guard phase == .connected else { return nil }
+        return ActiveOutlet(tunnel: tunnel)
+    }
+
+    /// Keep the minute timer isolated from the active node and route controls.
     @ViewBuilder
     private var heroSubtitle: some View {
         if tunnel.isConnected, let since = tunnel.connectedSince {
-            let outlet = ActiveOutlet(tunnel: tunnel)
             let engineTitle = tunnel.effectiveConnectedEngineMode.localizedTitle
             TimelineView(.periodic(from: since, by: 60)) { context in
                 let duration = AppLocalization.duration(context.date.timeIntervalSince(since))
-                Group {
-                    if let outlet {
-                        if outlet.isDirectMode {
-                            let connectedPrefix = AppLocalization.format(
-                                "%@ · Connected for %@",
-                                engineTitle,
-                                duration
-                            )
-                            Text(verbatim: "\(connectedPrefix) · \(outlet.resolvedNode)")
-                        } else {
-                            Text(AppLocalization.format(
-                                "%@ · Connected for %@ · via %@",
-                                engineTitle,
-                                duration,
-                                outlet.resolvedNode
-                            ))
-                        }
-                    } else {
-                        Text(AppLocalization.format("%@ · Connected for %@", engineTitle, duration))
-                    }
-                }
-                .monospacedDigit()
+                Text(AppLocalization.format("%@ · Connected for %@", engineTitle, duration))
+                    .monospacedDigit()
             }
         } else if tunnel.state == .disconnected, tunnel.activeProfile != nil {
             Text(AppLocalization.string("Traffic uses the normal network. Turn on the switch to connect."))

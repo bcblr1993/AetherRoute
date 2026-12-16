@@ -1328,8 +1328,23 @@ extension TunnelManager {
     }
 
     func refreshSubscriptionIfDue() async {
+        let now = Date()
         let dueIDs = profiles
-            .filter { $0.profile.subscription?.isDue() == true }
+            .filter { managed in
+                guard managed.profile.subscription?.isDue(at: now) == true else {
+                    return false
+                }
+                if let failure = subscriptionUpdateErrors[managed.id],
+                   SubscriptionAutoRefreshBackoffPolicy.isBackedOff(
+                       failedAt: failure.occurredAt,
+                       consecutiveFailures: failure.consecutiveFailures,
+                       httpStatusCode: failure.httpStatusCode,
+                       now: now
+                   ) {
+                    return false
+                }
+                return true
+            }
             .map(\.id)
         for id in dueIDs {
             guard !Task.isCancelled, shouldRunAutomaticSubscriptionCheck else { break }
@@ -1555,7 +1570,12 @@ extension TunnelManager {
         } catch {
             diagnosticEvents.record(.profileOperationFailed)
             let errorText = localizedProfileOperationError(error)
-            recordSubscriptionUpdateError(errorText, for: id)
+            let statusCode: Int? = if case let ProfileSubscriptionError.httpStatus(code) = error {
+                code
+            } else {
+                nil
+            }
+            recordSubscriptionUpdateError(errorText, for: id, httpStatusCode: statusCode)
             profileMessage = errorText
             profileMessageIsError = true
         }

@@ -103,6 +103,7 @@ public actor TCPFlowStateMachine {
     public static let hardMaximumReadBytes = 1_024 * 1_024
     public static let defaultPostExchangeClientHalfCloseTimeout: Duration = .seconds(2)
     public static let defaultPostExchangeServerHalfCloseTimeout: Duration = .seconds(5)
+    public static let defaultEmptyServerHalfCloseTimeout: Duration = .seconds(2)
 
     private let flow: any TransparentTCPFlowIO
     private let bridgeSource: any RustTCPSource
@@ -111,6 +112,7 @@ public actor TCPFlowStateMachine {
     private let halfCloseIdleTimeout: Duration
     private let postExchangeClientHalfCloseTimeout: Duration
     private let postExchangeServerHalfCloseTimeout: Duration
+    private let emptyServerHalfCloseTimeout: Duration
     private let maximumReadBytes: Int
     private let onTermination: FlowTerminationHandler
     private let sessionID: UUID
@@ -149,6 +151,7 @@ public actor TCPFlowStateMachine {
         halfCloseIdleTimeout: Duration = .seconds(15),
         postExchangeClientHalfCloseTimeout: Duration = TCPFlowStateMachine.defaultPostExchangeClientHalfCloseTimeout,
         postExchangeServerHalfCloseTimeout: Duration = TCPFlowStateMachine.defaultPostExchangeServerHalfCloseTimeout,
+        emptyServerHalfCloseTimeout: Duration = TCPFlowStateMachine.defaultEmptyServerHalfCloseTimeout,
         sessionID: UUID = UUID(),
         diagnosticLog: DiagnosticLog? = nil,
         onTermination: @escaping FlowTerminationHandler = { _ in }
@@ -161,13 +164,15 @@ public actor TCPFlowStateMachine {
         guard
             halfCloseIdleTimeout > .zero,
             postExchangeClientHalfCloseTimeout > .zero,
-            postExchangeServerHalfCloseTimeout > .zero
+            postExchangeServerHalfCloseTimeout > .zero,
+            emptyServerHalfCloseTimeout > .zero
         else {
             throw FlowStateMachineConfigurationError.invalidHalfCloseIdleTimeout
         }
         self.halfCloseIdleTimeout = halfCloseIdleTimeout
         self.postExchangeClientHalfCloseTimeout = postExchangeClientHalfCloseTimeout
         self.postExchangeServerHalfCloseTimeout = postExchangeServerHalfCloseTimeout
+        self.emptyServerHalfCloseTimeout = emptyServerHalfCloseTimeout
         self.sessionID = sessionID
         self.diagnosticLog = diagnosticLog ?? Self.pumpLog
         self.flow = flow
@@ -505,6 +510,16 @@ public actor TCPFlowStateMachine {
             && pendingBridgeWriteBytes == 0
     }
 
+    private var isEmptyServerHalfClosed: Bool {
+        bridgeInputEnded
+            && flowOutputFinished
+            && !flowInputEnded
+            && bridgeReadBytes == 0
+            && flowWrittenBytes == 0
+            && pendingFlowWriteBytes == 0
+            && pendingBridgeWriteBytes == 0
+    }
+
     private var effectiveHalfCloseIdleTimeout: Duration {
         let clientHalfClosed = flowInputEnded && bridgeOutputFinished && !bridgeInputEnded
         if clientHalfClosed && flowWrittenBytes > 0 {
@@ -513,6 +528,9 @@ public actor TCPFlowStateMachine {
         let serverHalfClosed = bridgeInputEnded && flowOutputFinished && !flowInputEnded
         if serverHalfClosed && flowReadBytes > 0 && flowWrittenBytes > 0 {
             return min(halfCloseIdleTimeout, postExchangeServerHalfCloseTimeout)
+        }
+        if isEmptyServerHalfClosed {
+            return min(halfCloseIdleTimeout, emptyServerHalfCloseTimeout)
         }
         return halfCloseIdleTimeout
     }

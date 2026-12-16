@@ -1,9 +1,9 @@
 {
   "artifacts": {
-    "flowCoreSHA256": "cf4c46f0f3adb9ac5d79e810665ea7e4c13fb33dfe59f09062bc16cd1c79f80f",
+    "flowCoreSHA256": "2e15efebe734d5b491ce320bb967a29eadbf21de04e9ad585bf8ccdc1d44c301",
     "headerSHA256": "9e603d0f294679352ad9798f4db63f7bfead9f699c23f3cfd686fea178dab514",
-    "interopTestBinarySHA256": "4be4e1245c46b73e4f1d6092ee80602907ffdfc3cff6b4b2e10b9ecf703c4ee5",
-    "packetFlowCoreSHA256": "097e474ba632f8bff53af49f58a6bfc4efb14f50f6ab91c933285b2b43688e3f"
+    "interopTestBinarySHA256": "6e6b9478e29930290e2ae5115e1842c7035374790176468573e326aad23706a0",
+    "packetFlowCoreSHA256": "22303c627ad50e11ca845cc28a411e19e5df97fb2a73b0fe8a4c3f51831d82dc"
   },
   "coreCommit": "8fc667b3c5746c274aa2b7516020a65482cdd1c0",
   "coreFeatures": [
