@@ -458,6 +458,11 @@ struct ImportMigrationReportSheet: View {
                     }
                 }
             }
+            .frame(
+                minHeight: AetherVisual.sheetFormMinHeight,
+                idealHeight: AetherVisual.sheetFormMinHeight + AetherVisual.s6 * 3,
+                maxHeight: AetherVisual.sheetFormMaxHeight
+            )
         }
         .padding(AetherVisual.dialogPadding)
         .aetherSheetFrame()

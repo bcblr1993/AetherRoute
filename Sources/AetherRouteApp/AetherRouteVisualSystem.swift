@@ -1508,6 +1508,7 @@ struct AetherFilterBarLayout: Layout {
 struct AetherWrapPairLayout: Layout {
     var horizontalGap: CGFloat = AetherVisual.s2
     var verticalGap: CGFloat = AetherVisual.s1
+    var trailingWhenStacked = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard subviews.count >= 2 else {
@@ -1522,7 +1523,13 @@ struct AetherWrapPairLayout: Layout {
         if first.width + horizontalGap + second.width <= width {
             return CGSize(width: width, height: inlineHeight)
         }
-        return CGSize(width: width, height: first.height + verticalGap + second.height)
+        let widthProposal = ProposedViewSize(width: width, height: nil)
+        let firstStacked = first.width > width ? subviews[0].sizeThatFits(widthProposal) : first
+        let secondAvailable = trailingWhenStacked ? width : max(1, width - AetherVisual.sCompact)
+        let secondStacked = second.width > secondAvailable
+            ? subviews[1].sizeThatFits(ProposedViewSize(width: secondAvailable, height: nil))
+            : second
+        return CGSize(width: width, height: firstStacked.height + verticalGap + secondStacked.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -1536,12 +1543,28 @@ struct AetherWrapPairLayout: Layout {
             subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
             subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
         } else {
-            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading, proposal: .unspecified)
-            subviews[1].place(
-                at: CGPoint(x: bounds.minX + AetherVisual.sCompact, y: bounds.minY + first.height + verticalGap),
-                anchor: .topLeading,
-                proposal: .unspecified
-            )
+            let widthProposal = ProposedViewSize(width: max(1, bounds.width), height: nil)
+            let firstProposal: ProposedViewSize = first.width > bounds.width ? widthProposal : .unspecified
+            let firstPlacedHeight = first.width > bounds.width ? subviews[0].sizeThatFits(widthProposal).height : first.height
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading, proposal: firstProposal)
+            if trailingWhenStacked {
+                let secondProposal: ProposedViewSize = second.width > bounds.width ? widthProposal : .unspecified
+                subviews[1].place(
+                    at: CGPoint(x: bounds.maxX, y: bounds.minY + firstPlacedHeight + verticalGap),
+                    anchor: .topTrailing,
+                    proposal: secondProposal
+                )
+            } else {
+                let secondAvailable = max(1, bounds.width - AetherVisual.sCompact)
+                let secondProposal: ProposedViewSize = second.width > secondAvailable
+                    ? ProposedViewSize(width: secondAvailable, height: nil)
+                    : .unspecified
+                subviews[1].place(
+                    at: CGPoint(x: bounds.minX + AetherVisual.sCompact, y: bounds.minY + firstPlacedHeight + verticalGap),
+                    anchor: .topLeading,
+                    proposal: secondProposal
+                )
+            }
         }
     }
 }

@@ -14,7 +14,7 @@ final class ExternalControllerTunnelAdapter: ExternalControllerDelegate, @unchec
     }
 
     func controllerVersion() async -> ExternalControllerVersionPayload {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.9.4"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.9.5"
         return ExternalControllerVersionPayload(version: version, meta: true, premium: false)
     }
 

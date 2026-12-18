@@ -346,7 +346,8 @@ struct ManualNodeEditorSheet: View {
                         .init(value: 4, title: AppLocalization.string("v4 (Token)")),
                     ],
                     accessibilityLabel: AppLocalization.string("TUIC version"),
-                    accessibilityIdentifier: "manual-node-tuic-version"
+                    accessibilityIdentifier: "manual-node-tuic-version",
+                    equalSegmentWidths: false
                 )
                 .fieldRow("TUIC version", maxWidth: nil)
                 if isTUICv4 {

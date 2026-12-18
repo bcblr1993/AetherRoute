@@ -800,9 +800,9 @@ struct RegionGroupsSheet: View {
                         AetherSegmentedPicker(
                             selection: $mode,
                             options: ProxySelectionMode.allCases.map { .init(value: $0, title: $0.localizedTitle) },
-                            accessibilityLabel: AppLocalization.string("Node selection")
+                            accessibilityLabel: AppLocalization.string("Node selection"),
+                            equalSegmentWidths: false
                         )
-                        .fixedSize()
                     }
                     Divider().padding(.leading, AetherVisual.s4)
                     OverrideFormRow(AppLocalization.string("Show in")) {
@@ -1023,7 +1023,11 @@ struct HiddenNodesSheet: View {
                     }
                 }
             }
-            .frame(maxHeight: 360)
+            .frame(
+                minHeight: AetherVisual.sheetFormMinHeight,
+                idealHeight: AetherVisual.sheetFormMinHeight + AetherVisual.s6 * 2,
+                maxHeight: 360
+            )
 
             if saveFailed {
                 AetherInlineMessage(text: resolvedSaveErrorMessage)

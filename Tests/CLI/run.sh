@@ -25,7 +25,7 @@ printf '%s' "$HELP_OUT" | grep -Fq "select <group> <node>"
 printf '%s' "$HELP_OUT" | grep -Fq "close-all"
 
 VERSION_OUT=$("$BIN" --version)
-printf '%s' "$VERSION_OUT" | grep -Fq "aetherroute 3.9.4"
+printf '%s' "$VERSION_OUT" | grep -Fq "aetherroute 3.9.5"
 if grep -Fq '"/usr/bin/open"' "$SRC"; then
   echo "FAIL: AetherRouteCLI must open control URLs in-process (LSOpenFromURLSpec), never via /usr/bin/open with ?token= in argv" >&2
   exit 1
@@ -50,8 +50,8 @@ grep -Fq '.dontSwitch' "$SRC" || {
   echo "FAIL: AetherRouteCLI must pass .dontSwitch to LSOpenFromURLSpec to preserve background (-g) semantics" >&2
   exit 1
 }
-grep -Fq '?? "3.9.4"' "$ROOT/Sources/AetherRouteApp/ExternalControllerCoordinator.swift" || {
-  echo "FAIL: ExternalControllerCoordinator fallback version must match 3.9.4" >&2
+grep -Fq '?? "3.9.5"' "$ROOT/Sources/AetherRouteApp/ExternalControllerCoordinator.swift" || {
+  echo "FAIL: ExternalControllerCoordinator fallback version must match 3.9.5" >&2
   exit 1
 }
 printf '%s' "$HELP_OUT" | grep -Fq -- "--control-token"

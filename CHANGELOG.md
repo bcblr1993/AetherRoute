@@ -6,6 +6,25 @@ All notable changes to AetherRoute are recorded here. The format follows
 
 ## [Unreleased]
 
+## [3.9.5] - 2026-12-19
+
+### 弹窗与排版修复
+- **配置 YAML 与覆写弹窗防裁切修复（[ProfileYAMLPreviewSheet.swift](Sources/AetherRouteApp/ProfileYAMLPreviewSheet.swift)、[AetherSegmentedPicker.swift](Sources/AetherRouteApp/AetherSegmentedPicker.swift)、[AetherRouteVisualSystem.swift](Sources/AetherRouteApp/AetherRouteVisualSystem.swift)）**：修复“运行时 YAML 与覆写差异”顶部 6 个分段标签按最宽单段胶囊等宽测量并叠加 `.fixedSize()`、且与搜索框挤占单行导致超出 `680pt` 弹窗后被居中左右裁切（左侧图标、标题首字、脱敏开关文案被切掉、右侧搜索框溢出不可见）的问题。`AetherSegmentedPicker` 新增 `equalSegmentWidths: false` 按各标签实际字宽比例排布、补齐测量探针 `installLiquidGlassCell()` 度量一致性及受限容器比例压缩能力；弹窗扩展至 `splitSheetMinWidth (760pt)` 并将 6 标签栏与“脱敏开关 + 行过滤搜索框”分层为 `AetherWrapPairLayout` 自适应双排，同时为内联 YAML 编辑工具栏补充折行保护。
+- **全量同源弹窗横向溢出与滚动高度塌缩修复（[ConnectionsPageView.swift](Sources/AetherRouteApp/ConnectionsPageView.swift)、[MITMHTTPWorkbenchSheet.swift](Sources/AetherRouteApp/MITMHTTPWorkbenchSheet.swift)、[MITMRulesSheet.swift](Sources/AetherRouteApp/MITMRulesSheet.swift)、[AetherRouteApp.swift](Sources/AetherRouteApp/AetherRouteApp.swift)、[MITMCertificateOnboardingSheet.swift](Sources/AetherRouteApp/MITMCertificateOnboardingSheet.swift)、[ProfilesOnboardingAndImportViews.swift](Sources/AetherRouteApp/ProfilesOnboardingAndImportViews.swift)、[ProxyGroupOverrideSheets.swift](Sources/AetherRouteApp/ProxyGroupOverrideSheets.swift)、[ProxiesPageView.swift](Sources/AetherRouteApp/ProxiesPageView.swift)、[ManualNodeEditorView.swift](Sources/AetherRouteApp/ManualNodeEditorView.swift)）**：
+  - 连接详情 `ConnectionInspector` 底部 4 个操作按钮改用 `AetherWrapPairLayout` + `AetherFlowLayout` 自适应折行（窄屏堆叠时主按钮保持靠右对齐），消除英文环境下超出 `aetherSheetFrame()` 导致的边缘裁切；
+  - HTTP 抓包工作台顶部筛选栏与右侧 `408pt` 详情标签栏、MITM 规则 4 标签栏、批量/按地区建组及 TUIC 版本分段选择器统一改用比例分段宽度与自适应折行；
+  - 补齐“设置 → 网络 → 打开网络设置”弹窗的 `.aetherLargeSheetFrame()`（防止根 `GeometryReader` 塌缩），并为 `MITMCertificateOnboardingSheet`、`ImportMigrationReportSheet`、`HiddenNodesSheet` 的滚动内容补齐 `sheetFormMinHeight` / `idealHeight`；
+  - 节点详情 `ProxyNodeDetailSheet` 统一接入 `.aetherSheetFrame()`、固定左侧字段名宽度并允许右侧超长服务器域名/指纹靠右多行折行；延迟历史 `ProxyLatencyHistoryPopover` 固定 `popoverWidth` 使超长节点名居中截断；同步对齐 `Services/WebDistribution/public/index.html` 与 `Distribution/Homebrew/aetherroute.rb` 发布版本元数据。
+- **测试先行**：在未修改的 `3.9.4` 代码上先行运行 `Tests/AetherRouteTests/run.sh`，`MacUISmoothnessAndPolishTests` 准确捕获全部 19 项弹窗横向溢出与高度约束违规并失败退出；修复后全部结构守卫及 `NSHostingView` 中/英/2× 扩展文案真实几何边界测试均通过，并随 `scripts/test.sh` 自动执行。
+
+### 验收
+- 本地完整 `scripts/test.sh`、`scripts/test_fast_lane.sh`、默认与 `chrome` 双指纹各 68 个协议互通案例与 34 项证书拒绝校验、9 个真实站点 Chrome 指纹握手及 Cloudflare ECH 校验全部通过。`macos27` 隔离环境 43 节点实网协议实验室对照中我方 42 个节点成功（`ours_missing=0`、`ours_fail=0`，其中 41 个双方成功、`mieru-udp` 我方成功而 Mihomo 超时，`wireguard` 节点双方失败）。见 [验收记录](Docs/ReleaseExceptions/3.9.5.md)。
+- `macos27` 六维“引擎 × 路由”矩阵全部通过（210 项检查中 160 通过、0 失败、50 跳过，透明代理 5 大专项各 3 轮全过），远程 arm64 完整源码门禁一次性通过。公证候选 DMG 在 TUN 与透明代理下均通过 50 秒空闲连接复用与 2 MiB 大请求上传；三轮共 6 次网卡断连/切换自动恢复耗时依次为 TUN `0/0/2/2/2/0` 秒、透明代理 `2/1/2/1/2/1` 秒，均远低于 15 秒上限。未使用外部物理真机。
+- UI 卡顿与内存预算门禁（两档各 300 秒）均在预算内且较 `3.9.4` 明显回落：日常档（`showcase`）切页 `p95` / 最大值由 `164.8 / 211.9 ms` 降至 `134.6 / 146.2 ms`，内存中位数 / 峰值由 `96 / 115 MB` 变为 `96 / 117 MB`，后半程增长由 `+7 MB` 降至 `+3 MB`；大数据档（`large`）切页 `p95` / 最大值由 `163.3 / 253.5 ms` 降至 `131.7 / 143.8 ms`，内存中位数 / 峰值由 `93 / 114 MB` 降至 `92 / 113 MB`，后半程增长 `+4 MB`。
+
+### 发布
+- 正式 DMG 已完成 Developer ID 签名、Apple 官方公证与票据装订，SHA-256 为 `cb3d7698df7630164d229c4e7ea41f65e7aa0b497d2bfd532ddb152de82158c5`。已验证 `3.9.4` 正式包内置公钥可校验本版 Sparkle Ed25519 更新签名。
+
 ## [3.9.4] - 2026-12-16
 
 ### 界面与主题

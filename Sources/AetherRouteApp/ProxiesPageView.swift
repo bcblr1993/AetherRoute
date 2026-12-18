@@ -3773,7 +3773,7 @@ private struct ProxyLatencyHistoryPopover: View {
             }
         }
         .padding(AetherVisual.s4)
-        .frame(minWidth: AetherVisual.popoverWidth, alignment: .leading)
+        .frame(width: AetherVisual.popoverWidth, alignment: .leading)
         .accessibilityIdentifier("proxy-latency-history-popover")
     }
 }
@@ -4872,9 +4872,9 @@ private struct BatchCreateCustomGroupSheet: View {
                         selection: $mode,
                         options: ProxySelectionMode.allCases.map { .init(value: $0, title: $0.localizedTitle) },
                         accessibilityLabel: AppLocalization.string("Node selection"),
-                        accessibilityIdentifier: "batch-create-group-mode"
+                        accessibilityIdentifier: "batch-create-group-mode",
+                        equalSegmentWidths: false
                     )
-                    .fixedSize()
                 }
                 .padding(.horizontal, AetherVisual.s4)
                 .padding(.vertical, AetherVisual.s3)
@@ -5043,17 +5043,20 @@ private struct ProxyNodeDetailSheet: View {
             }
         }
         .padding(AetherVisual.dialogPadding)
-        .frame(width: 420)
+        .aetherSheetFrame()
     }
 
     private func detailRow(_ label: String, value: String) -> some View {
-        HStack {
+        HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s3) {
             Text(verbatim: label)
                 .font(.callout)
                 .foregroundStyle(AetherVisual.secondaryText)
-            Spacer()
+                .fixedSize()
+            Spacer(minLength: AetherVisual.s2)
             Text(verbatim: value)
                 .font(.system(.callout, design: .monospaced))
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
     }

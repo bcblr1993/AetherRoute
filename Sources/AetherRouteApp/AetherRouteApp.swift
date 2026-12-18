@@ -4089,6 +4089,7 @@ private struct SettingsView: View {
                 isEngineSetupPresented = false
             }
             .environmentObject(tunnel)
+            .aetherLargeSheetFrame()
         }
     }
 

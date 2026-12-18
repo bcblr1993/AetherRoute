@@ -49,6 +49,8 @@ struct MacUISmoothnessAndPolishTests {
         try testV352ProxiesPopoverAndProfilesBeautificationGuards(rootURL: rootURL)
         try testWave1LiquidGlassTokensAndMotionGuards(rootURL: rootURL)
         testWave1LiquidGlassPrimitivesRenderAndLayout()
+        try testV395SheetOverflowAndClippingGuards(rootURL: rootURL)
+        testV395SheetControlsFittingInHostingView()
 
         print("All MacUISmoothnessAndPolishTests passed.")
     }
@@ -4193,6 +4195,348 @@ struct MacUISmoothnessAndPolishTests {
             },
             widths: [120, 260],
             name: "AetherRegionCodeVariants"
+        )
+    }
+
+    // MARK: - v3.9.5 Sheet Horizontal Clipping & Scrollable Sheet Sizing Guards
+
+    @MainActor
+    private static func testV395SheetOverflowAndClippingGuards(rootURL: URL) throws {
+        var v: [String] = []
+        func check(_ condition: Bool, _ message: String) {
+            if !condition { v.append(message) }
+        }
+
+        // 1. ProfileYAMLPreviewSheet: 6-tab bar + search field + redaction toggle must never
+        //    sit in a single-row .fixedSize() HStack inside a 680pt ideal sheet frame.
+        let yamlSheet = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProfileYAMLPreviewSheet.swift")
+        check(
+            yamlSheet.contains(".aetherLargeSheetFrame(minWidth: AetherVisual.splitSheetMinWidth)"),
+            "ProfileYAMLPreviewSheet must use .aetherLargeSheetFrame(minWidth: AetherVisual.splitSheetMinWidth) so 6 tabs fit cleanly"
+        )
+        if let controlsBar = swiftBraceBlock(in: yamlSheet, from: "private var controlsBar: some View") {
+            check(
+                controlsBar.contains("equalSegmentWidths: false"),
+                "ProfileYAMLPreviewSheet.controlsBar must use proportional segment widths (equalSegmentWidths: false) on its 6-tab picker"
+            )
+            check(
+                !controlsBar.contains(".fixedSize()"),
+                "ProfileYAMLPreviewSheet.controlsBar must not force horizontal .fixedSize() overflow on the 6-tab picker"
+            )
+            check(
+                controlsBar.contains("AetherWrapPairLayout"),
+                "ProfileYAMLPreviewSheet.controlsBar must use AetherWrapPairLayout for redaction toggle + line filter search field"
+            )
+        } else {
+            v.append("Could not locate ProfileYAMLPreviewSheet.controlsBar")
+        }
+        if let editYAML = swiftBraceBlock(in: yamlSheet, from: "private var editYAMLContent: some View") {
+            check(
+                editYAML.contains("AetherWrapPairLayout"),
+                "ProfileYAMLPreviewSheet.editYAMLContent action strip must use AetherWrapPairLayout to prevent external-editor status overflow"
+            )
+        } else {
+            v.append("Could not locate ProfileYAMLPreviewSheet.editYAMLContent")
+        }
+
+        // 2. AetherSegmentedPicker: must support equalSegmentWidths: false and bounded horizontal compression.
+        let segmentedSource = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherSegmentedPicker.swift")
+        check(
+            segmentedSource.contains("var equalSegmentWidths = true"),
+            "AetherSegmentedPicker must support var equalSegmentWidths = true (opt-out proportional sizing for multi-tab bars)"
+        )
+        check(
+            segmentedSource.contains("probe.installLiquidGlassCell()"),
+            "AetherSegmentedPicker.measureSegmentWidth must install AetherLiquidGlassSegmentedCell on measurement probe for metric parity"
+        )
+
+        // 3. ConnectionInspector (ConnectionsPageView): 4-button footer in .aetherSheetFrame() (460-520pt)
+        //    must wrap cleanly via AetherWrapPairLayout instead of overflowing ~538pt in English.
+        let connectionsSource = try readRepoFile(rootURL, "Sources/AetherRouteApp/ConnectionsPageView.swift")
+        if let inspectorBlock = swiftBraceBlock(in: connectionsSource, from: "private struct ConnectionInspector: View") {
+            check(
+                inspectorBlock.contains("AetherWrapPairLayout") && inspectorBlock.contains("connection-inspector-locate-in-rules"),
+                "ConnectionInspector footer must use AetherWrapPairLayout so 4 action buttons never overflow .aetherSheetFrame() in English"
+            )
+        } else {
+            v.append("Could not locate ConnectionInspector in ConnectionsPageView.swift")
+        }
+
+        // 4. MITMHTTPWorkbenchSheet: top filter bar and 408pt detailPane tab bar must wrap/fit without horizontal .fixedSize() overflow.
+        let mitmWorkbench = try readRepoFile(rootURL, "Sources/AetherRouteApp/MITMHTTPWorkbenchSheet.swift")
+        if let detailPane = swiftBraceBlock(in: mitmWorkbench, from: "private var detailPane: some View") {
+            check(
+                detailPane.contains("AetherWrapPairLayout") && detailPane.contains("equalSegmentWidths: false"),
+                "MITMHTTPWorkbenchSheet.detailPane header must use AetherWrapPairLayout and equalSegmentWidths: false to fit 408pt detail width"
+            )
+        } else {
+            v.append("Could not locate MITMHTTPWorkbenchSheet.detailPane")
+        }
+        if let workbenchBody = swiftBraceBlock(in: mitmWorkbench, from: "var body: some View") {
+            check(
+                workbenchBody.contains("AetherWrapPairLayout") && workbenchBody.contains("mitm-workbench-include-sensitive-headers"),
+                "MITMHTTPWorkbenchSheet filter bar must use AetherWrapPairLayout so search, checkbox, count, and badge never clip at 780pt"
+            )
+        } else {
+            v.append("Could not locate MITMHTTPWorkbenchSheet.body")
+        }
+
+        // 5. MITMRulesSheet: 4-tab bar must use equalSegmentWidths: false without horizontal .fixedSize().
+        let mitmRules = try readRepoFile(rootURL, "Sources/AetherRouteApp/MITMRulesSheet.swift")
+        if let bodySlice = swiftBraceBlock(in: mitmRules, from: "var body: some View") {
+            check(
+                bodySlice.contains("equalSegmentWidths: false") && !bodySlice.contains(".fixedSize()"),
+                "MITMRulesSheet 4-tab picker must use equalSegmentWidths: false without horizontal .fixedSize()"
+            )
+        } else {
+            v.append("Could not locate MITMRulesSheet.body")
+        }
+
+        // 6. AetherRouteApp Settings -> Network -> NetworkSetupView sheet must apply .aetherLargeSheetFrame()
+        //    so OnboardingPage's root GeometryReader never collapses to 10x10.
+        let appSource = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteApp.swift")
+        if let setupAnchor = appSource.range(of: ".sheet(isPresented: $isEngineSetupPresented)") {
+            let end = appSource.index(setupAnchor.lowerBound, offsetBy: 320, limitedBy: appSource.endIndex) ?? appSource.endIndex
+            let sheetSlice = String(appSource[setupAnchor.lowerBound..<end])
+            check(
+                sheetSlice.contains(".aetherLargeSheetFrame()"),
+                "AetherRouteApp NetworkSetupView sheet must apply .aetherLargeSheetFrame() to prevent GeometryReader collapse"
+            )
+        } else {
+            v.append("Could not locate .sheet(isPresented: $isEngineSetupPresented) in AetherRouteApp.swift")
+        }
+
+        // 7. Small scrollable sheets (.aetherSheetFrame()) must specify explicit vertical sheetFormMinHeight/IdealHeight.
+        let mitmOnboarding = try readRepoFile(rootURL, "Sources/AetherRouteApp/MITMCertificateOnboardingSheet.swift")
+        check(
+            mitmOnboarding.contains("minHeight: AetherVisual.sheetFormMinHeight")
+                && mitmOnboarding.contains("idealHeight: AetherVisual.sheetFormIdealHeight"),
+            "MITMCertificateOnboardingSheet ScrollView must specify sheetFormMinHeight/sheetFormIdealHeight inside .aetherSheetFrame()"
+        )
+
+        let onboardingImports = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProfilesOnboardingAndImportViews.swift")
+        if let migrationSheet = swiftBraceBlock(in: onboardingImports, from: "struct ImportMigrationReportSheet: View") {
+            check(
+                migrationSheet.contains("minHeight: AetherVisual.sheetFormMinHeight"),
+                "ImportMigrationReportSheet ScrollView must specify sheetFormMinHeight inside .aetherSheetFrame()"
+            )
+        } else {
+            v.append("Could not locate ImportMigrationReportSheet")
+        }
+
+        let overrideSheets = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProxyGroupOverrideSheets.swift")
+        if let hiddenBlock = swiftBraceBlock(in: overrideSheets, from: "struct HiddenNodesSheet: View") {
+            check(
+                hiddenBlock.contains("minHeight: AetherVisual.sheetFormMinHeight"),
+                "HiddenNodesSheet ScrollView must specify minHeight: AetherVisual.sheetFormMinHeight inside .aetherSheetFrame()"
+            )
+        } else {
+            v.append("Could not locate HiddenNodesSheet")
+        }
+
+        // 8. ProxyNodeDetailSheet & ProxyLatencyHistoryPopover & narrow form row segmented pickers.
+        let proxiesSource = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProxiesPageView.swift")
+        if let nodeDetail = swiftBraceBlock(in: proxiesSource, from: "private struct ProxyNodeDetailSheet: View") {
+            check(
+                nodeDetail.contains(".aetherSheetFrame()") && !nodeDetail.contains(".frame(width: 420)"),
+                "ProxyNodeDetailSheet must use .aetherSheetFrame() instead of hardcoded .frame(width: 420)"
+            )
+            check(
+                nodeDetail.contains(".fixedSize()") && nodeDetail.contains(".multilineTextAlignment(.trailing)"),
+                "ProxyNodeDetailSheet.detailRow must fix label size and wrap trailing values to prevent vertical single-char label crushing"
+            )
+        } else {
+            v.append("Could not locate ProxyNodeDetailSheet")
+        }
+        if let historyPop = swiftBraceBlock(in: proxiesSource, from: "private struct ProxyLatencyHistoryPopover: View") {
+            check(
+                historyPop.contains(".frame(width: AetherVisual.popoverWidth"),
+                "ProxyLatencyHistoryPopover must clamp width to AetherVisual.popoverWidth so long node names truncate cleanly"
+            )
+        } else {
+            v.append("Could not locate ProxyLatencyHistoryPopover")
+        }
+
+        let manualEditor = try readRepoFile(rootURL, "Sources/AetherRouteApp/ManualNodeEditorView.swift")
+        if let tuicAnchor = manualEditor.range(of: "\"manual-node-tuic-version\"") {
+            let start = manualEditor.index(tuicAnchor.lowerBound, offsetBy: -350, limitedBy: manualEditor.startIndex) ?? manualEditor.startIndex
+            let end = manualEditor.index(tuicAnchor.upperBound, offsetBy: 120, limitedBy: manualEditor.endIndex) ?? manualEditor.endIndex
+            let tuicSlice = String(manualEditor[start..<end])
+            check(
+                tuicSlice.contains("equalSegmentWidths: false"),
+                "ManualNodeEditorView TUIC version picker must use equalSegmentWidths: false to avoid wide form overflow"
+            )
+        } else {
+            v.append("Could not locate manual-node-tuic-version picker")
+        }
+
+        if !v.isEmpty {
+            print("MacUISmoothnessAndPolishTests v3.9.5 RED summary: \(v.count) sheet/clipping guard failure(s)")
+            for item in v {
+                print("  - \(item)")
+            }
+            preconditionFailure("v3.9.5 sheet overflow & clipping guards failed (\(v.count) violations)")
+        }
+    }
+
+    @MainActor
+    private static func testV395SheetControlsFittingInHostingView() {
+        // Reproduce the exact NSHostingView geometry of multi-tab segmented pickers and wrapped sheet toolbars
+        // at constrained sheet widths in both Simplified Chinese and English.
+        func collectSegmentedControls(in root: NSView) -> [NSSegmentedControl] {
+            var found: [NSSegmentedControl] = []
+            if let seg = root as? NSSegmentedControl {
+                found.append(seg)
+            }
+            for sub in root.subviews {
+                found.append(contentsOf: collectSegmentedControls(in: sub))
+            }
+            return found
+        }
+
+        let yamlTabsZH = ["运行时", "原始配置", "覆写变更", "编辑 YAML", "Mixin 与脚本", "历史快照"]
+        let yamlTabsEN = ["Compiled Runtime", "Original Profile", "Override Changes", "Edit YAML", "Mixin & Script", "History"]
+        let yamlTabsExpanded = yamlTabsEN.map { "\($0) \($0)" }
+
+        // Proportional width must save meaningful horizontal space over equal-widest width for uneven 6-tab labels.
+        let equalTotalEN = AetherSegmentedPicker<Int>.measureTotalWidth(for: yamlTabsEN, equalSegmentWidths: true)
+        let propTotalEN = AetherSegmentedPicker<Int>.measureTotalWidth(for: yamlTabsEN, equalSegmentWidths: false)
+        precondition(
+            propTotalEN + 80 <= equalTotalEN,
+            "Expected proportional 6-tab width (\(propTotalEN)) to save >= 80pt vs equal-widest (\(equalTotalEN))"
+        )
+
+        for (localeName, tabs, redactLabel, filterPrompt) in [
+            ("zh-Hans", yamlTabsZH, "脱敏服务器地址与凭据", "过滤行"),
+            ("en", yamlTabsEN, "Redact server addresses & credentials", "Filter lines"),
+            ("en-2x-expanded", yamlTabsExpanded, "Redact server addresses & credentials Redact server addresses", "Filter lines Filter lines"),
+        ] {
+            let sheetWidth = AetherVisual.splitSheetMinWidth // 760pt minimum for 6-tab YAML editor workspace
+            let view = VStack(alignment: .leading, spacing: AetherVisual.s3) {
+                AetherSegmentedPicker(
+                    selection: .constant(0),
+                    options: tabs.enumerated().map { .init(value: $0.offset, title: $0.element) },
+                    equalSegmentWidths: false
+                )
+                AetherWrapPairLayout(horizontalGap: AetherVisual.s3, verticalGap: AetherVisual.s2) {
+                    Toggle(isOn: .constant(true)) {
+                        Text(verbatim: redactLabel)
+                            .font(.callout)
+                    }
+                    .toggleStyle(AetherRowToggleStyle())
+                    AetherSearchField(text: .constant(""), prompt: filterPrompt)
+                        .frame(minWidth: AetherVisual.searchFieldMinWidth, maxWidth: AetherVisual.searchFieldWidth)
+                }
+            }
+            .padding(AetherVisual.dialogPadding)
+            .frame(width: sheetWidth, alignment: .leading)
+
+            let host = NSHostingView(rootView: view)
+            host.frame = NSRect(x: 0, y: 0, width: sheetWidth, height: 220)
+            host.layoutSubtreeIfNeeded()
+            let fitting = host.fittingSize
+            precondition(
+                fitting.width <= sheetWidth + 0.5,
+                "YAML preview controls (\(localeName)) overflowed \(sheetWidth)pt sheet width: fittingSize=\(fitting)"
+            )
+            let segs = collectSegmentedControls(in: host)
+            precondition(!segs.isEmpty, "Expected NSSegmentedControl in YAML preview controls (\(localeName))")
+            for seg in segs {
+                let rect = seg.convert(seg.bounds, to: host)
+                precondition(
+                    rect.minX >= AetherVisual.dialogPadding - 1.0 && rect.maxX <= sheetWidth - AetherVisual.dialogPadding + 1.0,
+                    "NSSegmentedControl (\(localeName)) clipped outside sheet content bounds: rect=\(rect), sheetWidth=\(sheetWidth)"
+                )
+            }
+        }
+
+        // MITMHTTPWorkbenchSheet detailPane header at 780pt min window width -> 408pt inner detail width.
+        let mitmDetailWidth: CGFloat = 408
+        let mitmTabs = ["Request", "Response", "Replay", "Watchpoints"]
+        let mitmDetailHeader = AetherWrapPairLayout(
+            horizontalGap: AetherVisual.s2,
+            verticalGap: AetherVisual.s2,
+            trailingWhenStacked: true
+        ) {
+            AetherSegmentedPicker(
+                selection: .constant(0),
+                options: mitmTabs.enumerated().map { .init(value: $0.offset, title: $0.element) },
+                equalSegmentWidths: false
+            )
+            Button(action: {}) {
+                Label(String("Copy as cURL"), systemImage: "terminal")
+            }
+            .aetherButton()
+            .controlSize(.small)
+            .lineLimit(1)
+        }
+        .frame(width: mitmDetailWidth)
+
+        let mitmHost = NSHostingView(rootView: mitmDetailHeader)
+        mitmHost.frame = NSRect(x: 0, y: 0, width: mitmDetailWidth, height: 120)
+        mitmHost.layoutSubtreeIfNeeded()
+        precondition(
+            mitmHost.fittingSize.width <= mitmDetailWidth + 0.5,
+            "MITM detailPane header overflowed \(mitmDetailWidth)pt: fitting=\(mitmHost.fittingSize)"
+        )
+        for seg in collectSegmentedControls(in: mitmHost) {
+            let rect = seg.convert(seg.bounds, to: mitmHost)
+            precondition(
+                rect.minX >= -1.0 && rect.maxX <= mitmDetailWidth + 1.0,
+                "MITM detailPane NSSegmentedControl clipped outside \(mitmDetailWidth)pt: rect=\(rect)"
+            )
+        }
+
+        // MITMRulesSheet 4-tab header at largeSheetMinWidth (560pt).
+        let mitmRulesMinWidth = AetherVisual.largeSheetMinWidth
+        let mitmRulesTabs = ["Hosts & Rewrites", "Mock & Map Local", "Watchpoints", "JS Scripts"]
+        let mitmRulesHeader = VStack(alignment: .leading, spacing: AetherVisual.s3) {
+            AetherSegmentedPicker(
+                selection: .constant(0),
+                options: mitmRulesTabs.enumerated().map { .init(value: $0.offset, title: $0.element) },
+                equalSegmentWidths: false
+            )
+        }
+        .padding(AetherVisual.s4)
+        .frame(width: mitmRulesMinWidth, alignment: .leading)
+
+        let rulesHost = NSHostingView(rootView: mitmRulesHeader)
+        rulesHost.frame = NSRect(x: 0, y: 0, width: mitmRulesMinWidth, height: 100)
+        rulesHost.layoutSubtreeIfNeeded()
+        precondition(
+            rulesHost.fittingSize.width <= mitmRulesMinWidth + 0.5,
+            "MITMRulesSheet 4-tab header overflowed \(mitmRulesMinWidth)pt: fitting=\(rulesHost.fittingSize)"
+        )
+        for seg in collectSegmentedControls(in: rulesHost) {
+            let rect = seg.convert(seg.bounds, to: rulesHost)
+            precondition(
+                rect.minX >= AetherVisual.s4 - 1.0 && rect.maxX <= mitmRulesMinWidth - AetherVisual.s4 + 1.0,
+                "MITMRulesSheet NSSegmentedControl clipped outside \(mitmRulesMinWidth)pt: rect=\(rect)"
+            )
+        }
+
+        // ConnectionInspector 4-button footer inside sheetMinWidth (460pt) in English must wrap cleanly with zero horizontal overflow.
+        let inspectorMinWidth = AetherVisual.sheetMinWidth // 460pt
+        let inspectorFooter = AetherWrapPairLayout(horizontalGap: AetherVisual.s2, verticalGap: AetherVisual.s2) {
+            AetherFlowLayout(spacing: AetherVisual.s2) {
+                AetherCopyButton(title: Text(verbatim: "Copy destination")) { true }
+                Button(action: {}) { Label(String("Locate in Rules"), systemImage: "scope") }
+                    .aetherButton()
+                Button(role: .destructive, action: {}) { Label(String("Close Connection"), systemImage: "xmark.circle") }
+                    .aetherButton()
+            }
+            Button(String("Done"), action: {})
+                .aetherButton(prominent: true)
+        }
+        .padding([.horizontal, .bottom], AetherVisual.dialogPadding)
+        .frame(width: inspectorMinWidth)
+
+        let footerHost = NSHostingView(rootView: inspectorFooter)
+        footerHost.frame = NSRect(x: 0, y: 0, width: inspectorMinWidth, height: 140)
+        footerHost.layoutSubtreeIfNeeded()
+        precondition(
+            footerHost.fittingSize.width <= inspectorMinWidth + 0.5,
+            "ConnectionInspector wrapped footer overflowed \(inspectorMinWidth)pt: fitting=\(footerHost.fittingSize)"
         )
     }
 }
