@@ -136,7 +136,7 @@ private struct DetachedMenuPanelSurface<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous)
         let isSolid = reduceTransparency || effectiveTransparency <= 0.001
         content
             .padding(.top, AetherVisual.s5)

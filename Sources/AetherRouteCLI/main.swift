@@ -1,7 +1,7 @@
 import CoreServices
 import Foundation
 
-private let cliVersion = "3.9.4"
+private let cliVersion = "4.0.0"
 
 private enum CLIError: Error, CustomStringConvertible {
     case usage(String)

@@ -58,12 +58,8 @@ final class OverviewInlineSwitchTests: XCTestCase {
             "controlsSection must stay compact without a section header above Live Traffic"
         )
         XCTAssertTrue(
-            controlsSection.contains(".aetherPanel()") && controlsSection.contains("overview-controls-panel"),
-            "controlsSection must render inside an .aetherPanel() card with identifier overview-controls-panel"
-        )
-        XCTAssertTrue(
-            controlsSection.contains("maxHeight: .infinity"),
-            "controlsSection must apply maxHeight: .infinity for equal-height Bento alignment"
+            !controlsSection.contains(".aetherPanel()") && controlsSection.contains("overview-controls-panel"),
+            "controlsSection must render directly on the unified v4.0 smoked-slate sheet with identifier overview-controls-panel"
         )
         let modesIndex = try XCTUnwrap(controlsSection.range(of: "OverviewModeRows(")?.lowerBound)
         let profileIndex = try XCTUnwrap(controlsSection.range(of: "ProfileSwitcherMenu(")?.lowerBound)
@@ -83,11 +79,10 @@ final class OverviewInlineSwitchTests: XCTestCase {
             sliceBetween(startMarker: "private struct OverviewModeRows: View", endMarker: "struct NetworkEngineSegmentedControl:", in: contentView),
             "OverviewModeRows definition must exist in ContentView.swift"
         )
-        let engineRowIndex = try XCTUnwrap(modeRowsSection.range(of: "\"Network engine\"")?.lowerBound)
-        let modeDividerIndex = try XCTUnwrap(modeRowsSection.range(of: "OverviewRowDivider()")?.lowerBound)
-        let routingRowIndex = try XCTUnwrap(modeRowsSection.range(of: "\"Routing mode\"")?.lowerBound)
-        XCTAssertLessThan(engineRowIndex, modeDividerIndex)
-        XCTAssertLessThan(modeDividerIndex, routingRowIndex)
+        XCTAssertTrue(
+            modeRowsSection.contains("routingPicker") && modeRowsSection.contains("enginePicker"),
+            "OverviewModeRows must align routingPicker and enginePicker on the v4.0 horizontal control strip"
+        )
 
         // 3. Route check lives in-place inside ConnectionHero (HeroRouteCheckCapsule), while OverviewEgressRow spans full width without a half-width routeSection.
         XCTAssertFalse(
@@ -126,14 +121,16 @@ final class OverviewInlineSwitchTests: XCTestCase {
             "OverviewExitRow must still support navigating to Proxies when in .direct mode or via Open Proxies"
         )
 
-        // 4. Inline drawer toolbar + node list contract.
+        // 4. Inline drawer toolbar + node list contract (v4.0 monochrome smoked-slate styling).
         XCTAssertTrue(
-            exitRowSection.contains("AetherVisual.selectionFill"),
-            "Overview inline drawer must reuse AetherVisual.selectionFill for active group/node highlights"
+            exitRowSection.contains("AetherVisual.instrumentChipSelected")
+                && exitRowSection.contains("AetherVisual.popoverSlateBackground"),
+            "Overview inline drawer must use v4.0 monochrome instrumentChipSelected and popoverSlateBackground"
         )
         XCTAssertTrue(
-            exitRowSection.contains("AetherVisual.tintBorder(.accentColor)"),
-            "Overview inline drawer must highlight active selection border with AetherVisual.tintBorder(.accentColor)"
+            exitRowSection.contains("AetherVisual.instrumentChipSelectedStroke")
+                && !exitRowSection.contains("Color.accentColor"),
+            "Overview inline drawer must highlight active selection border with monochrome instrumentChipSelectedStroke and zero neon accent blue"
         )
         XCTAssertTrue(
             exitRowSection.contains("\"GLOBAL\""),
@@ -152,8 +149,9 @@ final class OverviewInlineSwitchTests: XCTestCase {
             "Overview inline drawer must provide an Open Proxies action navigating to .proxies"
         )
         XCTAssertTrue(
-            exitRowSection.contains("checkmark.circle.fill") && exitRowSection.contains("\"circle\""),
-            "Overview inline node rows must reuse checkmark.circle.fill and circle indicators"
+            exitRowSection.contains("AetherVisual.liquidConnectedGreen")
+                && exitRowSection.contains(".aetherInteractiveRow(isActive: isSelected"),
+            "Overview inline node rows must use restrained statusDotSize emerald beacon and interactive row states"
         )
         XCTAssertTrue(
             exitRowSection.contains("AetherRegionCode(name:") && exitRowSection.contains("reservesSlot: true"),

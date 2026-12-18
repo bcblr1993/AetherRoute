@@ -27,20 +27,21 @@ final class AetherRouteUITests: XCTestCase {
         ]
         for row in rows {
             let fields = row.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-            XCTAssertTrue((10...15).contains(fields.count), "Unexpected case field count (\(fields.count)) in: \(row)")
-            guard (10...15).contains(fields.count) else { return }
+            XCTAssertTrue((10...16).contains(fields.count), "Unexpected case field count (\(fields.count)) in: \(row)")
+            guard (10...16).contains(fields.count) else { return }
             let surface = fields.count > 10 && !fields[10].isEmpty ? fields[10] : "main"
             let reviewProfile = fields.count > 11 && !fields[11].isEmpty && fields[11] != "-" ? fields[11] : nil
             let menuBarIcon = fields.count > 12 && !fields[12].isEmpty && fields[12] != "-" ? fields[12] : nil
             let atmosphere = fields.count > 13 && !fields[13].isEmpty && fields[13] != "-" ? fields[13] : nil
             let windowTransparency = fields.count > 14 && !fields[14].isEmpty && fields[14] != "-" ? fields[14] : nil
+            let populatedEgress = fields.count > 15 && fields[15] == "egress"
             let isPanel = surface == "panel"
             let app = launchReviewApp(
                 appearance: fields[2], state: fields[5], privacyPending: fields[7] == "pending",
                 engine: fields[6], language: fields[1], windowSize: fields[4],
                 expandedText: fields[8] == "expanded", reduceMotion: atmosphere == nil,
                 section: fields[3], reviewProfile: reviewProfile, panel: isPanel,
-                menuBarIcon: menuBarIcon, atmosphere: atmosphere,
+                menuBarIcon: menuBarIcon, populatedEgress: populatedEgress, atmosphere: atmosphere,
                 windowTransparency: windowTransparency
             )
             defer { app.terminate() }
@@ -58,6 +59,20 @@ final class AetherRouteUITests: XCTestCase {
                 XCTAssertTrue(destination.waitForExistence(timeout: 5),
                     "Screenshot case did not reach its requested page: \(fields[0]).")
                 Thread.sleep(forTimeInterval: atmosphere != nil ? 0.5 : 0.3)
+                if fields[0].contains("egress-open") {
+                    let toggle = app.buttons["overview-egress-expand-toggle"]
+                    if toggle.waitForExistence(timeout: 2) {
+                        toggle.click()
+                        Thread.sleep(forTimeInterval: 0.45)
+                    }
+                }
+                if fields[0].contains("exit-popover") {
+                    let outletBtn = app.buttons["overview-active-outlet"]
+                    if outletBtn.waitForExistence(timeout: 2) {
+                        outletBtn.click()
+                        Thread.sleep(forTimeInterval: 0.45)
+                    }
+                }
             } else {
                 let labels = fields[1] == "zh-Hans" ? chineseLabels : tabLabels
                 let label = try XCTUnwrap(labels[fields[9]])
@@ -66,7 +81,10 @@ final class AetherRouteUITests: XCTestCase {
                 Thread.sleep(forTimeInterval: atmosphere != nil ? 0.5 : 0.3)
             }
             XCTAssertTrue(window.waitForExistence(timeout: 5))
-            let attachment = XCTAttachment(screenshot: window.screenshot())
+            let shot = fields[0].contains("exit-popover")
+                ? XCUIScreen.main.screenshot()
+                : window.screenshot()
+            let attachment = XCTAttachment(screenshot: shot)
             attachment.name = "ui-matrix-" + fields[0]
             attachment.lifetime = .keepAlways
             add(attachment)

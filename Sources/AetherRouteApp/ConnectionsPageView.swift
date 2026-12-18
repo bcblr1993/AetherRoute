@@ -1533,18 +1533,25 @@ private struct ConnectionsListSection: View {
 
     private func transportChip(title: String, value: NetworkTelemetryTransport?) -> some View {
         let isSelected = drafts.transportFilter == value
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.instrumentChipRadius, style: .continuous)
         return Button {
             drafts.transportFilter = value
         } label: {
             Text(verbatim: title)
                 .font(.caption.weight(isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? .white : .primary)
+                .foregroundStyle(isSelected ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
                 .padding(.horizontal, AetherVisual.s2)
                 .padding(.vertical, AetherVisual.s1)
                 .background(
-                    isSelected ? AetherVisual.liquidAccentBlue : AetherVisual.neutralFill,
-                    in: Capsule()
+                    isSelected ? AetherVisual.instrumentChipSelected : AetherVisual.instrumentChipTrack,
+                    in: shape
                 )
+                .overlay {
+                    shape.strokeBorder(
+                        isSelected ? AetherVisual.instrumentChipSelectedStroke : AetherVisual.subtleHairlineStroke,
+                        lineWidth: 0.5
+                    )
+                }
         }
         .buttonStyle(.aetherLiquidChip)
     }

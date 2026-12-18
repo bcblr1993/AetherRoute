@@ -522,7 +522,7 @@ struct ProxiesView: View {
         summary: ProfileConfigurationSummary
     ) -> some View {
         let activeGroupName = currentGroup(from: groups, summary: summary)?.name
-        let dockShape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
+        let dockShape = RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
         return AetherScrollableDockLayout(spacing: AetherVisual.glassMinimumSpacing) {
             ScrollViewReader { scroller in
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -563,10 +563,10 @@ struct ProxiesView: View {
                 newGroupButton(in: summary)
             }
         }
-        .padding(AetherVisual.sCompact)
-        .background(AetherVisual.dynamicPanelFill, in: dockShape)
+        .padding(AetherVisual.s1)
+        .background(AetherVisual.instrumentChipTrack, in: dockShape)
         .overlay {
-            dockShape.strokeBorder(AetherVisual.cardStroke, lineWidth: 0.5)
+            dockShape.strokeBorder(AetherVisual.subtleHairlineStroke, lineWidth: 0.5)
         }
     }
 
@@ -893,7 +893,7 @@ private struct ProxyGroupTabButton: View {
     }
 
     private var selectedTabBody: some View {
-        let shape = RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
         return HStack(spacing: AetherVisual.s2) {
             Button(action: onSelect) {
                 groupStatusDot
@@ -910,21 +910,21 @@ private struct ProxyGroupTabButton: View {
             tabLatencyLeaf
         }
         .padding(.horizontal, AetherVisual.sRow)
-        .padding(.vertical, AetherVisual.s2)
+        .padding(.vertical, AetherVisual.sCompact)
         .contentShape(shape)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
         .background(chipFill, in: shape)
         .overlay {
             shape.strokeBorder(
-                AetherVisual.panelStroke,
+                AetherVisual.instrumentChipSelectedStroke,
                 lineWidth: AetherVisual.groupTabSelectedBorderWidth
             )
         }
     }
 
     private var unselectedTabBody: some View {
-        let shape = RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
         return HStack(spacing: AetherVisual.s2) {
             groupStatusDot
                 .frame(minWidth: AetherVisual.s3, minHeight: AetherVisual.iconTileSize)
@@ -932,7 +932,7 @@ private struct ProxyGroupTabButton: View {
             tabLatencyLeaf
         }
         .padding(.horizontal, AetherVisual.sRow)
-        .padding(.vertical, AetherVisual.s2)
+        .padding(.vertical, AetherVisual.sCompact)
         .contentShape(shape)
         .background(chipFill, in: shape)
     }
@@ -990,9 +990,9 @@ private struct ProxyGroupTabButton: View {
 
     private var chipFill: AnyShapeStyle {
         if isSelected {
-            return AnyShapeStyle(AetherVisual.dynamicControlGlassFill)
+            return AnyShapeStyle(AetherVisual.instrumentChipSelected)
         }
-        return AnyShapeStyle(isHovered ? AetherVisual.hoverFill : Color.clear)
+        return AnyShapeStyle(isHovered ? AetherVisual.instrumentBlockHover : Color.clear)
     }
 
     /// Current member (or leaf chain) for the tab; a group with no node yet says
@@ -1958,20 +1958,21 @@ private struct ActiveProxyGroupView: View {
         isSelected: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.instrumentChipRadius, style: .continuous)
+        return Button(action: action) {
             Text(verbatim: title)
                 .font(.caption.weight(isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? .white : .primary)
+                .foregroundStyle(isSelected ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
                 .padding(.horizontal, AetherVisual.sRow)
                 .padding(.vertical, AetherVisual.s1)
                 .background(
-                    isSelected ? AnyShapeStyle(AetherVisual.liquidAccentBlue) : AnyShapeStyle(AetherVisual.dynamicControlGlassFill),
-                    in: Capsule()
+                    isSelected ? AetherVisual.instrumentChipSelected : AetherVisual.instrumentChipTrack,
+                    in: shape
                 )
                 .overlay {
-                    Capsule()
+                    shape
                         .strokeBorder(
-                            isSelected ? AnyShapeStyle(AetherVisual.glassSpecularStroke) : AnyShapeStyle(AetherVisual.controlGlassOuterStroke),
+                            isSelected ? AetherVisual.instrumentChipSelectedStroke : AetherVisual.subtleHairlineStroke,
                             lineWidth: 0.5
                         )
                 }
@@ -3069,7 +3070,7 @@ private struct ProxyNodeRow: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, AetherVisual.s3)
-        .padding(.vertical, AetherVisual.sRow)
+        .padding(.vertical, AetherVisual.s3)
         .frame(maxWidth: .infinity, minHeight: AetherVisual.twoLineRowHeight, maxHeight: .infinity, alignment: .topLeading)
         .contentShape(cardShape)
         .onTapGesture {
@@ -3079,7 +3080,7 @@ private struct ProxyNodeRow: View {
         .background(cardFill, in: cardShape)
         .overlay {
             cardShape.strokeBorder(
-                isRowHighlighted ? AetherVisual.liquidAccentBlue : AetherVisual.cardStroke,
+                cardBorderStyle,
                 lineWidth: isRowHighlighted ? AetherVisual.proxyNodeSelectedBorderWidth : 0.5
             )
         }
@@ -3091,7 +3092,7 @@ private struct ProxyNodeRow: View {
                 batchCheckboxIcon
             } else if suppressesTopRightCheckmark, isRowHighlighted {
                 Circle()
-                    .fill(AetherVisual.liquidAccentBlue)
+                    .fill(AetherVisual.liquidConnectedGreen)
                     .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                     .accessibilityHidden(true)
             }
@@ -3104,6 +3105,14 @@ private struct ProxyNodeRow: View {
                 .truncationMode(.middle)
                 .help(memberTooltip)
             Spacer(minLength: AetherVisual.s1)
+            if row.showsLatency {
+                AetherNodeMiniLatencyHistogram(
+                    groupName: groupName,
+                    member: row.member,
+                    isHighlighted: isRowHighlighted,
+                    latencyStore: latencyStore
+                )
+            }
             selectionAccessory
         }
     }
@@ -3290,7 +3299,7 @@ private struct ProxyNodeRow: View {
         .background(listRowFill, in: rowShape)
         .overlay {
             rowShape.strokeBorder(
-                isRowHighlighted ? AetherVisual.liquidAccentBlue : AetherVisual.cardStroke,
+                cardBorderStyle,
                 lineWidth: isRowHighlighted ? AetherVisual.proxyNodeSelectedBorderWidth : 0.5
             )
         }
@@ -3302,7 +3311,7 @@ private struct ProxyNodeRow: View {
                 batchCheckboxIcon
             } else if suppressesTopRightCheckmark, isRowHighlighted {
                 Circle()
-                    .fill(AetherVisual.liquidAccentBlue)
+                    .fill(AetherVisual.liquidConnectedGreen)
                     .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                     .accessibilityHidden(true)
             }
@@ -3324,7 +3333,7 @@ private struct ProxyNodeRow: View {
             .font(.callout)
             .foregroundStyle(
                 isBatchSelected
-                    ? AnyShapeStyle(AetherVisual.liquidAccentBlue)
+                    ? AnyShapeStyle(Color.primary)
                     : AnyShapeStyle(AetherVisual.tertiaryText)
             )
             .accessibilityHidden(true)
@@ -3345,7 +3354,7 @@ private struct ProxyNodeRow: View {
             } else if row.isSelected && !suppressesTopRightCheckmark {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.callout)
-                    .foregroundStyle(AetherVisual.liquidAccentBlue)
+                    .foregroundStyle(AetherVisual.instrumentInkPrimary)
                     .accessibilityHidden(true)
                     .transition(.opacity)
             }
@@ -3396,16 +3405,25 @@ private struct ProxyNodeRow: View {
 
     private var cardFill: AnyShapeStyle {
         if isRowHighlighted {
-            return AnyShapeStyle(AetherVisual.selectionFill)
+            return AnyShapeStyle(AetherVisual.proxyNodeSelectedFill)
         }
         return isHovered ? AnyShapeStyle(AetherVisual.dynamicPanelHoverFill) : AnyShapeStyle(AetherVisual.dynamicPanelFill)
     }
 
     private var listRowFill: AnyShapeStyle {
         if isRowHighlighted {
-            return AnyShapeStyle(AetherVisual.selectionFill)
+            return AnyShapeStyle(AetherVisual.proxyNodeSelectedFill)
         }
         return isHovered ? AnyShapeStyle(AetherVisual.dynamicPanelHoverFill) : AnyShapeStyle(AetherVisual.dynamicPanelFill)
+    }
+
+    private var cardBorderStyle: AnyShapeStyle {
+        if isRowHighlighted {
+            return AnyShapeStyle(AetherVisual.proxyNodeSelectedStroke)
+        }
+        return isHovered
+            ? AnyShapeStyle(AetherVisual.panelStroke)
+            : AnyShapeStyle(AetherVisual.subtleHairlineStroke)
     }
 }
 
@@ -3810,8 +3828,17 @@ struct ProxyLatencyText: View {
     }
 
     private var foregroundStyle: AnyShapeStyle {
-        guard isResult else { return AnyShapeStyle(AetherVisual.secondaryText) }
-        return AnyShapeStyle(AetherReadableTint(color: status.tint))
+        switch status {
+        case .untested, .testing:
+            return AnyShapeStyle(AetherVisual.secondaryText)
+        case let .responded(ms):
+            if ms >= 260 {
+                return AnyShapeStyle(AetherReadableTint(color: .orange))
+            }
+            return AnyShapeStyle(Color.primary)
+        case .timedOut:
+            return AnyShapeStyle(AetherReadableTint(color: .red))
+        }
     }
 }
 

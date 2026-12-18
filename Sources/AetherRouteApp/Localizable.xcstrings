@@ -527,6 +527,23 @@
         }
       }
     },
+    "%lld active": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld active"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 活动"
+          }
+        }
+      }
+    },
     "%lld active · %@": {
       "extractionState": "manual",
       "localizations": {
@@ -2018,6 +2035,40 @@
         }
       }
     },
+    "AI & Media": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI & Media"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 与流媒体"
+          }
+        }
+      }
+    },
+    "AI & Media Matrix": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI & Media Matrix"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 与流媒体"
+          }
+        }
+      }
+    },
     "AI Available": {
       "extractionState": "manual",
       "localizations": {
@@ -2452,6 +2503,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "已生效（127.0.0.1:%@ / :%@）"
+          }
+        }
+      }
+    },
+    "Active App Traffic": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active App Traffic"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "活跃应用流量"
           }
         }
       }
@@ -2947,13 +3015,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adjusts glass translucency across windows and panels independently of window atmosphere."
+            "value": "Adjusts glass translucency across the main window, Settings, and floating panels."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "调整主窗口、设置窗与浮窗的玻璃通透度，关闭窗口氛围时同样生效。"
+            "value": "调整主窗口、设置窗与浮窗的玻璃通透度。"
           }
         }
       }
@@ -13476,6 +13544,23 @@
         }
       }
     },
+    "Footprint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Footprint"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内存水位"
+          }
+        }
+      }
+    },
     "For security, keep LAN sharing disabled when connecting to public Wi-Fi.": {
       "localizations": {
         "zh-Hans": {
@@ -20412,6 +20497,23 @@
         }
       }
     },
+    "Node Spectrum": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Node Spectrum"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "节点光谱"
+          }
+        }
+      }
+    },
     "Node in profile": {
       "localizations": {
         "zh-Hans": {
@@ -21586,6 +21688,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开代理页更换节点"
+          }
+        }
+      }
+    },
+    "Optical Egress": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optical Egress"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出口透镜"
           }
         }
       }
@@ -26891,6 +27010,23 @@
         }
       }
     },
+    "Routing Rules": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Routing Rules"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分流规则"
+          }
+        }
+      }
+    },
     "Routing decisions happen on your Mac.": {
       "localizations": {
         "en": {
@@ -29883,6 +30019,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "指定代理节点或策略组名称"
+          }
+        }
+      }
+    },
+    "Split Pulse": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split Pulse"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分流脉冲"
           }
         }
       }
@@ -34001,6 +34154,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "主题切换立即生效，下次启动时保留你的选择。"
+          }
+        }
+      }
+    },
+    "Theme and window transparency changes apply immediately and respect Reduce Motion and Reduce Transparency.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theme and window transparency changes apply immediately and respect Reduce Motion and Reduce Transparency."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主题与窗口透明度更改会立即生效，并自动遵循系统“减弱动态效果”与“降低透明度”设置。"
           }
         }
       }

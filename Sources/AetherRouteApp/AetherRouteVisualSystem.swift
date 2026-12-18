@@ -37,23 +37,29 @@ enum AetherVisual {
     // smaller so nested corners stay concentric.
     /// Badges and tags.
     static let badgeRadius: CGFloat = 4
-    /// Controls, search fields and hover highlights.
-    static let controlRadius: CGFloat = 6
+    /// Micro-instrument bar & needle corner radii.
+    static let instrumentBarRadius: CGFloat = 1.0
+    static let instrumentMicroRadius: CGFloat = 1.5
+    static let instrumentTrackRadius: CGFloat = 1.75
+    static let instrumentCellRadius: CGFloat = 2.2
+    /// Controls, search fields and hover highlights (Fanito 7pt frosted chip radius).
+    static let instrumentChipRadius: CGFloat = 7
+    static let controlRadius: CGFloat = 7
     /// Small filled wells inside a row.
-    static let insetRadius: CGFloat = 8
-    /// Rounded selection pill in the sidebar navigation list.
-    static let sidebarSelectionRadius: CGFloat = 8
+    static let insetRadius: CGFloat = 7
+    /// Rounded selection pill in the sidebar navigation list (Fanito 7pt frosted chip).
+    static let sidebarSelectionRadius: CGFloat = 7
     /// Compact pills inside the single-row Overview Hero strip.
-    static let heroPillRadius: CGFloat = 8
+    static let heroPillRadius: CGFloat = 7
     /// A surface nested in a card: a selectable group row, a placeholder,
     /// a status callout.
     static let cardRadius: CGFloat = 10
-    /// Flat node card corner radius on the Proxies canvas.
-    static let proxyNodeCardRadius: CGFloat = 10
+    /// Monochrome spectrum node card corner radius on the Proxies canvas.
+    static let proxyNodeCardRadius: CGFloat = 11
     /// Selected border width for an active proxy node card.
-    static let proxyNodeSelectedBorderWidth: CGFloat = 1.5
+    static let proxyNodeSelectedBorderWidth: CGFloat = 0.85
     /// Selected border width for an active proxy group tab in the inset dock.
-    static let groupTabSelectedBorderWidth: CGFloat = 1
+    static let groupTabSelectedBorderWidth: CGFloat = 0.5
     /// Atmosphere layer heights and corner accent dimensions.
     static let atmosphereGroundHeight: CGFloat = 18
     static let atmosphereMenuBarGroundHeight: CGFloat = 18
@@ -84,28 +90,36 @@ enum AetherVisual {
     static let localProfileTint = Color.orange
     static let iCloudTint = Color.blue
 
-    private static let stageCanvasLight = NSColor(srgbRed: 239.0 / 255.0, green: 239.0 / 255.0, blue: 244.0 / 255.0, alpha: 1.0)
-    private static let stageCanvasDark = NSColor(srgbRed: 28.0 / 255.0, green: 28.0 / 255.0, blue: 30.0 / 255.0, alpha: 1.0)
+    private static let stageCanvasLight = NSColor(srgbRed: 243.0 / 255.0, green: 243.0 / 255.0, blue: 246.0 / 255.0, alpha: 1.0)
+    private static let stageCanvasDark = NSColor(srgbRed: 16.0 / 255.0, green: 16.0 / 255.0, blue: 19.0 / 255.0, alpha: 1.0)
     private static let liquidAccentBlueLight = NSColor(srgbRed: 50.0 / 255.0, green: 145.0 / 255.0, blue: 1.0, alpha: 1.0)
     private static let liquidAccentBlueDark = NSColor(srgbRed: 10.0 / 255.0, green: 132.0 / 255.0, blue: 1.0, alpha: 1.0)
     private static let liquidConnectedGreenLight = NSColor(srgbRed: 52.0 / 255.0, green: 199.0 / 255.0, blue: 89.0 / 255.0, alpha: 1.0)
     private static let liquidConnectedGreenDark = NSColor(srgbRed: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0, alpha: 1.0)
     private static let panelFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
-    private static let panelFillDark = NSColor(srgbRed: 44.0 / 255.0, green: 44.0 / 255.0, blue: 46.0 / 255.0, alpha: 1.0)
-    private static let glassPanelFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.64)
-    private static let glassPanelFillDark = NSColor(srgbRed: 42.0 / 255.0, green: 46.0 / 255.0, blue: 54.0 / 255.0, alpha: 0.46)
-    private static let glassPanelHoverFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.78)
-    private static let glassPanelHoverFillDark = NSColor(srgbRed: 56.0 / 255.0, green: 62.0 / 255.0, blue: 74.0 / 255.0, alpha: 0.60)
-    private static let popoverCardFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.64)
-    private static let popoverCardFillDark = NSColor(srgbRed: 26.0 / 255.0, green: 30.0 / 255.0, blue: 38.0 / 255.0, alpha: 0.44)
-    private static let controlGlassFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.76)
-    private static let controlGlassFillDark = NSColor(srgbRed: 68.0 / 255.0, green: 74.0 / 255.0, blue: 88.0 / 255.0, alpha: 0.52)
-    private static let popoverControlFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.72)
-    private static let popoverControlFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.14)
-    private static let windowBackdropTintLight = NSColor(srgbRed: 244.0 / 255.0, green: 247.0 / 255.0, blue: 252.0 / 255.0, alpha: 0.44)
-    private static let windowBackdropTintDark = NSColor(srgbRed: 18.0 / 255.0, green: 21.0 / 255.0, blue: 28.0 / 255.0, alpha: 0.48)
-    private static let cardFillLight = NSColor(srgbRed: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0, alpha: 0.038)
-    private static let cardFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.055)
+    private static let panelFillDark = NSColor(srgbRed: 23.0 / 255.0, green: 23.0 / 255.0, blue: 27.0 / 255.0, alpha: 1.0)
+    private static let glassPanelFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.72)
+    private static let glassPanelFillDark = NSColor(srgbRed: 22.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0, alpha: 0.52)
+    private static let glassPanelHoverFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.88)
+    private static let glassPanelHoverFillDark = NSColor(srgbRed: 32.0 / 255.0, green: 32.0 / 255.0, blue: 38.0 / 255.0, alpha: 0.64)
+    private static let popoverCardFillLight = NSColor(srgbRed: 247.0 / 255.0, green: 247.0 / 255.0, blue: 250.0 / 255.0, alpha: 0.96)
+    private static let popoverCardFillDark = NSColor(srgbRed: 22.0 / 255.0, green: 22.0 / 255.0, blue: 27.0 / 255.0, alpha: 0.96)
+    private static let controlGlassFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.92)
+    private static let controlGlassFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.12)
+    private static let popoverControlFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.84)
+    private static let popoverControlFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.11)
+    private static let windowBackdropTintLight = NSColor(srgbRed: 243.0 / 255.0, green: 243.0 / 255.0, blue: 246.0 / 255.0, alpha: 0.56)
+    private static let windowBackdropTintDark = NSColor(srgbRed: 16.0 / 255.0, green: 16.0 / 255.0, blue: 20.0 / 255.0, alpha: 0.64)
+    private static let cardFillLight = NSColor(srgbRed: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0, alpha: 0.028)
+    private static let cardFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.038)
+    private static let sidebarSelectionLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.96)
+    private static let sidebarSelectionDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.16)
+    private static let insetTrayLight = NSColor(srgbRed: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0, alpha: 0.025)
+    private static let insetTrayDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.032)
+    private static let proxySelectedFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.98)
+    private static let proxySelectedFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.14)
+    private static let subtleHairlineLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.075)
+    private static let subtleHairlineDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.065)
 
     /// Matte stage canvas behind content cards (`#EFEFF4` in Light Mode,
     /// `#1C1C1E` grouped dark canvas in Dark Mode). Shared directly with
@@ -177,16 +191,194 @@ enum AetherVisual {
     static func windowBackdropTintNSColor(for transparency: Double, isDark: Bool) -> NSColor {
         let t = AppWindowTransparencyController.clamped(transparency)
         if t <= 0.001 {
-            return isDark
-                ? NSColor(srgbRed: 28.0 / 255.0, green: 28.0 / 255.0, blue: 30.0 / 255.0, alpha: 1.0)
-                : NSColor(srgbRed: 239.0 / 255.0, green: 239.0 / 255.0, blue: 244.0 / 255.0, alpha: 1.0)
+            return isDark ? stageCanvasDark : stageCanvasLight
         }
         let alpha = AetherWindowTransparencyMetrics.windowBackdropTintAlpha(for: t, isDark: isDark)
         return isDark
-            ? NSColor(srgbRed: 18.0 / 255.0, green: 21.0 / 255.0, blue: 28.0 / 255.0, alpha: alpha)
-            : NSColor(srgbRed: 244.0 / 255.0, green: 247.0 / 255.0, blue: 252.0 / 255.0, alpha: alpha)
+            ? NSColor(srgbRed: 10.0 / 255.0, green: 12.0 / 255.0, blue: 16.0 / 255.0, alpha: alpha)
+            : NSColor(srgbRed: 246.0 / 255.0, green: 247.0 / 255.0, blue: 250.0 / 255.0, alpha: alpha)
     }
     static let dynamicWindowBackdropTint = AetherDynamicSurfaceStyle(role: .windowBackdropTint)
+
+    /// Refined neutral studio pill fill for active sidebar navigation rows.
+    static let sidebarSelectionFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherSidebarSelectionFill")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? sidebarSelectionDark : sidebarSelectionLight
+        }
+    )
+    /// Single-layer recessed reading tray inside top-level panels (zero box-inside-box clutter).
+    static let insetTrayFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInsetTrayFill")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? insetTrayDark : insetTrayLight
+        }
+    )
+    /// Whisper-quiet 0.5pt hairline border for single-layer inset trays and studio dividers.
+    static let subtleHairlineStroke = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherSubtleHairlineStroke")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? subtleHairlineDark : subtleHairlineLight
+        }
+    )
+    /// Refined tinted glass surface for the active proxy node card.
+    static let proxyNodeSelectedFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherProxyNodeSelectedFill")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? proxySelectedFillDark : proxySelectedFillLight
+        }
+    )
+    /// Monochrome silver-white / pure-ink active border for proxy node cards (zero loud blue outline).
+    static let proxyNodeSelectedStroke = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherProxyNodeSelectedStroke")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.28)
+                : NSColor(srgbRed: 22.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0, alpha: 0.24)
+        }
+    )
+
+    // MARK: - v4.0 Fanito Monochrome Instrument Tokens
+
+    /// Primary instrument telemetry ink (`#FFFFFF` Dark, `#16161A` Light).
+    static let instrumentInkPrimary = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInstrumentInkPrimary")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.96)
+                : NSColor(srgbRed: 22.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0, alpha: 0.94)
+        }
+    )
+    /// Mid-tone silver-slate telemetry ink (`54%` white Dark, `50%` ink Light).
+    static let instrumentInkMid = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInstrumentInkMid")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.54)
+                : NSColor(srgbRed: 22.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0, alpha: 0.50)
+        }
+    )
+    /// Quiet capacity / idle matrix cell / gauge track fill (`13%` white Dark, `11%` ink Light).
+    static let instrumentInkDim = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInstrumentInkDim")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.13)
+                : NSColor(srgbRed: 22.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0, alpha: 0.11)
+        }
+    )
+    /// 7pt continuous recessed frosted chip track (`5.5%` white Dark, `5.5%` black Light).
+    static let instrumentChipTrack = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInstrumentChipTrack")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.055)
+                : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.055)
+        }
+    )
+    /// 7pt frosted active chip tile (`19%` white Dark, `#FFFFFF` Light).
+    static let instrumentChipSelected = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInstrumentChipSelected")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.19)
+                : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+        }
+    )
+    /// 0.5pt border around an active 7pt frosted chip (`22%` white Dark, `7.5%` black Light).
+    static let instrumentChipSelectedStroke = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInstrumentChipSelectedStroke")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.22)
+                : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.075)
+        }
+    )
+    /// Subtle hover wash over borderless instrument blocks (`4%` white Dark, `3%` black Light).
+    static let instrumentBlockHover = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInstrumentBlockHover")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.04)
+                : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.03)
+        }
+    )
+    /// Restrained amber highlight for limited/degraded cells in monochrome matrices.
+    static let instrumentAmberCell = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInstrumentAmberCell")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 159.0 / 255.0, blue: 10.0 / 255.0, alpha: 0.90)
+                : NSColor(srgbRed: 217.0 / 255.0, green: 119.0 / 255.0, blue: 6.0 / 255.0, alpha: 0.88)
+        }
+    )
+    /// Interactive instrument row hover fill (`5.5%` white Dark, `4%` black Light).
+    static let interactiveRowHoverFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInteractiveRowHoverFill")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.055)
+                : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.04)
+        }
+    )
+    /// Interactive instrument row hover hairline (`10%` white Dark, `6.5%` black Light).
+    static let interactiveRowHoverStroke = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInteractiveRowHoverStroke")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.10)
+                : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.065)
+        }
+    )
+    /// Interactive instrument row press fill (`9%` white Dark, `7%` black Light).
+    static let interactiveRowPressedFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInteractiveRowPressedFill")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.09)
+                : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.07)
+        }
+    )
+    /// Interactive instrument row open/expanded locked fill (`12.5%` white Dark, `#FFFFFF` Light).
+    static let interactiveRowActiveFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInteractiveRowActiveFill")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.125)
+                : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.96)
+        }
+    )
+    /// Interactive instrument row open/expanded locked border (`26%` white Dark, `11%` black Light).
+    static let interactiveRowActiveStroke = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherInteractiveRowActiveStroke")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.26)
+                : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.11)
+        }
+    )
+    /// Subtle emerald confirmation fill for 1.4s completed action capsules (`✓ 已拷贝 / ✓ 已刷新`).
+    static let actionConfirmFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherActionConfirmFill")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0, alpha: 0.15)
+                : NSColor(srgbRed: 52.0 / 255.0, green: 199.0 / 255.0, blue: 89.0 / 255.0, alpha: 0.13)
+        }
+    )
+    /// Crisp emerald confirmation border for 1.4s completed action capsules.
+    static let actionConfirmStroke = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherActionConfirmStroke")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0, alpha: 0.48)
+                : NSColor(srgbRed: 36.0 / 255.0, green: 168.0 / 255.0, blue: 72.0 / 255.0, alpha: 0.42)
+        }
+    )
+    /// Contrast-safe emerald confirmation foreground for completed action capsules.
+    static let actionConfirmText = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherActionConfirmText")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 118.0 / 255.0, green: 242.0 / 255.0, blue: 150.0 / 255.0, alpha: 1.0)
+                : NSColor(srgbRed: 20.0 / 255.0, green: 128.0 / 255.0, blue: 52.0 / 255.0, alpha: 1.0)
+        }
+    )
+    /// High-contrast inverted foreground for pinned floating island pin chip.
+    static let pinLockedForeground = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherPinLockedForeground")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 17.0 / 255.0, green: 20.0 / 255.0, blue: 26.0 / 255.0, alpha: 1.0)
+                : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+        }
+    )
+    /// Monochrome silver-white gradient for Appearance lens sliders.
+    static var monochromeSliderGradient: LinearGradient {
+        LinearGradient(
+            colors: [instrumentInkMid, instrumentInkPrimary],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+    }
 
     /// 1pt inner specular hairline on `.aetherPanel()`.
     static let panelStroke = AetherPanelStrokeStyle()
@@ -219,9 +411,35 @@ enum AetherVisual {
 
     /// Inner specular edge on `ConnectionMedallion`.
     static let medallionInnerRing = LinearGradient(
-        colors: [Color.white.opacity(0.45), Color.white.opacity(0.08)],
+        stops: [
+            .init(color: Color.white.opacity(0.56), location: 0.0),
+            .init(color: Color.white.opacity(0.14), location: 0.45),
+            .init(color: Color.white.opacity(0.04), location: 1.0),
+        ],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
+    )
+
+    /// Sculpted optical dome specular sheen layered over `ConnectionMedallion`.
+    static let medallionOpticalSheen = RadialGradient(
+        stops: [
+            .init(color: Color.white.opacity(0.34), location: 0.0),
+            .init(color: Color.white.opacity(0.09), location: 0.42),
+            .init(color: Color.clear, location: 0.78),
+        ],
+        center: UnitPoint(x: 0.30, y: 0.22),
+        startRadius: 1,
+        endRadius: 34
+    )
+
+    /// Subtle bottom depth vignette giving `ConnectionMedallion` physical optical weight.
+    static let medallionDepthShade = LinearGradient(
+        stops: [
+            .init(color: Color.clear, location: 0.35),
+            .init(color: Color.black.opacity(0.20), location: 1.0),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
     )
 
     /// Localized soft ambient radial halo drawn behind `ConnectionMedallion`
@@ -233,8 +451,8 @@ enum AetherVisual {
     static func medallionHaloGradient(for color: Color, radius: CGFloat) -> RadialGradient {
         RadialGradient(
             stops: [
-                .init(color: color.opacity(0.24), location: 0.0),
-                .init(color: color.opacity(0.08), location: 0.58),
+                .init(color: color.opacity(0.22), location: 0.0),
+                .init(color: color.opacity(0.06), location: 0.56),
                 .init(color: Color.clear, location: 1.0),
             ],
             center: .center,
@@ -244,96 +462,99 @@ enum AetherVisual {
     }
 
     /// Restrained state-driven top-leading ambient sheen for `ConnectionHero`
-    /// (Proposal 1: Surge 6 × OrbStack). Keeps the card neutral beyond the
-    /// leading medallion instead of washing the entire rectangle.
+    /// keeping the Obsidian / Studio card calm beyond the leading medallion.
     static let heroConnectedWash = LinearGradient(
         stops: [
-            .init(color: Color.green.opacity(0.07), location: 0.0),
-            .init(color: Color.green.opacity(0.015), location: 0.36),
-            .init(color: Color.clear, location: 0.72),
+            .init(color: liquidConnectedGreen.opacity(0.055), location: 0.0),
+            .init(color: liquidConnectedGreen.opacity(0.012), location: 0.32),
+            .init(color: Color.clear, location: 0.65),
         ],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
     static let heroRecoveringWash = LinearGradient(
         stops: [
-            .init(color: Color.orange.opacity(0.075), location: 0.0),
-            .init(color: Color.orange.opacity(0.015), location: 0.36),
-            .init(color: Color.clear, location: 0.72),
+            .init(color: Color.orange.opacity(0.065), location: 0.0),
+            .init(color: Color.orange.opacity(0.015), location: 0.34),
+            .init(color: Color.clear, location: 0.68),
         ],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
     static let heroFailedWash = LinearGradient(
         stops: [
-            .init(color: Color.red.opacity(0.08), location: 0.0),
-            .init(color: Color.red.opacity(0.018), location: 0.38),
-            .init(color: Color.clear, location: 0.74),
+            .init(color: Color.red.opacity(0.07), location: 0.0),
+            .init(color: Color.red.opacity(0.015), location: 0.36),
+            .init(color: Color.clear, location: 0.70),
         ],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
     static let heroDisconnectedWash = LinearGradient(
         stops: [
-            .init(color: Color.secondary.opacity(0.03), location: 0.0),
-            .init(color: Color.clear, location: 0.55),
+            .init(color: Color.secondary.opacity(0.025), location: 0.0),
+            .init(color: Color.clear, location: 0.50),
         ],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
 
-    /// Vertical cyan/teal area fill for the live RX (download) traffic curve.
+    /// v4.0 Fanito Achromatic Silver-White / Pure-Ink waveform palette:
+    /// Primary RX curve renders in crisp instrument ink (`#FFFFFF` Dark / `#16161A` Light);
+    /// Secondary TX curve renders in cool mid-silver (`54%` white Dark / `50%` ink Light).
+    static let trafficDownloadColor = instrumentInkPrimary
+    static let trafficUploadColor = instrumentInkMid
+
+    /// Whisper-quiet monochrome area wash under the RX curve (Fanito instrument restraint).
     static let trafficDownloadAreaGradient = LinearGradient(
         stops: [
-            .init(color: Color.cyan.opacity(0.32), location: 0.0),
-            .init(color: Color.cyan.opacity(0.16), location: 0.32),
-            .init(color: Color.teal.opacity(0.06), location: 0.68),
-            .init(color: Color.cyan.opacity(0.0), location: 1.0),
+            .init(color: instrumentInkPrimary.opacity(0.11), location: 0.0),
+            .init(color: instrumentInkPrimary.opacity(0.04), location: 0.45),
+            .init(color: instrumentInkPrimary.opacity(0.0), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
     )
 
-    /// Vertical indigo/purple area fill for the live TX (upload) traffic curve.
+    /// Whisper-quiet silver area wash under the TX curve.
     static let trafficUploadAreaGradient = LinearGradient(
         stops: [
-            .init(color: Color.purple.opacity(0.24), location: 0.0),
-            .init(color: Color.purple.opacity(0.12), location: 0.32),
-            .init(color: Color.indigo.opacity(0.04), location: 0.68),
-            .init(color: Color.purple.opacity(0.0), location: 1.0),
+            .init(color: instrumentInkMid.opacity(0.08), location: 0.0),
+            .init(color: instrumentInkMid.opacity(0.02), location: 0.45),
+            .init(color: instrumentInkMid.opacity(0.0), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
     )
 
-    /// Horizontal luminous stroke gradient peaking at the live RX leading edge.
+    /// Crisp monochrome stroke gradient peaking at the live RX leading edge.
     static let trafficDownloadStrokeGradient = LinearGradient(
         stops: [
-            .init(color: Color.cyan.opacity(0.42), location: 0.0),
-            .init(color: Color.cyan.opacity(0.88), location: 0.56),
-            .init(color: Color.cyan, location: 1.0),
+            .init(color: instrumentInkPrimary.opacity(0.52), location: 0.0),
+            .init(color: instrumentInkPrimary.opacity(0.92), location: 0.56),
+            .init(color: instrumentInkPrimary, location: 1.0),
         ],
         startPoint: .leading,
         endPoint: .trailing
     )
 
-    /// Horizontal luminous stroke gradient peaking at the live TX leading edge.
+    /// Translucent silver stroke gradient peaking at the live TX leading edge.
     static let trafficUploadStrokeGradient = LinearGradient(
         stops: [
-            .init(color: Color.purple.opacity(0.36), location: 0.0),
-            .init(color: Color.purple.opacity(0.84), location: 0.56),
-            .init(color: Color.purple, location: 1.0),
+            .init(color: instrumentInkMid.opacity(0.45), location: 0.0),
+            .init(color: instrumentInkMid.opacity(0.86), location: 0.56),
+            .init(color: instrumentInkMid, location: 1.0),
         ],
         startPoint: .leading,
         endPoint: .trailing
     )
 
-    /// Soft specular companion stroke underneath the crisp RX curve (no blur pass).
-    static let trafficDownloadGlowStroke = Color.cyan.opacity(0.22)
-    /// Soft specular companion stroke underneath the crisp TX curve (no blur pass).
-    static let trafficUploadGlowStroke = Color.purple.opacity(0.18)
-    static let trafficDownloadTipColor = Color.cyan
-    static let trafficUploadTipColor = Color.purple
+    /// Subtle specular companion stroke underneath the crisp RX curve (no blur pass).
+    static let trafficDownloadGlowStroke = instrumentInkPrimary.opacity(0.12)
+    /// Subtle specular companion stroke underneath the crisp TX curve (no blur pass).
+    static let trafficUploadGlowStroke = instrumentInkMid.opacity(0.08)
+    static let trafficDownloadTipColor = instrumentInkPrimary
+    static let trafficUploadTipColor = instrumentInkMid
     static let trafficTipCoreSize: CGFloat = 6
     static let trafficTipHaloSize: CGFloat = 14
     static let trafficRightInset: CGFloat = 6
@@ -386,8 +607,20 @@ enum AetherVisual {
     static let hoverFill = Color.secondary.opacity(0.12)
     /// Neutral badges, tags, chips and count capsules.
     static let neutralFill = Color.secondary.opacity(0.12)
-    /// The selected row in a list the app draws itself.
-    static let selectionFill = Color.accentColor.opacity(0.16)
+    /// The selected row in a list the app draws itself (v4.0 monochrome silver-white frosted plate).
+    static let selectionFill = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherMonochromeSelectionFill")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.15)
+                : NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.075)
+        }
+    )
+    /// Crisp smoked-slate / gallery-silver background for popovers so underlying charts never bleed through.
+    static let popoverSlateBackground = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherPopoverSlateBackground")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? popoverCardFillDark : popoverCardFillLight
+        }
+    )
     /// A badge, pill or round icon button tinted by what it marks.
     static func tintFill(_ color: Color) -> Color { color.opacity(0.12) }
     /// A restrained low-saturation well behind subtle row icons.
@@ -526,8 +759,8 @@ enum AetherVisual {
     static let exitNodePopoverWidth: CGFloat = 380
     /// Maximum scroll viewport height for the floating exit-node popover list.
     static let exitNodePopoverListMaxHeight: CGFloat = 240
-    /// Compact Control Center-style menu bar popover width (Proposal 1).
-    static let menuBarPopoverWidth: CGFloat = 344
+    /// Fanito-standard 368pt all-in-one instrument menu bar popover width.
+    static let menuBarPopoverWidth: CGFloat = 368
     /// Minimum available width to switch Overview into the 2-column 42/58 Bento layout.
     static let overviewBentoMinWidth: CGFloat = 740
     /// Height of the Overview live RX/TX area waveform chart.
@@ -639,16 +872,36 @@ enum AetherVisual {
 }
 
 struct AetherRouteBrandTile: View {
+    @Environment(\.colorScheme) private var colorScheme
     var size: CGFloat = 32
     var isActive = false
 
     var body: some View {
-        Image("AetherSapphireEmblem")
-            .resizable()
-            .renderingMode(.original)
-            .aspectRatio(contentMode: .fit)
-            .frame(width: size, height: size)
-            .accessibilityLabel(Text(verbatim: "AetherRoute"))
+        let radius = size * 0.26
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack {
+            shape
+                .fill(
+                    colorScheme == .dark
+                        ? Color(nsColor: NSColor(srgbRed: 30.0 / 255.0, green: 30.0 / 255.0, blue: 36.0 / 255.0, alpha: 1.0))
+                        : Color(nsColor: NSColor(srgbRed: 24.0 / 255.0, green: 24.0 / 255.0, blue: 28.0 / 255.0, alpha: 1.0))
+                )
+                .overlay {
+                    shape.strokeBorder(
+                        colorScheme == .dark
+                            ? Color.white.opacity(0.20)
+                            : Color.black.opacity(0.12),
+                        lineWidth: 0.75
+                    )
+                }
+            Image(systemName: "paperplane.fill")
+                .font(.system(size: size * 0.44, weight: .semibold))
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(Color.white.opacity(0.95))
+                .offset(x: -size * 0.015, y: size * 0.015)
+        }
+        .frame(width: size, height: size)
+        .accessibilityLabel(Text(verbatim: "AetherRoute"))
     }
 }
 
@@ -729,13 +982,31 @@ struct ConnectionLuminousBar: View {
     }
 }
 
+/// 0.5pt whisper-quiet horizontal hairline divider for v4.0 unified smoked-slate sheets.
+struct AetherInstrumentHairline: View {
+    var leadingInset: CGFloat = 0
+
+    var body: some View {
+        Rectangle()
+            .fill(AetherVisual.subtleHairlineStroke)
+            .frame(height: 0.5)
+            .padding(.leading, leadingInset)
+            .accessibilityHidden(true)
+    }
+}
+
 private struct AetherPanelModifier: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
+
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous)
         content
             .background(AetherVisual.dynamicPanelFill, in: shape)
             .overlay {
-                shape.strokeBorder(AetherVisual.panelStroke, lineWidth: 1)
+                shape.strokeBorder(
+                    AetherVisual.panelStroke,
+                    lineWidth: contrast == .increased ? 1 : 0.75
+                )
             }
     }
 }
@@ -1103,46 +1374,48 @@ struct AetherSidebarSymbol: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .symbolRenderingMode(.hierarchical)
-            .font(.body)
-            .fontWeight(isSelected ? .medium : .regular)
-            .foregroundStyle(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+            .symbolRenderingMode(.monochrome)
+            .font(.callout)
+            .fontWeight(isSelected ? .semibold : .regular)
+            .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(AetherVisual.secondaryText))
             .frame(width: size, height: size, alignment: .center)
             .accessibilityHidden(true)
     }
 }
 
-/// Restrained low-saturation icon well for Overview control rows, Health/AI
-/// cards and Menu Bar Popover rows. Replaces solid colour tiles with a subtle
-/// 10% tinted rounded square and a contrast-safe readable glyph.
+/// v4.0 Fanito-grade borderless monochrome instrument outline glyph.
+/// Eliminates iOS-Settings colored rounded-square tiles so rows read as a unified
+/// v4.0 monochrome borderless outline SF Symbol glyph (`13pt` medium) for rows on the unified
+/// smoked-slate instrument sheet; preserves semantic error tint only for `.red`.
 struct AetherSubtleRowIcon: View {
     let symbol: String
     let color: Color
     var size: CGFloat = AetherVisual.iconTileSize
 
+    private var outlineSymbol: String {
+        switch symbol {
+        case "doc.text.fill": "doc.text"
+        case "bolt.shield.fill": "bolt.shield"
+        case "shield.fill": "shield"
+        case "bolt.fill": "bolt"
+        default: symbol
+        }
+    }
+
     var body: some View {
-        Image(systemName: symbol)
-            .symbolRenderingMode(.hierarchical)
-            .font(.system(size: size * 0.52, weight: .semibold))
+        Image(systemName: outlineSymbol)
+            .symbolRenderingMode(.monochrome)
+            .font(.system(size: size * 0.54, weight: .medium))
             .foregroundStyle(foregroundStyle)
             .frame(width: size, height: size)
-            .background(
-                backgroundFill,
-                in: RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-            )
             .accessibilityHidden(true)
     }
 
     private var foregroundStyle: AnyShapeStyle {
-        color == .secondary
-            ? AnyShapeStyle(AetherVisual.secondaryText)
-            : AnyShapeStyle(AetherReadableTint(color: color))
-    }
-
-    private var backgroundFill: Color {
-        color == .secondary
-            ? AetherVisual.subtleFill
-            : AetherVisual.subtleTintFill(color)
+        if color == .red {
+            return AnyShapeStyle(AetherReadableTint(color: color))
+        }
+        return AnyShapeStyle(AetherVisual.secondaryText)
     }
 }
 
@@ -1329,6 +1602,7 @@ struct AetherPageHeader<Accessory: View>: View {
         AetherPageHeaderLayout {
             Text(section.title)
                 .font(.largeTitle.weight(.bold))
+                .tracking(-0.5)
                 .foregroundStyle(.primary)
                 .lineLimit(2)
                 .accessibilityAddTraits(.isHeader)
@@ -1881,12 +2155,15 @@ struct AetherSearchField: View {
     }
 
     private var fieldCapsule: some View {
-        HStack(spacing: AetherVisual.sCompact) {
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.instrumentChipRadius, style: .continuous)
+        return HStack(spacing: AetherVisual.sCompact) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(AetherVisual.secondaryText)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(isFocused ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
                 .accessibilityHidden(true)
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
+                .focusEffectDisabled()
                 .focused($isFocused)
                 .onExitCommand { text = "" }
                 // The prompt is only a placeholder; give the field its name.
@@ -1895,15 +2172,18 @@ struct AetherSearchField: View {
         }
         .padding(.horizontal, AetherVisual.s3)
         .frame(minHeight: AetherVisual.controlHeightCompact)
-        .contentShape(Capsule())
-        .background(AetherVisual.dynamicControlGlassFill, in: Capsule())
+        .contentShape(shape)
+        .background(
+            isFocused ? AetherVisual.interactiveRowActiveFill : AetherVisual.instrumentChipTrack,
+            in: shape
+        )
         .overlay {
-            Capsule()
+            shape
                 .strokeBorder(
                     isFocused
-                        ? AnyShapeStyle(AetherVisual.liquidAccentBlue.opacity(AetherVisual.focusRingOpacity))
-                        : AnyShapeStyle(AetherVisual.controlGlassOuterStroke),
-                    lineWidth: isFocused ? AetherVisual.focusRingWidth : 0.5
+                        ? AnyShapeStyle(AetherVisual.instrumentChipSelectedStroke)
+                        : AnyShapeStyle(AetherVisual.subtleHairlineStroke),
+                    lineWidth: isFocused ? 1.0 : 0.5
                 )
         }
     }
@@ -1956,6 +2236,7 @@ struct AetherLensSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     var step: Double? = nil
+    var usesMonochromeTrack: Bool = true
     var accessibilityLabel: String? = nil
     var accessibilityIdentifier: String? = nil
 
@@ -1966,12 +2247,14 @@ struct AetherLensSlider: View {
         value: Binding<Double>,
         in range: ClosedRange<Double> = 0...1,
         step: Double? = nil,
+        usesMonochromeTrack: Bool = true,
         accessibilityLabel: String? = nil,
         accessibilityIdentifier: String? = nil
     ) {
         self._value = value
         self.range = range
         self.step = step
+        self.usesMonochromeTrack = usesMonochromeTrack
         self.accessibilityLabel = accessibilityLabel
         self.accessibilityIdentifier = accessibilityIdentifier
     }
@@ -1997,11 +2280,15 @@ struct AetherLensSlider: View {
 
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(AetherVisual.neutralFill)
+                    .fill(usesMonochromeTrack ? AetherVisual.instrumentInkDim : AetherVisual.neutralFill)
                     .frame(height: AetherVisual.sliderTrackHeight)
 
                 Capsule()
-                    .fill(AetherVisual.liquidAccentBlue)
+                    .fill(
+                        usesMonochromeTrack
+                            ? AnyShapeStyle(AetherVisual.monochromeSliderGradient)
+                            : AnyShapeStyle(AetherVisual.liquidAccentBlue)
+                    )
                     .frame(width: max(AetherVisual.sliderTrackHeight, fillWidth), height: AetherVisual.sliderTrackHeight)
 
                 thumbView(width: thumbWidth, height: thumbHeight, activeLens: activeLens)
@@ -2134,7 +2421,7 @@ struct AetherProgressButtonLabel: View {
     }
 }
 
-/// A number in a gray capsule: sidebar counts and section counts.
+/// Right-aligned monochrome tabular count for sidebar rows and section headers (v4.0 Fanito style).
 struct AetherCountBadge: View {
     let count: Int
 
@@ -2142,9 +2429,7 @@ struct AetherCountBadge: View {
         Text(verbatim: "\(count)")
             .font(.caption.weight(.medium).monospacedDigit())
             .foregroundStyle(AetherVisual.secondaryText)
-            .padding(.horizontal, AetherVisual.sCompact)
-            .padding(.vertical, AetherVisual.sMicro)
-            .background(AetherVisual.neutralFill, in: Capsule())
+            .padding(.horizontal, AetherVisual.sMicro)
             .aetherNumericValue(count)
     }
 }
@@ -2906,7 +3191,7 @@ public struct AetherTrafficMiniGraph: View {
                     height: actualHeight,
                     maxVal: maxVal
                 )
-                drawSeries(points: downloadPoints, color: .cyan, fillTopOpacity: 0.24, in: &context, height: actualHeight)
+                drawSeries(points: downloadPoints, color: AetherVisual.trafficDownloadColor, fillTopOpacity: 0.10, in: &context, height: actualHeight)
             }
 
             if uploadSamples.count > 1 {
@@ -2916,7 +3201,7 @@ public struct AetherTrafficMiniGraph: View {
                     height: actualHeight,
                     maxVal: maxVal
                 )
-                drawSeries(points: uploadPoints, color: .purple, fillTopOpacity: 0.18, in: &context, height: actualHeight)
+                drawSeries(points: uploadPoints, color: AetherVisual.trafficUploadColor, fillTopOpacity: 0.06, in: &context, height: actualHeight)
             }
         }
         .frame(height: height)
@@ -2995,8 +3280,8 @@ public struct AetherTrafficMiniGraph: View {
 
         let normalizedDownload = finalizeWaveformPoints(&downloadPoints, width: width, needsSort: needsSort)
         let normalizedUpload = finalizeWaveformPoints(&uploadPoints, width: width, needsSort: needsSort)
-        drawSeries(points: normalizedDownload, color: .cyan, fillTopOpacity: 0.24, in: &context, height: height)
-        drawSeries(points: normalizedUpload, color: .purple, fillTopOpacity: 0.18, in: &context, height: height)
+        drawSeries(points: normalizedDownload, color: AetherVisual.trafficDownloadColor, fillTopOpacity: 0.10, in: &context, height: height)
+        drawSeries(points: normalizedUpload, color: AetherVisual.trafficUploadColor, fillTopOpacity: 0.06, in: &context, height: height)
     }
 
     private func finalizeWaveformPoints(_ rawPoints: inout [CGPoint], width: CGFloat, needsSort: Bool) -> [CGPoint] {
@@ -3455,37 +3740,37 @@ struct AetherDynamicSurfaceStyle: ShapeStyle {
         case .panel:
             if t <= 0.001 {
                 return isDark
-                    ? Color(.sRGB, red: 44.0 / 255.0, green: 44.0 / 255.0, blue: 46.0 / 255.0, opacity: 1.0)
+                    ? Color(.sRGB, red: 25.0 / 255.0, green: 28.0 / 255.0, blue: 35.0 / 255.0, opacity: 1.0)
                     : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: 1.0)
             }
             let alpha = AetherWindowTransparencyMetrics.panelFillAlpha(for: t, isDark: isDark)
             return isDark
-                ? Color(.sRGB, red: 42.0 / 255.0, green: 46.0 / 255.0, blue: 54.0 / 255.0, opacity: alpha)
+                ? Color(.sRGB, red: 23.0 / 255.0, green: 26.0 / 255.0, blue: 33.0 / 255.0, opacity: alpha)
                 : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: alpha)
         case .panelHover:
             if t <= 0.001 {
                 return isDark
-                    ? Color(.sRGB, red: 56.0 / 255.0, green: 62.0 / 255.0, blue: 74.0 / 255.0, opacity: 1.0)
+                    ? Color(.sRGB, red: 36.0 / 255.0, green: 40.0 / 255.0, blue: 49.0 / 255.0, opacity: 1.0)
                     : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: 1.0)
             }
             let alpha = AetherWindowTransparencyMetrics.panelHoverFillAlpha(for: t, isDark: isDark)
             return isDark
-                ? Color(.sRGB, red: 56.0 / 255.0, green: 62.0 / 255.0, blue: 74.0 / 255.0, opacity: alpha)
+                ? Color(.sRGB, red: 36.0 / 255.0, green: 40.0 / 255.0, blue: 49.0 / 255.0, opacity: alpha)
                 : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: alpha)
         case .popoverCard:
             if t <= 0.001 {
                 return isDark
-                    ? Color(.sRGB, red: 44.0 / 255.0, green: 44.0 / 255.0, blue: 46.0 / 255.0, opacity: 1.0)
+                    ? Color(.sRGB, red: 25.0 / 255.0, green: 28.0 / 255.0, blue: 35.0 / 255.0, opacity: 1.0)
                     : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: 1.0)
             }
             let alpha = AetherWindowTransparencyMetrics.popoverCardFillAlpha(for: t, isDark: isDark)
             return isDark
-                ? Color(.sRGB, red: 26.0 / 255.0, green: 30.0 / 255.0, blue: 38.0 / 255.0, opacity: alpha)
+                ? Color(.sRGB, red: 20.0 / 255.0, green: 23.0 / 255.0, blue: 30.0 / 255.0, opacity: alpha)
                 : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: alpha)
         case .controlGlass:
             let alpha = AetherWindowTransparencyMetrics.controlGlassFillAlpha(for: t, isDark: isDark)
             return isDark
-                ? Color(.sRGB, red: 68.0 / 255.0, green: 74.0 / 255.0, blue: 88.0 / 255.0, opacity: alpha)
+                ? Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: min(0.22, alpha * 0.30))
                 : Color(.sRGB, red: 1.0, green: 1.0, blue: 1.0, opacity: alpha)
         case .popoverControl:
             let alpha = AetherWindowTransparencyMetrics.popoverControlFillAlpha(for: t, isDark: isDark)
@@ -3565,16 +3850,16 @@ struct AetherGlassSpecularStrokeStyle: ShapeStyle {
 struct AetherPanelStrokeStyle: ShapeStyle {
     private static let darkStandard = LinearGradient(
         stops: [
-            .init(color: Color.white.opacity(0.28), location: 0.0),
-            .init(color: Color.white.opacity(0.11), location: 0.30),
-            .init(color: Color.white.opacity(0.065), location: 1.0),
+            .init(color: Color.white.opacity(0.24), location: 0.0),
+            .init(color: Color.white.opacity(0.075), location: 0.24),
+            .init(color: Color.white.opacity(0.04), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
     )
     private static let darkIncreased = LinearGradient(
         stops: [
-            .init(color: Color.white.opacity(0.36), location: 0.0),
+            .init(color: Color.white.opacity(0.42), location: 0.0),
             .init(color: Color.white.opacity(0.24), location: 0.35),
             .init(color: Color.white.opacity(0.18), location: 1.0),
         ],
@@ -3583,9 +3868,9 @@ struct AetherPanelStrokeStyle: ShapeStyle {
     )
     private static let lightStandard = LinearGradient(
         stops: [
-            .init(color: Color.white.opacity(0.95), location: 0.0),
-            .init(color: Color.black.opacity(0.06), location: 0.22),
-            .init(color: Color.black.opacity(0.13), location: 1.0),
+            .init(color: Color.white.opacity(0.96), location: 0.0),
+            .init(color: Color.black.opacity(0.05), location: 0.24),
+            .init(color: Color.black.opacity(0.095), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
@@ -3692,16 +3977,16 @@ struct AetherTextStyle: ShapeStyle {
 /// Liquid Glass selected pill thumb while preserving 100% native `NSSegmentedControl`
 /// storage, keyboard navigation, and accessibility (`radioGroup`).
 final class AetherLiquidGlassSegmentedCell: NSSegmentedCell {
-    private static let trackFillLight = NSColor(srgbRed: 118.0 / 255.0, green: 122.0 / 255.0, blue: 134.0 / 255.0, alpha: 0.13)
-    private static let trackFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.08)
-    private static let trackStrokeLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.08)
-    private static let trackStrokeDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.12)
-    private static let thumbFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.94)
-    private static let thumbStrokeLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.08)
-    private static let thumbTopDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.24)
-    private static let thumbBottomDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.13)
-    private static let thumbRimTopDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.38)
-    private static let thumbRimBotDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.10)
+    private static let trackFillLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.055)
+    private static let trackFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.055)
+    private static let trackStrokeLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.06)
+    private static let trackStrokeDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.075)
+    private static let thumbFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+    private static let thumbStrokeLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.075)
+    private static let thumbTopDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.21)
+    private static let thumbBottomDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.16)
+    private static let thumbRimTopDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.26)
+    private static let thumbRimBotDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.08)
 
     private var animatedThumbRect: NSRect?
     private var startThumbRect: NSRect?
@@ -3719,7 +4004,7 @@ final class AetherLiquidGlassSegmentedCell: NSSegmentedCell {
         let count = segmentCount
         guard count > 0, cellFrame.width >= 8, cellFrame.height >= 8 else { return }
         let isDark = controlView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let radius = cellFrame.height * 0.5
+        let radius: CGFloat = min(7.5, cellFrame.height * 0.34)
         let trackRect = cellFrame.insetBy(dx: 0.5, dy: 0.5)
         let trackPath = NSBezierPath(roundedRect: trackRect, xRadius: radius, yRadius: radius)
 
@@ -3784,16 +4069,6 @@ final class AetherLiquidGlassSegmentedCell: NSSegmentedCell {
             }
         }
 
-        let dividerInset: CGFloat = cellFrame.height < 28 ? 6 : 7
-        for index in 0..<count {
-            if index > 0 && index != selectedSegment && (index - 1) != selectedSegment {
-                let x = rects[index].minX
-                let divColor = (isDark ? Self.trackStrokeDark : Self.trackStrokeLight).withAlphaComponent(0.75)
-                divColor.setFill()
-                NSRect(x: x - 0.25, y: cellFrame.minY + dividerInset, width: 0.5, height: max(2, cellFrame.height - dividerInset * 2)).fill()
-            }
-        }
-
         if let thumbFrame = animatedThumbRect ?? currentTargetRect,
            thumbFrame.width >= 10,
            thumbFrame.height >= 10 {
@@ -3844,7 +4119,7 @@ final class AetherLiquidGlassSegmentedCell: NSSegmentedCell {
         let inset: CGFloat = cellHeight < 28 ? 2.0 : 2.5
         let pillRect = frame.insetBy(dx: inset, dy: inset)
         guard pillRect.width >= 6, pillRect.height >= 6 else { return }
-        let pillRadius = pillRect.height * 0.5
+        let pillRadius: CGFloat = min(6.0, pillRect.height * 0.30)
         let pillPath = NSBezierPath(roundedRect: pillRect, xRadius: pillRadius, yRadius: pillRadius)
 
         if isDark {
@@ -4153,13 +4428,6 @@ extension AetherVisual {
 
         static func forStyle(_ style: AppAtmosphereStyle) -> AtmospherePalette {
             switch style {
-            case .winter: .winter
-            case .prism: .prism
-            case .caustics: .caustics
-            case .aurora: .aurora
-            case .rain: .rain
-            case .aether: .aether
-            case .amber: .amber
             case .none: .none
             }
         }

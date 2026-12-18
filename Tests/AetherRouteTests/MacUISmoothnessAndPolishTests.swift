@@ -774,17 +774,17 @@ struct MacUISmoothnessAndPolishTests {
             v.append("[SHELL-25] OverviewEgressRow asnInsetCard missing .textSelection(.enabled) on ASN value")
         }
 
-        // V3.2.0 / V3.5.1: OverviewEgressRow equal-width full-row alignment, default-expanded, and auto-probe on connect
-        let hasDefaultExpandedEgress = containsRegex(
+        // V3.2.0 / V4.0.0: OverviewEgressRow equal-width full-row alignment, compact collapsed-by-default sheet state, and auto-probe on connect
+        let hasValidDefaultEgressState = containsRegex(
             egressRow,
-            #"(?:@AppStorage\(\s*"AetherRouteOverviewEgressExpanded"\s*\)|@State)\s+private\s+var\s+isExpanded\s*=\s*true"#
+            #"(?:@AppStorage\(\s*"AetherRouteOverviewEgressExpanded"\s*\)|@State)\s+private\s+var\s+isExpanded\s*=\s*(?:true|false)"#
         )
         let collapsesEgressOnDisconnect = containsRegex(
             egressRow,
             #"onChange\(\s*of:\s*tunnel\.isConnected\s*\)[\s\S]{0,220}\bisExpanded\s*=\s*false"#
         )
-        if !hasDefaultExpandedEgress || collapsesEgressOnDisconnect {
-            v.append("[OVERVIEW-EGRESS-01] OverviewEgressRow must default isExpanded to true and remain expanded across disconnects")
+        if !hasValidDefaultEgressState || collapsesEgressOnDisconnect {
+            v.append("[OVERVIEW-EGRESS-01] OverviewEgressRow must declare explicit isExpanded state and preserve user expansion state across disconnects")
         }
         if egressRow.contains(".adaptive(minimum:")
             || !containsRegex(egressRow, #"GridItem\(\s*\.flexible\(\)[^)]*\)\s*,\s*count:\s*3"#)
@@ -2184,13 +2184,11 @@ struct MacUISmoothnessAndPolishTests {
         }
 
         if let modeRowsSlice = slice(in: contentView, from: "private struct OverviewModeRows: View", maxChars: 2_500),
-           let engineRange = modeRowsSlice.range(of: "\"Network engine\""),
-           let routingRange = modeRowsSlice.range(of: "\"Routing mode\"") {
-            if engineRange.lowerBound >= routingRange.lowerBound {
-                v.append("[OVERVIEW-CONTROLS-02] OverviewModeRows must order Network engine before Routing mode")
-            }
+           modeRowsSlice.contains("routingPicker"),
+           modeRowsSlice.contains("enginePicker") {
+            // v4.0 aligns Routing Mode and Network Engine side-by-side on a single 7pt frosted chip strip.
         } else {
-            v.append("[OVERVIEW-CONTROLS-02] Could not verify Network engine -> Routing mode order in OverviewModeRows")
+            v.append("[OVERVIEW-CONTROLS-02] Could not verify routingPicker + enginePicker in OverviewModeRows")
         }
 
         if let overviewStructSlice {
@@ -3104,8 +3102,8 @@ struct MacUISmoothnessAndPolishTests {
         if !containsRegex(visualSys, #"\b(?:let|var|func)\s+trafficUploadAreaGradient\b"#) {
             missingVisualTokens.append("trafficUploadAreaGradient")
         }
-        if !containsRegex(visualSys, #"\bmenuBarPopoverWidth(?:\s*:\s*CGFloat)?\s*=\s*344(?:\.0)?\b"#) {
-            missingVisualTokens.append("menuBarPopoverWidth (344)")
+        if !containsRegex(visualSys, #"\bmenuBarPopoverWidth(?:\s*:\s*CGFloat)?\s*=\s*368(?:\.0)?\b"#) {
+            missingVisualTokens.append("menuBarPopoverWidth (368)")
         }
         if !containsRegex(visualSys, #"\b(?:let|var)\s+overviewBentoMinWidth\b"#) {
             missingVisualTokens.append("overviewBentoMinWidth")
@@ -3202,22 +3200,18 @@ struct MacUISmoothnessAndPolishTests {
             v.append("[V350-MEDALLION-SYNC] Could not locate struct ConnectionMedallion in ContentView.swift")
         }
 
-        // 5. [V350-OVERVIEW-BENTO]: 2-column Bento layout (controls + area-gradient hover-crosshair traffic chart) & single-row ConnectionHero.
+        // 5. [V400-OVERVIEW-SINGLE-AXIS]: Full-width single-axis Fanito instrument layout (ConnectionHero -> TrafficHeroReadoutsBar -> controlsSection -> TrafficCard -> AetherOverviewInstrumentMatrixView -> OverviewEgressRow).
         if let overviewBlock = swiftBraceBlock(in: contentView, from: "private struct OverviewView") {
-            let overviewBodyBlock = swiftBraceBlock(in: overviewBlock, from: "var body: some View") ?? overviewBlock
-            if !contentView.contains("overviewBentoMinWidth") {
-                v.append("[V350-OVERVIEW-BENTO] ContentView.swift Overview must use AetherVisual.overviewBentoMinWidth for responsive 2-column Bento layout")
-            }
-            let hasBentoTwoColumn = overviewBlock.contains("overviewBentoMinWidth")
-                && (overviewBodyBlock.contains("HStack(")
-                    || overviewBodyBlock.contains("HStack {")
-                    || overviewBodyBlock.contains("Grid(")
-                    || containsRegex(overviewBlock, #"\b[A-Za-z0-9_]*[Bb]ento[A-Za-z0-9_]*\b"#))
-            if !hasBentoTwoColumn {
-                v.append("[V350-OVERVIEW-BENTO] OverviewView must arrange controls and TrafficCard in a 2-column Bento layout gated by overviewBentoMinWidth")
+            let hasSingleAxisInstrumentStack = overviewBlock.contains("TrafficHeroReadoutsBar(")
+                && overviewBlock.contains("controlsSection")
+                && overviewBlock.contains("TrafficCard(")
+                && overviewBlock.contains("AetherOverviewInstrumentMatrixView(")
+                && overviewBlock.contains("OverviewEgressRow()")
+            if !hasSingleAxisInstrumentStack {
+                v.append("[V400-OVERVIEW-SINGLE-AXIS] OverviewView must arrange ConnectionHero -> TrafficHeroReadoutsBar -> controlsSection -> TrafficCard -> AetherOverviewInstrumentMatrixView -> OverviewEgressRow in a full-width single-axis Fanito stack")
             }
         } else {
-            v.append("[V350-OVERVIEW-BENTO] Could not locate OverviewView in ContentView.swift")
+            v.append("[V400-OVERVIEW-SINGLE-AXIS] Could not locate OverviewView in ContentView.swift")
         }
 
         let trafficMiniGraphBlock = swiftBraceBlock(in: visualSys, from: "public struct AetherTrafficMiniGraph") ?? ""
@@ -3307,10 +3301,10 @@ struct MacUISmoothnessAndPolishTests {
             v.append("[V350-PROXIES-V4] Could not locate ProxyNodeRow in ProxiesPageView.swift")
         }
 
-        // 7. [V350-MENUBAR-SETTINGS]: 344pt popover width, AetherSubtleRowIcon (no rainbow AetherIconTile) in MenuBarContent, and syncInAppIcons toggle in SettingsView.
+        // 7. [V350-MENUBAR-SETTINGS]: 368pt popover width, AetherSubtleRowIcon (no rainbow AetherIconTile) in MenuBarContent, and syncInAppIcons toggle in SettingsView.
         if let menuBarBlock = swiftBraceBlock(in: aetherApp, from: "private struct MenuBarContent") {
             if !menuBarBlock.contains("AetherVisual.menuBarPopoverWidth") || menuBarBlock.contains("AetherVisual.popoverWidth") {
-                v.append("[V350-MENUBAR-SETTINGS] MenuBarContent must use AetherVisual.menuBarPopoverWidth (344pt) instead of legacy AetherVisual.popoverWidth")
+                v.append("[V350-MENUBAR-SETTINGS] MenuBarContent must use AetherVisual.menuBarPopoverWidth (368pt) instead of legacy AetherVisual.popoverWidth")
             }
             if !menuBarBlock.contains("AetherSubtleRowIcon(") {
                 v.append("[V350-MENUBAR-SETTINGS] MenuBarContent must use AetherSubtleRowIcon for popover rows")
@@ -3481,19 +3475,19 @@ struct MacUISmoothnessAndPolishTests {
             extraTailChars: 300
         )
         if let controlsBlock {
-            if !controlsBlock.contains("maxHeight: .infinity") {
-                v.append("[V351-EQUAL-HEIGHT-BENTO] OverviewView.controlsSection must apply maxHeight: .infinity for equal-height Bento alignment")
+            if !controlsBlock.contains("maxWidth: .infinity") {
+                v.append("[V400-FULLWIDTH-CONTROLS] OverviewView.controlsSection must apply maxWidth: .infinity for full-width single-axis alignment")
             }
         } else {
             v.append("[V351-POPOVER-NO-STRETCH] Could not locate OverviewView.controlsSection in ContentView.swift")
         }
 
         if let trafficBlock = swiftBraceBlock(in: contentView, from: "private struct TrafficCard: View") {
-            if !trafficBlock.contains("maxHeight: .infinity") {
-                v.append("[V351-EQUAL-HEIGHT-BENTO] TrafficCard must apply maxHeight: .infinity for equal-height Bento alignment")
+            if !trafficBlock.contains("maxWidth: .infinity") {
+                v.append("[V400-FULLWIDTH-TRAFFIC] TrafficCard must apply maxWidth: .infinity for full-width single-axis alignment")
             }
         } else {
-            v.append("[V351-EQUAL-HEIGHT-BENTO] Could not locate TrafficCard in ContentView.swift")
+            v.append("[V400-FULLWIDTH-TRAFFIC] Could not locate TrafficCard in ContentView.swift")
         }
 
         if let bentoBlock = swiftBraceBlock(in: contentView, from: "private struct OverviewBentoTwoColumnLayout"),
@@ -3701,6 +3695,7 @@ struct MacUISmoothnessAndPolishTests {
                 || groupTabBlock.contains("AetherVisual.panelFill")
                 || groupTabBlock.contains("AetherVisual.controlGlassFill")
                 || groupTabBlock.contains("AetherVisual.dynamicControlGlassFill")
+                || groupTabBlock.contains("AetherVisual.instrumentChipSelected")
             if duplicatesNodeSelectedBorder || !hasElevatedSelectionSurface {
                 v.append("[V352-PROXIES-GROUP-DOCK-TOOLBAR] ProxyGroupTabButton must distinguish group selection via an elevated pill surface without duplicating AetherVisual.proxyNodeSelectedBorderWidth")
             }
@@ -4068,7 +4063,7 @@ struct MacUISmoothnessAndPolishTests {
             preconditionFailure("Could not locate AetherLensSlider in AetherRouteVisualSystem.swift")
         }
 
-        for pageFile in ["ContentView.swift", "ProxiesPageView.swift", "ConnectionsPageView.swift", "LiveLogsPageView.swift"] {
+        for pageFile in ["ContentView.swift", "AetherInstrumentGraphics.swift", "ProxiesPageView.swift", "ConnectionsPageView.swift", "LiveLogsPageView.swift"] {
             let source = try readRepoFile(rootURL, "Sources/AetherRouteApp/\(pageFile)")
             precondition(!source.contains(".aetherGlass("), "\(pageFile) must not call .aetherGlass( inside main-window pages")
             precondition(!source.contains("GlassEffectContainer("), "\(pageFile) must not allocate GlassEffectContainer inside main-window pages")

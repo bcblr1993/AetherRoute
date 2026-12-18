@@ -890,6 +890,8 @@ private struct MenuBarContent: View {
     @State private var isMenuVisible = false
     @State private var copiedMessage: String?
     @State private var isPinHovered = false
+    @State private var didCloseAllConnections = false
+    @State private var closeConfirmTask: Task<Void, Never>?
     @State private var copyFeedbackTask: Task<Void, Never>?
     let telemetry: NetworkTelemetryViewModel
     var telemetrySource: String = "menubar"
@@ -910,17 +912,6 @@ private struct MenuBarContent: View {
                 tunnel.setRealtimeTelemetryPreferred(isVisible, for: telemetrySource)
                 if !isVisible {
                     showingNodes = false
-                }
-            }
-        }
-        .background {
-            if isMenuVisible {
-                ZStack(alignment: .bottom) {
-                    AetherAtmosphereBackdropView(isLive: isMenuVisible, isCompact: true)
-                    AetherHeroCornerAccentView()
-                        .opacity(0.55)
-                    AetherAtmosphereGroundView(isLive: isMenuVisible, isCompact: true, showForWinter: true)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
             }
         }
@@ -1053,19 +1044,91 @@ private struct MenuBarContent: View {
             header
 
             if tunnel.isConnected {
-                // Overview's live traffic in miniature: the same legend dots
-                // and one shared-scale graph, so both draw the same curve.
-                VStack(alignment: .leading, spacing: AetherVisual.s2) {
-                    HStack(spacing: AetherVisual.s3) {
-                        MenuLiveTrafficMetric(title: "Download", dot: .cyan, metric: .download, telemetry: telemetry, isLive: isMenuVisible)
-                        MenuLiveTrafficMetric(title: "Upload", dot: .purple, metric: .upload, telemetry: telemetry, isLive: isMenuVisible)
-                        MenuLiveTrafficMetric(title: "Connections", dot: nil, metric: .connections, telemetry: telemetry, isLive: isMenuVisible)
+                AetherInstrumentHairline()
+
+                // v4.0 Fanito-inspired unified instrument telemetry:
+                // 1) Mirrored dual RX / TX big readouts + target gauges
+                // 2) Monochrome multi-curve + 42 synchronized connection micro-bars
+                VStack(alignment: .leading, spacing: AetherVisual.sRow) {
+                    HStack(alignment: .top, spacing: AetherVisual.s3) {
+                        VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
+                            HStack(spacing: AetherVisual.s2) {
+                                AetherInstrumentRotorBadge(
+                                    direction: .down,
+                                    size: AetherVisual.rowTileSize,
+                                    isActive: true
+                                )
+                                MenuLiveTrafficMetric(
+                                    title: "Download",
+                                    dot: nil,
+                                    metric: .download,
+                                    telemetry: telemetry,
+                                    isLive: isMenuVisible,
+                                    isHero: true
+                                )
+                            }
+                            AetherLiveThroughputGaugeLeaf(
+                                isDownload: true,
+                                isConnected: true,
+                                isLive: isMenuVisible,
+                                model: telemetry
+                            )
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        VStack(alignment: .trailing, spacing: AetherVisual.sCompact) {
+                            HStack(spacing: AetherVisual.s2) {
+                                MenuLiveTrafficMetric(
+                                    title: "Upload",
+                                    dot: nil,
+                                    metric: .upload,
+                                    telemetry: telemetry,
+                                    isLive: isMenuVisible,
+                                    isHero: true,
+                                    trailingAligned: true
+                                )
+                                AetherInstrumentRotorBadge(
+                                    direction: .up,
+                                    size: AetherVisual.rowTileSize,
+                                    isActive: true
+                                )
+                            }
+                            AetherLiveThroughputGaugeLeaf(
+                                isDownload: false,
+                                isConnected: true,
+                                isLive: isMenuVisible,
+                                model: telemetry
+                            )
+                        }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                     }
-                    MenuTrafficGraph(model: telemetry, isLive: isMenuVisible)
+
+                    VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                        HStack(spacing: AetherVisual.s2) {
+                            Text(AppLocalization.string("Live traffic"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Spacer(minLength: AetherVisual.s2)
+                            MenuLiveTrafficMetric(
+                                title: "Connections",
+                                dot: nil,
+                                metric: .connections,
+                                telemetry: telemetry,
+                                isLive: isMenuVisible,
+                                isInlineCompact: true
+                            )
+                        }
+                        MenuTrafficGraph(model: telemetry, isLive: isMenuVisible)
+                        AetherLivePulseBarsLeaf(
+                            model: telemetry,
+                            isConnected: true,
+                            barCount: 42,
+                            barHeight: AetherVisual.s3
+                        )
+                    }
+
                     MenuMemoryFooter(telemetry: telemetry, isLive: isMenuVisible)
                 }
-                .padding(AetherVisual.s3)
-                .menuPopoverCard(cornerRadius: Self.groupRadius)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
@@ -1115,7 +1178,17 @@ private struct MenuBarContent: View {
                 .accessibilityIdentifier("menu-subscription-notice")
             }
 
+            AetherInstrumentHairline()
+
             routeGroup
+
+            if tunnel.isConnected {
+                AetherInstrumentHairline()
+                AetherMenuInstrumentMatrixView(
+                    egressStore: tunnel.egressProbeStore,
+                    telemetry: telemetry
+                )
+            }
 
             if tunnel.effectiveRoutingMode != .direct,
                let group = activeMenuExitGroup,
@@ -1261,6 +1334,7 @@ private struct MenuBarContent: View {
             VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                 Text(tunnel.compactStatusTitle)
                     .font(.title3.weight(.bold))
+                    .tracking(-0.3)
                     .foregroundStyle(isFailed ? AnyShapeStyle(AetherReadableTint(color: .red)) : AnyShapeStyle(Color.primary))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -1288,19 +1362,28 @@ private struct MenuBarContent: View {
                 }
             } label: {
                 Image(systemName: detachedPanel.isPinned ? "pin.fill" : "pin")
-                    .font(.callout.weight(.medium))
+                    .font(.callout.weight(detachedPanel.isPinned ? .semibold : .medium))
+                    .rotationEffect(.degrees(detachedPanel.isPinned ? 45 : 0))
                     .foregroundStyle(
                         detachedPanel.isPinned
-                            ? AnyShapeStyle(AetherReadableTint(color: .accentColor))
-                            : AnyShapeStyle(AetherVisual.secondaryText)
+                            ? AnyShapeStyle(AetherVisual.pinLockedForeground)
+                            : (isPinHovered ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
                     )
                     .frame(width: AetherVisual.controlHeightCompact, height: AetherVisual.controlHeightCompact)
+                    .background {
+                        if detachedPanel.isPinned {
+                            Circle()
+                                .fill(AetherVisual.instrumentInkPrimary)
+                        } else if isPinHovered {
+                            Circle()
+                                .fill(AetherVisual.interactiveRowActiveFill)
+                        }
+                    }
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.aetherPressable)
             .aetherControlGlass(
                 in: Circle(),
-                tint: detachedPanel.isPinned ? AetherVisual.liquidAccentBlue : nil,
                 surfaceStyle: AetherVisual.dynamicPopoverControlFill
             )
             .onHover { isPinHovered = $0 }
@@ -1401,9 +1484,9 @@ private struct MenuBarContent: View {
                         set: { mode in Task { await tunnel.setRoutingMode(mode) } }
                     ),
                     isEnabled: tunnel.canChangeRoutingMode,
-                    marksSelection: true
+                    fillsWidth: true
                 )
-                .frame(minWidth: 168, alignment: .trailing)
+                .frame(width: 176)
             }
 #if AETHERROUTE_INDEPENDENT
             rowDivider
@@ -1416,11 +1499,11 @@ private struct MenuBarContent: View {
                 NetworkEngineSegmentedControl(
                     selection: networkEngineBinding,
                     isEnabled: tunnel.canChangeNetworkEngine,
-                    marksSelection: true,
-                    usesShortTitles: true
+                    usesShortTitles: true,
+                    fillsWidth: true
                 )
-                // Keeps trailing edge aligned with the routing control while fitting "Transparent" + selection dot.
-                .frame(minWidth: 168, alignment: .trailing)
+                // Exact 176pt width aligns both leading and trailing edges with the Routing control above.
+                .frame(width: 176)
             }
             rowDivider
             panelRow(
@@ -1481,13 +1564,28 @@ private struct MenuBarContent: View {
                     }
                     if tunnel.isConnected {
                         Button {
-                            Task { _ = await tunnel.closeConnections(.all) }
+                            Task {
+                                let closed = await tunnel.closeConnections(.all)
+                                guard closed else { return }
+                                didCloseAllConnections = true
+                                closeConfirmTask?.cancel()
+                                closeConfirmTask = Task { @MainActor in
+                                    try? await Task.sleep(for: .seconds(1.4))
+                                    guard !Task.isCancelled else { return }
+                                    didCloseAllConnections = false
+                                }
+                            }
                         } label: {
-                            Label(AppLocalization.string("Close All"), systemImage: "xmark.circle")
-                                .font(.caption.weight(.medium))
-                                .frame(maxWidth: .infinity)
+                            Label(
+                                didCloseAllConnections
+                                    ? AppLocalization.string("Closed")
+                                    : AppLocalization.string("Close All"),
+                                systemImage: didCloseAllConnections ? "checkmark" : "xmark.circle"
+                            )
+                            .font(.caption.weight(didCloseAllConnections ? .semibold : .medium))
+                            .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(MenuInlineActionButtonStyle(isDestructive: true))
+                        .buttonStyle(MenuInlineActionButtonStyle(isDestructive: !didCloseAllConnections, isConfirmed: didCloseAllConnections))
                         .accessibilityIdentifier("menu-close-all-connections-button")
                     }
                 }
@@ -1508,7 +1606,6 @@ private struct MenuBarContent: View {
             }
 #endif
         }
-        .menuPopoverCard(cornerRadius: Self.groupRadius)
         .animation(AetherVisual.animation(AetherVisual.disclosure, reduceMotion: reduceMotion), value: tunnel.localProxySettings.allowLAN)
         .onChange(of: tunnel.effectiveRoutingMode) { _, mode in
             if mode == .direct {
@@ -1518,7 +1615,7 @@ private struct MenuBarContent: View {
     }
 
     private var rowDivider: some View {
-        Divider().padding(.leading, AetherVisual.s3 + Self.rowTileSize + AetherVisual.s2)
+        AetherInstrumentHairline(leadingInset: AetherVisual.rowTileSize + AetherVisual.s2)
     }
 
     private func panelRow<Trailing: View>(
@@ -1536,8 +1633,8 @@ private struct MenuBarContent: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             trailing()
         }
-        .frame(minHeight: AetherVisual.compactRowHeight)
-        .padding(.horizontal, AetherVisual.s3)
+        .frame(minHeight: AetherVisual.listRowHeight)
+        .padding(.horizontal, AetherVisual.s1)
     }
 
     private var directExitRow: some View {
@@ -1549,8 +1646,8 @@ private struct MenuBarContent: View {
             .truncationMode(.tail)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minHeight: AetherVisual.compactRowHeight)
-        .padding(.horizontal, AetherVisual.s3)
+        .frame(minHeight: AetherVisual.listRowHeight)
+        .padding(.horizontal, AetherVisual.s1)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("menu-direct-outlet-row")
     }
@@ -1590,11 +1687,11 @@ private struct MenuBarContent: View {
                 }
                 AetherDisclosureChevron(isExpanded: showingNodes)
             }
-            .frame(minHeight: AetherVisual.compactRowHeight)
-            .padding(.horizontal, AetherVisual.s3)
+            .frame(minHeight: AetherVisual.listRowHeight)
+            .padding(.horizontal, AetherVisual.s1)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.aetherPressable)
+        .buttonStyle(.aetherInteractiveRow(isActive: showingNodes))
         .help(Text(verbatim: member ?? (isLoadBalance ? group.name : AppLocalization.string("Select Node"))))
         .accessibilityIdentifier("menu-proxy-node-selector")
         .task(id: "\(group.name):\(tunnel.activeProfileID?.uuidString ?? "none"):\(tunnel.isConnected):\(tunnel.effectiveRoutingMode.rawValue):\(isMenuVisible)") {
@@ -2108,36 +2205,41 @@ private struct MenuNodeLatency: View {
     var confidence: ProxyLatencyConfidence = .reachability
 
     var body: some View {
-        HStack(spacing: AetherVisual.sMicro) {
+        let chipShape = RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+        return HStack(spacing: AetherVisual.sMicro) {
             Text(title)
                 .font(.caption2.monospacedDigit().weight(.medium))
                 .foregroundStyle(foregroundStyle)
                 .fixedSize()
-
-            if status.isMeasured, confidence == .verified {
-                Image(systemName: confidence.symbol)
-                    .font(.caption2.weight(.semibold))
-                    .imageScale(.small)
-                    .foregroundStyle(Color.accentColor)
-                    .accessibilityHidden(true)
-            }
         }
         .padding(.horizontal, AetherVisual.sCompact)
         .padding(.vertical, AetherVisual.sMicro)
-        .background(pillBackground, in: Capsule())
+        .background(pillBackground, in: chipShape)
         .help(status.isMeasured ? confidence.localizedHint : title)
     }
 
     private var foregroundStyle: AnyShapeStyle {
-        status.tint == .secondary
-            ? AnyShapeStyle(AetherVisual.secondaryText)
-            : AnyShapeStyle(AetherReadableTint(color: status.tint))
+        switch status {
+        case .untested, .testing:
+            return AnyShapeStyle(AetherVisual.secondaryText)
+        case let .responded(ms):
+            return ms >= 260
+                ? AnyShapeStyle(AetherReadableTint(color: .orange))
+                : AnyShapeStyle(Color.primary)
+        case .timedOut:
+            return AnyShapeStyle(AetherReadableTint(color: .red))
+        }
     }
 
     private var pillBackground: Color {
-        status.tint == .secondary
-            ? AetherVisual.neutralFill
-            : AetherVisual.tintFill(status.tint)
+        switch status {
+        case .timedOut:
+            return AetherVisual.tintFill(.red)
+        case let .responded(ms) where ms >= 260:
+            return AetherVisual.tintFill(.orange)
+        default:
+            return AetherVisual.instrumentChipTrack
+        }
     }
 
     private var title: String {
@@ -2247,19 +2349,20 @@ private struct MenuNodeSelectorPane: View {
                                     selectedGroupName = candidate.name
                                 }
                             } label: {
+                                let chipShape = RoundedRectangle(cornerRadius: AetherVisual.instrumentChipRadius, style: .continuous)
                                 Text(verbatim: candidate.name)
                                     .font(.caption.weight(isSelectedGroup ? .semibold : .medium))
-                                    .foregroundStyle(isSelectedGroup ? Color.accentColor : Color.primary)
+                                    .foregroundStyle(isSelectedGroup ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
                                     .padding(.horizontal, AetherVisual.pillHorizontalPadding)
                                     .padding(.vertical, AetherVisual.pillVerticalPadding)
                                     .background(
-                                        isSelectedGroup ? AetherVisual.selectionFill : AetherVisual.neutralFill,
-                                        in: Capsule()
+                                        isSelectedGroup ? AetherVisual.instrumentChipSelected : AetherVisual.instrumentChipTrack,
+                                        in: chipShape
                                     )
                                     .overlay {
-                                        Capsule()
+                                        chipShape
                                             .strokeBorder(
-                                                isSelectedGroup ? Color.accentColor : AetherVisual.cardStroke,
+                                                isSelectedGroup ? AetherVisual.instrumentChipSelectedStroke : AetherVisual.subtleHairlineStroke,
                                                 lineWidth: 0.5
                                             )
                                     }
@@ -2784,7 +2887,7 @@ private struct MenuNodeRow: View {
             HStack(alignment: .firstTextBaseline, spacing: AetherVisual.sCompact) {
                 Text(verbatim: member)
                     .font(.callout.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                    .foregroundStyle(Color.primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .layoutPriority(1)
@@ -2804,11 +2907,17 @@ private struct MenuNodeRow: View {
                         : AppLocalization.string("Backup in use")
                 )
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(AetherReadableTint(color: failoverBadge == .preferred ? .accentColor : .orange))
+                .foregroundStyle(
+                    failoverBadge == .preferred
+                        ? AnyShapeStyle(AetherVisual.secondaryText)
+                        : AnyShapeStyle(AetherReadableTint(color: .orange))
+                )
                 .padding(.horizontal, AetherVisual.s1)
                 .padding(.vertical, AetherVisual.sMicro)
                 .background(
-                    AetherVisual.tintFill(failoverBadge == .preferred ? .accentColor : .orange),
+                    failoverBadge == .preferred
+                        ? AetherVisual.instrumentChipTrack
+                        : AetherVisual.tintFill(.orange),
                     in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
                 )
                 .fixedSize()
@@ -2829,7 +2938,7 @@ private struct MenuNodeRow: View {
         .background(rowFill, in: shape)
         .overlay {
             if isSelected {
-                shape.strokeBorder(AetherVisual.tintBorder(.accentColor), lineWidth: 0.5)
+                shape.strokeBorder(AetherVisual.instrumentChipSelectedStroke, lineWidth: 0.5)
             }
         }
         .contentShape(Rectangle())
@@ -2838,12 +2947,12 @@ private struct MenuNodeRow: View {
     @ViewBuilder
     private var leadingIndicator: some View {
         if isSelected {
-            Image(systemName: "checkmark")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(Color.accentColor)
+            Circle()
+                .fill(AetherVisual.liquidConnectedGreen)
+                .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
         } else if isDelegatedLeaf {
             Circle()
-                .fill(Color.accentColor)
+                .fill(AetherVisual.secondaryText)
                 .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
         }
     }
@@ -2892,6 +3001,7 @@ private struct MenuNodeRowLatencyLeaf: View {
 }
 
 private struct MenuGroupSpeedTestButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let groupName: String
     @ObservedObject var latencyStore: ProxyLatencyStore
     let fillsWidth: Bool
@@ -2902,13 +3012,18 @@ private struct MenuGroupSpeedTestButton: View {
     let action: () -> Void
     var onCancel: (() -> Void)? = nil
 
+    @State private var didComplete = false
+    @State private var completeTask: Task<Void, Never>?
+
     var body: some View {
         let isTesting = latencyStore.proxyLatencyRequests.contains(groupName)
         let canCancel = isTesting && onCancel != nil
+        let shouldReduceMotion = AetherVisual.isReduceMotionEffective(reduceMotion)
         Button {
             if canCancel {
                 onCancel?()
             } else {
+                didComplete = false
                 action()
             }
         } label: {
@@ -2916,16 +3031,34 @@ private struct MenuGroupSpeedTestButton: View {
                 if isTesting {
                     ProgressView().controlSize(.small)
                 } else {
-                    Image(systemName: "bolt.fill")
+                    Image(systemName: didComplete ? "checkmark" : "bolt.fill")
+                        .foregroundStyle(didComplete ? AnyShapeStyle(AetherVisual.actionConfirmText) : AnyShapeStyle(Color.primary))
                 }
                 Text(
                     canCancel
                         ? AppLocalization.string("Cancel")
                         : (isTesting ? AppLocalization.string("Testing") : AppLocalization.string("Test all"))
                 )
+                .foregroundStyle(didComplete && !isTesting ? AnyShapeStyle(AetherVisual.actionConfirmText) : AnyShapeStyle(Color.primary))
                 .lineLimit(1)
             }
             .frame(maxWidth: fillsWidth ? .infinity : nil)
+        }
+        .scaleEffect(didComplete && !shouldReduceMotion ? 1.03 : 1.0)
+        .animation(AetherVisual.animation(AetherVisual.confirmPulseSpring, reduceMotion: reduceMotion), value: didComplete)
+        .onChange(of: isTesting) { wasTesting, nowTesting in
+            guard wasTesting && !nowTesting else { return }
+            didComplete = true
+            completeTask?.cancel()
+            completeTask = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1.4))
+                guard !Task.isCancelled else { return }
+                didComplete = false
+            }
+        }
+        .onDisappear {
+            completeTask?.cancel()
+            completeTask = nil
         }
         .buttonStyle(
             surfaceStyle.map { .aetherGlassCapsule(surfaceStyle: $0) }
@@ -2949,36 +3082,60 @@ private struct MenuGroupSpeedTestButton: View {
 private struct MenuInlineActionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     let isDestructive: Bool
+    var isConfirmed: Bool = false
     @State private var isHovered = false
 
     func makeBody(configuration: Configuration) -> some View {
         let isPressed = isEnabled && configuration.isPressed
         let fill: Color = {
+            if isConfirmed {
+                return AetherVisual.actionConfirmFill
+            }
             guard isEnabled else { return .clear }
             if isHovered || isPressed {
-                return isDestructive ? AetherVisual.tintWash(.red) : AetherVisual.hoverFill
+                return isDestructive ? AetherVisual.tintWash(.red) : AetherVisual.interactiveRowHoverFill
+            }
+            return .clear
+        }()
+        let stroke: Color = {
+            if isConfirmed {
+                return AetherVisual.actionConfirmStroke
+            }
+            if isEnabled && (isHovered || isPressed) {
+                return isDestructive ? AetherVisual.tintBorder(.red) : AetherVisual.interactiveRowHoverStroke
             }
             return .clear
         }()
         let foreground: AnyShapeStyle = {
+            if isConfirmed {
+                return AnyShapeStyle(AetherVisual.actionConfirmText)
+            }
             if isDestructive && (isHovered || isPressed) {
                 return AnyShapeStyle(AetherReadableTint(color: .red))
+            }
+            if isHovered || isPressed {
+                return AnyShapeStyle(Color.primary)
             }
             return AnyShapeStyle(AetherVisual.secondaryText)
         }()
 
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
         configuration.label
             .foregroundStyle(foreground)
             .padding(.horizontal, AetherVisual.s2)
             .frame(minHeight: AetherVisual.controlHeightInline + AetherVisual.sMicro)
-            .background(fill, in: RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous))
+            .background(fill, in: shape)
+            .overlay {
+                shape.strokeBorder(stroke, lineWidth: 0.5)
+            }
+            .contentShape(shape)
             .onHover { isHovered = $0 }
             .opacity(isEnabled ? (isPressed ? AetherVisual.glassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)
     }
 }
 
 private struct MenuPopoverCardModifier: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
     let cornerRadius: CGFloat
 
     func body(content: Content) -> some View {
@@ -2986,7 +3143,10 @@ private struct MenuPopoverCardModifier: ViewModifier {
         content
             .background(AetherVisual.dynamicPopoverCardFill, in: shape)
             .overlay {
-                shape.strokeBorder(AetherVisual.panelStroke, lineWidth: 0.75)
+                shape.strokeBorder(
+                    AetherVisual.panelStroke,
+                    lineWidth: contrast == .increased ? 1 : 0.5
+                )
             }
     }
 }
@@ -3015,24 +3175,42 @@ private struct MenuLiveTrafficMetric: View {
     let metric: MenuLiveTrafficMetricKind
     let telemetry: NetworkTelemetryViewModel
     var isLive: Bool = true
+    var isHero: Bool = false
+    var trailingAligned: Bool = false
+    var isInlineCompact: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s1) {
-            HStack(spacing: AetherVisual.sCompact) {
-                if let dot {
-                    Circle().fill(dot).frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+        Group {
+            if isInlineCompact {
+                HStack(spacing: AetherVisual.s1) {
+                    Text(AppLocalization.string(title))
+                        .font(.caption2)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                    if isLive {
+                        MenuLiveTrafficValue(metric: metric, telemetry: telemetry)
+                    } else {
+                        MenuStaticTrafficValue(metric: metric, snapshot: telemetry.snapshot)
+                    }
                 }
-                Text(AppLocalization.string(title))
-            }
-            .font(.caption2)
-            .foregroundStyle(AetherVisual.secondaryText)
-            if isLive {
-                MenuLiveTrafficValue(metric: metric, telemetry: telemetry)
             } else {
-                MenuStaticTrafficValue(metric: metric, snapshot: telemetry.snapshot)
+                VStack(alignment: trailingAligned ? .trailing : .leading, spacing: AetherVisual.sMicro) {
+                    HStack(spacing: AetherVisual.sCompact) {
+                        if let dot {
+                            Circle().fill(dot).frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                        }
+                        Text(AppLocalization.string(title))
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    if isLive {
+                        MenuLiveTrafficValue(metric: metric, telemetry: telemetry, isHero: isHero)
+                    } else {
+                        MenuStaticTrafficValue(metric: metric, snapshot: telemetry.snapshot, isHero: isHero)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: trailingAligned ? .trailing : .leading)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }
@@ -3040,10 +3218,12 @@ private struct MenuLiveTrafficMetric: View {
 private struct MenuLiveTrafficValue: View {
     let metric: MenuLiveTrafficMetricKind
     @ObservedObject var telemetry: NetworkTelemetryViewModel
+    var isHero: Bool = false
 
     var body: some View {
         Text(value)
-            .font(.caption.monospacedDigit().weight(.semibold))
+            .font(isHero ? .title3.monospacedDigit().weight(.bold) : .caption.monospacedDigit().weight(.semibold))
+            .tracking(isHero ? -0.4 : 0)
             .lineLimit(1)
             .aetherLiveValue()
     }
@@ -3463,10 +3643,12 @@ private struct MenuStaticTrafficValue: View {
     let metric: MenuLiveTrafficMetricKind
     let snapshot: NetworkTelemetrySnapshot
     var appMemoryBytes: UInt64 = 0
+    var isHero: Bool = false
 
     var body: some View {
         Text(value)
-            .font(.caption.monospacedDigit().weight(.semibold))
+            .font(isHero ? .title3.monospacedDigit().weight(.bold) : .caption.monospacedDigit().weight(.semibold))
+            .tracking(isHero ? -0.4 : 0)
             .lineLimit(1)
     }
 
@@ -3497,7 +3679,7 @@ private struct MenuMemoryFooter: View {
             HStack(spacing: AetherVisual.s2) {
                 HStack(spacing: AetherVisual.s1) {
                     Circle()
-                        .fill(Color.mint)
+                        .fill(AetherVisual.instrumentInkPrimary)
                         .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                     Text(AppLocalization.string("Core memory"))
                         .layoutPriority(1)
@@ -3514,7 +3696,7 @@ private struct MenuMemoryFooter: View {
                 Spacer(minLength: AetherVisual.s2)
                 HStack(spacing: AetherVisual.s1) {
                     Circle()
-                        .fill(Color.indigo)
+                        .fill(AetherVisual.instrumentInkMid)
                         .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                     Text(AppLocalization.string("App memory"))
                         .layoutPriority(1)
@@ -3593,12 +3775,12 @@ private struct MenuMemoryProportionCanvas: View {
                 HStack(spacing: gap) {
                     if coreWidth > 0 {
                         Capsule()
-                            .fill(Color.mint)
+                            .fill(AetherVisual.instrumentInkPrimary)
                             .frame(width: coreWidth)
                     }
                     if appWidth > 0 {
                         Capsule()
-                            .fill(Color.indigo)
+                            .fill(AetherVisual.instrumentInkMid)
                             .frame(width: appWidth)
                     }
                 }
@@ -3606,7 +3788,7 @@ private struct MenuMemoryProportionCanvas: View {
             }
         }
         .frame(height: AetherVisual.s1)
-        .background(AetherVisual.neutralFill, in: Capsule())
+        .background(AetherVisual.instrumentInkDim, in: Capsule())
         .clipShape(Capsule())
         .accessibilityHidden(true)
     }
@@ -4112,12 +4294,10 @@ private struct SettingsView: View {
 
             WindowTransparencySettingsSection()
 
-            AtmosphereSettingsSection()
-
         } header: {
             Text(AppLocalization.string("Appearance"))
         } footer: {
-            Text(AppLocalization.string("Theme, window transparency, and atmosphere changes apply immediately and respect Reduce Motion and Reduce Transparency."))
+            Text(AppLocalization.string("Theme and window transparency changes apply immediately and respect Reduce Motion and Reduce Transparency."))
         }
     }
 
@@ -5857,7 +6037,7 @@ private struct WindowTransparencySettingsSection: View {
                         .foregroundStyle(AetherVisual.secondaryText)
                         .frame(width: AetherVisual.s5, height: AetherVisual.s5)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.aetherInteractiveRow)
                 .disabled(reduceTransparency)
                 .help(AppWindowTransparencyTier.solid.localizedTitle)
                 .accessibilityLabel(AppWindowTransparencyTier.solid.localizedTitle)
@@ -5869,6 +6049,7 @@ private struct WindowTransparencySettingsSection: View {
                     ),
                     in: AppWindowTransparencyController.range,
                     step: 0.01,
+                    usesMonochromeTrack: true,
                     accessibilityLabel: AppLocalization.string("Window transparency"),
                     accessibilityIdentifier: "window-transparency-slider"
                 )
@@ -5882,7 +6063,7 @@ private struct WindowTransparencySettingsSection: View {
                         .foregroundStyle(AetherVisual.secondaryText)
                         .frame(width: AetherVisual.s5, height: AetherVisual.s5)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.aetherInteractiveRow)
                 .disabled(reduceTransparency)
                 .help(AppWindowTransparencyTier.ultraClear.localizedTitle)
                 .accessibilityLabel(AppWindowTransparencyTier.ultraClear.localizedTitle)
@@ -5891,23 +6072,14 @@ private struct WindowTransparencySettingsSection: View {
             HStack(spacing: AetherVisual.s2) {
                 ForEach(AppWindowTransparencyTier.allCases) { tier in
                     let isSelected = !reduceTransparency && activeTier == tier
-                    Button {
+                    WindowTransparencyTierChipButton(
+                        title: tier.localizedTitle,
+                        isSelected: isSelected,
+                        isDisabled: reduceTransparency,
+                        identifier: "window-transparency-tier-\(tier.rawValue)"
+                    ) {
                         controller.selectTier(tier)
-                    } label: {
-                        Text(verbatim: tier.localizedTitle)
-                            .font(.caption.weight(isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(AetherVisual.secondaryText))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, AetherVisual.s1)
-                            .background(
-                                isSelected ? AetherVisual.selectionFill : AetherVisual.subtleFill,
-                                in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
                     }
-                    .buttonStyle(.plain)
-                    .disabled(reduceTransparency)
-                    .accessibilityIdentifier("window-transparency-tier-\(tier.rawValue)")
                 }
             }
 
@@ -5924,90 +6096,47 @@ private struct WindowTransparencySettingsSection: View {
     }
 }
 
-private struct AtmosphereSettingsSection: View {
-    @ObservedObject private var atmosphere: AppAtmosphereController
-
-    init(atmosphere: AppAtmosphereController = .shared) {
-        self._atmosphere = ObservedObject(wrappedValue: atmosphere)
-    }
-
-    private let columns = [
-        GridItem(.flexible(), spacing: AetherVisual.s2),
-        GridItem(.flexible(), spacing: AetherVisual.s2),
-        GridItem(.flexible(), spacing: AetherVisual.s2),
-        GridItem(.flexible(), spacing: AetherVisual.s2),
-    ]
+private struct WindowTransparencyTierChipButton: View {
+    let title: String
+    let isSelected: Bool
+    let isDisabled: Bool
+    let identifier: String
+    let action: () -> Void
+    @State private var isHovered = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s2) {
-            HStack {
-                Text(AppLocalization.string("Window atmosphere"))
-                Spacer(minLength: AetherVisual.s2)
-                Text(atmosphere.style.localizedTitle)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(AetherVisual.secondaryText)
-            }
-
-            if atmosphere.style.isVisible {
-                HStack(spacing: AetherVisual.s3) {
-                    Image(systemName: atmosphere.style.symbolName)
-                        .font(.title2)
-                    Text(atmosphere.style.localizedTitle)
-                        .font(.headline)
-                    Spacer()
-                }
-                .padding(AetherVisual.s5)
-                .background {
-                    AtmosphereLandscape(style: atmosphere.style, intensity: atmosphere.intensity, compact: true)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous))
-                .accessibilityHidden(true)
-            }
-
-            LazyVGrid(columns: columns, spacing: AetherVisual.s2) {
-                ForEach(AppAtmosphereStyle.allCases) { style in
-                    AetherAtmosphereSwatchCard(
-                        style: style,
-                        isSelected: atmosphere.style == style,
-                        action: {
-                            atmosphere.select(style)
-                        }
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+        Button(action: action) {
+            Text(verbatim: title)
+                .font(.caption.weight(isSelected ? .semibold : .medium))
+                .foregroundStyle(
+                    isSelected
+                        ? AnyShapeStyle(Color.primary)
+                        : (isHovered ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
+                )
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, AetherVisual.s1)
+                .background(
+                    isSelected
+                        ? AetherVisual.instrumentChipSelected
+                        : (isHovered ? AetherVisual.interactiveRowHoverFill : AetherVisual.instrumentChipTrack),
+                    in: shape
+                )
+                .overlay {
+                    shape.strokeBorder(
+                        isSelected
+                            ? AetherVisual.instrumentChipSelectedStroke
+                            : (isHovered ? AetherVisual.interactiveRowHoverStroke : Color.clear),
+                        lineWidth: 0.5
                     )
                 }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(AppLocalization.string("Window atmosphere"))
-
-            Text(atmosphere.style.localizedSubtitle)
-                .font(.caption)
-                .foregroundStyle(AetherVisual.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if atmosphere.style.isVisible {
-                HStack(spacing: AetherVisual.s3) {
-                    Text(AppLocalization.string("Atmosphere intensity"))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(AetherVisual.secondaryText)
-                    AetherLensSlider(
-                        value: Binding(
-                            get: { atmosphere.intensity },
-                            set: { atmosphere.setIntensity($0) }
-                        ),
-                        in: AppAtmosphereController.intensityRange,
-                        step: 0.05,
-                        accessibilityLabel: AppLocalization.string("Atmosphere intensity"),
-                        accessibilityIdentifier: "atmosphere-intensity-slider"
-                    )
-                    Text(verbatim: "\(Int((atmosphere.intensity * 100).rounded()))%")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(AetherVisual.secondaryText)
-                        .frame(minWidth: 36, alignment: .trailing)
-                        .aetherLiveValue()
-                }
-                .padding(.top, AetherVisual.s1)
-            }
+                .contentShape(shape)
         }
-        .padding(.vertical, AetherVisual.s1)
+        .buttonStyle(.aetherPressable)
+        .disabled(isDisabled)
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
     }
 }
 

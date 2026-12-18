@@ -96,6 +96,81 @@ extension ButtonStyle where Self == AetherPressableButtonStyle {
     static var aetherPressable: AetherPressableButtonStyle { AetherPressableButtonStyle() }
 }
 
+/// v4.0 four-state interactive row style (`Idle` -> `Hover` -> `Pressed` -> `Active/Open`)
+/// for borderless Smoked-Slate instrument rows (Profile, Exit Node, Collapsible drawers, Sidebar items).
+struct AetherInteractiveRowButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    var isActive: Bool = false
+    var cornerRadius: CGFloat = AetherVisual.controlRadius
+
+    func makeBody(configuration: Configuration) -> some View {
+        RowBody(
+            configuration: configuration,
+            reduceMotion: reduceMotion,
+            isEnabled: isEnabled,
+            isActive: isActive,
+            cornerRadius: cornerRadius
+        )
+    }
+
+    private struct RowBody: View {
+        let configuration: Configuration
+        let reduceMotion: Bool
+        let isEnabled: Bool
+        let isActive: Bool
+        let cornerRadius: CGFloat
+        @State private var isHovered = false
+
+        var body: some View {
+            let pressed = configuration.isPressed && isEnabled
+            let hovered = isHovered && isEnabled
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            let fill: Color = if isActive {
+                AetherVisual.interactiveRowActiveFill
+            } else if pressed {
+                AetherVisual.interactiveRowPressedFill
+            } else if hovered {
+                AetherVisual.interactiveRowHoverFill
+            } else {
+                .clear
+            }
+            let stroke: Color = if isActive {
+                AetherVisual.interactiveRowActiveStroke
+            } else if pressed || hovered {
+                AetherVisual.interactiveRowHoverStroke
+            } else {
+                .clear
+            }
+
+            configuration.label
+                .background(fill, in: shape)
+                .overlay {
+                    shape.strokeBorder(stroke, lineWidth: 0.5)
+                }
+                .scaleEffect(pressed && !AetherVisual.isReduceMotionEffective(reduceMotion) ? 0.988 : 1.0)
+                .opacity(isEnabled ? 1.0 : AetherVisual.disabledControlOpacity)
+                .animation(AetherVisual.animation(AetherVisual.pressFeedback, reduceMotion: reduceMotion), value: pressed)
+                .animation(AetherVisual.animation(AetherVisual.pressFeedback, reduceMotion: reduceMotion), value: hovered)
+                .animation(AetherVisual.animation(AetherVisual.disclosure, reduceMotion: reduceMotion), value: isActive)
+                .onHover { isHovered = $0 }
+        }
+    }
+}
+
+extension ButtonStyle where Self == AetherInteractiveRowButtonStyle {
+    static var aetherInteractiveRow: AetherInteractiveRowButtonStyle {
+        AetherInteractiveRowButtonStyle()
+    }
+
+    static func aetherInteractiveRow(
+        isActive: Bool,
+        cornerRadius: CGFloat = AetherVisual.controlRadius
+    ) -> AetherInteractiveRowButtonStyle {
+        AetherInteractiveRowButtonStyle(isActive: isActive, cornerRadius: cornerRadius)
+    }
+}
+
 /// Interactive chip button style with Liquid Glass hover swell and tactile press
 /// compression, collapsing cleanly when Reduce Motion is active.
 struct AetherLiquidChipButtonStyle: ButtonStyle {

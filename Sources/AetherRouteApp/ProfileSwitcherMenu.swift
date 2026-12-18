@@ -29,16 +29,29 @@ struct ProfileSwitcherMenu: View {
     }
 
     private var toolbarPillBody: some View {
-        Button {
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.instrumentChipRadius, style: .continuous)
+        return Button {
             isExpanded.toggle()
         } label: {
             HStack(spacing: AetherVisual.sCompact) {
                 activeIndicatorContent(font: .callout.weight(.medium))
                 chevronUpDownIndicator
             }
-            .frame(maxWidth: AetherVisual.searchFieldWidth, alignment: .leading)
+            .padding(.horizontal, AetherVisual.sRow)
+            .frame(maxWidth: AetherVisual.searchFieldWidth, minHeight: AetherVisual.controlHeightCompact, alignment: .leading)
+            .background(
+                isExpanded ? AetherVisual.instrumentChipSelected : AetherVisual.instrumentChipTrack,
+                in: shape
+            )
+            .overlay {
+                shape.strokeBorder(
+                    isExpanded ? AetherVisual.instrumentChipSelectedStroke : AetherVisual.subtleHairlineStroke,
+                    lineWidth: 0.5
+                )
+            }
+            .contentShape(shape)
         }
-        .buttonStyle(.aetherGlassCapsule(tier: .compact))
+        .buttonStyle(.aetherLiquidChip)
         .fixedSize()
         .help(Text(verbatim: activeHelpText))
         .accessibilityLabel(AppLocalization.string("Profile"))
@@ -75,6 +88,7 @@ struct ProfileSwitcherMenu: View {
         }
         .padding(.vertical, AetherVisual.s1)
         .frame(width: AetherVisual.toolbarPopoverWidth)
+        .background(AetherVisual.popoverSlateBackground)
     }
 
     private var overviewRowBody: some View {
@@ -90,13 +104,13 @@ struct ProfileSwitcherMenu: View {
                     activeValueLabel(font: .body, highlightsSelection: isExpanded)
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(AetherVisual.tertiaryText)
+                        .foregroundStyle(isExpanded ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.tertiaryText))
                         .accessibilityHidden(true)
                 }
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.aetherPressable)
+        .buttonStyle(.aetherInteractiveRow(isActive: isExpanded))
         .help(Text(verbatim: activeHelpText))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(AppLocalization.string("Profile"))
@@ -130,6 +144,7 @@ struct ProfileSwitcherMenu: View {
         }
         .padding(.vertical, AetherVisual.s1)
         .frame(width: AetherVisual.overviewPopoverWidth)
+        .background(AetherVisual.popoverSlateBackground)
     }
 
     private var menuBarRowBody: some View {
@@ -152,7 +167,7 @@ struct ProfileSwitcherMenu: View {
                     activeValueLabel(font: .callout.weight(.medium))
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(AetherVisual.tertiaryText)
+                        .foregroundStyle(isExpanded ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.tertiaryText))
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
                         .animation(
                             AetherVisual.animation(AetherVisual.disclosure, reduceMotion: reduceMotion),
@@ -161,11 +176,11 @@ struct ProfileSwitcherMenu: View {
                         .frame(width: AetherVisual.s3)
                         .accessibilityHidden(true)
                 }
-                .frame(minHeight: AetherVisual.compactRowHeight)
-                .padding(.horizontal, AetherVisual.s3)
+                .frame(minHeight: AetherVisual.listRowHeight)
+                .padding(.horizontal, AetherVisual.s1)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.aetherPressable)
+            .buttonStyle(.aetherInteractiveRow(isActive: isExpanded))
             .help(Text(verbatim: activeHelpText))
             .accessibilityElement(children: .combine)
             .accessibilityLabel(AppLocalization.string("Profile"))
@@ -173,8 +188,7 @@ struct ProfileSwitcherMenu: View {
             .accessibilityIdentifier(accessibilityIdentifier)
 
             if isExpanded {
-                Divider()
-                    .padding(.leading, AetherVisual.s3 + AetherVisual.rowTileSize + AetherVisual.s2)
+                AetherInstrumentHairline(leadingInset: AetherVisual.rowTileSize + AetherVisual.s2)
                 inlineProfileDrawer(isCompact: true)
                     .transition(.opacity)
             }
@@ -246,7 +260,7 @@ struct ProfileSwitcherMenu: View {
                             isWorking: tunnel.isRefreshingSubscription
                         )
                         .font(isCompact ? .caption.weight(.medium) : .callout.weight(.medium))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                         .padding(.horizontal, AetherVisual.s2)
                         .padding(.vertical, AetherVisual.sCompact)
@@ -319,9 +333,9 @@ struct ProfileSwitcherMenu: View {
                 if isActivatingThis {
                     AetherMiniSpinner(pausesWhenInactive: style != .menuBarRow)
                 } else if item.isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.callout)
-                        .foregroundStyle(Color.accentColor)
+                    Circle()
+                        .fill(AetherVisual.liquidConnectedGreen)
+                        .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                         .accessibilityHidden(true)
                 }
             }
@@ -360,7 +374,7 @@ struct ProfileSwitcherMenu: View {
         } else {
             Text(verbatim: activeProfileTitle)
                 .font(font)
-                .foregroundStyle(highlightsSelection ? Color.accentColor : Color.primary)
+                .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
@@ -375,9 +389,9 @@ struct ProfileSwitcherMenu: View {
                 .foregroundStyle(AetherVisual.secondaryText)
                 .lineLimit(1)
         } else {
-            Image(systemName: activeProfileSymbol)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(AetherReadableTint(color: activeProfileTint))
+            Image(systemName: "doc.text")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(AetherVisual.secondaryText)
                 .accessibilityHidden(true)
             Text(verbatim: activeProfileTitle)
                 .font(font)

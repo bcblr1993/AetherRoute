@@ -4,6 +4,10 @@ import SwiftUI
 
 /// Always-available full-width collapsible egress IP & AI/Streaming availability card inside
 /// `OverviewView`. Automatically checks when connected unless in UI review mode.
+extension Notification.Name {
+    static let aetherRouteExpandOverviewEgress = Notification.Name("aetherRouteExpandOverviewEgress")
+}
+
 struct OverviewEgressRow: View {
     @EnvironmentObject private var tunnel: TunnelManager
 
@@ -20,7 +24,7 @@ private struct OverviewEgressRowContent: View {
     @Environment(\.locale) private var locale
     @ObservedObject var tunnel: TunnelManager
     @ObservedObject var egressStore: EgressProbeStore
-    @AppStorage("AetherRouteOverviewEgressExpanded") private var isExpanded = true
+    @AppStorage("AetherRouteOverviewEgressExpanded") private var isExpanded = false
     @State private var revealsFullIP = false
     @State private var didCopyIP = false
     @State private var copyFeedbackTask: Task<Void, Never>?
@@ -60,7 +64,7 @@ private struct OverviewEgressRowContent: View {
             headerRow
 
             if isExpanded, tunnel.isConnected {
-                Divider()
+                AetherInstrumentHairline()
                 expandedDrawer(for: report)
                     .transition(AetherVisual.accordionExpand(reduceMotion: reduceMotion))
             }
@@ -143,8 +147,8 @@ private struct OverviewEgressRowContent: View {
                 }
             }
         }
-        .frame(minHeight: AetherVisual.rowHeight)
-        .padding(.horizontal, AetherVisual.s4)
+        .frame(minHeight: AetherVisual.compactRowHeight)
+        .padding(.horizontal, AetherVisual.s1)
     }
 
     @ViewBuilder
@@ -170,9 +174,16 @@ private struct OverviewEgressRowContent: View {
                 }
             } label: {
                 content
+                    .padding(.vertical, AetherVisual.s1)
+                    .padding(.horizontal, AetherVisual.sCompact)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.aetherInteractiveRow(isActive: false))
+            .onReceive(NotificationCenter.default.publisher(for: .aetherRouteExpandOverviewEgress)) { _ in
+                withAnimation(AetherVisual.animation(AetherVisual.accordionExpandSpring, reduceMotion: reduceMotion)) {
+                    isExpanded = true
+                }
+            }
             .help(
                 isExpanded
                     ? AppLocalization.string("Collapse Egress & AI availability")
@@ -348,19 +359,19 @@ private struct OverviewEgressRowContent: View {
                     ? AppLocalization.format("IP Purity %lld/100", Int64(identity.purity.score))
                     : "\(identity.purity.score)/100"
                 Text(verbatim: purityText)
-                    .font(.caption.weight(.semibold))
+                    .font(.caption.weight(.medium))
                     .monospacedDigit()
                     .lineLimit(1)
                     .fixedSize()
                     .foregroundStyle(
-                        pTint == .secondary
-                            ? AnyShapeStyle(AetherVisual.secondaryText)
-                            : AnyShapeStyle(AetherReadableTint(color: pTint))
+                        pTint == .orange || pTint == .red
+                            ? AnyShapeStyle(AetherReadableTint(color: pTint))
+                            : AnyShapeStyle(AetherVisual.secondaryText)
                     )
                     .padding(.horizontal, AetherVisual.sCompact)
                     .padding(.vertical, AetherVisual.sMicro)
                     .background(
-                        pTint == .secondary ? AetherVisual.neutralFill : AetherVisual.tintFill(pTint),
+                        AetherVisual.instrumentChipTrack,
                         in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
                     )
                     .help(
@@ -373,21 +384,20 @@ private struct OverviewEgressRowContent: View {
             let aiCount = report.availableAICount
             let aiTotal = max(report.aiServices.count, EgressServiceKind.aiServices.count)
             let isRestricted = !isDirectMode && report.isAIRestricted
-            let aiTint: Color = isRestricted ? .orange : (report.isAIAvailable ? .green : .secondary)
             Text(AppLocalization.format("AI %lld/%lld", Int64(aiCount), Int64(aiTotal)))
-                .font(.caption.weight(.semibold))
+                .font(.caption.weight(.medium))
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(
-                    aiTint == .secondary
-                        ? AnyShapeStyle(AetherVisual.secondaryText)
-                        : AnyShapeStyle(AetherReadableTint(color: aiTint))
+                    isRestricted
+                        ? AnyShapeStyle(AetherReadableTint(color: .orange))
+                        : AnyShapeStyle(AetherVisual.secondaryText)
                 )
                 .padding(.horizontal, AetherVisual.sCompact)
                 .padding(.vertical, AetherVisual.sMicro)
                 .background(
-                    aiTint == .secondary ? AetherVisual.neutralFill : AetherVisual.tintFill(aiTint),
+                    isRestricted ? AetherVisual.tintFill(.orange) : AetherVisual.instrumentChipTrack,
                     in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
                 )
 
@@ -420,7 +430,7 @@ private struct OverviewEgressRowContent: View {
                 .padding(.horizontal, AetherVisual.sCompact)
                 .padding(.vertical, AetherVisual.sMicro)
                 .background(
-                    AetherVisual.neutralFill,
+                    AetherVisual.instrumentChipTrack,
                     in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
                 )
                 .help(
@@ -484,11 +494,11 @@ private struct OverviewEgressRowContent: View {
                 .aetherCallout(tint: .accentColor)
                 .accessibilityIdentifier("overview-egress-direct-notice")
             } else if report != nil || currentErrorMessage == nil {
-                // Full-width 1×3 equal identity row on >= 560pt (single-column stack on narrower widths).
+                // Full-width 1×3 borderless Fanito identity strip on >= 560pt (single-column stack on narrower widths).
                 LazyVGrid(
                     columns: identityColumns,
                     alignment: .leading,
-                    spacing: isCompactWidth ? AetherVisual.s2 : AetherVisual.s3
+                    spacing: isCompactWidth ? AetherVisual.s2 : AetherVisual.s4
                 ) {
                     ipInsetCard(identity: report?.identity)
                     asnInsetCard(identity: report?.identity)
@@ -496,12 +506,16 @@ private struct OverviewEgressRowContent: View {
                 }
                 .opacity(egressStore.isProbing ? 0.65 : 1)
 
-                // Full-width 1×4 equal service rows on >= 600pt (3/2 columns on narrower widths).
+                AetherInstrumentHairline()
+
+                // Full-width 1×4 borderless service rows on >= 600pt (3/2 columns on narrower widths).
                 serviceGridSection(
                     title: AppLocalization.string("AI Services"),
                     results: aiResults
                 )
                 .opacity(egressStore.isProbing ? 0.65 : 1)
+
+                AetherInstrumentHairline()
 
                 serviceGridSection(
                     title: AppLocalization.string("Streaming"),
@@ -537,7 +551,7 @@ private struct OverviewEgressRowContent: View {
                 }
             }
         }
-        .padding(.horizontal, AetherVisual.s4)
+        .padding(.horizontal, AetherVisual.s2)
         .padding(.vertical, AetherVisual.s3)
         .accessibilityIdentifier("overview-egress-drawer")
     }
@@ -629,11 +643,7 @@ private struct OverviewEgressRowContent: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(AetherVisual.s3)
-        .background(
-            AetherVisual.subtleFill,
-            in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-        )
+        .padding(.vertical, AetherVisual.s1)
     }
 
     private func copyEgressIP(_ ip: String) {
@@ -678,11 +688,7 @@ private struct OverviewEgressRowContent: View {
                 .help(Text(verbatim: orgText))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(AetherVisual.s3)
-        .background(
-            AetherVisual.subtleFill,
-            in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-        )
+        .padding(.vertical, AetherVisual.s1)
     }
 
     private func purityInsetCard(identity: EgressIdentity?) -> some View {
@@ -697,12 +703,16 @@ private struct OverviewEgressRowContent: View {
                 Spacer(minLength: AetherVisual.s1)
                 if let level = purity?.level {
                     Text(purityLevelLabel(level))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(AetherReadableTint(color: tint))
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(
+                            (tint == .orange || tint == .red)
+                                ? AnyShapeStyle(AetherReadableTint(color: tint))
+                                : AnyShapeStyle(AetherVisual.secondaryText)
+                        )
                         .padding(.horizontal, AetherVisual.s1)
                         .padding(.vertical, AetherVisual.sMicro)
                         .background(
-                            AetherVisual.tintFill(tint),
+                            AetherVisual.instrumentChipTrack,
                             in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
                         )
                 }
@@ -722,11 +732,7 @@ private struct OverviewEgressRowContent: View {
                 .help(summaryText)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(AetherVisual.s3)
-        .background(
-            AetherVisual.subtleFill,
-            in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-        )
+        .padding(.vertical, AetherVisual.s1)
     }
 
     private func serviceGridSection(
@@ -754,32 +760,34 @@ private struct OverviewEgressRowContent: View {
 
     private func serviceCell(_ item: EgressServiceProbeResult) -> some View {
         let style = availabilityStyle(item.status)
-        return HStack(spacing: AetherVisual.sCompact) {
-            Image(systemName: style.symbol)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(style.foreground)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: item.service.displayName)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Text(serviceSubtitle(for: item))
-                    .font(.caption2)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+        let isUnknown: Bool = if case .unknown = item.status { true } else { false }
+        return HStack(spacing: AetherVisual.s2) {
+            if isUnknown {
+                Circle()
+                    .strokeBorder(AetherVisual.tertiaryText, lineWidth: 1.25)
+                    .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                    .accessibilityHidden(true)
+            } else {
+                Circle()
+                    .fill(style.foreground)
+                    .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                    .accessibilityHidden(true)
             }
-            Spacer(minLength: 0)
+            Text(verbatim: item.service.displayName)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(isUnknown ? AnyShapeStyle(AetherVisual.secondaryText) : AnyShapeStyle(.primary))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: AetherVisual.s1)
+            Text(serviceSubtitle(for: item))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(isUnknown ? AetherVisual.tertiaryText : AetherVisual.secondaryText)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, AetherVisual.s2)
-        .padding(.vertical, AetherVisual.sCompact)
-        .background(
-            AetherVisual.subtleFill,
-            in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)
-        )
+        .padding(.vertical, AetherVisual.s1)
+        .padding(.trailing, AetherVisual.s2)
         .help(Text(verbatim: "\(item.service.displayName) · \(serviceSubtitle(for: item))"))
         .accessibilityElement(children: .combine)
     }
@@ -822,12 +830,7 @@ private struct OverviewEgressRowContent: View {
     }
 
     private func ipTypeBadge(_ ipType: EgressIPType) -> some View {
-        let tint: Color = switch ipType {
-        case .residential: .green
-        case .isp: .blue
-        case .datacenter: .orange
-        case .unknown: .secondary
-        }
+        let isWarn = ipType == .datacenter
         let label: String = switch ipType {
         case .residential: AppLocalization.string("Residential")
         case .isp: AppLocalization.string("ISP")
@@ -835,12 +838,12 @@ private struct OverviewEgressRowContent: View {
         case .unknown: AppLocalization.string("Unknown")
         }
         return Text(label)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(tint == .secondary ? AnyShapeStyle(AetherVisual.secondaryText) : AnyShapeStyle(AetherReadableTint(color: tint)))
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(isWarn ? AnyShapeStyle(AetherReadableTint(color: .orange)) : AnyShapeStyle(AetherVisual.secondaryText))
             .padding(.horizontal, AetherVisual.s1)
             .padding(.vertical, AetherVisual.sMicro)
             .background(
-                tint == .secondary ? AetherVisual.neutralFill : AetherVisual.tintFill(tint),
+                AetherVisual.instrumentChipTrack,
                 in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
             )
     }

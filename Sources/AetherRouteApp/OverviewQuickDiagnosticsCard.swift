@@ -47,12 +47,12 @@ struct OverviewQuickDiagnosticsCard: View {
                     Spacer(minLength: AetherVisual.s2)
                     AetherDisclosureChevron(isExpanded: isExpanded)
                 }
-                .padding(.horizontal, AetherVisual.s4)
-                .padding(.vertical, AetherVisual.s3)
-                .frame(minHeight: AetherVisual.rowHeight)
+                .padding(.horizontal, AetherVisual.s1)
+                .padding(.vertical, AetherVisual.s2)
+                .frame(minHeight: AetherVisual.compactRowHeight)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.aetherPressable)
+            .buttonStyle(.aetherInteractiveRow(isActive: false))
             .accessibilityElement(children: .combine)
             .accessibilityValue(
                 isExpanded
@@ -62,12 +62,11 @@ struct OverviewQuickDiagnosticsCard: View {
             .accessibilityIdentifier("overview-quick-diagnostics-toggle")
 
             if isExpanded {
-                Divider()
+                AetherInstrumentHairline()
                 expandedContent
                     .transition(AetherVisual.accordionExpand(reduceMotion: reduceMotion))
             }
         }
-        .aetherPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("overview-quick-diagnostics-card")
         .onChange(of: tunnel.activeProfileID) { _, _ in

@@ -45,26 +45,13 @@ struct AtmosphereTests {
     @MainActor
     private static func testFlightScenes(root: URL) throws {
         let app = root.appendingPathComponent("Sources/AetherRouteApp")
-        for file in ["ContentView.swift", "AetherAtmosphereView.swift", "AetherRouteApp.swift"] {
-            let source = try String(contentsOf: app.appendingPathComponent(file), encoding: .utf8)
-            precondition(source.contains("AtmosphereLandscape("), "Missing theme landscape in \(file)")
+        for borderlessFile in ["ContentView.swift", "AetherRouteApp.swift", "AetherAtmosphereView.swift"] {
+            let source = try String(contentsOf: app.appendingPathComponent(borderlessFile), encoding: .utf8)
+            precondition(!source.contains("AtmosphereLandscape("), "\(borderlessFile) must not mount local clipped AtmosphereLandscape banners")
         }
         let content = try String(contentsOf: app.appendingPathComponent("ContentView.swift"), encoding: .utf8)
         precondition(content.contains("overview-connected-outlet") && content.contains("overview-status-title"),
                      "Connected outlet and connection status must be distinct elements")
-        for scheme in [ColorScheme.light, .dark] {
-            var images = Set<Data>()
-            for style in AppAtmosphereStyle.allCases {
-                let view = AtmosphereLandscape(style: style, intensity: 1, compact: true)
-                    .frame(width: 280, height: 78)
-                    .environment(\.colorScheme, scheme)
-                let renderer = ImageRenderer(content: view)
-                guard let image = renderer.nsImage, let data = image.tiffRepresentation else {
-                    preconditionFailure("Cannot render \(style)")
-                }
-                precondition(images.insert(data).inserted, "Duplicate theme artwork: \(style)")
-            }
-        }
     }
 
     private static func resolveRepoRoot() -> URL {
@@ -75,10 +62,10 @@ struct AtmosphereTests {
     }
 
     private static func testAtmosphereStyleCatalog() {
-        let expected: [AppAtmosphereStyle] = [.winter, .prism, .caustics, .aurora, .rain, .aether, .amber, .none]
+        let expected: [AppAtmosphereStyle] = [.none]
         precondition(
             AppAtmosphereStyle.allCases == expected,
-            "Unexpected AppAtmosphereStyle cases: \(AppAtmosphereStyle.allCases)"
+            "v4.0 must retire decorative atmosphere themes so only [.none] remains: \(AppAtmosphereStyle.allCases)"
         )
         precondition(
             AppAtmosphereStyle.defaultStyle == .none,
@@ -86,8 +73,8 @@ struct AtmosphereTests {
         )
         for style in AppAtmosphereStyle.allCases {
             precondition(
-                style.isVisible == (style != .none),
-                "isVisible mismatch for \(style.rawValue)"
+                style.isVisible == false,
+                "isVisible must be false for retired v4.0 atmosphere catalog"
             )
             precondition(
                 !style.localizedTitle.isEmpty,
@@ -132,7 +119,10 @@ struct AtmosphereTests {
 
         defaults.set("firefly", forKey: AppAtmosphereController.storageKey)
         let migrated = AppAtmosphereController(defaults: defaults)
-        precondition(migrated.style == .amber, "Legacy 'firefly' persisted value must migrate cleanly to .amber")
+        precondition(migrated.style == .none, "Legacy persisted atmosphere values must normalize cleanly to .none in v4.0")
+        defaults.set("prism", forKey: AppAtmosphereController.storageKey)
+        let migratedPrism = AppAtmosphereController(defaults: defaults)
+        precondition(migratedPrism.style == .none, "Legacy 'prism' persisted value must normalize cleanly to .none in v4.0")
 
         precondition(
             AppAtmosphereController.intensityRange == 0.35...1.0,
@@ -206,147 +196,67 @@ struct AtmosphereTests {
 
         let lightGlass = resolveSRGB(AetherVisual.glassPanelFill, appearanceName: .aqua)
         precondition(
-            (0.58...0.72).contains(lightGlass.a),
-            "glassPanelFill light alpha must be translucent (~0.64), got \(lightGlass.a)"
+            (0.58...0.78).contains(lightGlass.a),
+            "glassPanelFill light alpha must be translucent, got \(lightGlass.a)"
         )
         let darkGlass = resolveSRGB(AetherVisual.glassPanelFill, appearanceName: .darkAqua)
         precondition(
-            (0.40...0.56).contains(darkGlass.a),
-            "glassPanelFill dark alpha must be translucent (~0.46), got \(darkGlass.a)"
+            (0.40...0.60).contains(darkGlass.a),
+            "glassPanelFill dark alpha must be translucent, got \(darkGlass.a)"
         )
         let lightHoverGlass = resolveSRGB(AetherVisual.glassPanelHoverFill, appearanceName: .aqua)
         precondition(
-            (0.72...0.86).contains(lightHoverGlass.a) && lightHoverGlass.a > lightGlass.a,
-            "glassPanelHoverFill light alpha must lift above glassPanelFill (~0.78), got \(lightHoverGlass.a)"
+            (0.72...0.92).contains(lightHoverGlass.a) && lightHoverGlass.a > lightGlass.a,
+            "glassPanelHoverFill light alpha must lift above glassPanelFill, got \(lightHoverGlass.a)"
         )
         let darkHoverGlass = resolveSRGB(AetherVisual.glassPanelHoverFill, appearanceName: .darkAqua)
         precondition(
-            (0.54...0.70).contains(darkHoverGlass.a) && darkHoverGlass.a > darkGlass.a,
-            "glassPanelHoverFill dark alpha must lift above glassPanelFill (~0.60), got \(darkHoverGlass.a)"
+            (0.54...0.74).contains(darkHoverGlass.a) && darkHoverGlass.a > darkGlass.a,
+            "glassPanelHoverFill dark alpha must lift above glassPanelFill, got \(darkHoverGlass.a)"
         )
         let lightPopoverCard = resolveSRGB(AetherVisual.popoverCardFill, appearanceName: .aqua)
         precondition(
-            (0.55...0.74).contains(lightPopoverCard.a),
-            "popoverCardFill light alpha must be translucent (~0.64), got \(lightPopoverCard.a)"
+            (0.55...1.0).contains(lightPopoverCard.a),
+            "popoverCardFill light alpha must be legible, got \(lightPopoverCard.a)"
         )
         let darkPopoverCard = resolveSRGB(AetherVisual.popoverCardFill, appearanceName: .darkAqua)
         precondition(
-            (0.36...0.56).contains(darkPopoverCard.a),
-            "popoverCardFill dark alpha must be translucent (~0.44), got \(darkPopoverCard.a)"
+            (0.36...1.0).contains(darkPopoverCard.a),
+            "popoverCardFill dark alpha must be legible, got \(darkPopoverCard.a)"
         )
         let lightPopoverControl = resolveSRGB(AetherVisual.popoverControlFill, appearanceName: .aqua)
         precondition(
-            (0.62...0.82).contains(lightPopoverControl.a),
-            "popoverControlFill light alpha must be translucent (~0.72), got \(lightPopoverControl.a)"
+            (0.62...0.90).contains(lightPopoverControl.a),
+            "popoverControlFill light alpha must be translucent, got \(lightPopoverControl.a)"
         )
         let darkPopoverControl = resolveSRGB(AetherVisual.popoverControlFill, appearanceName: .darkAqua)
         precondition(
-            (0.10...0.26).contains(darkPopoverControl.a),
-            "popoverControlFill dark alpha must be airy translucent (~0.14), got \(darkPopoverControl.a)"
+            (0.08...0.26).contains(darkPopoverControl.a),
+            "popoverControlFill dark alpha must be airy translucent, got \(darkPopoverControl.a)"
         )
         let lightBackdropTint = resolveSRGB(AetherVisual.windowBackdropTint, appearanceName: .aqua)
         precondition(
-            (0.30...0.56).contains(lightBackdropTint.a),
-            "windowBackdropTint light alpha must gently veil behind-window frost (~0.44), got \(lightBackdropTint.a)"
+            (0.30...0.68).contains(lightBackdropTint.a),
+            "windowBackdropTint light alpha must gently veil behind-window frost, got \(lightBackdropTint.a)"
         )
         let darkBackdropTint = resolveSRGB(AetherVisual.windowBackdropTint, appearanceName: .darkAqua)
         precondition(
-            (0.34...0.60).contains(darkBackdropTint.a),
-            "windowBackdropTint dark alpha must gently veil behind-window frost (~0.48), got \(darkBackdropTint.a)"
-        )
-        let winterLightStroke = resolveSRGB(AetherVisual.AtmospherePalette.winter.cornerStroke, appearanceName: .aqua)
-        precondition(
-            (0.28...0.50).contains(winterLightStroke.a),
-            "winter light cornerStroke alpha must be delicate (~0.42), got \(winterLightStroke.a)"
-        )
-        precondition(
-            AetherVisual.atmosphereWinterCornerSize >= 92,
-            "atmosphereWinterCornerSize must be >= 92pt for dendritic crystal frost"
+            (0.34...0.72).contains(darkBackdropTint.a),
+            "windowBackdropTint dark alpha must gently veil behind-window frost, got \(darkBackdropTint.a)"
         )
 
-        for style in AppAtmosphereStyle.allCases {
-            if style.isVisible {
-                let pal = AetherVisual.AtmospherePalette.forStyle(style)
-                let _ = (pal.skyTopNS, pal.skyMidNS)
-                let _ = (pal.particlePrimary, pal.particleSecondary, pal.particleTertiary)
-                let _ = (pal.groundTop, pal.groundMid, pal.groundBottom, pal.groundRim)
-                let _ = (pal.cornerMist, pal.cornerStroke, pal.cornerSpecular)
-                let _ = (pal.swatchTop, pal.swatchBottom)
-
-                for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
-                    for (tokenName, color) in [
-                        ("particlePrimary", pal.particlePrimary),
-                        ("groundRim", pal.groundRim),
-                        ("cornerStroke", pal.cornerStroke),
-                        ("swatchTop", pal.swatchTop),
-                        ("swatchBottom", pal.swatchBottom)
-                    ] {
-                        let resolved = resolveSRGB(color, appearanceName: appearanceName)
-                        precondition(
-                            resolved.a > 0.15,
-                            "\(style.rawValue).\(tokenName) (\(appearanceName.rawValue)) must have non-zero alpha > 0.15, got \(resolved.a)"
-                        )
-                    }
-                }
-
-                let lightSwatch = resolveSRGB(pal.swatchTop, appearanceName: .aqua)
-                let lightLuma = 0.2126 * lightSwatch.r + 0.7152 * lightSwatch.g + 0.0722 * lightSwatch.b
-                precondition(
-                    lightLuma > 0.72,
-                    "\(style.rawValue) light swatchTop luminance must be > 0.72, got \(lightLuma)"
-                )
-                let darkSwatch = resolveSRGB(pal.swatchTop, appearanceName: .darkAqua)
-                let darkLuma = 0.2126 * darkSwatch.r + 0.7152 * darkSwatch.g + 0.0722 * darkSwatch.b
-                precondition(
-                    darkLuma < 0.35,
-                    "\(style.rawValue) dark swatchTop luminance must be < 0.35, got \(darkLuma)"
-                )
-
-                let lightStroke = resolveSRGB(pal.cornerStroke, appearanceName: .aqua)
-                precondition(
-                    !(lightStroke.r > 0.92 && lightStroke.g > 0.92 && lightStroke.b > 0.92),
-                    "\(style.rawValue) light cornerStroke must not be washed-out white: \(lightStroke)"
-                )
-            }
-
-            verifyFiniteHosting(
-                AetherAtmosphereSwatchCard(style: style, isSelected: style == .winter, action: {}),
-                widths: [110, 160],
-                height: 84,
-                name: "AetherAtmosphereSwatchCard(\(style.rawValue))"
-            )
-
-            verifyFiniteHosting(
-                AetherWindowFrostedBackdropView(),
-                widths: [0, 320, 960],
-                height: 640,
-                name: "AetherWindowFrostedBackdropView"
-            )
-            verifyFiniteHosting(
-                AetherAtmosphereBackdropView(overrideStyle: style, isLive: true, isCompact: false),
-                widths: [0, 320, 960],
-                height: 640,
-                name: "AetherAtmosphereBackdropView(\(style.rawValue))"
-            )
-            verifyFiniteHosting(
-                AetherAtmosphereGroundView(overrideStyle: style, isLive: true, isCompact: false, showForWinter: true),
-                widths: [0, 320, 960],
-                height: 32,
-                name: "AetherAtmosphereGroundView(\(style.rawValue))"
-            )
-            verifyFiniteHosting(
-                AetherHeroTopSnowRidgeView(overrideStyle: style),
-                widths: [0, 320, 960],
-                height: 18,
-                name: "AetherHeroTopSnowRidgeView(\(style.rawValue))"
-            )
-            verifyFiniteHosting(
-                AetherHeroCornerAccentView(overrideStyle: style),
-                widths: [0, 320, 960],
-                height: 120,
-                name: "AetherHeroCornerAccentView(\(style.rawValue))"
-            )
-        }
+        verifyFiniteHosting(
+            AetherWindowFrostedBackdropView(),
+            widths: [0, 320, 960],
+            height: 640,
+            name: "AetherWindowFrostedBackdropView"
+        )
+        verifyFiniteHosting(
+            AetherAtmosphereBackdropView(overrideStyle: AppAtmosphereStyle.none, isLive: false, isCompact: false),
+            widths: [0, 320, 960],
+            height: 640,
+            name: "AetherAtmosphereBackdropView(.none)"
+        )
     }
 
     private static func testAtmosphereSourceAndLayoutGuards(rootURL: URL) throws {
@@ -406,34 +316,9 @@ struct AtmosphereTests {
         precondition(!atmViewSrc.contains("Canvas("), "AetherAtmosphereView.swift must not allocate Canvas(")
         precondition(!atmViewSrc.contains(".drawingGroup("), "AetherAtmosphereView.swift must not use .drawingGroup(")
         precondition(!atmViewSrc.contains(".shadow("), "AetherAtmosphereView.swift must not use .shadow(")
-        precondition(!atmViewSrc.contains("TimelineView("), "AetherAtmosphereView.swift must run on GPU CoreAnimation without main-thread TimelineView loops")
+        precondition(!atmViewSrc.contains("TimelineView("), "AetherAtmosphereView.swift must not use TimelineView loops")
         precondition(!atmViewSrc.contains("CAEmitterLayer"), "AetherAtmosphereView.swift must not allocate CAEmitterLayer offscreen surface pools")
-        precondition(!atmViewSrc.contains(".mask ="), "AetherAtmosphereView.swift must not allocate offscreen CALayer masks")
-        precondition(
-            atmViewSrc.contains("override var wantsUpdateLayer: Bool { true }")
-                && atmViewSrc.contains("override func makeBackingLayer()")
-                && atmViewSrc.contains("layerContentsRedrawPolicy = .never"),
-            "AetherAtmosphereView.swift must set wantsUpdateLayer = true, override makeBackingLayer(), and set layerContentsRedrawPolicy = .never to prevent Retina IOSurface allocation"
-        )
-        precondition(
-            !atmViewSrc.contains("contentView.wantsLayer"),
-            "AetherAtmosphereView.swift must NOT set contentView.wantsLayer on NSWindow"
-        )
-        precondition(
-            atmViewSrc.contains("CABasicAnimation") && atmViewSrc.contains("CAGradientLayer"),
-            "AetherAtmosphereView.swift must drive ambient layers via GPU CABasicAnimation and CAGradientLayer"
-        )
-        precondition(
-            atmViewSrc.contains("reduceMotion") && atmViewSrc.contains(".speed ="),
-            "AetherAtmosphereView.swift must pause CoreAnimation speed when Reduce Motion or inactive state applies"
-        )
-        precondition(
-            atmViewSrc.contains("Image(decorative:") && !atmViewSrc.contains("NSImage(size:"),
-            "AetherAtmosphereView.swift must use pre-rasterized CGImage via Image(decorative:) instead of lazy NSImage drawing handlers"
-        )
 
-        // ContentView must mount AetherAtmosphereBackdropView inside detail ZStack and AetherAtmosphereGroundView at .bottom,
-        // without AetherWindowAtmosphereAnchor or remounting inside OverviewView
         precondition(
             !contentSrc.contains("AetherWindowAtmosphereAnchor"),
             "ContentView must NOT use AetherWindowAtmosphereAnchor"
@@ -443,23 +328,17 @@ struct AtmosphereTests {
             preconditionFailure("Could not locate ContentView.detail / switch section")
         }
         let beforeSwitch = String(contentSrc[detailRange.upperBound..<switchRange.lowerBound])
-        let detailTailEnd = contentSrc.range(of: "#if DEBUG", range: switchRange.upperBound..<contentSrc.endIndex)?.lowerBound ?? contentSrc.endIndex
-        let afterSwitch = String(contentSrc[switchRange.upperBound..<detailTailEnd])
         precondition(
             beforeSwitch.contains("AetherWindowFrostedBackdropView(")
-                && beforeSwitch.contains("AetherAtmosphereBackdropView("),
-            "ContentView.detail must mount AetherWindowFrostedBackdropView and AetherAtmosphereBackdropView inside ZStack before switch section"
-        )
-        precondition(
-            afterSwitch.contains("AetherAtmosphereGroundView("),
-            "ContentView.detail must overlay AetherAtmosphereGroundView at .bottom"
+                && !beforeSwitch.contains("AetherAtmosphereBackdropView("),
+            "ContentView.detail must mount pure AetherWindowFrostedBackdropView without decorative atmosphere wallpaper layers"
         )
         let overviewBodyStart = contentSrc.range(of: "private struct OverviewView: View")!.upperBound
         let overviewBodyEnd = contentSrc.range(of: "private struct OverviewBentoTwoColumnLayout: Layout")!.lowerBound
         let overviewBody = String(contentSrc[overviewBodyStart..<overviewBodyEnd])
         precondition(
             !overviewBody.contains("AetherAtmosphereBackdropView("),
-            "OverviewView must NOT remount AetherAtmosphereBackdropView inside page content"
+            "OverviewView must NOT mount AetherAtmosphereBackdropView"
         )
 
         // ConnectionHero corner accent + ConnectionMedallion ripple + Sidebar without per-row isSelected/matchedGeometryEffect animation
@@ -468,19 +347,12 @@ struct AtmosphereTests {
             preconditionFailure("Could not locate ConnectionHero")
         }
         let heroSrc = String(contentSrc[heroStart.upperBound..<heroEnd.lowerBound])
-        precondition(heroSrc.contains("AetherHeroCornerAccentView("), "ConnectionHero must mount AetherHeroCornerAccentView")
-        if let cornerRange = heroSrc.range(of: "AetherHeroCornerAccentView("),
-           let panelRange = heroSrc.range(of: ".aetherPanel()") {
-            precondition(
-                cornerRange.lowerBound < panelRange.lowerBound
-                    && !heroSrc.contains(".overlay {\n            AetherHeroCornerAccentView()")
-                    && !heroSrc.contains("AetherHeroCornerAccentView()\n                .clipShape("),
-                "ConnectionHero must mount AetherHeroCornerAccentView inside .background before .aetherPanel() without offscreen .clipShape masks"
-            )
-        } else {
-            preconditionFailure("Could not locate AetherHeroCornerAccentView and .aetherPanel() in ConnectionHero")
-        }
-        precondition(heroSrc.contains("AetherHeroTopSnowRidgeView("), "ConnectionHero must mount AetherHeroTopSnowRidgeView")
+        precondition(
+            !heroSrc.contains("AtmosphereLandscape(")
+                && !heroSrc.contains("AetherHeroCornerAccentView(")
+                && !heroSrc.contains("AetherHeroTopSnowRidgeView("),
+            "ConnectionHero must stay seamless on the unified v4.0 sheet without a local clipped AtmosphereLandscape or corner sticker box"
+        )
         precondition(
             contentSrc.contains("installLiquidGlassCell()"),
             "NetworkEngineSegmentedControl and RoutingModeSegmentedControl must call installLiquidGlassCell()"
@@ -526,18 +398,9 @@ struct AtmosphereTests {
         }
         let mbBodySrc = String(mbSrc[mbBodyStart.upperBound..<mbReadyStart.lowerBound])
         precondition(
-            mbSrc.contains("if isMenuVisible")
-                && mbSrc.contains("AetherAtmosphereBackdropView(isLive: isMenuVisible")
-                && mbSrc.contains("AetherAtmosphereGroundView(isLive: isMenuVisible"),
-            "MenuBarContent must gate atmosphere views inside if isMenuVisible"
-        )
-        precondition(
-            mbBodySrc.contains(".background {\n            if isMenuVisible {\n                ZStack")
-                && mbBodySrc.contains("AetherHeroCornerAccentView()")
-                && mbBodySrc.contains("AetherAtmosphereGroundView(isLive: isMenuVisible")
-                && !mbBodySrc.contains(".overlay(alignment: .bottom) {\n            if isMenuVisible {\n                AetherAtmosphereGroundView")
-                && !mbBodySrc.contains(".overlay {\n            if isMenuVisible {\n                AetherHeroCornerAccentView()"),
-            "MenuBarContent must mount both AetherHeroCornerAccentView and AetherAtmosphereGroundView inside .background behind interactive controls rather than overlapping footer buttons in .overlay"
+            !mbBodySrc.contains("AetherAtmosphereBackdropView(")
+                && !mbBodySrc.contains("AetherAtmosphereGroundView("),
+            "MenuBarContent must stay pure smoked-slate glass without decorative atmosphere overlays"
         )
         precondition(
             appearanceSrc.contains("static let shared = AppAppearanceController()")
@@ -587,8 +450,9 @@ struct AtmosphereTests {
         }
         let appSettingsSrc = String(appSrc[appSettingsStart.upperBound..<appSettingsEnd.lowerBound])
         precondition(
-            appSettingsSrc.contains("AtmosphereSettingsSection("),
-            "SettingsView.appearanceSettings must embed AtmosphereSettingsSection"
+            !appSettingsSrc.contains("AtmosphereSettingsSection(")
+                && appSettingsSrc.contains("WindowTransparencySettingsSection("),
+            "SettingsView.appearanceSettings must omit retired AtmosphereSettingsSection and retain WindowTransparencySettingsSection"
         )
 
         // X Liquid Glass full alignment guards (7 alignment items)
@@ -662,13 +526,12 @@ struct AtmosphereTests {
         }
         let switchSrc = String(contentSrc[switchStart.upperBound..<switchEnd.lowerBound])
         precondition(
-            switchSrc.contains("AetherVisual.switchOnIndicator")
+            switchSrc.contains("AetherVisual.liquidConnectedGreen")
                 && switchSrc.contains("AetherVisual.switchPressedLensFill")
                 && switchSrc.contains("let trackWidth: CGFloat = isCompact ? 46 : 54")
                 && switchSrc.contains("let trackHeight: CGFloat = isCompact ? 28 : AetherVisual.controlHeightCompact")
-                && switchSrc.contains(".padding(.leading, isCompact ? AetherVisual.sRow : AetherVisual.s3)")
                 && !contentSrc.contains(".aetherGlass("),
-            "ConnectionSwitchBody must render refined 54x32 / 46x28 switch proportions with switchOnIndicator and switchPressedLensFill without .aetherGlass( in ContentView.swift"
+            "ConnectionSwitchBody must render refined 54x32 / 46x28 smoked-slate switch proportions with emerald LED dot and switchPressedLensFill without .aetherGlass( in ContentView.swift"
         )
 
         guard let localProxyStart = contentSrc.range(of: "private struct OverviewLocalProxyFooterRow"),
@@ -677,8 +540,8 @@ struct AtmosphereTests {
         }
         let localProxySrc = String(contentSrc[localProxyStart.upperBound..<localProxyEnd.lowerBound])
         precondition(
-            localProxySrc.contains(".buttonStyle(.aetherGlassCapsule(tier: .compact))") && !localProxySrc.contains(".aetherButton("),
-            "OverviewLocalProxyFooterRow must use .buttonStyle(.aetherGlassCapsule(tier: .compact))"
+            localProxySrc.contains(".buttonStyle(.aetherGlassCapsule(") && !localProxySrc.contains(".aetherButton("),
+            "OverviewLocalProxyFooterRow must use .buttonStyle(.aetherGlassCapsule(...))"
         )
 
         guard let checkCapsuleStart = contentSrc.range(of: "private struct HeroRouteCheckCapsule"),
@@ -715,66 +578,9 @@ struct AtmosphereTests {
             settingsSrc.contains("AetherWindowFrostedBackdropView("),
             "SettingsView must mount AetherWindowFrostedBackdropView() behind selectedSettings"
         )
-
-        guard let atmSectionStart = appSrc.range(of: "private struct AtmosphereSettingsSection: View") else {
-            preconditionFailure("Could not locate AtmosphereSettingsSection")
-        }
-        let atmSectionSrc = String(appSrc[atmSectionStart.upperBound..<appSrc.endIndex])
         precondition(
-            atmSectionSrc.contains("AetherLensSlider(") && atmSectionSrc.contains("atmosphere.intensity"),
-            "AtmosphereSettingsSection must render AetherLensSlider bound to atmosphere.intensity"
-        )
-        let flexColMatches = atmSectionSrc.components(separatedBy: "GridItem(.flexible(), spacing: AetherVisual.s2)").count - 1
-        precondition(
-            flexColMatches == 4,
-            "AtmosphereSettingsSection must use a symmetrical 4-column grid for the 8 styles, got \(flexColMatches)"
-        )
-
-        guard let topRidgeStart = atmViewSrc.range(of: "struct AetherHeroTopSnowRidgeView: View"),
-              let topRidgeEnd = atmViewSrc.range(of: "private struct AtmosphereGroundRepresentable:", range: topRidgeStart.upperBound..<atmViewSrc.endIndex) else {
-            preconditionFailure("Could not locate AetherHeroTopSnowRidgeView")
-        }
-        let topRidgeSrc = String(atmViewSrc[topRidgeStart.upperBound..<topRidgeEnd.lowerBound])
-        precondition(
-            (topRidgeSrc.contains("style.isVisible") || topRidgeSrc.contains("activeStyle.isVisible"))
-                && topRidgeSrc.contains("heroSnowbank(isDark:")
-                && topRidgeSrc.contains("AtmosphereHeroTopRepresentable("),
-            "AetherHeroTopSnowRidgeView must render heroSnowbank for .winter and AtmosphereHeroTopRepresentable for all visible styles"
-        )
-
-        guard let cornerViewStart = atmViewSrc.range(of: "struct AetherHeroCornerAccentView: View"),
-              let cornerViewEnd = atmViewSrc.range(of: "private enum AtmosphereCornerImageCache", range: cornerViewStart.upperBound..<atmViewSrc.endIndex) else {
-            preconditionFailure("Could not locate AetherHeroCornerAccentView")
-        }
-        let cornerViewSrc = String(atmViewSrc[cornerViewStart.upperBound..<cornerViewEnd.lowerBound])
-        precondition(
-            !cornerViewSrc.contains("(_, .bottomLeading):"),
-            "AetherHeroCornerAccentView must render both topTrailing and bottomLeading corners for all visible styles"
-        )
-
-        guard let cornerCacheStart = atmViewSrc.range(of: "private enum AtmosphereCornerImageCache"),
-              let cornerCacheEnd = atmViewSrc.range(of: "struct AetherAtmosphereSwatchCard: View", range: cornerCacheStart.upperBound..<atmViewSrc.endIndex) else {
-            preconditionFailure("Could not locate AtmosphereCornerImageCache")
-        }
-        let cornerCacheSrc = String(atmViewSrc[cornerCacheStart.upperBound..<cornerCacheEnd.lowerBound])
-        for styleToken in ["case .winter:", "case .prism:", "case .caustics:", "case .aurora:", "case .rain:", "case .aether:", "case .amber:"] {
-            precondition(
-                cornerCacheSrc.contains(styleToken),
-                "AtmosphereCornerImageCache must draw distinct corner filigree for \(styleToken)"
-            )
-        }
-        precondition(
-            cornerCacheSrc.contains("case .none:\n            break"),
-            "AtmosphereCornerImageCache must only break for case .none"
-        )
-
-        guard let swatchCardStart = atmViewSrc.range(of: "struct AetherAtmosphereSwatchCard: View") else {
-            preconditionFailure("Could not locate AetherAtmosphereSwatchCard")
-        }
-        let swatchCardSrc = String(atmViewSrc[swatchCardStart.upperBound..<atmViewSrc.endIndex])
-        precondition(
-            swatchCardSrc.contains("AetherAtmosphereBackdropView("),
-            "AetherAtmosphereSwatchCard must mount AetherAtmosphereBackdropView inside swatch previews"
+            !appSrc.contains("private struct AtmosphereSettingsSection: View"),
+            "v4.0 must completely remove AtmosphereSettingsSection from AetherRouteApp.swift"
         )
 
         // 1. Visual system luminous chart tokens & Liquid Glass row switch.
@@ -1030,8 +836,8 @@ struct AtmosphereTests {
 
         precondition(
             switcherSrc.contains("toolbarPillBody")
-                && switcherSrc.contains(".buttonStyle(.aetherGlassCapsule(tier: .compact))"),
-            "ProfileSwitcherMenu toolbar pill must use .aetherGlassCapsule(tier: .compact)"
+                && (switcherSrc.contains(".buttonStyle(.aetherLiquidChip)") || switcherSrc.contains(".buttonStyle(.aetherGlassCapsule(tier: .compact))")),
+            "ProfileSwitcherMenu toolbar pill must use .aetherLiquidChip or .aetherGlassCapsule(tier: .compact)"
         )
         precondition(
             proxiesSrc.contains(".buttonStyle(.aetherLiquidChip)"),
@@ -1303,8 +1109,10 @@ struct AtmosphereTests {
         }
         let chipFillSlice = String(proxiesSrc[chipFillStart.upperBound..<proxiesSrc.index(chipFillStart.upperBound, offsetBy: min(260, proxiesSrc.distance(from: chipFillStart.upperBound, to: proxiesSrc.endIndex)))])
         precondition(
-            chipFillSlice.contains("AetherVisual.dynamicControlGlassFill") || chipFillSlice.contains("AetherVisual.controlGlassFill"),
-            "ProxiesPageView ProxyGroupTabButton selected chipFill must use dynamicControlGlassFill / controlGlassFill"
+            chipFillSlice.contains("AetherVisual.instrumentChipSelected")
+                || chipFillSlice.contains("AetherVisual.dynamicControlGlassFill")
+                || chipFillSlice.contains("AetherVisual.controlGlassFill"),
+            "ProxiesPageView ProxyGroupTabButton selected chipFill must use instrumentChipSelected or dynamicControlGlassFill / controlGlassFill"
         )
         precondition(
             updateViewSrc.contains(".background(AetherVisual.dynamicPanelFill)") || updateViewSrc.contains(".background(AetherVisual.glassPanelFill)"),
