@@ -4057,7 +4057,10 @@ struct MacUISmoothnessAndPolishTests {
         if let sliderSlice = swiftBraceBlock(in: visualSys, from: "struct AetherLensSlider") {
             precondition(!sliderSlice.contains("Canvas("), "AetherLensSlider must be pure SwiftUI with zero Canvas allocation")
             precondition(!sliderSlice.contains("Metal") && !sliderSlice.contains("MTK"), "AetherLensSlider must have zero Metal allocation")
-            precondition(sliderSlice.contains("liquidAccentBlue"), "AetherLensSlider must fill active track with AetherVisual.liquidAccentBlue")
+            precondition(
+                sliderSlice.contains("activeThemeAccentColor") || sliderSlice.contains("liquidAccentBlue"),
+                "AetherLensSlider must fill active track with AetherVisual.activeThemeAccentColor (or liquidAccentBlue)"
+            )
             precondition(sliderSlice.contains("isReduceMotionEffective"), "AetherLensSlider must respect AetherVisual.isReduceMotionEffective")
             precondition(sliderSlice.contains("aetherControlGlass("), "AetherLensSlider resting knob must use zero-backdrop-capture aetherControlGlass")
             precondition(sliderSlice.contains("aetherGlass("), "AetherLensSlider active lens must use Liquid Glass optical lens styling")
@@ -4388,9 +4391,35 @@ struct MacUISmoothnessAndPolishTests {
 
         let aetherAppV40 = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteApp.swift")
         check(
-            aetherAppV40.contains("ColorStudySettingsSection("),
-            "[V40-COLORSTUDY-01] SettingsView.appearanceSettings must mount ColorStudySettingsSection"
+            aetherAppV40.contains("ColorStudySettingsSection(") && aetherAppV40.contains("color-study-tile-classic"),
+            "[V40-COLORSTUDY-01] SettingsView.appearanceSettings must mount ColorStudySettingsSection with Pure Default (.classic) option"
         )
+
+        // All modal sheet frames must carry unified .aetherStageBackground() and all sheet dialog footer CTAs must standardize on 32pt (.compact) tier.
+        let visualSysV40 = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteVisualSystem.swift")
+        if let sheetFrameBlock = swiftBraceBlock(in: visualSysV40, from: "func aetherSheetFrame() -> some View"),
+           let largeSheetBlock = swiftBraceBlock(in: visualSysV40, from: "func aetherLargeSheetFrame(") {
+            check(
+                sheetFrameBlock.contains(".aetherStageBackground()") && largeSheetBlock.contains(".aetherStageBackground()"),
+                "[V40-SHEET-BG-01] aetherSheetFrame and aetherLargeSheetFrame must apply unified .aetherStageBackground()"
+            )
+        } else {
+            v.append("[V40-SHEET-BG-01] Could not locate aetherSheetFrame / aetherLargeSheetFrame")
+        }
+
+        for sheetFile in [
+            "Sources/AetherRouteApp/AboutAetherRouteView.swift",
+            "Sources/AetherRouteApp/TrafficStatisticsSheet.swift",
+            "Sources/AetherRouteApp/ProfileCloudSyncSheet.swift",
+            "Sources/AetherRouteApp/ProfilesOnboardingAndImportViews.swift",
+            "Sources/AetherRouteApp/ProfilesPageView.swift",
+        ] {
+            let sheetSrc = try readRepoFile(rootURL, sheetFile)
+            check(
+                !sheetSrc.contains("tier: .regular"),
+                "[V40-SHEET-TIER-01] \(sheetFile) must use 32pt tier: .compact instead of 40pt tier: .regular for modal dialog buttons"
+            )
+        }
 
         if !v.isEmpty {
             print("MacUISmoothnessAndPolishTests v3.9.5 RED summary: \(v.count) sheet/clipping guard failure(s)")

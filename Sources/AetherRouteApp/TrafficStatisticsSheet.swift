@@ -133,7 +133,7 @@ struct TrafficStatisticsSheet: View {
                 Button(AppLocalization.string("Clear Statistics…"), role: .destructive) {
                     isClearConfirmationPresented = true
                 }
-                .buttonStyle(.aetherGlassCapsule(tier: .regular))
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .disabled(statistics.ledger.days.isEmpty)
                 .accessibilityIdentifier("traffic-statistics-clear")
                 .confirmationDialog(
@@ -154,7 +154,7 @@ struct TrafficStatisticsSheet: View {
                 }
                 Spacer(minLength: AetherVisual.glassMinimumSpacing)
                 Button(AppLocalization.string("Done")) { dismiss() }
-                    .buttonStyle(.aetherGlassProminent(tier: .regular))
+                    .buttonStyle(.aetherGlassProminent(tier: .compact))
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("traffic-statistics-done")
             }

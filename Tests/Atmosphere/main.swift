@@ -64,7 +64,7 @@ struct AtmosphereTests {
 
     private static func testAtmosphereStyleCatalog() {
         let expected: [AppAtmosphereStyle] = [
-            .silverNoir,
+            .classic,
             .cashmereSand,
             .velvetBordeaux,
             .nordicFjord,
@@ -72,19 +72,25 @@ struct AtmosphereTests {
             .amberDusk,
             .champagneSlate,
             .venetianClay,
+            .silverNoir,
             .obsidianPine,
             .kyotoMatcha,
         ]
         precondition(
             AppAtmosphereStyle.allCases == expected,
-            "v4.0 must expose all 10 Quiet Luxury Color Studies in canonical order: got \(AppAtmosphereStyle.allCases)"
+            "v4.0 must expose Pure Default (.classic) + all 10 Quiet Luxury Color Studies in canonical order: got \(AppAtmosphereStyle.allCases)"
         )
         precondition(
-            AppAtmosphereStyle.defaultStyle == .silverNoir,
-            "Default Color Study must be .silverNoir"
+            AppAtmosphereStyle.defaultStyle == .classic,
+            "Default theme must be .classic (Pure Default White & Black)"
+        )
+        precondition(
+            AppAtmosphereStyle.spectrumStudies.count == 10 && !AppAtmosphereStyle.classic.isSpectrumTheme,
+            "spectrumStudies must contain the 10 living spectrum themes while .classic stays pure monochrome"
         )
 
         let expectedHexes: [AppAtmosphereStyle: [String]] = [
+            .classic: ["#FFFFFF", "#EFEFF4", "#2C2C32", "#101013"],
             .cashmereSand: ["#F6F1E9", "#DFD1BF", "#9D8C7A", "#2F2721"],
             .velvetBordeaux: ["#F6ECEE", "#D5A7B1", "#7E3546", "#2A0E16"],
             .nordicFjord: ["#EDF3F7", "#A3BED0", "#3A617E", "#0F1F2E"],
@@ -139,7 +145,7 @@ struct AtmosphereTests {
         }
 
         let initial = AppAtmosphereController(defaults: defaults)
-        precondition(initial.style == .silverNoir, "Fresh controller must default to .silverNoir")
+        precondition(initial.style == .classic && initial.isMotionEnabled, "Fresh controller must default to .classic with living motion ready")
 
         for style in AppAtmosphereStyle.allCases {
             initial.select(style)
@@ -150,11 +156,11 @@ struct AtmosphereTests {
 
         defaults.set("nonexistent-theme-xyz", forKey: AppAtmosphereController.storageKey)
         let fallback = AppAtmosphereController(defaults: defaults)
-        precondition(fallback.style == .silverNoir, "Unknown persisted value must fall back to .silverNoir")
+        precondition(fallback.style == .classic, "Unknown persisted value must fall back to .classic")
 
         let legacyMigrations: [(String, AppAtmosphereStyle)] = [
-            ("none", .silverNoir),
-            ("off", .silverNoir),
+            ("none", .classic),
+            ("off", .classic),
             ("aether", .silverNoir),
             ("amber", .amberDusk),
             ("firefly", .amberDusk),
@@ -216,11 +222,16 @@ struct AtmosphereTests {
         freshIntensity.selectPhase(.silk)
         precondition(freshIntensity.phase == .silk && abs(freshIntensity.intensity - 0.82) < 0.001)
 
+        freshIntensity.setMotionEnabled(false)
+        precondition(!freshIntensity.isMotionEnabled, "setMotionEnabled(false) must update isMotionEnabled")
+        let reloadedMotion = AppAtmosphereController(defaults: defaults)
+        precondition(!reloadedMotion.isMotionEnabled, "Persisted isMotionEnabled=false must reload")
+
         freshIntensity.select(.velvetBordeaux)
         freshIntensity.resetToDefault()
         precondition(
-            freshIntensity.style == .silverNoir && abs(freshIntensity.intensity - 0.78) < 0.001,
-            "resetToDefault() must restore (.silverNoir, 0.78)"
+            freshIntensity.style == .classic && abs(freshIntensity.intensity - 0.78) < 0.001 && freshIntensity.isMotionEnabled,
+            "resetToDefault() must restore (.classic, 0.78, motion=true)"
         )
 
         defaults.set("invalid", forKey: AppAtmosphereController.intensityStorageKey)
@@ -283,16 +294,22 @@ struct AtmosphereTests {
 
     @MainActor
     private static func testColorStudyContinuousSpectrumAndWCAGContrast() {
-        // 1. Continuous 0% -> 50% -> 100% chromatic shift & pairwise distinctness across all 10 Color Studies.
+        // 1. Pure Default (.classic) zero-optics baseline + Continuous 0% -> 50% -> 100% chromatic shift across all 10 Spectrum Color Studies.
         for isDark in [false, true] {
+            let classicSample = AetherColorStudySpectrum.sample(style: .classic, position: 0.78, isDark: isDark)
+            precondition(
+                classicSample.opticsIntensity == 0.0,
+                "Pure Default (.classic) must keep opticsIntensity == 0.0"
+            )
+
             var midPulseFingerprints = Set<String>()
-            for style in AppAtmosphereStyle.allCases {
+            for style in AppAtmosphereStyle.spectrumStudies {
                 let s15 = AetherColorStudySpectrum.sample(style: style, position: 0.15, isDark: isDark)
                 let s50 = AetherColorStudySpectrum.sample(style: style, position: 0.50, isDark: isDark)
                 let s85 = AetherColorStudySpectrum.sample(style: style, position: 0.85, isDark: isDark)
 
                 precondition(
-                    s15.waveFrontRatio < s50.waveFrontRatio && s50.waveFrontRatio < s85.waveFrontRatio,
+                    s15.opticsIntensity > 0 && s15.waveFrontRatio < s50.waveFrontRatio && s50.waveFrontRatio < s85.waveFrontRatio,
                     "waveFrontRatio must advance strictly with slider position for \(style.rawValue)"
                 )
                 precondition(
@@ -318,7 +335,8 @@ struct AtmosphereTests {
             }
         }
 
-        // 2. 100-point WCAG contrast gate (10 themes x Light/Dark x 5 spectrum stops).
+        // 2. 110-point WCAG contrast gate (all 11 themes x Light/Dark x 5 spectrum stops + white CTA button contrast).
+        let pureWhite = AetherSRGB(r: 1.0, g: 1.0, b: 1.0)
         for style in AppAtmosphereStyle.allCases {
             for isDark in [false, true] {
                 let secondaryGray = isDark ? AetherSRGB(r: 0.72, g: 0.72, b: 0.74) : AetherSRGB(r: 0.32, g: 0.32, b: 0.34)
@@ -335,6 +353,13 @@ struct AtmosphereTests {
                         secondaryVsPanel >= 4.5,
                         "Secondary ink contrast fell below WCAG AA (4.5:1) for \(style.rawValue) at \(stop) (dark=\(isDark)): panel=\(secondaryVsPanel)"
                     )
+                    if style.isSpectrumTheme {
+                        let ctaWhiteContrast = wcagContrast(pureWhite, sample.prominentAccentRGB)
+                        precondition(
+                            ctaWhiteContrast >= 4.6,
+                            "Prominent CTA white-label contrast fell below 4.6:1 for \(style.rawValue) at \(stop): \(ctaWhiteContrast)"
+                        )
+                    }
                 }
             }
         }
@@ -794,9 +819,14 @@ struct AtmosphereTests {
         )
         precondition(
             appSrc.contains("private struct ColorStudySettingsSection: View")
+                && appSrc.contains("color-study-living-motion-toggle")
+                && appSrc.contains("color-study-tile-classic")
                 && atmViewSrc.contains("struct AetherColorStudyPreviewCard: View")
-                && atmViewSrc.contains("DragGesture(minimumDistance: 0)"),
-            "v4.0 must define ColorStudySettingsSection in AetherRouteApp.swift and interactive DragGesture-scrubbable AetherColorStudyPreviewCard in AetherAtmosphereView.swift"
+                && atmViewSrc.contains("DragGesture(minimumDistance: 0)")
+                && visualSysSrc.contains("CABasicAnimation(keyPath:")
+                && visualSysSrc.contains("livingBeamStart")
+                && visualSysSrc.contains("livingRibDrift"),
+            "v4.0 must define ColorStudySettingsSection (with Pure Default tile + living motion toggle), DragGesture-scrubbable AetherColorStudyPreviewCard, and GPU CoreAnimation living fluted optics"
         )
 
         // 1. Visual system luminous chart tokens & Liquid Glass row switch.

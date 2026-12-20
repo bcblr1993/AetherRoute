@@ -233,7 +233,7 @@ struct ProfileCloudSyncSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .buttonStyle(.aetherGlassProminent(tier: .regular))
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .accessibilityIdentifier("icloud-sync-done-button")
                 .disabled(cloudSync.isSyncing)
             }

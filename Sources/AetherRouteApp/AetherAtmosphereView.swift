@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Diagonal 28-degree architectural sunbeam polygon ("Light in a Line") rendered via pure
@@ -52,22 +53,241 @@ private struct AetherColorStudyFlutedRibShape: Shape {
     }
 }
 
-/// Interactive Quiet Luxury "Color Study · Light in a Line" refractive glass preview card
-/// matching the video reference. Supports direct horizontal drag-scrubbing (`0%...100%`)
-/// to sweep the fluted S-curve wave front and continuously shift the 4-tier color study.
-struct AetherColorStudyPreviewCard: View {
-    @Environment(\.colorScheme) private var colorScheme
+/// Zero-CPU WindowServer GPU-composited CoreAnimation living caustic shimmer layer mounted
+/// inside `AetherColorStudyPreviewCard` when a spectrum theme and Living Motion are active.
+private struct AetherLivingCausticOverlayRepresentable: NSViewRepresentable, Equatable {
     let style: AppAtmosphereStyle
     let position: Double
+    let isAnimating: Bool
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.style == rhs.style
+            && abs(lhs.position - rhs.position) < 0.001
+            && lhs.isAnimating == rhs.isAnimating
+    }
+
+    func makeNSView(context: Context) -> AetherLivingCausticNSView {
+        let view = AetherLivingCausticNSView()
+        view.configure(style: style, position: position, isAnimating: isAnimating)
+        return view
+    }
+
+    func updateNSView(_ nsView: AetherLivingCausticNSView, context: Context) {
+        nsView.configure(style: style, position: position, isAnimating: isAnimating)
+    }
+}
+
+private final class AetherLivingCausticNSView: NSView {
+    private var style: AppAtmosphereStyle = .nordicFjord
+    private var position: Double = AppAtmosphereController.defaultIntensity
+    private var isAnimating: Bool = true
+    private var animSignature: String = ""
+    private let sheenLayer = CAGradientLayer()
+    private var causticRibs: [CAShapeLayer] = []
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func makeBackingLayer() -> CALayer {
+        let root = CALayer()
+        let noAnim: [String: CAAction] = [
+            "bounds": NSNull(),
+            "position": NSNull(),
+            "hidden": NSNull(),
+            "colors": NSNull(),
+            "locations": NSNull(),
+            "startPoint": NSNull(),
+            "endPoint": NSNull(),
+            "path": NSNull(),
+            "strokeColor": NSNull(),
+            "opacity": NSNull(),
+            "transform": NSNull(),
+        ]
+        root.actions = noAnim
+        sheenLayer.actions = noAnim
+        root.addSublayer(sheenLayer)
+
+        var ribs: [CAShapeLayer] = []
+        ribs.reserveCapacity(5)
+        for idx in 0..<5 {
+            let rib = CAShapeLayer()
+            rib.fillColor = nil
+            rib.lineWidth = idx == 2 ? 1.35 : 0.85
+            rib.actions = noAnim
+            root.addSublayer(rib)
+            ribs.append(rib)
+        }
+        causticRibs = ribs
+        return root
+    }
+
+    func configure(style: AppAtmosphereStyle, position: Double, isAnimating: Bool) {
+        self.style = style
+        self.position = min(max(position, 0.0), 1.0)
+        self.isAnimating = isAnimating
+        refreshLayers()
+    }
+
+    override func layout() {
+        super.layout()
+        refreshLayers()
+    }
+
+    override func updateLayer() {
+        refreshLayers()
+    }
+
+    private func stopAnimations() {
+        guard !animSignature.isEmpty else { return }
+        animSignature = ""
+        sheenLayer.removeAllAnimations()
+        for rib in causticRibs {
+            rib.removeAllAnimations()
+        }
+    }
+
+    private func refreshLayers() {
+        let w = bounds.width
+        let h = bounds.height
+        guard w > 16, h > 16, style.isSpectrumTheme else {
+            stopAnimations()
+            sheenLayer.isHidden = true
+            for rib in causticRibs { rib.isHidden = true }
+            return
+        }
+
+        let tiers = style.tiers
+        let p = position
+        let waveRatio = CGFloat(0.14 + 0.72 * p)
+
+        sheenLayer.isHidden = false
+        sheenLayer.frame = bounds
+        let sPoint = CGPoint(x: max(0.0, waveRatio - 0.22), y: 1.0)
+        let ePoint = CGPoint(x: min(1.0, waveRatio + 0.20), y: 0.0)
+        sheenLayer.startPoint = sPoint
+        sheenLayer.endPoint = ePoint
+        sheenLayer.colors = [
+            NSColor.clear.cgColor,
+            tiers.t1.nsColor(alpha: 0.22).cgColor,
+            tiers.t2.nsColor(alpha: 0.12).cgColor,
+            NSColor.clear.cgColor,
+        ]
+        sheenLayer.locations = [0.0, 0.48, 0.72, 1.0]
+
+        let waveX = w * waveRatio
+        let spacing = max(16.0, min(36.0, w * 0.058)) * CGFloat(0.84 + 0.32 * p)
+        for (idx, rib) in causticRibs.enumerated() {
+            rib.isHidden = false
+            rib.frame = bounds
+            let offset = (CGFloat(idx) - 1.8) * spacing
+            let xTop = waveX + offset + h * 0.18
+            let xBot = waveX + offset - h * 0.15
+            let bend = CGFloat(22.0 * sin(p * .pi + Double(idx + 1) * 0.38))
+
+            let path = CGMutablePath()
+            let topY = isFlipped ? -6.0 : h + 6.0
+            let botY = isFlipped ? h + 6.0 : -6.0
+            let c1Y = isFlipped ? h * 0.36 : h * 0.64
+            let c2Y = isFlipped ? h * 0.66 : h * 0.34
+            path.move(to: CGPoint(x: xTop, y: topY))
+            path.addCurve(
+                to: CGPoint(x: xBot, y: botY),
+                control1: CGPoint(x: xTop - bend, y: c1Y),
+                control2: CGPoint(x: xBot + bend, y: c2Y)
+            )
+            rib.path = path
+            rib.strokeColor = tiers.t1.nsColor(alpha: idx == 2 ? 0.42 : 0.26).cgColor
+        }
+
+        let shouldRun = isAnimating
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            && !AetherVisual.isReduceMotionForced
+        guard shouldRun else {
+            stopAnimations()
+            return
+        }
+
+        let sig = "\(style.rawValue)-\(Int((p * 100.0).rounded()))-\(Int(w))x\(Int(h))"
+        guard sig != animSignature else { return }
+        animSignature = sig
+
+        let ease = CAMediaTimingFunction(name: .easeInEaseOut)
+
+        let sweepStart = CABasicAnimation(keyPath: "startPoint")
+        sweepStart.fromValue = CGPoint(x: max(0.0, sPoint.x - 0.11), y: sPoint.y)
+        sweepStart.toValue = CGPoint(x: min(1.0, sPoint.x + 0.11), y: sPoint.y)
+        sweepStart.duration = 6.4
+        sweepStart.autoreverses = true
+        sweepStart.repeatCount = .infinity
+        sweepStart.timingFunction = ease
+
+        let sweepEnd = CABasicAnimation(keyPath: "endPoint")
+        sweepEnd.fromValue = CGPoint(x: max(0.0, ePoint.x - 0.11), y: ePoint.y)
+        sweepEnd.toValue = CGPoint(x: min(1.0, ePoint.x + 0.11), y: ePoint.y)
+        sweepEnd.duration = 6.4
+        sweepEnd.autoreverses = true
+        sweepEnd.repeatCount = .infinity
+        sweepEnd.timingFunction = ease
+
+        sheenLayer.add(sweepStart, forKey: "previewSweepStart")
+        sheenLayer.add(sweepEnd, forKey: "previewSweepEnd")
+
+        for (idx, rib) in causticRibs.enumerated() {
+            let amp = CGFloat(10.0 + Double(idx % 3) * 4.0)
+            let drift = CABasicAnimation(keyPath: "transform.translation.x")
+            drift.fromValue = -amp
+            drift.toValue = amp
+            drift.duration = 5.2 + Double(idx) * 0.55
+            drift.timeOffset = Double(idx) * 0.75
+            drift.autoreverses = true
+            drift.repeatCount = .infinity
+            drift.timingFunction = ease
+
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 0.45
+            pulse.toValue = 1.0
+            pulse.duration = 3.8 + Double(idx) * 0.45
+            pulse.timeOffset = Double(idx) * 0.6
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            pulse.timingFunction = ease
+
+            rib.add(drift, forKey: "previewRibDrift")
+            rib.add(pulse, forKey: "previewRibPulse")
+        }
+    }
+}
+
+/// Interactive Quiet Luxury "Color Study · Living Light in a Line" refractive glass preview card.
+/// Supports both `.classic` (Pure Default White & Black) and the 10 GPU-animated 4-tier
+/// spectrum themes with direct horizontal drag-scrubbing (`0%...100%`).
+struct AetherColorStudyPreviewCard: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let style: AppAtmosphereStyle
+    let position: Double
+    let isMotionEnabled: Bool
     let onScrubPosition: ((Double) -> Void)?
 
     init(
         style: AppAtmosphereStyle,
         position: Double,
+        isMotionEnabled: Bool = true,
         onScrubPosition: ((Double) -> Void)? = nil
     ) {
         self.style = style
         self.position = min(max(position, 0.0), 1.0)
+        self.isMotionEnabled = isMotionEnabled
         self.onScrubPosition = onScrubPosition
     }
 
@@ -84,10 +304,118 @@ struct AetherColorStudyPreviewCard: View {
     }
 
     var body: some View {
+        let cardShape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
+        if style == .classic {
+            classicMonochromePreview(in: cardShape)
+        } else {
+            spectrumPreview(in: cardShape)
+        }
+    }
+
+    private func classicMonochromePreview(in cardShape: RoundedRectangle) -> some View {
+        let galleryWhite = AetherSRGB(hex: 0xF5F5F7)
+        let softSilver = AetherSRGB(hex: 0xE6E6EB)
+        let smokedSlate = AetherSRGB(hex: 0x1D1E24)
+        let obsidianBlack = AetherSRGB(hex: 0x101013)
+        let darkInk = AetherSRGB(hex: 0x141518).color(opacity: 0.94)
+        let mutedInk = AetherSRGB(hex: 0x3A3C42).color(opacity: 0.80)
+        let lightInk = AetherSRGB(hex: 0xF5F5F7).color(opacity: 0.95)
+        let englishFullTitle = "\(style.englishLead) \(style.englishAccent)"
+        let showsDistinctLocalizedName = style.localizedTitle != englishFullTitle
+
+        return ZStack {
+            LinearGradient(
+                stops: [
+                    .init(color: galleryWhite.color(), location: 0.0),
+                    .init(color: softSilver.color(), location: 0.50),
+                    .init(color: smokedSlate.color(), location: 0.505),
+                    .init(color: obsidianBlack.color(), location: 1.0),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            HStack(alignment: .center, spacing: AetherVisual.s3) {
+                VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                    HStack(spacing: AetherVisual.sCompact) {
+                        Circle()
+                            .fill(darkInk)
+                            .frame(width: AetherVisual.sCompact, height: AetherVisual.sCompact)
+                        Text(verbatim: "DEFAULT THEME · 00")
+                            .font(.caption2.weight(.semibold))
+                            .tracking(1.4)
+                            .foregroundStyle(mutedInk)
+                            .lineLimit(1)
+                    }
+
+                    HStack(alignment: .firstTextBaseline, spacing: AetherVisual.sCompact) {
+                        Text(verbatim: style.englishLead)
+                            .font(.title.weight(.regular))
+                            .fontDesign(.serif)
+                        Text(verbatim: style.englishAccent)
+                            .font(.title.weight(.regular).italic())
+                            .fontDesign(.serif)
+                    }
+                    .foregroundStyle(darkInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+
+                    HStack(spacing: AetherVisual.sCompact) {
+                        if showsDistinctLocalizedName {
+                            Text(verbatim: style.localizedTitle)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(mutedInk)
+                                .lineLimit(1)
+                        }
+                        HStack(spacing: AetherVisual.s1) {
+                            ForEach(Array(style.tierList.enumerated()), id: \.offset) { _, tierRGB in
+                                Circle()
+                                    .fill(tierRGB.color())
+                                    .frame(width: AetherVisual.s2, height: AetherVisual.s2)
+                                    .overlay {
+                                        Circle()
+                                            .strokeBorder(
+                                                AetherSRGB(r: 0, g: 0, b: 0).color(opacity: 0.18),
+                                                lineWidth: 0.5
+                                            )
+                                    }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(minLength: AetherVisual.s2)
+
+                VStack(alignment: .trailing, spacing: AetherVisual.s1) {
+                    Text(AppLocalization.string("White & Black"))
+                        .font(.title3.weight(.medium))
+                        .fontDesign(.serif)
+                        .foregroundStyle(lightInk)
+                        .lineLimit(1)
+                    Text(AppLocalization.string("Original clean canvas"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(softSilver.color(opacity: 0.82))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, AetherVisual.s5)
+            .padding(.vertical, AetherVisual.s3)
+        }
+        .clipShape(cardShape)
+        .overlay {
+            cardShape.strokeBorder(AetherVisual.subtleHairlineStroke, lineWidth: 1)
+        }
+        .frame(height: AetherVisual.colorStudyPreviewHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AppLocalization.string("Color study preview"))
+        .accessibilityValue(Text(verbatim: style.localizedTitle))
+        .accessibilityIdentifier("color-study-preview-card")
+    }
+
+    private func spectrumPreview(in cardShape: RoundedRectangle) -> some View {
         let isDark = colorScheme == .dark
         let p = clampedPosition
         let sample = AetherColorStudySpectrum.sample(style: style, position: p, isDark: isDark)
-        let cardShape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
 
         let stop1 = min(0.84, max(0.06, sample.waveFrontRatio - 0.16))
         let stop2 = min(0.95, max(stop1 + 0.06, sample.waveFrontRatio + 0.12))
@@ -112,8 +440,9 @@ struct AetherColorStudyPreviewCard: View {
             : sample.t1.mixed(with: sample.t2, by: 0.35).color(opacity: 0.88)
         let englishFullTitle = "\(style.englishLead) \(style.englishAccent)"
         let showsDistinctLocalizedName = style.localizedTitle != englishFullTitle
+        let shouldAnimatePreview = isMotionEnabled && !AetherVisual.isReduceMotionEffective(reduceMotion)
 
-        GeometryReader { proxy in
+        return GeometryReader { proxy in
             let width = max(1, proxy.size.width)
             ZStack {
                 LinearGradient(
@@ -157,6 +486,16 @@ struct AetherColorStudyPreviewCard: View {
                             sample.t1.color(opacity: max(0.14, 0.56 - Double(abs(ribIndex - 3)) * 0.10)),
                             lineWidth: ribIndex == 3 ? 1.25 : 0.80
                         )
+                }
+
+                if onScrubPosition != nil {
+                    AetherLivingCausticOverlayRepresentable(
+                        style: style,
+                        position: p,
+                        isAnimating: shouldAnimatePreview
+                    )
+                    .equatable()
+                    .allowsHitTesting(false)
                 }
 
                 HStack(alignment: .center, spacing: AetherVisual.s3) {

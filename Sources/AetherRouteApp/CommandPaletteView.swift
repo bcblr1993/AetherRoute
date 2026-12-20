@@ -422,7 +422,7 @@ private struct CommandPaletteRow: View {
             if item.isCurrent {
                 Image(systemName: "checkmark")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(isSelected ? Color.white : AetherVisual.liquidAccentBlue)
+                    .foregroundStyle(isSelected ? Color.white : AetherVisual.dynamicThemeAccent)
                     .accessibilityLabel(AppLocalization.string("Current"))
             }
             Spacer(minLength: AetherVisual.s2)
@@ -434,7 +434,7 @@ private struct CommandPaletteRow: View {
         .padding(.horizontal, AetherVisual.s2)
         .padding(.vertical, AetherVisual.sCompact)
         .background(
-            isSelected ? AetherVisual.liquidAccentBlue : Color.clear,
+            isSelected ? AetherVisual.dynamicThemeAccent : Color.clear,
             in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)
         )
         .opacity(item.isEnabled ? 1 : AetherVisual.disabledControlOpacity)
@@ -590,7 +590,7 @@ private struct CommandPaletteContentView: View {
             Capsule()
                 .strokeBorder(
                     isSearchFocused
-                        ? AetherVisual.liquidAccentBlue.opacity(AetherVisual.focusRingOpacity)
+                        ? AetherVisual.dynamicThemeAccent.opacity(AetherVisual.focusRingOpacity)
                         : AetherVisual.cardStroke,
                     lineWidth: isSearchFocused ? AetherVisual.focusRingWidth : AetherVisual.glassFallbackHairlineWidth
                 )

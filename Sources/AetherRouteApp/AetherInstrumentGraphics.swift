@@ -104,10 +104,10 @@ struct AetherInstrumentTargetGauge: View {
             position: colorStudy.position,
             isDark: isDark
         )
-        let primaryFill: Color = colorStudy.style == .silverNoir
+        let primaryFill: Color = (!colorStudy.style.isSpectrumTheme || colorStudy.style == .silverNoir)
             ? AetherVisual.instrumentInkPrimary
             : sample.pulsePrimaryRGB.color(opacity: isDark ? 0.92 : 0.88)
-        let secondaryFill: Color = colorStudy.style == .silverNoir
+        let secondaryFill: Color = (!colorStudy.style.isSpectrumTheme || colorStudy.style == .silverNoir)
             ? AetherVisual.instrumentInkMid
             : sample.pulseSecondaryRGB.color(opacity: isDark ? 0.76 : 0.72)
 
@@ -196,7 +196,7 @@ struct AetherSynchronizedPulseBars: View {
             position: colorStudy.position,
             isDark: isDark
         )
-        let isCustomTone = colorStudy.style != .silverNoir
+        let isCustomTone = colorStudy.style.isSpectrumTheme && colorStudy.style != .silverNoir
         let waveIdx = Double(max(1, barCount - 1)) * studySample.waveFrontRatio
 
         Canvas { context, size in

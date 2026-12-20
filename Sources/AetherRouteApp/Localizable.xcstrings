@@ -16813,6 +16813,16 @@
         }
       }
     },
+    "Keeps the original pure gallery white and obsidian black theme. Select any Color Study above to enable living fluted light and 0%–100% spectrum shifting.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留经典的纯净画廊白与曜石黑原生外观。点击上方任一色彩研究色卡，即可开启流光竖纹折射与 0%–100% 拖动变色。"
+          }
+        }
+      }
+    },
     "Kept until AetherRoute quits.": {
       "localizations": {
         "zh-Hans": {
@@ -17628,6 +17638,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "实时 · 1.5 秒"
+          }
+        }
+      }
+    },
+    "Living spectrum light motion": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "光谱流光呼吸动效"
           }
         }
       }
@@ -22070,6 +22090,16 @@
         }
       }
     },
+    "Original clean canvas": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "经典原生无染画布"
+          }
+        }
+      }
+    },
     "Original design and native macOS development": {
       "localizations": {
         "zh-Hans": {
@@ -24498,12 +24528,32 @@
         }
       }
     },
+    "Pure Default": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "纯净默认"
+          }
+        }
+      }
+    },
     "Pure clean canvas without ambient backdrop effects": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "保持纯净无氛围背景（默认）"
+          }
+        }
+      }
+    },
+    "Pure gallery white and obsidian black without color tinting (Default)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "纯净画廊白与曜石黑，零色彩偏染（默认）"
           }
         }
       }
@@ -30078,6 +30128,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "烟熏鸢尾"
+          }
+        }
+      }
+    },
+    "Smoked mineral slate and gallery silver mist": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "烟熏矿物岩灰与画廊银雾"
           }
         }
       }
@@ -37506,6 +37566,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "连接期间会自动以 TUN 重新连接。"
+          }
+        }
+      }
+    },
+    "White & Black": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "纯净白与曜石黑"
           }
         }
       }

@@ -86,7 +86,7 @@ struct AboutAetherRouteView: View {
                 HStack {
                     Spacer()
                     Button(AppLocalization.string("Done")) { isLicensesPresented = false }
-                        .buttonStyle(.aetherGlassProminent(tier: .regular))
+                        .buttonStyle(.aetherGlassProminent(tier: .compact))
                         .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("licenses-done")
                 }

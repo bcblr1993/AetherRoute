@@ -1826,7 +1826,7 @@ private struct ProfileRenameSheet: View {
                 // every macOS sheet.
                 Spacer()
                 Button(AppLocalization.string("Cancel"), role: .cancel) { requestsCancel = true }
-                    .buttonStyle(.aetherGlassCapsule(tier: .regular))
+                    .buttonStyle(.aetherGlassCapsule(tier: .compact))
                     .keyboardShortcut(.cancelAction)
                     .disabled(isSaving)
                 Button {
@@ -1849,7 +1849,7 @@ private struct ProfileRenameSheet: View {
                         isWorking: isSaving
                     )
                 }
-                .buttonStyle(.aetherGlassProminent(tier: .regular))
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .keyboardShortcut(.defaultAction)
                 .disabled(
                     name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1946,7 +1946,7 @@ struct SubscriptionEditorSheet: View {
                         requestsCancel = true
                     }
                 }
-                .buttonStyle(.aetherGlassCapsule(tier: .regular))
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .keyboardShortcut(.cancelAction)
                 Button {
                     errorMessage = nil
@@ -1969,7 +1969,7 @@ struct SubscriptionEditorSheet: View {
                         isWorking: tunnel.isRefreshingSubscription
                     )
                 }
-                .buttonStyle(.aetherGlassProminent(tier: .regular))
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .keyboardShortcut(.defaultAction)
                 .disabled(
                     urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -2097,7 +2097,7 @@ private struct EditSubscriptionURLSheet: View {
                 Button(AppLocalization.string("Cancel"), role: .cancel) {
                     requestsCancel = true
                 }
-                .buttonStyle(.aetherGlassCapsule(tier: .regular))
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .keyboardShortcut(.cancelAction)
                 .disabled(isSaving)
                 Button {
@@ -2108,7 +2108,7 @@ private struct EditSubscriptionURLSheet: View {
                         isWorking: isSaving
                     )
                 }
-                .buttonStyle(.aetherGlassProminent(tier: .regular))
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .keyboardShortcut(.defaultAction)
                 .disabled(
                     trimmedURL.isEmpty
@@ -2761,7 +2761,7 @@ private struct MergeProfilesSheet: View {
                 Button(AppLocalization.string("Cancel"), role: .cancel) {
                     requestsCancel = true
                 }
-                .buttonStyle(.aetherGlassCapsule(tier: .regular))
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .keyboardShortcut(.cancelAction)
                 .disabled(isSaving)
                 Button {
@@ -2789,7 +2789,7 @@ private struct MergeProfilesSheet: View {
                         isWorking: isSaving
                     )
                 }
-                .buttonStyle(.aetherGlassProminent(tier: .regular))
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .keyboardShortcut(.defaultAction)
                 .disabled(selectedIDs.count < 2 || isSaving || !tunnel.canActivateProfile)
                 .accessibilityIdentifier("confirm-merge-profiles")
@@ -3076,7 +3076,7 @@ private struct GlobalOverrideSheet: View {
                 Button(AppLocalization.string("Cancel"), role: .cancel) {
                     requestsCancel = true
                 }
-                .buttonStyle(.aetherGlassCapsule(tier: .regular))
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .keyboardShortcut(.cancelAction)
                 .disabled(isSaving)
                 Button {
@@ -3084,7 +3084,7 @@ private struct GlobalOverrideSheet: View {
                 } label: {
                     AetherProgressButtonLabel(AppLocalization.string("Save"), isWorking: isSaving)
                 }
-                .buttonStyle(.aetherGlassProminent(tier: .regular))
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .keyboardShortcut(.defaultAction)
                 .disabled(isSaving)
                 .accessibilityIdentifier("save-global-override-button")

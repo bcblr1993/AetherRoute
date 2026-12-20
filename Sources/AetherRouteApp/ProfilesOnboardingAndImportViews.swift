@@ -198,7 +198,7 @@ struct ExternalSubscriptionConfirmationSheet: View {
                     tunnel.cancelExternalSubscriptionImport()
                     dismiss()
                 }
-                .buttonStyle(.aetherGlassCapsule(tier: .regular))
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .keyboardShortcut(.cancelAction)
                 Button {
                     guard !isBusy else { return }
@@ -226,7 +226,7 @@ struct ExternalSubscriptionConfirmationSheet: View {
                         isWorking: isBusy
                     )
                 }
-                .buttonStyle(.aetherGlassProminent(tier: .regular))
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .keyboardShortcut(.defaultAction)
                 .disabled(
                     !tunnel.canImportOrAddProfileRegardlessOfPrivacy

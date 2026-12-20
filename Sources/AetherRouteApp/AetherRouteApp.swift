@@ -6145,6 +6145,7 @@ private struct WindowTransparencyTierChipButton: View {
 
 private struct ColorStudySettingsSection: View {
     @ObservedObject private var controller: AppAtmosphereController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(controller: AppAtmosphereController = .shared) {
         self._controller = ObservedObject(wrappedValue: controller)
@@ -6152,6 +6153,13 @@ private struct ColorStudySettingsSection: View {
 
     private var activePercent: Int {
         Int((controller.intensity * 100.0).rounded())
+    }
+
+    private var statusSummaryText: String {
+        if controller.style == .classic {
+            return controller.style.localizedTitle
+        }
+        return "\(controller.style.localizedTitle) · \(activePercent)%"
     }
 
     private static let swatchColumns: [GridItem] = Array(
@@ -6171,7 +6179,7 @@ private struct ColorStudySettingsSection: View {
                     .buttonStyle(.aetherGlassCapsule(tier: .inline))
                     .accessibilityIdentifier("color-study-reset-button")
                 }
-                Text(verbatim: "\(controller.style.localizedTitle) · \(activePercent)%")
+                Text(verbatim: statusSummaryText)
                     .font(.caption.weight(.medium).monospacedDigit())
                     .foregroundStyle(AetherVisual.secondaryText)
                     .aetherLiveValue()
@@ -6180,65 +6188,20 @@ private struct ColorStudySettingsSection: View {
 
             AetherColorStudyPreviewCard(
                 style: controller.style,
-                position: controller.intensity
+                position: controller.intensity,
+                isMotionEnabled: controller.isMotionEnabled
             ) { scrubbed in
                 controller.setIntensity(scrubbed)
             }
 
-            HStack(spacing: AetherVisual.s3) {
-                Button {
-                    controller.selectPhase(.obsidian)
-                } label: {
-                    Image(systemName: "circle.lefthalf.filled")
-                        .font(.callout)
-                        .foregroundStyle(AetherVisual.secondaryText)
-                        .frame(width: AetherVisual.s5, height: AetherVisual.s5)
-                }
-                .buttonStyle(.aetherInteractiveRow)
-                .help(AppColorStudySpectrumPhase.obsidian.localizedTitle)
-                .accessibilityLabel(AppColorStudySpectrumPhase.obsidian.localizedTitle)
-
-                AetherLensSlider(
-                    value: Binding(
-                        get: { controller.intensity },
-                        set: { controller.setIntensity($0) }
-                    ),
-                    in: AppAtmosphereController.intensityRange,
-                    step: 0.01,
-                    usesMonochromeTrack: true,
-                    accessibilityLabel: AppLocalization.string("Color spectrum position"),
-                    accessibilityIdentifier: "color-study-spectrum-slider"
-                )
-
-                Button {
-                    controller.selectPhase(.silk)
-                } label: {
-                    Image(systemName: "rays")
-                        .font(.callout)
-                        .foregroundStyle(AetherVisual.secondaryText)
-                        .frame(width: AetherVisual.s5, height: AetherVisual.s5)
-                }
-                .buttonStyle(.aetherInteractiveRow)
-                .help(AppColorStudySpectrumPhase.silk.localizedTitle)
-                .accessibilityLabel(AppColorStudySpectrumPhase.silk.localizedTitle)
-            }
-
-            HStack(spacing: AetherVisual.s2) {
-                ForEach(AppColorStudySpectrumPhase.allCases) { phase in
-                    let pct = Int((phase.presetPosition * 100.0).rounded())
-                    WindowTransparencyTierChipButton(
-                        title: "\(pct)% \(phase.localizedTitle)",
-                        isSelected: controller.phase == phase,
-                        isDisabled: false,
-                        identifier: "color-study-phase-\(phase.rawValue)"
-                    ) {
-                        controller.selectPhase(phase)
-                    }
-                }
+            ClassicDefaultThemeRowButton(
+                isSelected: controller.style == .classic
+            ) {
+                controller.select(.classic)
             }
 
             LazyVGrid(columns: Self.swatchColumns, spacing: AetherVisual.s2) {
-                ForEach(AppAtmosphereStyle.allCases) { item in
+                ForEach(AppAtmosphereStyle.spectrumStudies) { item in
                     ColorStudySwatchTile(
                         style: item,
                         isSelected: controller.style == item
@@ -6248,16 +6211,159 @@ private struct ColorStudySettingsSection: View {
                 }
             }
 
+            if controller.style.isSpectrumTheme {
+                VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                    HStack(spacing: AetherVisual.s3) {
+                        Button {
+                            controller.selectPhase(.obsidian)
+                        } label: {
+                            Image(systemName: "circle.lefthalf.filled")
+                                .font(.callout)
+                                .foregroundStyle(AetherVisual.secondaryText)
+                                .frame(width: AetherVisual.s5, height: AetherVisual.s5)
+                        }
+                        .buttonStyle(.aetherInteractiveRow)
+                        .help(AppColorStudySpectrumPhase.obsidian.localizedTitle)
+                        .accessibilityLabel(AppColorStudySpectrumPhase.obsidian.localizedTitle)
+
+                        AetherLensSlider(
+                            value: Binding(
+                                get: { controller.intensity },
+                                set: { controller.setIntensity($0) }
+                            ),
+                            in: AppAtmosphereController.intensityRange,
+                            step: 0.01,
+                            usesMonochromeTrack: true,
+                            accessibilityLabel: AppLocalization.string("Color spectrum position"),
+                            accessibilityIdentifier: "color-study-spectrum-slider"
+                        )
+
+                        Button {
+                            controller.selectPhase(.silk)
+                        } label: {
+                            Image(systemName: "rays")
+                                .font(.callout)
+                                .foregroundStyle(AetherVisual.secondaryText)
+                                .frame(width: AetherVisual.s5, height: AetherVisual.s5)
+                        }
+                        .buttonStyle(.aetherInteractiveRow)
+                        .help(AppColorStudySpectrumPhase.silk.localizedTitle)
+                        .accessibilityLabel(AppColorStudySpectrumPhase.silk.localizedTitle)
+                    }
+
+                    HStack(spacing: AetherVisual.s2) {
+                        ForEach(AppColorStudySpectrumPhase.allCases) { phase in
+                            let pct = Int((phase.presetPosition * 100.0).rounded())
+                            WindowTransparencyTierChipButton(
+                                title: "\(pct)% \(phase.localizedTitle)",
+                                isSelected: controller.phase == phase,
+                                isDisabled: false,
+                                identifier: "color-study-phase-\(phase.rawValue)"
+                            ) {
+                                controller.selectPhase(phase)
+                            }
+                        }
+                    }
+
+                    Toggle(
+                        AppLocalization.string("Living spectrum light motion"),
+                        isOn: Binding(
+                            get: { !reduceMotion && controller.isMotionEnabled },
+                            set: { controller.setMotionEnabled($0) }
+                        )
+                    )
+                    .disabled(reduceMotion)
+                    .padding(.top, AetherVisual.s1)
+                    .accessibilityIdentifier("color-study-living-motion-toggle")
+                }
+            }
+
             Text(
-                AppLocalization.string(
-                    "Drag across the preview card or slider to shift each four-tier palette from deep mineral obsidian through core pigment to luminous silk mist."
-                )
+                controller.style == .classic
+                    ? AppLocalization.string(
+                        "Keeps the original pure gallery white and obsidian black theme. Select any Color Study above to enable living fluted light and 0%–100% spectrum shifting."
+                    )
+                    : AppLocalization.string(
+                        "Drag across the preview card or slider to shift each four-tier palette from deep mineral obsidian through core pigment to luminous silk mist."
+                    )
             )
             .font(.caption)
             .foregroundStyle(AetherVisual.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, AetherVisual.s1)
+    }
+}
+
+private struct ClassicDefaultThemeRowButton: View {
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+        let barShape = RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+        let classic = AppAtmosphereStyle.classic
+
+        Button(action: action) {
+            HStack(spacing: AetherVisual.s3) {
+                HStack(spacing: 0) {
+                    ForEach(Array(classic.tierList.enumerated()), id: \.offset) { _, tierRGB in
+                        Rectangle()
+                            .fill(tierRGB.color())
+                    }
+                }
+                .frame(width: AetherVisual.s6 * 2, height: AetherVisual.colorStudySwatchBarHeight)
+                .clipShape(barShape)
+                .overlay {
+                    barShape.strokeBorder(
+                        AetherSRGB(r: 0, g: 0, b: 0).color(opacity: 0.14),
+                        lineWidth: 0.5
+                    )
+                }
+
+                VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+                    Text(verbatim: classic.localizedTitle)
+                        .font(.callout.weight(isSelected ? .semibold : .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(verbatim: classic.localizedSubtitle)
+                        .font(.caption2)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: AetherVisual.s2)
+
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(AetherVisual.instrumentInkPrimary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, AetherVisual.s3)
+            .padding(.vertical, AetherVisual.s2)
+            .background(
+                isSelected
+                    ? AetherVisual.instrumentChipSelected
+                    : (isHovered ? AetherVisual.interactiveRowHoverFill : AetherVisual.instrumentChipTrack),
+                in: shape
+            )
+            .overlay {
+                shape.strokeBorder(
+                    isSelected
+                        ? AetherVisual.instrumentInkPrimary
+                        : (isHovered ? AetherVisual.interactiveRowHoverStroke : AetherVisual.subtleHairlineStroke),
+                    lineWidth: isSelected ? 1.25 : 0.5
+                )
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(.aetherPressable)
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("color-study-tile-classic")
     }
 }
 
