@@ -38,7 +38,7 @@ struct ProfileSwitcherMenu: View {
                 chevronUpDownIndicator
             }
             .padding(.horizontal, AetherVisual.sRow)
-            .frame(maxWidth: AetherVisual.searchFieldWidth, minHeight: AetherVisual.controlHeightCompact, alignment: .leading)
+            .frame(minHeight: AetherVisual.controlHeightCompact)
             .background(
                 isExpanded ? AetherVisual.instrumentChipSelected : AetherVisual.instrumentChipTrack,
                 in: shape
@@ -52,7 +52,7 @@ struct ProfileSwitcherMenu: View {
             .contentShape(shape)
         }
         .buttonStyle(.aetherLiquidChip)
-        .fixedSize()
+        .fixedSize(horizontal: false, vertical: true)
         .help(Text(verbatim: activeHelpText))
         .accessibilityLabel(AppLocalization.string("Profile"))
         .accessibilityValue(Text(verbatim: activeProfileTitle))

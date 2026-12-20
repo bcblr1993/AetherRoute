@@ -4070,6 +4070,16 @@
         }
       }
     },
+    "Amber Dusk": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "琥珀暮光"
+          }
+        }
+      }
+    },
     "An active license is required before connecting.": {
       "localizations": {
         "en": {
@@ -5311,6 +5321,16 @@
         }
       }
     },
+    "Brushed champagne titanium and warm limestone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拉丝香槟钛金与温润石灰岩"
+          }
+        }
+      }
+    },
     "Build": {
       "localizations": {
         "zh-Hans": {
@@ -5344,6 +5364,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "内置规则使用 DB-IP Lite 和 V2Fly 数据，国家规则更新可能使用 Loyalsoldier 提供的 MaxMind 数据。来源与许可可在“开源软件”中查看。"
+          }
+        }
+      }
+    },
+    "Burnished resin amber and warm evening parchment": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "温润树脂琥珀与暮色暖羊皮纸"
           }
         }
       }
@@ -5833,6 +5863,16 @@
         }
       }
     },
+    "Cashmere Sand": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "羊绒暖沙"
+          }
+        }
+      }
+    },
     "Cat": {
       "localizations": {
         "zh-Hans": {
@@ -5886,6 +5926,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "需验证"
+          }
+        }
+      }
+    },
+    "Champagne Slate": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "香槟岩灰"
           }
         }
       }
@@ -7310,6 +7360,36 @@
         }
       }
     },
+    "Color spectrum position": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "色彩光谱位置"
+          }
+        }
+      }
+    },
+    "Color study": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "色彩研究主题"
+          }
+        }
+      }
+    },
+    "Color study preview": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "色彩研究预览卡"
+          }
+        }
+      }
+    },
     "Combine nodes from multiple profiles to build cross-subscription chains and unified routing.": {
       "extractionState": "manual",
       "localizations": {
@@ -8621,6 +8701,16 @@
         }
       }
     },
+    "Core Pigment": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "色韵"
+          }
+        }
+      }
+    },
     "Core check": {
       "localizations": {
         "zh-Hans": {
@@ -9867,6 +9957,26 @@
         }
       }
     },
+    "Deep mineral base": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深邃矿物底色"
+          }
+        }
+      }
+    },
+    "Deep vintage claret silk and soft rose mist": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深邃丝绒酒红与柔和玫瑰薄雾"
+          }
+        }
+      }
+    },
     "Default": {
       "localizations": {
         "zh-Hans": {
@@ -11036,6 +11146,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在下载更新包…"
+          }
+        }
+      }
+    },
+    "Drag across the preview card or slider to shift each four-tier palette from deep mineral obsidian through core pigment to luminous silk mist.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接在上方预览卡或滑杆上左右拖动，即可让每款四阶主题从深邃矿物曜石态平滑过渡至核心色韵与柔雾丝光。"
+          }
+        }
+      }
+    },
+    "Drag horizontally to shift color across the four-tier spectrum": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左右拖动以在四阶色彩光谱间连续变色"
           }
         }
       }
@@ -13986,6 +14116,16 @@
         }
       }
     },
+    "Glacial slate water and crisp fjord mist": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "冰川深海岩蓝与清冽峡湾雾光"
+          }
+        }
+      }
+    },
     "Glass Rain": {
       "localizations": {
         "zh-Hans": {
@@ -16719,6 +16859,16 @@
         }
       }
     },
+    "Kyoto Matcha": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "京都抹茶"
+          }
+        }
+      }
+    },
     "LAN proxy": {
       "localizations": {
         "zh-Hans": {
@@ -17959,6 +18109,16 @@
         }
       }
     },
+    "Luminous fluted mist": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "柔雾丝光折射"
+          }
+        }
+      }
+    },
     "Luminous silk aurora ribbons, glowing ridge edges, and polar starlight": {
       "localizations": {
         "zh-Hans": {
@@ -18994,6 +19154,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "音乐"
+          }
+        }
+      }
+    },
+    "Muted twilight iris silk and charcoal plum": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暮色烟熏鸢尾丝绸与深炭梅紫"
           }
         }
       }
@@ -20471,6 +20641,16 @@
         }
       }
     },
+    "Nocturnal alpine pine needle and celadon fog": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静夜高山松针与青瓷薄雾"
+          }
+        }
+      }
+    },
     "Node": {
       "localizations": {
         "zh-Hans": {
@@ -20682,6 +20862,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "未检测到"
+          }
+        }
+      }
+    },
+    "Nordic Fjord": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "北欧峡湾"
           }
         }
       }
@@ -21086,6 +21276,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "混淆密码"
+          }
+        }
+      }
+    },
+    "Obsidian": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "曜石"
+          }
+        }
+      }
+    },
+    "Obsidian Pine": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "黑曜松针"
           }
         }
       }
@@ -28030,6 +28240,16 @@
         }
       }
     },
+    "Saturated core tone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "饱满核心色韵"
+          }
+        }
+      }
+    },
     "Save": {
       "localizations": {
         "zh-Hans": {
@@ -29699,6 +29919,26 @@
         }
       }
     },
+    "Silk Light": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丝光"
+          }
+        }
+      }
+    },
+    "Silver Noir": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "曜黑银雾"
+          }
+        }
+      }
+    },
     "Simulate": {
       "extractionState": "manual",
       "localizations": {
@@ -29828,6 +30068,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "智能电视 / Apple TV / Switch：在网络配置的高级代理中输入该 IP 与端口。"
+          }
+        }
+      }
+    },
+    "Smoked Iris": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "烟熏鸢尾"
+          }
+        }
+      }
+    },
+    "Smoked mineral slate and gallery silver mist (Default)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "烟熏矿物岩灰与画廊银雾（默认）"
           }
         }
       }
@@ -30368,6 +30628,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "连接仍保持。线路未在限定时间内完成检查，尚未确认目标可用性。"
+          }
+        }
+      }
+    },
+    "Stone-milled uji matcha and warm washi paper": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "石磨宇治抹茶与温润和纸"
           }
         }
       }
@@ -31055,6 +31325,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "太阳"
+          }
+        }
+      }
+    },
+    "Sun-baked terracotta plaster and linen mist": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暖阳赤陶灰泥与亚麻柔雾"
           }
         }
       }
@@ -34147,17 +34427,6 @@
         }
       }
     },
-    "Theme changes apply immediately and are remembered next time.": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "主题切换立即生效，下次启动时保留你的选择。"
-          }
-        }
-      }
-    },
     "Theme and window transparency changes apply immediately and respect Reduce Motion and Reduce Transparency.": {
       "localizations": {
         "en": {
@@ -34170,6 +34439,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "主题与窗口透明度更改会立即生效，并自动遵循系统“减弱动态效果”与“降低透明度”设置。"
+          }
+        }
+      }
+    },
+    "Theme changes apply immediately and are remembered next time.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主题切换立即生效，下次启动时保留你的选择。"
           }
         }
       }
@@ -36478,6 +36758,26 @@
         }
       }
     },
+    "Velvet Bordeaux": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丝绒波尔多"
+          }
+        }
+      }
+    },
+    "Venetian Clay": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "威尼斯陶土"
+          }
+        }
+      }
+    },
     "Verbose": {
       "extractionState": "manual",
       "localizations": {
@@ -36997,6 +37297,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "暖金香槟焦外散景光斑、琥珀柔光顶棱与微尘光晕"
+          }
+        }
+      }
+    },
+    "Warm unbleached cashmere wool and travertine sand": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未漂原色羊绒与洞石暖沙"
           }
         }
       }

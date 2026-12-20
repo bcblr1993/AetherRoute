@@ -325,6 +325,23 @@ final class AppWindowTransparencyController: ObservableObject {
         }
     }
 
+    func refreshColorStudyWindowSurfaces() {
+        syncOpenWindows()
+        for window in NSApplication.shared.windows {
+            guard let root = window.contentView else { continue }
+            var stack: [NSView] = [root]
+            while let current = stack.popLast() {
+                if let frosted = current as? AetherFrostedBackdropNSView {
+                    frosted.updateBackdropTint(
+                        transparency: effectiveTransparency,
+                        colorStudy: AetherColorStudyRuntimeState.current
+                    )
+                }
+                stack.append(contentsOf: current.subviews)
+            }
+        }
+    }
+
     private func syncOpenWindows() {
         for window in NSApplication.shared.windows {
             let className = NSStringFromClass(type(of: window))

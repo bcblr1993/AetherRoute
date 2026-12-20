@@ -2795,56 +2795,58 @@ private struct ConnectionInspector: View {
                     .padding(.top, AetherVisual.s2)
             }
 
-            HStack(spacing: AetherVisual.s2) {
-                AetherCopyButton(title: Text(AppLocalization.string("Copy destination"))) {
-                    NSPasteboard.general.clearContents()
-                    return NSPasteboard.general.setString(connection.destinationAddress, forType: .string)
-                }
-                .lineLimit(1)
-                .fixedSize()
-                Button {
-                    tunnel.pendingRuleTestDestination = connection.destinationAddress
-                    dismiss()
-                    NotificationCenter.default.post(
-                        name: .aetherRouteNavigateToSection,
-                        object: AppSection.rules.rawValue
-                    )
-                } label: {
-                    Label(AppLocalization.string("Locate in Rules"), systemImage: "scope")
-                }
-                .aetherButton()
-                .lineLimit(1)
-                .fixedSize()
-                .accessibilityIdentifier("connection-inspector-locate-in-rules")
+            AetherWrapPairLayout(
+                horizontalGap: AetherVisual.s2,
+                verticalGap: AetherVisual.s2,
+                trailingWhenStacked: true
+            ) {
+                AetherFlowLayout(spacing: AetherVisual.s2) {
+                    AetherCopyButton(title: Text(AppLocalization.string("Copy destination"))) {
+                        NSPasteboard.general.clearContents()
+                        return NSPasteboard.general.setString(connection.destinationAddress, forType: .string)
+                    }
+                    .lineLimit(1)
 
-                if !isClosed {
-                    Button(role: .destructive) {
-                        isClosingConnection = true
-                        closeConnectionError = nil
-                        Task {
-                            let closed = await tunnel.closeConnections(.init(row: connection))
-                            isClosingConnection = false
-                            if closed {
-                                dismiss()
-                            } else {
-                                closeConnectionError = AppLocalization.string("Could not close the connection. Refresh or try again.")
-                            }
-                        }
+                    Button {
+                        tunnel.pendingRuleTestDestination = connection.destinationAddress
+                        dismiss()
+                        NotificationCenter.default.post(
+                            name: .aetherRouteNavigateToSection,
+                            object: AppSection.rules.rawValue
+                        )
                     } label: {
-                        Label(AppLocalization.string("Close Connection"), systemImage: "xmark.circle")
+                        Label(AppLocalization.string("Locate in Rules"), systemImage: "scope")
                     }
                     .aetherButton()
                     .lineLimit(1)
-                    .fixedSize()
-                    .disabled(isClosingConnection)
-                    .accessibilityIdentifier("connection-inspector-close-connection")
+                    .accessibilityIdentifier("connection-inspector-locate-in-rules")
+
+                    if !isClosed {
+                        Button(role: .destructive) {
+                            isClosingConnection = true
+                            closeConnectionError = nil
+                            Task {
+                                let closed = await tunnel.closeConnections(.init(row: connection))
+                                isClosingConnection = false
+                                if closed {
+                                    dismiss()
+                                } else {
+                                    closeConnectionError = AppLocalization.string("Could not close the connection. Refresh or try again.")
+                                }
+                            }
+                        } label: {
+                            Label(AppLocalization.string("Close Connection"), systemImage: "xmark.circle")
+                        }
+                        .aetherButton()
+                        .lineLimit(1)
+                        .disabled(isClosingConnection)
+                        .accessibilityIdentifier("connection-inspector-close-connection")
+                    }
                 }
 
-                Spacer()
                 Button(AppLocalization.string("Done")) { dismiss() }
                     .aetherButton(prominent: true)
                     .lineLimit(1)
-                    .fixedSize()
                     .keyboardShortcut(.defaultAction)
             }
             .padding([.horizontal, .bottom], AetherVisual.dialogPadding)

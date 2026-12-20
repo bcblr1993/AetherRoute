@@ -4271,6 +4271,7 @@ private struct SettingsView: View {
                 isEngineSetupPresented = false
             }
             .environmentObject(tunnel)
+            .aetherLargeSheetFrame()
         }
     }
 
@@ -4291,6 +4292,8 @@ private struct SettingsView: View {
                     accessibilityIdentifier: "app-appearance-picker"
                 )
             }
+
+            ColorStudySettingsSection()
 
             WindowTransparencySettingsSection()
 
@@ -6137,6 +6140,197 @@ private struct WindowTransparencyTierChipButton: View {
         .onHover { isHovered = $0 }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(identifier)
+    }
+}
+
+private struct ColorStudySettingsSection: View {
+    @ObservedObject private var controller: AppAtmosphereController
+
+    init(controller: AppAtmosphereController = .shared) {
+        self._controller = ObservedObject(wrappedValue: controller)
+    }
+
+    private var activePercent: Int {
+        Int((controller.intensity * 100.0).rounded())
+    }
+
+    private static let swatchColumns: [GridItem] = Array(
+        repeating: GridItem(.flexible(minimum: 0), spacing: AetherVisual.s2),
+        count: 5
+    )
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s2) {
+            HStack(spacing: AetherVisual.s2) {
+                Text(AppLocalization.string("Color study"))
+                Spacer(minLength: AetherVisual.s2)
+                if !controller.isDefault {
+                    Button(AppLocalization.string("Reset")) {
+                        controller.resetToDefault()
+                    }
+                    .buttonStyle(.aetherGlassCapsule(tier: .inline))
+                    .accessibilityIdentifier("color-study-reset-button")
+                }
+                Text(verbatim: "\(controller.style.localizedTitle) · \(activePercent)%")
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .aetherLiveValue()
+                    .accessibilityIdentifier("color-study-active-value")
+            }
+
+            AetherColorStudyPreviewCard(
+                style: controller.style,
+                position: controller.intensity
+            ) { scrubbed in
+                controller.setIntensity(scrubbed)
+            }
+
+            HStack(spacing: AetherVisual.s3) {
+                Button {
+                    controller.selectPhase(.obsidian)
+                } label: {
+                    Image(systemName: "circle.lefthalf.filled")
+                        .font(.callout)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .frame(width: AetherVisual.s5, height: AetherVisual.s5)
+                }
+                .buttonStyle(.aetherInteractiveRow)
+                .help(AppColorStudySpectrumPhase.obsidian.localizedTitle)
+                .accessibilityLabel(AppColorStudySpectrumPhase.obsidian.localizedTitle)
+
+                AetherLensSlider(
+                    value: Binding(
+                        get: { controller.intensity },
+                        set: { controller.setIntensity($0) }
+                    ),
+                    in: AppAtmosphereController.intensityRange,
+                    step: 0.01,
+                    usesMonochromeTrack: true,
+                    accessibilityLabel: AppLocalization.string("Color spectrum position"),
+                    accessibilityIdentifier: "color-study-spectrum-slider"
+                )
+
+                Button {
+                    controller.selectPhase(.silk)
+                } label: {
+                    Image(systemName: "rays")
+                        .font(.callout)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .frame(width: AetherVisual.s5, height: AetherVisual.s5)
+                }
+                .buttonStyle(.aetherInteractiveRow)
+                .help(AppColorStudySpectrumPhase.silk.localizedTitle)
+                .accessibilityLabel(AppColorStudySpectrumPhase.silk.localizedTitle)
+            }
+
+            HStack(spacing: AetherVisual.s2) {
+                ForEach(AppColorStudySpectrumPhase.allCases) { phase in
+                    let pct = Int((phase.presetPosition * 100.0).rounded())
+                    WindowTransparencyTierChipButton(
+                        title: "\(pct)% \(phase.localizedTitle)",
+                        isSelected: controller.phase == phase,
+                        isDisabled: false,
+                        identifier: "color-study-phase-\(phase.rawValue)"
+                    ) {
+                        controller.selectPhase(phase)
+                    }
+                }
+            }
+
+            LazyVGrid(columns: Self.swatchColumns, spacing: AetherVisual.s2) {
+                ForEach(AppAtmosphereStyle.allCases) { item in
+                    ColorStudySwatchTile(
+                        style: item,
+                        isSelected: controller.style == item
+                    ) {
+                        controller.select(item)
+                    }
+                }
+            }
+
+            Text(
+                AppLocalization.string(
+                    "Drag across the preview card or slider to shift each four-tier palette from deep mineral obsidian through core pigment to luminous silk mist."
+                )
+            )
+            .font(.caption)
+            .foregroundStyle(AetherVisual.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, AetherVisual.s1)
+    }
+}
+
+private struct ColorStudySwatchTile: View {
+    let style: AppAtmosphereStyle
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        let tileShape = RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+        let barShape = RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
+                HStack(spacing: 0) {
+                    ForEach(Array(style.tierList.enumerated()), id: \.offset) { _, tierRGB in
+                        Rectangle()
+                            .fill(tierRGB.color())
+                    }
+                }
+                .frame(height: AetherVisual.colorStudySwatchBarHeight)
+                .clipShape(barShape)
+                .overlay {
+                    barShape.strokeBorder(
+                        AetherSRGB(r: 0, g: 0, b: 0).color(opacity: 0.12),
+                        lineWidth: 0.5
+                    )
+                }
+
+                HStack(spacing: AetherVisual.s1) {
+                    Text(verbatim: style.studyNumber)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(AetherVisual.tertiaryText)
+                    Spacer(minLength: 0)
+                    if isSelected {
+                        Circle()
+                            .fill(AetherVisual.instrumentInkPrimary)
+                            .frame(width: AetherVisual.sCompact, height: AetherVisual.sCompact)
+                    }
+                }
+
+                Text(verbatim: style.localizedTitle)
+                    .font(.caption2.weight(isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.70)
+            }
+            .padding(.horizontal, AetherVisual.sCompact)
+            .padding(.vertical, AetherVisual.s2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                isSelected
+                    ? AetherVisual.instrumentChipSelected
+                    : (isHovered ? AetherVisual.interactiveRowHoverFill : AetherVisual.instrumentChipTrack),
+                in: tileShape
+            )
+            .overlay {
+                tileShape.strokeBorder(
+                    isSelected
+                        ? AetherVisual.instrumentInkPrimary
+                        : (isHovered ? AetherVisual.interactiveRowHoverStroke : AetherVisual.subtleHairlineStroke),
+                    lineWidth: isSelected ? 1.25 : 0.5
+                )
+            }
+            .contentShape(tileShape)
+        }
+        .buttonStyle(.aetherPressable)
+        .onHover { isHovered = $0 }
+        .help(Text(verbatim: "\(style.localizedTitle) — \(style.localizedSubtitle)"))
+        .accessibilityLabel(Text(verbatim: style.localizedTitle))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("color-study-tile-\(style.rawValue)")
     }
 }
 

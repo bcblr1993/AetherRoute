@@ -96,9 +96,9 @@ struct MITMRulesSheet: View {
                     selection: $selectedTab,
                     options: RulesTab.allCases.map { .init(value: $0, title: $0.title) },
                     accessibilityLabel: AppLocalization.string("MITM Configuration Section"),
-                    accessibilityIdentifier: "mitm-rules-sheet-tabs"
+                    accessibilityIdentifier: "mitm-rules-sheet-tabs",
+                    equalSegmentWidths: false
                 )
-                .fixedSize()
             }
             .padding(AetherVisual.s4)
 

@@ -89,6 +89,8 @@ struct AetherInstrumentRotorBadge: View {
 
 /// Razor-thin 4pt monochrome horizontal load gauge with a vertical peak/target needle (`|`).
 struct AetherInstrumentTargetGauge: View {
+    @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.colorScheme) private var colorScheme
     /// Current normalized fill (`0...1`).
     let progress: Double
     /// Normalized peak/target marker position (`0...1`).
@@ -96,6 +98,19 @@ struct AetherInstrumentTargetGauge: View {
     var usesSecondaryTone: Bool = false
 
     var body: some View {
+        let isDark = colorScheme == .dark
+        let sample = AetherColorStudySpectrum.sample(
+            style: colorStudy.style,
+            position: colorStudy.position,
+            isDark: isDark
+        )
+        let primaryFill: Color = colorStudy.style == .silverNoir
+            ? AetherVisual.instrumentInkPrimary
+            : sample.pulsePrimaryRGB.color(opacity: isDark ? 0.92 : 0.88)
+        let secondaryFill: Color = colorStudy.style == .silverNoir
+            ? AetherVisual.instrumentInkMid
+            : sample.pulseSecondaryRGB.color(opacity: isDark ? 0.76 : 0.72)
+
         Canvas { context, size in
             let w = size.width
             let h = size.height
@@ -115,7 +130,7 @@ struct AetherInstrumentTargetGauge: View {
                 let fillRect = CGRect(x: 0, y: trackY, width: min(w, fillW), height: trackH)
                 context.fill(
                     Path(roundedRect: fillRect, cornerRadius: trackH * 0.5),
-                    with: .color(usesSecondaryTone ? AetherVisual.instrumentInkMid : AetherVisual.instrumentInkPrimary)
+                    with: .color(usesSecondaryTone ? secondaryFill : primaryFill)
                 )
             }
 
@@ -125,7 +140,7 @@ struct AetherInstrumentTargetGauge: View {
                 let needleRect = CGRect(x: needleX - 0.75, y: max(0, trackY - 3), width: 1.5, height: min(h, trackH + 6))
                 context.fill(
                     Path(roundedRect: needleRect, cornerRadius: AetherVisual.instrumentBarRadius),
-                    with: .color(AetherVisual.instrumentInkPrimary)
+                    with: .color(primaryFill)
                 )
             }
         }
@@ -166,6 +181,8 @@ struct AetherLiveThroughputGaugeLeaf: View {
 /// Synchronized row of vertical rounded micro-bars beneath the monochrome waveform chart
 /// (Fanito's signature dual-layer chart rhythm).
 struct AetherSynchronizedPulseBars: View {
+    @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.colorScheme) private var colorScheme
     let samples: [TrafficHistory.Sample]
     let windowEnd: Date
     var windowDuration: TimeInterval = TrafficHistory.window
@@ -173,6 +190,15 @@ struct AetherSynchronizedPulseBars: View {
     var barHeight: CGFloat = 13
 
     var body: some View {
+        let isDark = colorScheme == .dark
+        let studySample = AetherColorStudySpectrum.sample(
+            style: colorStudy.style,
+            position: colorStudy.position,
+            isDark: isDark
+        )
+        let isCustomTone = colorStudy.style != .silverNoir
+        let waveIdx = Double(max(1, barCount - 1)) * studySample.waveFrontRatio
+
         Canvas { context, size in
             let w = size.width
             let h = size.height
@@ -211,9 +237,19 @@ struct AetherSynchronizedPulseBars: View {
                 let bh = max(2.2, h * ratio)
                 let x = CGFloat(idx) * step
                 let rect = CGRect(x: x, y: h - bh, width: barW, height: bh)
-                let tone = ratio > 0.28
-                    ? AetherVisual.instrumentInkMid
-                    : AetherVisual.instrumentInkDim
+                let tone: Color
+                if isCustomTone && ratio > 0.24 {
+                    let nearBoost = max(0.0, 1.0 - abs(Double(idx) - waveIdx) / 14.0)
+                    let barRGB = studySample.pulseSecondaryRGB.mixed(
+                        with: studySample.pulsePrimaryRGB,
+                        by: 0.35 + 0.65 * nearBoost
+                    )
+                    tone = barRGB.color(opacity: (isDark ? 0.68 : 0.64) + 0.24 * nearBoost)
+                } else {
+                    tone = ratio > 0.28
+                        ? AetherVisual.instrumentInkMid
+                        : AetherVisual.instrumentInkDim
+                }
                 context.fill(
                     Path(roundedRect: rect, cornerRadius: min(1.5, barW * 0.5)),
                     with: .color(tone)

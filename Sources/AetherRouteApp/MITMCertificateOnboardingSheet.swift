@@ -49,6 +49,11 @@ struct MITMCertificateOnboardingSheet: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(
+                minHeight: AetherVisual.sheetFormMinHeight,
+                idealHeight: AetherVisual.sheetFormIdealHeight,
+                maxHeight: AetherVisual.sheetFormMaxHeight
+            )
         }
         .padding(AetherVisual.dialogPadding)
         .aetherSheetFrame()
@@ -105,6 +110,7 @@ struct MITMCertificateOnboardingSheet: View {
                         .font(.system(.caption, design: .monospaced))
                         .textSelection(.enabled)
                         .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(AetherVisual.s3)
                 .frame(maxWidth: .infinity, alignment: .leading)

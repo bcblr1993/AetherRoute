@@ -148,32 +148,39 @@ struct MITMHTTPWorkbenchSheet: View {
                 headerActionStrip
             }
 
-            HStack(spacing: AetherVisual.s3) {
+            AetherWrapPairLayout(horizontalGap: AetherVisual.s3, verticalGap: AetherVisual.s2) {
                 AetherSearchField(
                     text: $searchText,
                     prompt: AppLocalization.string("Filter by host, path, method, or status"),
                     accessibilityIdentifier: "mitm-workbench-search"
                 )
-
-                Toggle(
-                    AppLocalization.string("Include sensitive headers in export"),
-                    isOn: $includeSensitiveHeadersInExport
+                .frame(
+                    minWidth: AetherVisual.searchFieldMinWidth,
+                    idealWidth: AetherVisual.searchFieldWidth + AetherVisual.s6,
+                    maxWidth: AetherVisual.searchFieldWidth + AetherVisual.s6 * 3
                 )
-                .toggleStyle(.checkbox)
-                .controlSize(.small)
-                .accessibilityIdentifier("mitm-workbench-include-sensitive-headers")
 
-                Text(
-                    AppLocalization.format(
-                        "%lld captures",
-                        Int64(filteredCaptures.count)
+                AetherFlowLayout(spacing: AetherVisual.s3) {
+                    Toggle(
+                        AppLocalization.string("Include sensitive headers in export"),
+                        isOn: $includeSensitiveHeadersInExport
                     )
-                )
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(AetherVisual.secondaryText)
-                .fixedSize()
+                    .toggleStyle(.checkbox)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("mitm-workbench-include-sensitive-headers")
 
-                pollingStatusBadge
+                    Text(
+                        AppLocalization.format(
+                            "%lld captures",
+                            Int64(filteredCaptures.count)
+                        )
+                    )
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .fixedSize()
+
+                    pollingStatusBadge
+                }
             }
 
             if let statusMessage {
@@ -403,16 +410,18 @@ struct MITMHTTPWorkbenchSheet: View {
     private var detailPane: some View {
         if let entry = selectedCapture {
             VStack(alignment: .leading, spacing: AetherVisual.s3) {
-                HStack(spacing: AetherVisual.s2) {
+                AetherWrapPairLayout(
+                    horizontalGap: AetherVisual.s2,
+                    verticalGap: AetherVisual.s2,
+                    trailingWhenStacked: true
+                ) {
                     AetherSegmentedPicker(
                         selection: $detailTab,
                         options: DetailTab.allCases.map { .init(value: $0, title: $0.title) },
                         accessibilityLabel: AppLocalization.string("Capture Detail Tab"),
-                        accessibilityIdentifier: "mitm-workbench-detail-tabs"
+                        accessibilityIdentifier: "mitm-workbench-detail-tabs",
+                        equalSegmentWidths: false
                     )
-                    .fixedSize()
-
-                    Spacer(minLength: AetherVisual.s2)
 
                     Button {
                         copyAsCURL(entry)
@@ -422,7 +431,6 @@ struct MITMHTTPWorkbenchSheet: View {
                     .aetherButton()
                     .controlSize(.small)
                     .lineLimit(1)
-                    .fixedSize()
                     .accessibilityIdentifier("mitm-workbench-copy-curl")
                 }
 

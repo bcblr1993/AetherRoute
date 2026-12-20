@@ -127,7 +127,7 @@ struct ProfileYAMLPreviewSheet: View {
             footerBar
         }
         .padding(AetherVisual.dialogPadding)
-        .aetherLargeSheetFrame()
+        .aetherLargeSheetFrame(minWidth: AetherVisual.splitSheetMinWidth)
         .onExitCommand {
             dismiss()
         }
@@ -161,33 +161,34 @@ struct ProfileYAMLPreviewSheet: View {
 
     private var controlsBar: some View {
         VStack(alignment: .leading, spacing: AetherVisual.s3) {
-            HStack(spacing: AetherVisual.s3) {
-                AetherSegmentedPicker(
-                    selection: $selectedTab,
-                    options: PreviewTab.allCases.map { .init(value: $0, title: $0.title) },
-                    accessibilityLabel: AppLocalization.string("Preview mode"),
-                    accessibilityIdentifier: "yaml-preview-tab-picker"
-                )
-                .fixedSize()
+            AetherSegmentedPicker(
+                selection: $selectedTab,
+                options: PreviewTab.allCases.map { .init(value: $0, title: $0.title) },
+                accessibilityLabel: AppLocalization.string("Preview mode"),
+                accessibilityIdentifier: "yaml-preview-tab-picker",
+                equalSegmentWidths: false
+            )
 
-                Spacer(minLength: AetherVisual.s2)
+            if selectedTab == .compiledRuntime || selectedTab == .originalProfile || selectedTab == .overrideChanges {
+                AetherWrapPairLayout(horizontalGap: AetherVisual.s3, verticalGap: AetherVisual.s2) {
+                    Toggle(isOn: $redactSensitiveData) {
+                        Text(AppLocalization.string("Redact server addresses & credentials"))
+                            .font(.callout)
+                    }
+                    .toggleStyle(AetherRowToggleStyle())
+                    .accessibilityIdentifier("yaml-preview-redact-toggle")
 
-                if selectedTab == .compiledRuntime || selectedTab == .originalProfile || selectedTab == .overrideChanges {
                     AetherSearchField(
                         text: $searchText,
                         prompt: AppLocalization.string("Filter lines"),
                         accessibilityIdentifier: "yaml-preview-search"
                     )
+                    .frame(
+                        minWidth: AetherVisual.searchFieldMinWidth,
+                        idealWidth: AetherVisual.searchFieldWidth,
+                        maxWidth: AetherVisual.searchFieldWidth
+                    )
                 }
-            }
-
-            if selectedTab == .compiledRuntime || selectedTab == .originalProfile || selectedTab == .overrideChanges {
-                Toggle(isOn: $redactSensitiveData) {
-                    Text(AppLocalization.string("Redact server addresses & credentials"))
-                        .font(.callout)
-                }
-                .toggleStyle(AetherRowToggleStyle())
-                .accessibilityIdentifier("yaml-preview-redact-toggle")
             }
         }
     }
@@ -209,40 +210,44 @@ struct ProfileYAMLPreviewSheet: View {
     @ViewBuilder
     private var editYAMLContent: some View {
         VStack(alignment: .leading, spacing: AetherVisual.s3) {
-            HStack(spacing: AetherVisual.s2) {
-                if externalWatcher.isWatching {
-                    Label(
-                        externalWatcher.reloadCount > 0
-                            ? AppLocalization.format("External editor active (%lld reloads)", Int64(externalWatcher.reloadCount))
-                            : AppLocalization.string("Watching external editor…"),
-                        systemImage: "arrow.triangle.2.circlepath.circle.fill"
-                    )
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(AetherReadableTint(color: .green))
+            AetherWrapPairLayout(
+                horizontalGap: AetherVisual.s2,
+                verticalGap: AetherVisual.s2,
+                trailingWhenStacked: true
+            ) {
+                AetherFlowLayout(spacing: AetherVisual.s2) {
+                    if externalWatcher.isWatching {
+                        Label(
+                            externalWatcher.reloadCount > 0
+                                ? AppLocalization.format("External editor active (%lld reloads)", Int64(externalWatcher.reloadCount))
+                                : AppLocalization.string("Watching external editor…"),
+                            systemImage: "arrow.triangle.2.circlepath.circle.fill"
+                        )
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(AetherReadableTint(color: .green))
 
-                    Button(AppLocalization.string("Stop Watching")) {
-                        externalWatcher.stop()
+                        Button(AppLocalization.string("Stop Watching")) {
+                            externalWatcher.stop()
+                        }
+                        .aetherButton()
+                        .controlSize(.small)
+                    } else {
+                        Button {
+                            openInExternalEditor()
+                        } label: {
+                            Label(AppLocalization.string("Open in External Editor"), systemImage: "square.and.pencil")
+                        }
+                        .aetherButton()
+                        .controlSize(.small)
+                        .accessibilityIdentifier("yaml-open-external-editor")
                     }
-                    .aetherButton()
-                    .controlSize(.small)
-                } else {
-                    Button {
-                        openInExternalEditor()
-                    } label: {
-                        Label(AppLocalization.string("Open in External Editor"), systemImage: "square.and.pencil")
+
+                    Toggle(isOn: $showsEditDiff) {
+                        Text(AppLocalization.string("Diff Preview"))
+                            .font(.caption)
                     }
-                    .aetherButton()
-                    .controlSize(.small)
-                    .accessibilityIdentifier("yaml-open-external-editor")
+                    .toggleStyle(.checkbox)
                 }
-
-                Toggle(isOn: $showsEditDiff) {
-                    Text(AppLocalization.string("Diff Preview"))
-                        .font(.caption)
-                }
-                .toggleStyle(.checkbox)
-
-                Spacer(minLength: AetherVisual.s2)
 
                 Button(AppLocalization.string("Save & Apply")) {
                     Task { await saveEditedYAML() }

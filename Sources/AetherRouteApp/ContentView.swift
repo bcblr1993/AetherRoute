@@ -1418,13 +1418,17 @@ private struct OverviewView: View {
                 }
             )
 
-            HStack(spacing: AetherVisual.s2) {
-                ProfileSwitcherMenu(
-                    style: .toolbarPill,
-                    accessibilityIdentifier: "overview-profile-switcher"
-                )
-                OverviewExitRow()
-                Spacer(minLength: AetherVisual.s2)
+            AetherWrapPairLayout(
+                horizontalGap: AetherVisual.s2,
+                verticalGap: AetherVisual.s2
+            ) {
+                HStack(spacing: AetherVisual.s2) {
+                    ProfileSwitcherMenu(
+                        style: .toolbarPill,
+                        accessibilityIdentifier: "overview-profile-switcher"
+                    )
+                    OverviewExitRow()
+                }
                 OverviewLocalProxyFooterRow(
                     httpPort: tunnel.localProxySettings.httpPort,
                     socksPort: tunnel.localProxySettings.socksPort

@@ -33,6 +33,7 @@ struct AtmosphereTests {
         try testFlightScenes(root: rootURL)
         testAtmosphereStyleCatalog()
         testAtmosphereControllerPersistenceAndFallback()
+        testColorStudyContinuousSpectrumAndWCAGContrast()
         testAtmospherePalettesAndGeometryRenderAcrossModes()
         try testAtmosphereSourceAndLayoutGuards(rootURL: rootURL)
         testWindowTransparencyPersistenceAndFallback()
@@ -62,19 +63,53 @@ struct AtmosphereTests {
     }
 
     private static func testAtmosphereStyleCatalog() {
-        let expected: [AppAtmosphereStyle] = [.none]
+        let expected: [AppAtmosphereStyle] = [
+            .silverNoir,
+            .cashmereSand,
+            .velvetBordeaux,
+            .nordicFjord,
+            .smokedIris,
+            .amberDusk,
+            .champagneSlate,
+            .venetianClay,
+            .obsidianPine,
+            .kyotoMatcha,
+        ]
         precondition(
             AppAtmosphereStyle.allCases == expected,
-            "v4.0 must retire decorative atmosphere themes so only [.none] remains: \(AppAtmosphereStyle.allCases)"
+            "v4.0 must expose all 10 Quiet Luxury Color Studies in canonical order: got \(AppAtmosphereStyle.allCases)"
         )
         precondition(
-            AppAtmosphereStyle.defaultStyle == .none,
-            "Default atmosphere style must be .none"
+            AppAtmosphereStyle.defaultStyle == .silverNoir,
+            "Default Color Study must be .silverNoir"
         )
+
+        let expectedHexes: [AppAtmosphereStyle: [String]] = [
+            .cashmereSand: ["#F6F1E9", "#DFD1BF", "#9D8C7A", "#2F2721"],
+            .velvetBordeaux: ["#F6ECEE", "#D5A7B1", "#7E3546", "#2A0E16"],
+            .nordicFjord: ["#EDF3F7", "#A3BED0", "#3A617E", "#0F1F2E"],
+            .smokedIris: ["#F2EEF6", "#C8BCD6", "#6D5B7E", "#22192B"],
+            .amberDusk: ["#FAF2E2", "#E4BE82", "#A66332", "#2C170C"],
+            .champagneSlate: ["#F9F5EB", "#E2D4B7", "#8B8780", "#242321"],
+            .venetianClay: ["#F8ECE4", "#DFB39E", "#A85848", "#3B1E1B"],
+            .silverNoir: ["#F5F5F3", "#C4C5C1", "#5A5C60", "#131416"],
+            .obsidianPine: ["#E8EFEA", "#8FA89B", "#1E4D45", "#0B1F1C"],
+            .kyotoMatcha: ["#F5F3E8", "#C9CFAF", "#68734A", "#252A18"],
+        ]
+
+        var seenNumbers = Set<String>()
         for style in AppAtmosphereStyle.allCases {
             precondition(
-                style.isVisible == false,
-                "isVisible must be false for retired v4.0 atmosphere catalog"
+                style.tierHexStrings == expectedHexes[style],
+                "Tier HEX mismatch for \(style.rawValue): got \(style.tierHexStrings), expected \(String(describing: expectedHexes[style]))"
+            )
+            precondition(
+                seenNumbers.insert(style.studyNumber).inserted && style.studyNumber.count == 2,
+                "Duplicate or malformed studyNumber \(style.studyNumber) for \(style.rawValue)"
+            )
+            precondition(
+                !style.englishLead.isEmpty && !style.englishAccent.isEmpty,
+                "englishLead/englishAccent must be non-empty for \(style.rawValue)"
             )
             precondition(
                 !style.localizedTitle.isEmpty,
@@ -104,7 +139,7 @@ struct AtmosphereTests {
         }
 
         let initial = AppAtmosphereController(defaults: defaults)
-        precondition(initial.style == .none, "Fresh controller must default to .none")
+        precondition(initial.style == .silverNoir, "Fresh controller must default to .silverNoir")
 
         for style in AppAtmosphereStyle.allCases {
             initial.select(style)
@@ -115,55 +150,228 @@ struct AtmosphereTests {
 
         defaults.set("nonexistent-theme-xyz", forKey: AppAtmosphereController.storageKey)
         let fallback = AppAtmosphereController(defaults: defaults)
-        precondition(fallback.style == .none, "Unknown persisted value must fall back to .none")
+        precondition(fallback.style == .silverNoir, "Unknown persisted value must fall back to .silverNoir")
 
-        defaults.set("firefly", forKey: AppAtmosphereController.storageKey)
-        let migrated = AppAtmosphereController(defaults: defaults)
-        precondition(migrated.style == .none, "Legacy persisted atmosphere values must normalize cleanly to .none in v4.0")
-        defaults.set("prism", forKey: AppAtmosphereController.storageKey)
-        let migratedPrism = AppAtmosphereController(defaults: defaults)
-        precondition(migratedPrism.style == .none, "Legacy 'prism' persisted value must normalize cleanly to .none in v4.0")
+        let legacyMigrations: [(String, AppAtmosphereStyle)] = [
+            ("none", .silverNoir),
+            ("off", .silverNoir),
+            ("aether", .silverNoir),
+            ("amber", .amberDusk),
+            ("firefly", .amberDusk),
+            ("winter", .nordicFjord),
+            ("caustics", .nordicFjord),
+            ("rain", .nordicFjord),
+            ("aurora", .obsidianPine),
+            ("prism", .smokedIris),
+        ]
+        for (legacyKey, expectedTarget) in legacyMigrations {
+            defaults.set(legacyKey, forKey: AppAtmosphereController.storageKey)
+            let migrated = AppAtmosphereController(defaults: defaults)
+            precondition(
+                migrated.style == expectedTarget,
+                "Legacy '\(legacyKey)' must migrate cleanly to \(expectedTarget.rawValue), got \(migrated.style.rawValue)"
+            )
+        }
 
         precondition(
-            AppAtmosphereController.intensityRange == 0.35...1.0,
-            "intensityRange must be 0.35...1.0"
+            AppAtmosphereController.intensityRange == 0.0...1.0,
+            "intensityRange must be 0.0...1.0 for full 0%-100% spectrum scrubbing"
         )
         precondition(
-            abs(initial.intensity - 1.0) < 0.001,
-            "Fresh controller intensity must default to 1.0"
+            abs(AppAtmosphereController.defaultIntensity - 0.78) < 0.001,
+            "defaultIntensity must be 0.78"
         )
-        initial.setIntensity(0.65)
+        defaults.removeObject(forKey: AppAtmosphereController.intensityStorageKey)
+        let freshIntensity = AppAtmosphereController(defaults: defaults)
         precondition(
-            abs(initial.intensity - 0.65) < 0.001,
-            "setIntensity(0.65) must update intensity"
+            abs(freshIntensity.intensity - 0.78) < 0.001,
+            "Fresh controller intensity must default to 0.78, got \(freshIntensity.intensity)"
         )
-        let reloadedIntensity = AppAtmosphereController(defaults: defaults)
+        for samplePos in [0.0, 0.15, 0.50, 0.82, 1.0] {
+            freshIntensity.setIntensity(samplePos)
+            precondition(
+                abs(freshIntensity.intensity - samplePos) < 0.001,
+                "setIntensity(\(samplePos)) must update intensity"
+            )
+            let reloadedPos = AppAtmosphereController(defaults: defaults)
+            precondition(
+                abs(reloadedPos.intensity - samplePos) < 0.001,
+                "Persisted intensity must reload as \(samplePos)"
+            )
+        }
+        freshIntensity.setIntensity(-0.25)
         precondition(
-            abs(reloadedIntensity.intensity - 0.65) < 0.001,
-            "Persisted intensity must reload as 0.65"
+            abs(freshIntensity.intensity - 0.0) < 0.001,
+            "Out-of-range low intensity must clamp to 0.0"
         )
-        initial.setIntensity(0.05)
+        freshIntensity.setIntensity(2.5)
         precondition(
-            abs(initial.intensity - 0.35) < 0.001,
-            "Out-of-range low intensity must clamp to 0.35"
-        )
-        initial.setIntensity(2.5)
-        precondition(
-            abs(initial.intensity - 1.0) < 0.001,
+            abs(freshIntensity.intensity - 1.0) < 0.001,
             "Out-of-range high intensity must clamp to 1.0"
         )
-        defaults.set(0.12, forKey: AppAtmosphereController.intensityStorageKey)
-        let clampedStored = AppAtmosphereController(defaults: defaults)
+        freshIntensity.selectPhase(.obsidian)
+        precondition(freshIntensity.phase == .obsidian && abs(freshIntensity.intensity - 0.15) < 0.001)
+        freshIntensity.selectPhase(.pigment)
+        precondition(freshIntensity.phase == .pigment && abs(freshIntensity.intensity - 0.50) < 0.001)
+        freshIntensity.selectPhase(.silk)
+        precondition(freshIntensity.phase == .silk && abs(freshIntensity.intensity - 0.82) < 0.001)
+
+        freshIntensity.select(.velvetBordeaux)
+        freshIntensity.resetToDefault()
         precondition(
-            abs(clampedStored.intensity - 0.35) < 0.001,
-            "Stored out-of-range intensity must clamp on load"
+            freshIntensity.style == .silverNoir && abs(freshIntensity.intensity - 0.78) < 0.001,
+            "resetToDefault() must restore (.silverNoir, 0.78)"
         )
+
         defaults.set("invalid", forKey: AppAtmosphereController.intensityStorageKey)
         let invalidStored = AppAtmosphereController(defaults: defaults)
         precondition(
-            abs(invalidStored.intensity - 1.0) < 0.001,
-            "Invalid persisted intensity must fall back to 1.0"
+            abs(invalidStored.intensity - 0.78) < 0.001,
+            "Invalid persisted intensity must fall back to 0.78"
         )
+    }
+
+    private static func relativeLuminance(_ rgb: AetherSRGB) -> Double {
+        func linear(_ c: Double) -> Double {
+            let clamped = min(max(c, 0.0), 1.0)
+            return clamped <= 0.03928 ? clamped / 12.92 : pow((clamped + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
+    }
+
+    private static func wcagContrast(_ a: AetherSRGB, _ b: AetherSRGB) -> Double {
+        let l1 = relativeLuminance(a)
+        let l2 = relativeLuminance(b)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+    }
+
+    private static func rgbDistance(_ a: AetherSRGB, _ b: AetherSRGB) -> Double {
+        let dr = a.r - b.r
+        let dg = a.g - b.g
+        let db = a.b - b.b
+        return sqrt(dr * dr + dg * dg + db * db)
+    }
+
+    @MainActor
+    private static func renderBitmapHash<V: View>(
+        _ view: V,
+        size: NSSize,
+        appearanceName: NSAppearance.Name
+    ) -> UInt64 {
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        host.appearance = NSAppearance(named: appearanceName)
+        host.frame = NSRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            preconditionFailure("Failed to allocate bitmapImageRepForCachingDisplay")
+        }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        guard let ptr = rep.bitmapData else {
+            preconditionFailure("Missing bitmapData")
+        }
+        let byteCount = rep.bytesPerPlane
+        var hash: UInt64 = 14695981039346656037
+        let strideStep = max(1, byteCount / 16_384)
+        var idx = 0
+        while idx < byteCount {
+            hash ^= UInt64(ptr[idx])
+            hash &*= 1099511628211
+            idx += strideStep
+        }
+        return hash
+    }
+
+    @MainActor
+    private static func testColorStudyContinuousSpectrumAndWCAGContrast() {
+        // 1. Continuous 0% -> 50% -> 100% chromatic shift & pairwise distinctness across all 10 Color Studies.
+        for isDark in [false, true] {
+            var midPulseFingerprints = Set<String>()
+            for style in AppAtmosphereStyle.allCases {
+                let s15 = AetherColorStudySpectrum.sample(style: style, position: 0.15, isDark: isDark)
+                let s50 = AetherColorStudySpectrum.sample(style: style, position: 0.50, isDark: isDark)
+                let s85 = AetherColorStudySpectrum.sample(style: style, position: 0.85, isDark: isDark)
+
+                precondition(
+                    s15.waveFrontRatio < s50.waveFrontRatio && s50.waveFrontRatio < s85.waveFrontRatio,
+                    "waveFrontRatio must advance strictly with slider position for \(style.rawValue)"
+                )
+                precondition(
+                    rgbDistance(s15.chipSelectedRGB, s50.chipSelectedRGB) >= 0.02
+                        && rgbDistance(s50.chipSelectedRGB, s85.chipSelectedRGB) >= 0.02
+                        && rgbDistance(s15.chipSelectedRGB, s85.chipSelectedRGB) >= 0.04,
+                    "chipSelectedRGB must shift continuously across 15% -> 50% -> 85% for \(style.rawValue) (dark=\(isDark))"
+                )
+                precondition(
+                    rgbDistance(s15.pulsePrimaryRGB, s85.pulsePrimaryRGB) >= 0.03,
+                    "pulsePrimaryRGB must shift across 15% -> 85% for \(style.rawValue) (dark=\(isDark))"
+                )
+
+                let fp = String(
+                    format: "%.3f-%.3f-%.3f|%.3f-%.3f-%.3f",
+                    s50.pulsePrimaryRGB.r, s50.pulsePrimaryRGB.g, s50.pulsePrimaryRGB.b,
+                    s50.chipSelectedRGB.r, s50.chipSelectedRGB.g, s50.chipSelectedRGB.b
+                )
+                precondition(
+                    midPulseFingerprints.insert(fp).inserted,
+                    "Duplicate 50% Color Study palette fingerprint for \(style.rawValue) (dark=\(isDark)): \(fp)"
+                )
+            }
+        }
+
+        // 2. 100-point WCAG contrast gate (10 themes x Light/Dark x 5 spectrum stops).
+        for style in AppAtmosphereStyle.allCases {
+            for isDark in [false, true] {
+                let secondaryGray = isDark ? AetherSRGB(r: 0.72, g: 0.72, b: 0.74) : AetherSRGB(r: 0.32, g: 0.32, b: 0.34)
+                for stop in [0.0, 0.25, 0.50, 0.75, 1.0] {
+                    let sample = AetherColorStudySpectrum.sample(style: style, position: stop, isDark: isDark)
+                    let primaryVsStage = wcagContrast(sample.primaryInkRGB, sample.stageRGB)
+                    let primaryVsPanel = wcagContrast(sample.primaryInkRGB, sample.panelSolidRGB)
+                    let secondaryVsPanel = wcagContrast(secondaryGray, sample.panelSolidRGB)
+                    precondition(
+                        primaryVsStage >= 7.0 && primaryVsPanel >= 7.0,
+                        "Primary ink contrast fell below WCAG AAA (7.0:1) for \(style.rawValue) at \(stop) (dark=\(isDark)): stage=\(primaryVsStage), panel=\(primaryVsPanel)"
+                    )
+                    precondition(
+                        secondaryVsPanel >= 4.5,
+                        "Secondary ink contrast fell below WCAG AA (4.5:1) for \(style.rawValue) at \(stop) (dark=\(isDark)): panel=\(secondaryVsPanel)"
+                    )
+                }
+            }
+        }
+
+        // 3. Offscreen rendered pixel hash deduplication across all 10 Color Studies AND across 15%/50%/85% drag positions.
+        let cardSize = NSSize(width: 360, height: 168)
+        for (scheme, appName) in [(ColorScheme.light, NSAppearance.Name.aqua), (.dark, .darkAqua)] {
+            var themeHashes = Set<UInt64>()
+            for style in AppAtmosphereStyle.allCases {
+                let h = renderBitmapHash(
+                    AetherColorStudyPreviewCard(style: style, position: 0.68, onScrubPosition: nil)
+                        .environment(\.colorScheme, scheme),
+                    size: cardSize,
+                    appearanceName: appName
+                )
+                precondition(
+                    themeHashes.insert(h).inserted,
+                    "Rendered AetherColorStudyPreviewCard produced duplicate pixels for \(style.rawValue) in \(scheme)"
+                )
+            }
+        }
+
+        for style in [AppAtmosphereStyle.silverNoir, .nordicFjord, .velvetBordeaux, .amberDusk, .obsidianPine] {
+            var stopHashes = Set<UInt64>()
+            for stop in [0.15, 0.50, 0.85] {
+                let h = renderBitmapHash(
+                    AetherColorStudyPreviewCard(style: style, position: stop, onScrubPosition: nil)
+                        .environment(\.colorScheme, .dark),
+                    size: cardSize,
+                    appearanceName: .darkAqua
+                )
+                precondition(
+                    stopHashes.insert(h).inserted,
+                    "Dragging \(style.rawValue) to \(stop) did not change rendered preview pixels"
+                )
+            }
+        }
     }
 
     private static func resolveSRGB(_ color: Color, appearanceName: NSAppearance.Name) -> (r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) {
@@ -252,10 +460,16 @@ struct AtmosphereTests {
             name: "AetherWindowFrostedBackdropView"
         )
         verifyFiniteHosting(
-            AetherAtmosphereBackdropView(overrideStyle: AppAtmosphereStyle.none, isLive: false, isCompact: false),
+            AetherAtmosphereBackdropView(overrideStyle: AppAtmosphereStyle.silverNoir, isLive: false, isCompact: false),
             widths: [0, 320, 960],
             height: 640,
-            name: "AetherAtmosphereBackdropView(.none)"
+            name: "AetherAtmosphereBackdropView(.silverNoir)"
+        )
+        verifyFiniteHosting(
+            AetherColorStudyPreviewCard(style: .nordicFjord, position: 0.78, onScrubPosition: nil),
+            widths: [0, 320, 520, 960],
+            height: 176,
+            name: "AetherColorStudyPreviewCard(.nordicFjord)"
         )
     }
 
@@ -450,9 +664,9 @@ struct AtmosphereTests {
         }
         let appSettingsSrc = String(appSrc[appSettingsStart.upperBound..<appSettingsEnd.lowerBound])
         precondition(
-            !appSettingsSrc.contains("AtmosphereSettingsSection(")
+            appSettingsSrc.contains("ColorStudySettingsSection(")
                 && appSettingsSrc.contains("WindowTransparencySettingsSection("),
-            "SettingsView.appearanceSettings must omit retired AtmosphereSettingsSection and retain WindowTransparencySettingsSection"
+            "SettingsView.appearanceSettings must mount ColorStudySettingsSection and WindowTransparencySettingsSection"
         )
 
         // X Liquid Glass full alignment guards (7 alignment items)
@@ -579,8 +793,10 @@ struct AtmosphereTests {
             "SettingsView must mount AetherWindowFrostedBackdropView() behind selectedSettings"
         )
         precondition(
-            !appSrc.contains("private struct AtmosphereSettingsSection: View"),
-            "v4.0 must completely remove AtmosphereSettingsSection from AetherRouteApp.swift"
+            appSrc.contains("private struct ColorStudySettingsSection: View")
+                && atmViewSrc.contains("struct AetherColorStudyPreviewCard: View")
+                && atmViewSrc.contains("DragGesture(minimumDistance: 0)"),
+            "v4.0 must define ColorStudySettingsSection in AetherRouteApp.swift and interactive DragGesture-scrubbable AetherColorStudyPreviewCard in AetherAtmosphereView.swift"
         )
 
         // 1. Visual system luminous chart tokens & Liquid Glass row switch.

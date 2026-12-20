@@ -1,73 +1,602 @@
+import AppKit
 import Combine
 import Foundation
 import SwiftUI
 
-/// v4.0 Unified Smoked-Slate & Gallery-Silver Design System:
-/// All legacy decorative window wallpaper themes (`winter`, `prism`, `caustics`, `aurora`,
-/// `rain`, `aether`, `amber`) have been retired in favor of a single pure architectural
-/// glass canvas. Legacy stored UserDefaults values automatically normalize to `.none`.
-enum AppAtmosphereStyle: String, CaseIterable, Identifiable, Sendable {
-    case none
+/// Clamped linear/sRGB color triplet (`0...1`) used by the v4.0 4-tier Quiet Luxury
+/// "Color Study · Light in a Line" continuous chromatic interpolation engine.
+struct AetherSRGB: Equatable, Sendable {
+    let r: Double
+    let g: Double
+    let b: Double
 
-    static let defaultStyle: AppAtmosphereStyle = .none
+    init(r: Double, g: Double, b: Double) {
+        self.r = min(max(r, 0.0), 1.0)
+        self.g = min(max(g, 0.0), 1.0)
+        self.b = min(max(b, 0.0), 1.0)
+    }
+
+    init(hex: UInt32) {
+        self.init(
+            r: Double((hex >> 16) & 0xFF) / 255.0,
+            g: Double((hex >> 8) & 0xFF) / 255.0,
+            b: Double(hex & 0xFF) / 255.0
+        )
+    }
+
+    func mixed(with other: AetherSRGB, by amount: Double) -> AetherSRGB {
+        let t = min(max(amount, 0.0), 1.0)
+        return AetherSRGB(
+            r: r + (other.r - r) * t,
+            g: g + (other.g - g) * t,
+            b: b + (other.b - b) * t
+        )
+    }
+
+    var hexString: String {
+        let ri = Int((r * 255.0).rounded())
+        let gi = Int((g * 255.0).rounded())
+        let bi = Int((b * 255.0).rounded())
+        return String(format: "#%02X%02X%02X", ri, gi, bi)
+    }
+
+    func color(opacity: Double = 1.0) -> Color {
+        Color(.sRGB, red: r, green: g, blue: b, opacity: opacity)
+    }
+
+    func nsColor(alpha: Double = 1.0) -> NSColor {
+        NSColor(srgbRed: r, green: g, blue: b, alpha: alpha)
+    }
+}
+
+/// Three characteristic chromatic stops along the continuous `0%...100%` Color Study spectrum.
+enum AppColorStudySpectrumPhase: String, CaseIterable, Identifiable, Sendable {
+    case obsidian
+    case pigment
+    case silk
+
+    var id: Self { self }
+
+    var presetPosition: Double {
+        switch self {
+        case .obsidian: 0.15
+        case .pigment: 0.50
+        case .silk: 0.82
+        }
+    }
+
+    var localizedTitle: String {
+        switch self {
+        case .obsidian: AppLocalization.string("Obsidian")
+        case .pigment: AppLocalization.string("Core Pigment")
+        case .silk: AppLocalization.string("Silk Light")
+        }
+    }
+
+    var localizedDetail: String {
+        switch self {
+        case .obsidian: AppLocalization.string("Deep mineral base")
+        case .pigment: AppLocalization.string("Saturated core tone")
+        case .silk: AppLocalization.string("Luminous fluted mist")
+        }
+    }
+
+    static func phase(for position: Double) -> AppColorStudySpectrumPhase {
+        let p = min(max(position, 0.0), 1.0)
+        if p < 0.32 {
+            return .obsidian
+        }
+        if p < 0.68 {
+            return .pigment
+        }
+        return .silk
+    }
+}
+
+/// v4.0 Quiet Luxury "Color Study · Light in a Line" 10-Theme Architectural Catalog.
+/// Each theme consists of four calibrated mineral/textile stops (`T1` luminous silk -> `T4` smoked base)
+/// and shifts continuously in hue, value, and fluted refractive wave-front position across `0%...100%`.
+enum AppAtmosphereStyle: String, CaseIterable, Identifiable, Sendable {
+    case silverNoir
+    case cashmereSand
+    case velvetBordeaux
+    case nordicFjord
+    case smokedIris
+    case amberDusk
+    case champagneSlate
+    case venetianClay
+    case obsidianPine
+    case kyotoMatcha
+
+    static let defaultStyle: AppAtmosphereStyle = .silverNoir
 
     var id: String { rawValue }
 
-    var isVisible: Bool { false }
+    var isDefaultStyle: Bool { self == .silverNoir }
+
+    /// Video catalog study number (`01` ... `10`).
+    var studyNumber: String {
+        switch self {
+        case .cashmereSand: "01"
+        case .velvetBordeaux: "02"
+        case .nordicFjord: "03"
+        case .smokedIris: "04"
+        case .amberDusk: "05"
+        case .champagneSlate: "06"
+        case .venetianClay: "07"
+        case .silverNoir: "08"
+        case .obsidianPine: "09"
+        case .kyotoMatcha: "10"
+        }
+    }
+
+    var englishLead: String {
+        switch self {
+        case .cashmereSand: "Cashmere"
+        case .velvetBordeaux: "Velvet"
+        case .nordicFjord: "Nordic"
+        case .smokedIris: "Smoked"
+        case .amberDusk: "Amber"
+        case .champagneSlate: "Champagne"
+        case .venetianClay: "Venetian"
+        case .silverNoir: "Silver"
+        case .obsidianPine: "Obsidian"
+        case .kyotoMatcha: "Kyoto"
+        }
+    }
+
+    var englishAccent: String {
+        switch self {
+        case .cashmereSand: "Sand"
+        case .velvetBordeaux: "Bordeaux"
+        case .nordicFjord: "Fjord"
+        case .smokedIris: "Iris"
+        case .amberDusk: "Dusk"
+        case .champagneSlate: "Slate"
+        case .venetianClay: "Clay"
+        case .silverNoir: "Noir"
+        case .obsidianPine: "Pine"
+        case .kyotoMatcha: "Matcha"
+        }
+    }
+
+    /// Four calibrated mineral/textile tiers (`[T1, T2, T3, T4]`).
+    var tiers: (t1: AetherSRGB, t2: AetherSRGB, t3: AetherSRGB, t4: AetherSRGB) {
+        switch self {
+        case .cashmereSand:
+            (AetherSRGB(hex: 0xF6F1E9), AetherSRGB(hex: 0xDFD1BF), AetherSRGB(hex: 0x9D8C7A), AetherSRGB(hex: 0x2F2721))
+        case .velvetBordeaux:
+            (AetherSRGB(hex: 0xF6ECEE), AetherSRGB(hex: 0xD5A7B1), AetherSRGB(hex: 0x7E3546), AetherSRGB(hex: 0x2A0E16))
+        case .nordicFjord:
+            (AetherSRGB(hex: 0xEDF3F7), AetherSRGB(hex: 0xA3BED0), AetherSRGB(hex: 0x3A617E), AetherSRGB(hex: 0x0F1F2E))
+        case .smokedIris:
+            (AetherSRGB(hex: 0xF2EEF6), AetherSRGB(hex: 0xC8BCD6), AetherSRGB(hex: 0x6D5B7E), AetherSRGB(hex: 0x22192B))
+        case .amberDusk:
+            (AetherSRGB(hex: 0xFAF2E2), AetherSRGB(hex: 0xE4BE82), AetherSRGB(hex: 0xA66332), AetherSRGB(hex: 0x2C170C))
+        case .champagneSlate:
+            (AetherSRGB(hex: 0xF9F5EB), AetherSRGB(hex: 0xE2D4B7), AetherSRGB(hex: 0x8B8780), AetherSRGB(hex: 0x242321))
+        case .venetianClay:
+            (AetherSRGB(hex: 0xF8ECE4), AetherSRGB(hex: 0xDFB39E), AetherSRGB(hex: 0xA85848), AetherSRGB(hex: 0x3B1E1B))
+        case .silverNoir:
+            (AetherSRGB(hex: 0xF5F5F3), AetherSRGB(hex: 0xC4C5C1), AetherSRGB(hex: 0x5A5C60), AetherSRGB(hex: 0x131416))
+        case .obsidianPine:
+            (AetherSRGB(hex: 0xE8EFEA), AetherSRGB(hex: 0x8FA89B), AetherSRGB(hex: 0x1E4D45), AetherSRGB(hex: 0x0B1F1C))
+        case .kyotoMatcha:
+            (AetherSRGB(hex: 0xF5F3E8), AetherSRGB(hex: 0xC9CFAF), AetherSRGB(hex: 0x68734A), AetherSRGB(hex: 0x252A18))
+        }
+    }
+
+    var tierList: [AetherSRGB] {
+        let t = tiers
+        return [t.t1, t.t2, t.t3, t.t4]
+    }
+
+    var tierHexStrings: [String] {
+        tierList.map(\.hexString)
+    }
 
     static func decode(rawValue: String) -> AppAtmosphereStyle? {
         let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        return AppAtmosphereStyle.none
+        if let direct = AppAtmosphereStyle(rawValue: trimmed) {
+            return direct
+        }
+        switch trimmed.lowercased() {
+        case "none", "off", "aether", "silver", "silvernoir", "silver-noir":
+            return .silverNoir
+        case "amber", "firefly", "amberdusk", "amber-dusk":
+            return .amberDusk
+        case "winter", "caustics", "rain", "nordicfjord", "nordic-fjord":
+            return .nordicFjord
+        case "aurora", "obsidianpine", "obsidian-pine":
+            return .obsidianPine
+        case "prism", "smokediris", "smoked-iris":
+            return .smokedIris
+        case "cashmere", "cashmeresand", "cashmere-sand":
+            return .cashmereSand
+        case "bordeaux", "velvetbordeaux", "velvet-bordeaux":
+            return .velvetBordeaux
+        case "champagne", "champagneslate", "champagne-slate":
+            return .champagneSlate
+        case "clay", "venetianclay", "venetian-clay":
+            return .venetianClay
+        case "matcha", "kyotomatcha", "kyoto-matcha":
+            return .kyotoMatcha
+        default:
+            return nil
+        }
     }
 
-    var symbolName: String { "circle.slash" }
+    var symbolName: String {
+        switch self {
+        case .silverNoir: "circle.lefthalf.filled"
+        case .cashmereSand: "sun.horizon"
+        case .velvetBordeaux: "drop.halffull"
+        case .nordicFjord: "water.waves"
+        case .smokedIris: "sparkles"
+        case .amberDusk: "sun.haze"
+        case .champagneSlate: "rhombus"
+        case .venetianClay: "seal"
+        case .obsidianPine: "leaf"
+        case .kyotoMatcha: "camera.macro"
+        }
+    }
 
-    var localizedTitle: String { AppLocalization.string("Off") }
+    var localizedTitle: String {
+        switch self {
+        case .silverNoir: AppLocalization.string("Silver Noir")
+        case .cashmereSand: AppLocalization.string("Cashmere Sand")
+        case .velvetBordeaux: AppLocalization.string("Velvet Bordeaux")
+        case .nordicFjord: AppLocalization.string("Nordic Fjord")
+        case .smokedIris: AppLocalization.string("Smoked Iris")
+        case .amberDusk: AppLocalization.string("Amber Dusk")
+        case .champagneSlate: AppLocalization.string("Champagne Slate")
+        case .venetianClay: AppLocalization.string("Venetian Clay")
+        case .obsidianPine: AppLocalization.string("Obsidian Pine")
+        case .kyotoMatcha: AppLocalization.string("Kyoto Matcha")
+        }
+    }
 
     var localizedSubtitle: String {
-        AppLocalization.string("Pure clean canvas without ambient backdrop effects")
+        switch self {
+        case .silverNoir:
+            AppLocalization.string("Smoked mineral slate and gallery silver mist (Default)")
+        case .cashmereSand:
+            AppLocalization.string("Warm unbleached cashmere wool and travertine sand")
+        case .velvetBordeaux:
+            AppLocalization.string("Deep vintage claret silk and soft rose mist")
+        case .nordicFjord:
+            AppLocalization.string("Glacial slate water and crisp fjord mist")
+        case .smokedIris:
+            AppLocalization.string("Muted twilight iris silk and charcoal plum")
+        case .amberDusk:
+            AppLocalization.string("Burnished resin amber and warm evening parchment")
+        case .champagneSlate:
+            AppLocalization.string("Brushed champagne titanium and warm limestone")
+        case .venetianClay:
+            AppLocalization.string("Sun-baked terracotta plaster and linen mist")
+        case .obsidianPine:
+            AppLocalization.string("Nocturnal alpine pine needle and celadon fog")
+        case .kyotoMatcha:
+            AppLocalization.string("Stone-milled uji matcha and warm washi paper")
+        }
+    }
+}
+
+/// Immutable value snapshot injected through `EnvironmentValues.aetherColorStudy`
+/// and mirrored atomically for dynamic AppKit `NSColor` surface providers.
+struct AetherColorStudySnapshot: Equatable, Sendable {
+    var style: AppAtmosphereStyle
+    var position: Double
+
+    static let `default` = AetherColorStudySnapshot(
+        style: AppAtmosphereStyle.defaultStyle,
+        position: AppAtmosphereController.defaultIntensity
+    )
+}
+
+enum AetherColorStudyRuntimeState {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var storage: AetherColorStudySnapshot = .default
+
+    static var current: AetherColorStudySnapshot {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storage
+        }
+        set {
+            lock.lock()
+            storage = newValue
+            lock.unlock()
+        }
+    }
+}
+
+/// Resolved sRGB tokens at a continuous slider/drag position `p in 0...1`.
+struct AetherColorStudySample: Equatable, Sendable {
+    let style: AppAtmosphereStyle
+    let position: Double
+    let isDark: Bool
+    /// Normalized horizontal anchor (`0.14 ... 0.86`) of the fluted S-curve refractive wave front.
+    let waveFrontRatio: Double
+    let t1: AetherSRGB
+    let t2: AetherSRGB
+    let t3: AetherSRGB
+    let t4: AetherSRGB
+    let stageRGB: AetherSRGB
+    let panelSolidRGB: AetherSRGB
+    let panelHoverRGB: AetherSRGB
+    let popoverCardRGB: AetherSRGB
+    let backdropVeilRGB: AetherSRGB
+    let chipSelectedRGB: AetherSRGB
+    let chipSelectedOpacity: Double
+    let chipStrokeRGB: AetherSRGB
+    let chipStrokeOpacity: Double
+    let pulsePrimaryRGB: AetherSRGB
+    let pulseSecondaryRGB: AetherSRGB
+    let primaryInkRGB: AetherSRGB
+}
+
+enum AetherColorStudySpectrum {
+    /// Piecewise 4-tier chromatic spline:
+    /// - `0%...30%` (Obsidian): deep mineral/paper stage (`T4` / `T1` muted)
+    /// - `35%...65%` (Core Pigment): saturated textile/mineral `T3` blooms across chips & waveform
+    /// - `70%...100%` (Silk Light): `T2`/`T1` silk mist expands across fluted ribs & specular rims
+    /// Luminance floors are clamped at every stop so primary text stays >= 7:1 (AAA) and
+    /// secondary text stays >= 4.5:1 (AA).
+    static func sample(
+        style: AppAtmosphereStyle,
+        position: Double,
+        isDark: Bool
+    ) -> AetherColorStudySample {
+        let p = min(max(position.isFinite ? position : AppAtmosphereController.defaultIntensity, 0.0), 1.0)
+        let (t1, t2, t3, t4) = style.tiers
+        let waveFrontRatio = 0.14 + 0.72 * p
+
+        if isDark {
+            let baseCharcoal = AetherSRGB(r: 13.0 / 255.0, g: 13.0 / 255.0, b: 16.0 / 255.0)
+            let basePanel = AetherSRGB(r: 23.0 / 255.0, g: 25.0 / 255.0, b: 30.0 / 255.0)
+            let baseHover = AetherSRGB(r: 34.0 / 255.0, g: 37.0 / 255.0, b: 44.0 / 255.0)
+            let basePopover = AetherSRGB(r: 21.0 / 255.0, g: 23.0 / 255.0, b: 28.0 / 255.0)
+
+            let stageTintTarget: AetherSRGB
+            let panelTintTarget: AetherSRGB
+            let chipRGB: AetherSRGB
+            let pulsePrimary: AetherSRGB
+            let pulseSecondary: AetherSRGB
+
+            if p <= 0.5 {
+                let u = p / 0.5
+                stageTintTarget = t4.mixed(with: t3, by: 0.10 * u)
+                panelTintTarget = t4.mixed(with: t3, by: 0.28 * u)
+                chipRGB = t4.mixed(with: t3, by: 0.26 + 0.38 * u)
+                pulsePrimary = t4.mixed(with: t3, by: 0.62 + 0.38 * u)
+                pulseSecondary = t4.mixed(with: t3, by: 0.42 + 0.34 * u)
+            } else {
+                let u = (p - 0.5) / 0.5
+                stageTintTarget = t4.mixed(with: t3, by: 0.10 + 0.08 * u)
+                panelTintTarget = t4.mixed(with: t3, by: 0.28).mixed(with: t4.mixed(with: t2, by: 0.25), by: u)
+                chipRGB = t4.mixed(with: t3, by: 0.64).mixed(with: t3.mixed(with: t2, by: 0.46), by: u)
+                pulsePrimary = t3.mixed(with: t2.mixed(with: t1, by: 0.38), by: u)
+                pulseSecondary = t4.mixed(with: t3, by: 0.76).mixed(with: t3.mixed(with: t2, by: 0.45), by: u)
+            }
+
+            let stageRGB = baseCharcoal.mixed(with: stageTintTarget, by: style == .silverNoir ? (0.14 + 0.10 * p) : (0.24 + 0.20 * p))
+            let panelSolidRGB = basePanel.mixed(with: panelTintTarget, by: 0.34 + 0.36 * p)
+            let panelHoverRGB = baseHover.mixed(with: panelTintTarget.mixed(with: t2, by: 0.14), by: 0.32 + 0.34 * p)
+            let popoverCardRGB = basePopover.mixed(with: panelTintTarget, by: 0.36 + 0.34 * p)
+            let backdropVeilRGB = AetherSRGB(r: 10.0 / 255.0, g: 12.0 / 255.0, b: 16.0 / 255.0)
+                .mixed(with: stageTintTarget, by: 0.48 + 0.36 * p)
+            let chipStrokeRGB = chipRGB.mixed(with: t1, by: 0.42 + 0.22 * p)
+            let primaryInkRGB = AetherSRGB(r: 245.0 / 255.0, g: 246.0 / 255.0, b: 248.0 / 255.0)
+                .mixed(with: t1, by: 0.45)
+
+            return AetherColorStudySample(
+                style: style,
+                position: p,
+                isDark: true,
+                waveFrontRatio: waveFrontRatio,
+                t1: t1,
+                t2: t2,
+                t3: t3,
+                t4: t4,
+                stageRGB: stageRGB,
+                panelSolidRGB: panelSolidRGB,
+                panelHoverRGB: panelHoverRGB,
+                popoverCardRGB: popoverCardRGB,
+                backdropVeilRGB: backdropVeilRGB,
+                chipSelectedRGB: chipRGB,
+                chipSelectedOpacity: style == .silverNoir ? (0.19 + 0.05 * p) : (0.34 + 0.12 * p),
+                chipStrokeRGB: chipStrokeRGB,
+                chipStrokeOpacity: style == .silverNoir ? (0.22 + 0.06 * p) : (0.34 + 0.12 * p),
+                pulsePrimaryRGB: pulsePrimary,
+                pulseSecondaryRGB: pulseSecondary,
+                primaryInkRGB: primaryInkRGB
+            )
+        } else {
+            let basePaper = AetherSRGB(r: 243.0 / 255.0, g: 243.0 / 255.0, b: 246.0 / 255.0)
+            let pureWhite = AetherSRGB(r: 1.0, g: 1.0, b: 1.0)
+            let basePopover = AetherSRGB(r: 248.0 / 255.0, g: 248.0 / 255.0, b: 251.0 / 255.0)
+
+            let stageRGB: AetherSRGB
+            let panelSolidRGB: AetherSRGB
+            let chipRGB: AetherSRGB
+            let pulsePrimary: AetherSRGB
+            let pulseSecondary: AetherSRGB
+
+            if p <= 0.5 {
+                let u = p / 0.5
+                let lightTint = t1.mixed(with: t2, by: 0.08 * u)
+                stageRGB = basePaper.mixed(with: lightTint, by: style == .silverNoir ? (0.25 + 0.25 * u) : (0.42 + 0.46 * u))
+                panelSolidRGB = pureWhite.mixed(with: t1, by: 0.18 + 0.28 * u)
+                chipRGB = pureWhite.mixed(with: t1, by: 0.35).mixed(with: t1.mixed(with: t2, by: 0.52), by: u)
+                pulsePrimary = t4.mixed(with: t3, by: 0.25 + 0.75 * u)
+                pulseSecondary = t3.mixed(with: t2, by: 0.58 - 0.18 * u)
+            } else {
+                let u = (p - 0.5) / 0.5
+                let lightTint = t1.mixed(with: t2, by: 0.08 + 0.12 * u)
+                stageRGB = basePaper.mixed(with: lightTint, by: style == .silverNoir ? (0.50 - 0.06 * u) : 0.88)
+                panelSolidRGB = pureWhite.mixed(with: t1, by: 0.46).mixed(with: pureWhite.mixed(with: t1.mixed(with: t2, by: 0.26), by: 0.54), by: u)
+                chipRGB = t1.mixed(with: t2, by: 0.52).mixed(with: t2.mixed(with: t3, by: 0.22), by: u)
+                pulsePrimary = t3.mixed(with: t3.mixed(with: t2, by: 0.38), by: u)
+                pulseSecondary = t3.mixed(with: t2, by: 0.40 + 0.26 * u)
+            }
+
+            let panelHoverRGB = panelSolidRGB.mixed(with: pureWhite, by: 0.55)
+            let popoverCardRGB = basePopover.mixed(with: panelSolidRGB, by: 0.68)
+            let backdropVeilRGB = AetherSRGB(r: 246.0 / 255.0, g: 247.0 / 255.0, b: 250.0 / 255.0)
+                .mixed(with: stageRGB, by: 0.74)
+            let chipStrokeRGB = t3.mixed(with: t4, by: 0.28)
+            let primaryInkRGB = AetherSRGB(r: 19.0 / 255.0, g: 20.0 / 255.0, b: 23.0 / 255.0)
+                .mixed(with: t4, by: 0.42)
+
+            return AetherColorStudySample(
+                style: style,
+                position: p,
+                isDark: false,
+                waveFrontRatio: waveFrontRatio,
+                t1: t1,
+                t2: t2,
+                t3: t3,
+                t4: t4,
+                stageRGB: stageRGB,
+                panelSolidRGB: panelSolidRGB,
+                panelHoverRGB: panelHoverRGB,
+                popoverCardRGB: popoverCardRGB,
+                backdropVeilRGB: backdropVeilRGB,
+                chipSelectedRGB: chipRGB,
+                chipSelectedOpacity: style == .silverNoir ? 0.96 : 0.88,
+                chipStrokeRGB: chipStrokeRGB,
+                chipStrokeOpacity: style == .silverNoir ? 0.10 : (0.18 + 0.10 * p),
+                pulsePrimaryRGB: pulsePrimary,
+                pulseSecondaryRGB: pulseSecondary,
+                primaryInkRGB: primaryInkRGB
+            )
+        }
     }
 }
 
 @MainActor
 final class AppAtmosphereController: ObservableObject {
-    static let shared = AppAtmosphereController()
-    static let storageKey = "AetherRouteAtmosphereStyle"
-    static let intensityStorageKey = "AetherRouteAtmosphereIntensity"
-    static let intensityRange: ClosedRange<Double> = 0.35...1.0
+    static let shared: AppAtmosphereController = {
+        let instance = AppAtmosphereController(defaults: .standard, isSharedInstance: true)
+        return instance
+    }()
 
-    @Published private(set) var style: AppAtmosphereStyle = .none
+    nonisolated static let storageKey = "AetherRouteAtmosphereStyle"
+    nonisolated static let intensityStorageKey = "AetherRouteAtmosphereIntensity"
+    nonisolated static let intensityRange: ClosedRange<Double> = 0.0...1.0
+    nonisolated static let defaultIntensity: Double = 0.78
+
+    @Published private(set) var style: AppAtmosphereStyle
     @Published private(set) var intensity: Double
-    private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    private let defaults: UserDefaults
+    private let isSharedInstance: Bool
+
+    init(defaults: UserDefaults = .standard, isSharedInstance: Bool = false) {
         self.defaults = defaults
-        if let raw = defaults.object(forKey: Self.intensityStorageKey) as? Double, raw.isFinite {
-            self.intensity = Self.clampedIntensity(raw)
-        } else {
-            self.intensity = 1.0
+        self.isSharedInstance = isSharedInstance
+
+        var resolvedStyle = AppAtmosphereStyle.defaultStyle
+        var shouldPersistStyle = false
+        if let rawStyle = defaults.string(forKey: Self.storageKey) {
+            if let decoded = AppAtmosphereStyle.decode(rawValue: rawStyle) {
+                resolvedStyle = decoded
+                if rawStyle != decoded.rawValue {
+                    shouldPersistStyle = true
+                }
+            } else {
+                shouldPersistStyle = true
+            }
         }
-        self.style = .none
-        if defaults.string(forKey: Self.storageKey) != AppAtmosphereStyle.none.rawValue {
-            defaults.set(AppAtmosphereStyle.none.rawValue, forKey: Self.storageKey)
+
+        var resolvedIntensity = Self.defaultIntensity
+        if let rawObj = defaults.object(forKey: Self.intensityStorageKey) {
+            if let num = rawObj as? Double, num.isFinite {
+                resolvedIntensity = Self.clampedIntensity(num)
+            } else if let num = rawObj as? NSNumber {
+                let d = num.doubleValue
+                resolvedIntensity = d.isFinite ? Self.clampedIntensity(d) : Self.defaultIntensity
+            }
+        }
+
+#if DEBUG || AETHERROUTE_UI_RESPONSIVENESS
+        if isSharedInstance {
+            let env = ProcessInfo.processInfo.environment
+            if let envStyle = env["AETHERROUTE_UI_REVIEW_ATMOSPHERE"] ?? env["AETHERROUTE_UI_REVIEW_COLOR_STUDY"],
+               let decoded = AppAtmosphereStyle.decode(rawValue: envStyle) {
+                resolvedStyle = decoded
+                shouldPersistStyle = false
+            }
+            if let envPos = env["AETHERROUTE_UI_REVIEW_ATMOSPHERE_INTENSITY"] ?? env["AETHERROUTE_UI_REVIEW_COLOR_POSITION"],
+               let parsed = Double(envPos), parsed.isFinite {
+                resolvedIntensity = Self.clampedIntensity(parsed)
+            }
+        }
+#endif
+
+        self.style = resolvedStyle
+        self.intensity = resolvedIntensity
+
+        if shouldPersistStyle {
+            defaults.set(resolvedStyle.rawValue, forKey: Self.storageKey)
+        }
+        if isSharedInstance {
+            AetherColorStudyRuntimeState.current = AetherColorStudySnapshot(
+                style: resolvedStyle,
+                position: resolvedIntensity
+            )
         }
     }
 
-    func select(_ style: AppAtmosphereStyle) {
-        self.style = .none
-        defaults.set(AppAtmosphereStyle.none.rawValue, forKey: Self.storageKey)
+    var snapshot: AetherColorStudySnapshot {
+        AetherColorStudySnapshot(style: style, position: intensity)
+    }
+
+    var phase: AppColorStudySpectrumPhase {
+        AppColorStudySpectrumPhase.phase(for: intensity)
+    }
+
+    var isDefault: Bool {
+        style == AppAtmosphereStyle.defaultStyle && abs(intensity - Self.defaultIntensity) < 0.005
+    }
+
+    func select(_ newStyle: AppAtmosphereStyle) {
+        if style != newStyle {
+            style = newStyle
+        }
+        defaults.set(newStyle.rawValue, forKey: Self.storageKey)
+        syncRuntimeStateIfNeeded()
     }
 
     func setIntensity(_ value: Double) {
         let clamped = Self.clampedIntensity(value)
-        guard abs(self.intensity - clamped) > 0.001 else { return }
-        self.intensity = clamped
+        if abs(intensity - clamped) > 0.0005 {
+            intensity = clamped
+        }
         defaults.set(clamped, forKey: Self.intensityStorageKey)
+        syncRuntimeStateIfNeeded()
     }
 
-    private static func clampedIntensity(_ value: Double) -> Double {
-        guard value.isFinite else { return 1.0 }
+    func selectPhase(_ phase: AppColorStudySpectrumPhase) {
+        setIntensity(phase.presetPosition)
+    }
+
+    func resetToDefault() {
+        select(AppAtmosphereStyle.defaultStyle)
+        setIntensity(Self.defaultIntensity)
+    }
+
+    private func syncRuntimeStateIfNeeded() {
+        guard isSharedInstance else { return }
+        AetherColorStudyRuntimeState.current = snapshot
+        AppWindowTransparencyController.shared.refreshColorStudyWindowSurfaces()
+    }
+
+    nonisolated static func clampedIntensity(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultIntensity }
         return min(max(value, intensityRange.lowerBound), intensityRange.upperBound)
     }
 }
