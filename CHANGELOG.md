@@ -4,9 +4,9 @@ All notable changes to AetherRoute are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [4.0.0] - 2026-12-22
 
-### 界面与主题（`release/4.0`）
+### 界面与主题
 - **保留经典「00 Pure Default（纯净默认）」黑白主题 + 10 款静奢「Color Study · Living Light in a Line」动态流光光谱引擎（[AppAtmosphereController.swift](Sources/AetherRouteApp/AppAtmosphereController.swift)、[AetherAtmosphereView.swift](Sources/AetherRouteApp/AetherAtmosphereView.swift)、[AetherRouteVisualSystem.swift](Sources/AetherRouteApp/AetherRouteVisualSystem.swift)、[AetherInstrumentGraphics.swift](Sources/AetherRouteApp/AetherInstrumentGraphics.swift)、[AetherRouteApp.swift](Sources/AetherRouteApp/AetherRouteApp.swift)、[Localizable.xcstrings](Sources/AetherRouteApp/Localizable.xcstrings)）**：
   - 完整保留出厂默认的 `00 Pure Default（纯净默认）` 原生画廊白（`#EFEFF4` / `#FFFFFF`）与曜石黑（`#101013` / `#171A21`）零偏染舞台及经典液态亮蓝主按钮（`#3291FF` / `#0A84FF`），同时以独立「设置 › 外观」默认主题行 + 对称 `5 × 2` 矩阵并列提供 10 款四阶矿物与织物光谱主题：`01 Cashmere Sand（羊绒暖沙）`、`02 Velvet Bordeaux（丝绒波尔多）`、`03 Nordic Fjord（北欧峡湾）`、`04 Smoked Iris（烟熏鸢尾）`、`05 Amber Dusk（琥珀暮光）`、`06 Champagne Slate（香槟岩灰）`、`07 Venetian Clay（威尼斯陶土）`、`08 Silver Noir（曜黑银雾）`、`09 Obsidian Pine（黑曜松针）`、`10 Kyoto Matcha（京都抹茶）`，平滑迁移 `3.9.x` 旧版氛围存储键值；
   - 支持在折射玻璃预览卡上**直接按住左右拖动（`0%–100%`）**或通过光谱滑杆与三档快捷预设（`15% 曜石` / `50% 色韵` / `82% 丝光`）连续变色，实时联动主窗口舞台、设置窗口、侧边栏玻璃背板与选中态、毛玻璃面板填充与高光描边、7pt 磨砂分段芯片、实时流量折线图与 52 柱脉冲波形、菜单栏弹窗、可分离悬浮面板、`AppUpdateWindow` 升级窗口、全部 34+ 个模态 `.sheet` 及全部 9 个 `.popover`（含 `0%` 纯色 Solid 模式下独立的 `AetherSolidStageOpticsRepresentable` 竖纹流光舞台）；
@@ -22,8 +22,15 @@ All notable changes to AetherRoute are recorded here. The format follows
   - 主操作按钮（`.aetherGlassProminent`）、液态拨动开关、滑杆轨道、`⌘K` 命令面板选中态/聚焦环及默认弹窗图标块统一接入经过最高亮度钳制（相对白字对比度恒 `>= 4.8:1`）的 `AetherVisual.dynamicThemeAccent`；完整合入 `v3.9.5` 全量弹窗防裁切修复。
 - **全量页面审查、XCUITest 与 UI 性能验证**：
   - 先行编写 `Tests/Atmosphere` 与 `MacUISmoothnessAndPolishTests` 并在旧代码上确认失败；实现后 11 款主题四阶精确 HEX 断言、`isMotionEnabled` 持久化与无障碍停表断言、三档连续变色色差断言、110 点 WCAG 对比度门禁、全量核心回归（`test_network_switch_gate.py`、`Tests/EngineReconnect/run.sh`、`Tests/RuntimeEnvironment/run.sh`、`./scripts/test.sh`）全部零警告一次通过；
-  - `macos27` 后台无头虚拟机完成 23 张多页面/多主题/明暗/纯色/弹窗真实窗口截图审计（零运行时 Auto Layout 告警）及 **全量 56/56 项 XCUITest**（含中英 2× 放大文本防溢出与全页面深浅双态 `performAccessibilityAudit`，`test_status=0, failed=0, host_unchanged=true`）；
-  - `macos27` 无头虚拟机完整 600 秒（两档各 300 秒）发布级 UI 卡顿与内存预算门禁一次通过（`outputs/perf-gate-4.0.0-goal`）：日常档（`showcase`，`n=420`）切页 `p50 / p95 / max` 为 `121.2 / 164.4 / 185.3 ms`（预算 `p95 <= 180 ms`、`max <= 300 ms`），内存中位数 / 峰值 / 尾端增长为 `90 / 108 / +4 MB`（预算 `<= 98 / 117 / +8 MB`）；大数据档（`large`，500 节点 / 1 万条规则 / 2000 条连接，`n=413`）切页 `p50 / p95 / max` 为 `118.8 / 164.9 / 197.8 ms`，内存中位数 / 峰值 / 尾端增长为 `90 / 112 / +3 MB`（`status=passed`）。
+  - `macos27` 后台无头虚拟机完成 23 张多页面/多主题/明暗/纯色/弹窗真实窗口截图审计（零运行时 Auto Layout 告警）及 **全量 56/56 项 XCUITest**（含中英 2× 放大文本防溢出与全页面深浅双态 `performAccessibilityAudit`，`test_status=0, failed=0, host_unchanged=true`）。
+
+### 验收
+- 核心引擎 `Core/Engine` 未做改动，提交与 `v3.9.5` 完全一致（`8fc667b3c5746c274aa2b7516020a65482cdd1c0`），重新编译的互通测试二进制 SHA-256 逐字节一致（`6e6b9478e29930290e2ae5115e1842c7035374790176468573e326aad23706a0`）。本版 `./scripts/test_fast_lane.sh` **14/14 PASS**、Chrome 指纹真实站点测试 `real_site_tests` **2/2 PASS**；双指纹 12 协议互通与 43 节点实网对照沿用同哈希 `v3.9.5` 已通过证据（见 [验收记录](Docs/ReleaseExceptions/4.0.0.md)）。
+- `macos27` 六维“引擎 × 路由”矩阵全部通过（210 项检查中 **160 通过、0 失败、50 跳过**；透明代理 5 大专项各 3 轮全过），远程 arm64 完整源码门禁（`outputs/test-evidence/remote-arm64-20261221T200355Z-fast`）通过。公证候选 DMG 在 TUN 与透明代理下均通过 50 秒空闲复用与 2 MiB 大请求上传；三轮共 6 次网卡断连/切换自动恢复耗时依次为 **TUN `0/0/0/1/1/2` 秒、透明代理 `1/2/1/1/1/1` 秒**，均远低于 15 秒上限。未使用外部物理真机。
+- UI 卡顿与内存预算门禁（两档各 300 秒，`outputs/acceptance-4.0.0-2026122101-20261222-030648/ui-perf/result.txt`）全部在预算内且内存较 `3.9.5` 进一步下降：日常档（`showcase`，`n=413`）切页 `p50 / p95 / max` 为 **`121.6 / 165.4 / 174.2 ms`**（预算 `<= 180 / 300 ms`），内存中位数 / 峰值 / 尾端增长为 **`93 / 106 / +3 MB`**（较 `3.9.5` 峰值下降 `11 MB`）；大数据档（`large`，`n=413`）切页 `p50 / p95 / max` 为 **`123.6 / 166.8 / 173.1 ms`**，内存中位数 / 峰值 / 尾端增长为 **`90 / 107 / +2 MB`**（较 `3.9.5` 峰值下降 `6 MB`）。
+
+### 发布
+- 正式 DMG（`AetherRoute-4.0.0-build-2026122101-arm64.dmg`，`39022598` 字节）已完成 Developer ID 签名、Apple 官方公证与票据装订，SHA-256 为 `ea9aff263fafce2b2db7ae960ef53926692f12d08d3c8b25cc61456131ccbe6a`。已通过 `v3.9.5` 基线内置公钥校验本版 Sparkle Ed25519 更新签名。
 
 ## [3.9.5] - 2026-12-19
 
