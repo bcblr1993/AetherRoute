@@ -132,7 +132,7 @@ struct ProfileCloudSyncSheet: View {
                     if let status = cloudSync.status {
                         HStack(spacing: AetherVisual.s2) {
                             Image(systemName: status.isFailure ? "exclamationmark.triangle.fill" : "info.circle.fill")
-                                .foregroundStyle(status.isFailure ? AnyShapeStyle(AetherReadableTint(color: .orange)) : AnyShapeStyle(Color.accentColor))
+                                .foregroundStyle(status.isFailure ? AnyShapeStyle(AetherReadableTint(color: .orange)) : AnyShapeStyle(AetherReadableTint(color: AetherVisual.dynamicThemeAccent)))
                             Text(status.localizedText)
                                 .font(.callout)
                                 .foregroundStyle(.primary)
@@ -315,21 +315,22 @@ struct ProfileCloudSyncSheet: View {
         let diag = cloudSync.diagnostics
         let archiveSummary = archiveSummaryText(for: diag)
         return VStack(alignment: .leading, spacing: AetherVisual.s2) {
-            HStack(alignment: .center, spacing: AetherVisual.s2) {
-                Circle()
-                    .fill(diag.isICloudAccountSignedIn ? AnyShapeStyle(Color.green) : AnyShapeStyle(AetherVisual.tertiaryText))
-                    .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
-                Text(AppLocalization.string("iCloud Account:"))
-                    .font(.caption)
-                    .foregroundStyle(AetherVisual.secondaryText)
-                Text(accountStatusText(for: diag))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.primary)
-                Spacer(minLength: AetherVisual.s2)
+            AetherWrapPairLayout(horizontalGap: AetherVisual.s2, verticalGap: AetherVisual.s1) {
+                HStack(alignment: .center, spacing: AetherVisual.s2) {
+                    Circle()
+                        .fill(diag.isICloudAccountSignedIn ? AnyShapeStyle(Color.green) : AnyShapeStyle(AetherVisual.tertiaryText))
+                        .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                    Text(AppLocalization.string("iCloud Account:"))
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                    Text(accountStatusText(for: diag))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.primary)
+                }
                 if let fingerprint = diag.pairingFingerprint {
                     Text(AppLocalization.format("Pairing Code %@", fingerprint))
                         .font(.caption2.monospaced().weight(.semibold))
-                        .foregroundStyle(AetherReadableTint(color: .blue))
+                        .foregroundStyle(AetherReadableTint(color: AetherVisual.dynamicThemeAccent))
                         .padding(.horizontal, AetherVisual.s2)
                         .padding(.vertical, AetherVisual.sMicro)
                         .background(

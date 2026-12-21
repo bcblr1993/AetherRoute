@@ -51,6 +51,8 @@ struct MacUISmoothnessAndPolishTests {
         testWave1LiquidGlassPrimitivesRenderAndLayout()
         try testV395SheetOverflowAndClippingGuards(rootURL: rootURL)
         testV395SheetControlsFittingInHostingView()
+        testV40SegmentedPickerMinWidthProbeDoesNotCrushSegments()
+        try testV40FullAppThemeWindowAndLayoutGuards(rootURL: rootURL)
 
         print("All MacUISmoothnessAndPolishTests passed.")
     }
@@ -4628,5 +4630,227 @@ struct MacUISmoothnessAndPolishTests {
             ovHost.fittingSize.width <= narrowOverviewWidth + 0.5,
             "Overview Row 2 overflowed \(narrowOverviewWidth)pt narrow content width: fitting=\(ovHost.fittingSize)"
         )
+    }
+
+    @MainActor
+    private static func testV40SegmentedPickerMinWidthProbeDoesNotCrushSegments() {
+        // Reproduces Screenshot 1 red-box bug: SwiftUI Form LabeledContent probes ideal width (unspecified)
+        // followed by minimum width (ProposedViewSize(width: 1, height: nil)), then allocates ideal width (~228pt).
+        // Segment 0 ("跟随系统") MUST NOT remain crushed at 34pt ("跟...") leaving empty track space on the right!
+        func findSegmentedControl(in view: NSView) -> NSSegmentedControl? {
+            if let s = view as? NSSegmentedControl { return s }
+            for sub in view.subviews {
+                if let found = findSegmentedControl(in: sub) { return found }
+            }
+            return nil
+        }
+
+        let picker = AetherSegmentedPicker(
+            selection: .constant(0),
+            options: [
+                .init(value: 0, title: "跟随系统"),
+                .init(value: 1, title: "浅色"),
+                .init(value: 2, title: "深色"),
+            ]
+        )
+        let formProbe = LabeledContent("应用主题") {
+            picker
+        }
+        .formStyle(.grouped)
+        .frame(width: 480)
+
+        let host = NSHostingView(rootView: formProbe)
+        // Simulate SwiftUI multi-pass layout: ideal -> min probe -> final 480pt width
+        host.frame = NSRect(x: 0, y: 0, width: 480, height: 120)
+        host.layoutSubtreeIfNeeded()
+        host.frame = NSRect(x: 0, y: 0, width: 1, height: 120)
+        host.layoutSubtreeIfNeeded()
+        host.frame = NSRect(x: 0, y: 0, width: 480, height: 120)
+        host.layoutSubtreeIfNeeded()
+
+        guard let seg = findSegmentedControl(in: host) else {
+            preconditionFailure("Expected NSSegmentedControl inside LabeledContent(.grouped)")
+        }
+        seg.layoutSubtreeIfNeeded()
+        let w0 = seg.width(forSegment: 0)
+        let w1 = seg.width(forSegment: 1)
+        let w2 = seg.width(forSegment: 2)
+        let sumW = w0 + w1 + w2
+        precondition(
+            w0 >= 58,
+            "[V40-SEG-CRUSH] '跟随系统' segment was crushed to \(w0)pt (expected >= 58pt, bounds=\(seg.bounds.width))"
+        )
+        precondition(
+            abs(sumW - seg.bounds.width) <= 4.0,
+            "[V40-SEG-TRACK] Segment widths (\(w0), \(w1), \(w2) = \(sumW)) did not match control track width \(seg.bounds.width), leaving trailing empty track!"
+        )
+    }
+
+    @MainActor
+    private static func testV40FullAppThemeWindowAndLayoutGuards(rootURL: URL) throws {
+        var v: [String] = []
+        func check(_ condition: Bool, _ message: String) {
+            if !condition { v.append(message) }
+        }
+
+        let segSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherSegmentedPicker.swift")
+        if let sizeThatFitsBlock = swiftBraceBlock(in: segSrc, from: "func sizeThatFits(") {
+            check(
+                !sizeThatFitsBlock.contains("setWidth("),
+                "[V40-SEG-PURE] AetherSegmentedPicker.sizeThatFits must be pure and never mutate control.setWidth(...)"
+            )
+        } else {
+            v.append("Could not locate AetherSegmentedPicker.sizeThatFits")
+        }
+
+        let visualSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteVisualSystem.swift")
+        if let rootModBlock = swiftBraceBlock(in: visualSrc, from: "private struct AetherWindowTransparencyRootModifier") {
+            check(
+                rootModBlock.contains(".tint("),
+                "[V40-ROOT-TINT] AetherWindowTransparencyRootModifier must apply .tint(...) so native controls track active Color Study"
+            )
+        }
+        if let sheetFrameBlock = swiftBraceBlock(in: visualSrc, from: "func aetherSheetFrame() -> some View"),
+           let largeSheetBlock = swiftBraceBlock(in: visualSrc, from: "func aetherLargeSheetFrame(") {
+            check(
+                sheetFrameBlock.contains(".aetherWindowTransparencyRoot()") && largeSheetBlock.contains(".aetherWindowTransparencyRoot()"),
+                "[V40-SHEET-ROOT] aetherSheetFrame and aetherLargeSheetFrame must embed .aetherWindowTransparencyRoot() for live sheet reactivity"
+            )
+        }
+        if let wrapBlock = swiftBraceBlock(in: visualSrc, from: "struct AetherWrapPairLayout: Layout") {
+            check(
+                !wrapBlock.contains("+ AetherVisual.sCompact"),
+                "[V40-WRAP-FLUSH] AetherWrapPairLayout stacked second row must align flush at bounds.minX without +sCompact indent"
+            )
+        }
+
+        let appSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteApp.swift")
+        if let chromeViewBlock = swiftBraceBlock(in: appSrc, from: "final class WindowChromeView: NSView") {
+            check(
+                chromeViewBlock.contains("AppAtmosphereController.shared"),
+                "[V40-CHROME-ATMOS] WindowChromeView must observe AppAtmosphereController.shared to refresh window backing on theme switches"
+            )
+        }
+
+        let updateSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/AppUpdateWindow.swift")
+        check(
+            updateSrc.contains(".aetherGlassCapsule(tier: .compact)"),
+            "[V40-UPDATE-BTN] AppUpdateWindow secondary footer buttons must use 32pt .aetherGlassCapsule(tier: .compact)"
+        )
+
+        let profilesSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProfilesPageView.swift")
+        check(
+            !profilesSrc.contains("AetherVisual.liquidAccentBlue"),
+            "[V40-PROFILES-THEME] ProfilesPageView active profile card and quota bars must use activeThemeAccentColor / dynamicThemeAccent instead of hardcoded liquidAccentBlue"
+        )
+
+        let statsSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/TrafficStatisticsSheet.swift")
+        check(
+            !statsSrc.contains("AetherVisual.liquidAccentBlue"),
+            "[V40-STATS-THEME] TrafficStatisticsSheet share bars must use activeThemeAccentColor instead of hardcoded liquidAccentBlue"
+        )
+
+        let logsSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/LiveLogsPageView.swift")
+        check(
+            !logsSrc.contains("AetherVisual.liquidAccentBlue"),
+            "[V40-LOGS-THEME] LiveLogsPageView filter chips must harmonize with active Color Study instead of hardcoded liquidAccentBlue"
+        )
+        if let logRowBlock = swiftBraceBlock(in: logsSrc, from: "private func logRow(") {
+            check(
+                logRowBlock.contains(".fixedSize(horizontal: true, vertical: false)"),
+                "[V40-LOGS-NOWRAP] LiveLogsPageView logRow inside horizontal ScrollView must use .fixedSize(horizontal: true, vertical: false) to prevent narrow column wrapping"
+            )
+        }
+
+        let yamlPreviewSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProfileYAMLPreviewSheet.swift")
+        check(
+            !yamlPreviewSrc.contains("minHeight: AetherVisual.sheetFormIdealHeight"),
+            "[V40-YAML-SHEET-HEIGHT] ProfileYAMLPreviewSheet must use sheetFormMinHeight rather than sheetFormIdealHeight so content never overflows aetherLargeSheetFrame vertically"
+        )
+        if let yamlLineRowBlock = swiftBraceBlock(in: yamlPreviewSrc, from: "private func lineRow(") {
+            check(
+                yamlLineRowBlock.contains(".fixedSize(horizontal: true, vertical: false)"),
+                "[V40-YAML-NOWRAP] ProfileYAMLPreviewSheet lineRow inside horizontal ScrollView must use .fixedSize(horizontal: true, vertical: false) so YAML lines never wrap to 36pt"
+            )
+        }
+
+        let cmdPaletteSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/CommandPaletteView.swift")
+        let detachedPanelSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/DetachedMenuPanelController.swift")
+        check(
+            !cmdPaletteSrc.contains("GlassEffectContainer(") && !cmdPaletteSrc.contains("Color.clear.aetherGlass(") && !cmdPaletteSrc.contains(".aetherGlass("),
+            "[V40-PALETTE-CRISP] CommandPaletteView must not wrap interactive TextField/ScrollView in GlassEffectContainer + Color.clear.aetherGlass (causes foreground blur on macOS 26+)"
+        )
+        check(
+            !detachedPanelSrc.contains(".aetherGlass("),
+            "[V40-DETACHED-CRISP] DetachedMenuPanelController must use material + AetherDynamicSurfaceStyle rather than Color.clear.aetherGlass background"
+        )
+
+        let visualSystemSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteVisualSystem.swift")
+        check(
+            visualSystemSrc.contains("static func menuButtonText(title: String, systemImage: String) -> Text"),
+            "[V40-MENU-AX] AetherVisual must expose single-primitive menuButtonText(title:systemImage:) so button-styled Menus expose AXMenu on macOS 27"
+        )
+        if let segCellBlock = swiftBraceBlock(in: visualSystemSrc, from: "final class AetherLiquidGlassSegmentedCell: NSSegmentedCell") {
+            check(
+                !segCellBlock.contains("NSColor.secondaryLabelColor"),
+                "[V40-SEG-CONTRAST] AetherLiquidGlassSegmentedCell must use high-contrast opaque/sRGB unselected text instead of vibrant NSColor.secondaryLabelColor"
+            )
+        }
+        if let flowBlock = swiftBraceBlock(in: visualSystemSrc, from: "struct AetherFlowLayout: Layout") {
+            check(
+                flowBlock.contains("isZeroWidthProbe ? 0 : width") && flowBlock.contains("size.width > width"),
+                "[V40-FLOW-ZERO-PROBE] AetherFlowLayout must return width 0 on zero-width minimum probes and clamp child width to finite proposals"
+            )
+        }
+
+        let segPickerSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherSegmentedPicker.swift")
+        check(
+            !segPickerSrc.contains("max(width, natural)")
+                && segPickerSrc.contains("width >= 0")
+                && segPickerSrc.contains("minimumFlexibleWidth")
+                && segPickerSrc.contains("NSView.noIntrinsicMetric"),
+            "[V40-SEG-WIDTH] AetherSegmentedPicker must report flexible min/ideal width for fillsWidth controls (including nil and zero proposals inside ScrollView) so long Double-Length labels never widen pages past 780pt"
+        )
+
+        let customRulesSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/TunnelManager+CustomRules.swift")
+        if let refreshBlock = swiftBraceBlock(in: customRulesSrc, from: "func refreshActiveProfileSummaryOffMainActor()") {
+            check(
+                refreshBlock.contains("proxySelections = nextSelections") && refreshBlock.contains("isUIReviewMode || state != .connected"),
+                "[V40-OVERRIDES-SYNC] refreshActiveProfileSummaryOffMainActor must reconcile proxySelections members when disconnected or in UI review mode"
+            )
+        }
+
+        let connectionsSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/ConnectionsPageView.swift")
+        if let outletBlock = swiftBraceBlock(in: connectionsSrc, from: "private struct ConnectionOutletCell: View") {
+            check(
+                outletBlock.contains(".accessibilityElement(children: .contain)") && outletBlock.contains(".accessibilityHidden(true)"),
+                "[V40-OUTLET-AX] ConnectionOutletCell must hide decorative icon tiles from accessibility and use .contain so text contrast frames exclude colored tile washes"
+            )
+        }
+        check(
+            connectionsSrc.contains(".accessibilityLabel(drafts.ruleFilter ?? AppLocalization.string(\"Rule Filter\"))"),
+            "[V40-RULE-FILTER-AX] Connections Rule Filter menu must declare explicit human-readable accessibilityLabel"
+        )
+
+        if let providersBlock = swiftBraceBlock(in: profilesSrc, from: "var externalProvidersCard: some View") {
+            check(
+                providersBlock.contains("ViewThatFits(in: .horizontal)") && providersBlock.contains("AetherWrapPairLayout("),
+                "[V40-PROVIDERS-WRAP] externalProvidersCard empty strip must adapt with ViewThatFits + AetherWrapPairLayout instead of squeezing status copy at 780pt"
+            )
+        }
+
+        let appMainSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherRouteApp.swift")
+        check(
+            appMainSrc.contains("localProxyCopyMessage\n                    ?? tunnel.localProxySettingsMessage"),
+            "[V40-LOCAL-PROXY-COPY-FEEDBACK] Transient localProxyCopyMessage must take display precedence over persistent tunnel.localProxySettingsMessage"
+        )
+
+        if !v.isEmpty {
+            print("MacUISmoothnessAndPolishTests v4.0 full-app audit RED summary (\(v.count) failures):")
+            for item in v {
+                print("  - \(item)")
+            }
+            preconditionFailure("v4.0 full-app theme/window/layout guards failed (\(v.count) violations)")
+        }
     }
 }

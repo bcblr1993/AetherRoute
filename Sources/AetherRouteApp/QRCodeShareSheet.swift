@@ -83,35 +83,37 @@ struct QRCodeShareSheet: View {
                 AetherInlineMessage(text: exportErrorMessage, kind: .warning, isCompact: true)
             }
 
-            HStack(spacing: AetherVisual.s2) {
-                AetherCopyButton(
-                    title: Text(AppLocalization.string("Copy Link")),
-                    copiedTitle: Text(AppLocalization.string("Copied"))
-                ) {
-                    NSPasteboard.general.clearContents()
-                    return NSPasteboard.general.setString(payload, forType: .string)
-                }
-                .aetherButton()
-                .disabled(payload.isEmpty)
-                .accessibilityIdentifier("qr-share-copy-link")
+            AetherWrapPairLayout(horizontalGap: AetherVisual.s2, verticalGap: AetherVisual.s2, trailingWhenStacked: true) {
+                HStack(spacing: AetherVisual.s2) {
+                    AetherCopyButton(
+                        title: Text(AppLocalization.string("Copy Link")),
+                        copiedTitle: Text(AppLocalization.string("Copied"))
+                    ) {
+                        NSPasteboard.general.clearContents()
+                        return NSPasteboard.general.setString(payload, forType: .string)
+                    }
+                    .aetherButton()
+                    .disabled(payload.isEmpty)
+                    .accessibilityIdentifier("qr-share-copy-link")
 
-                Button {
-                    saveQRImage()
-                } label: {
-                    Label(AppLocalization.string("Save QR Image…"), systemImage: "square.and.arrow.down")
+                    Button {
+                        saveQRImage()
+                    } label: {
+                        Label(AppLocalization.string("Save QR Image…"), systemImage: "square.and.arrow.down")
+                    }
+                    .aetherButton()
+                    .disabled(qrImage == nil)
+                    .accessibilityIdentifier("qr-share-save-image")
                 }
-                .aetherButton()
-                .disabled(qrImage == nil)
-                .accessibilityIdentifier("qr-share-save-image")
 
-                Spacer(minLength: AetherVisual.s2)
-
-                Button(AppLocalization.string("Done")) {
-                    dismiss()
+                HStack(spacing: AetherVisual.s2) {
+                    Button(AppLocalization.string("Done")) {
+                        dismiss()
+                    }
+                    .aetherButton(prominent: true)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("qr-share-done")
                 }
-                .aetherButton(prominent: true)
-                .keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("qr-share-done")
             }
             .controlSize(.large)
         }

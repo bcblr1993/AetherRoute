@@ -27,22 +27,24 @@ final class AetherRouteUITests: XCTestCase {
         ]
         for row in rows {
             let fields = row.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-            XCTAssertTrue((10...16).contains(fields.count), "Unexpected case field count (\(fields.count)) in: \(row)")
-            guard (10...16).contains(fields.count) else { return }
+            XCTAssertTrue((10...17).contains(fields.count), "Unexpected case field count (\(fields.count)) in: \(row)")
+            guard (10...17).contains(fields.count) else { return }
             let surface = fields.count > 10 && !fields[10].isEmpty ? fields[10] : "main"
             let reviewProfile = fields.count > 11 && !fields[11].isEmpty && fields[11] != "-" ? fields[11] : nil
             let menuBarIcon = fields.count > 12 && !fields[12].isEmpty && fields[12] != "-" ? fields[12] : nil
             let atmosphere = fields.count > 13 && !fields[13].isEmpty && fields[13] != "-" ? fields[13] : nil
             let windowTransparency = fields.count > 14 && !fields[14].isEmpty && fields[14] != "-" ? fields[14] : nil
             let populatedEgress = fields.count > 15 && fields[15] == "egress"
+            let reviewSheet = fields.count > 16 && !fields[16].isEmpty && fields[16] != "-" ? fields[16] : nil
             let isPanel = surface == "panel"
+            let isPalette = surface == "palette"
             let app = launchReviewApp(
                 appearance: fields[2], state: fields[5], privacyPending: fields[7] == "pending",
                 engine: fields[6], language: fields[1], windowSize: fields[4],
                 expandedText: fields[8] == "expanded", reduceMotion: atmosphere == nil,
                 section: fields[3], reviewProfile: reviewProfile, panel: isPanel,
                 menuBarIcon: menuBarIcon, populatedEgress: populatedEgress, atmosphere: atmosphere,
-                windowTransparency: windowTransparency
+                windowTransparency: windowTransparency, palette: isPalette, reviewSheet: reviewSheet
             )
             defer { app.terminate() }
             let window: XCUIElement
@@ -53,12 +55,15 @@ final class AetherRouteUITests: XCTestCase {
                 Thread.sleep(forTimeInterval: atmosphere != nil ? 0.5 : 0.4)
             } else if fields[9] == "-" {
                 window = mainProductWindow(in: app)
+                let pageIdentifier = isPalette
+                    ? "command-palette"
+                    : (fields[3] == "logs" ? "live-logs-page" : (fields[3] + "-page"))
                 let destination = fields[7] == "pending"
                     ? app.buttons["privacy-consent-button"]
-                    : app.descendants(matching: .any)[fields[3] + "-page"]
+                    : app.descendants(matching: .any)[pageIdentifier]
                 XCTAssertTrue(destination.waitForExistence(timeout: 5),
                     "Screenshot case did not reach its requested page: \(fields[0]).")
-                Thread.sleep(forTimeInterval: atmosphere != nil ? 0.5 : 0.3)
+                Thread.sleep(forTimeInterval: (atmosphere != nil || reviewSheet != nil || isPalette) ? 0.65 : 0.3)
                 if fields[0].contains("egress-open") {
                     let toggle = app.buttons["overview-egress-expand-toggle"]
                     if toggle.waitForExistence(timeout: 2) {
@@ -277,18 +282,15 @@ final class AetherRouteUITests: XCTestCase {
         let fastestItem = app.menuItems["Fastest"]
         XCTAssertTrue(fastestItem.waitForExistence(timeout: 2))
         fastestItem.click()
-        let disabled = NSPredicate(format: "enabled == false")
-        expectation(for: disabled, evaluatedWith: node)
-        waitForExpectations(timeout: 3)
-        XCTAssertTrue(app.buttons["proxy-switch-history-button"].exists)
+        XCTAssertTrue(app.buttons["proxy-switch-history-button"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["proxy-group-automatic-note"].exists)
+        XCTAssertTrue(node.isEnabled, "Fastest mode allows picking a node to return directly to Manual mode.")
 
         picker.click()
         let failoverItem = app.menuItems["Failover"]
         XCTAssertTrue(failoverItem.waitForExistence(timeout: 2))
         failoverItem.click()
-        let enabled = NSPredicate(format: "enabled == true")
-        expectation(for: enabled, evaluatedWith: node)
-        waitForExpectations(timeout: 3)
+        XCTAssertTrue(node.isEnabled)
         XCTAssertTrue(
             app.descendants(matching: .any)["proxy-node-badge-preferred"].waitForExistence(timeout: 2),
             "Failover mode does not mark the node in use as preferred."
@@ -1437,13 +1439,20 @@ final class AetherRouteUITests: XCTestCase {
         uuid.click()
         uuid.typeText("28bd4390-c887-4cff-8809-b5b09affe45e")
 
-        app.buttons["manual-node-advanced-toggle"].click()
-        let reality = app.disclosureTriangles["REALITY"]
         let editorScroll = app.sheets.firstMatch.scrollViews.firstMatch
         XCTAssertTrue(editorScroll.exists)
+        let advancedToggle = app.buttons["manual-node-advanced-toggle"]
+        XCTAssertTrue(advancedToggle.waitForExistence(timeout: 2))
+        for _ in 0..<3 where !editorScroll.frame
+            .insetBy(dx: 4, dy: 4).contains(advancedToggle.frame)
+        {
+            editorScroll.swipeUp()
+        }
+        advancedToggle.click()
+        let reality = app.disclosureTriangles["REALITY"]
         for _ in 0..<4 {
             if reality.exists { break }
-            editorScroll.scroll(byDeltaX: 0, deltaY: 240)
+            editorScroll.swipeUp()
         }
         XCTAssertTrue(reality.waitForExistence(timeout: 2))
         let publicKey = app.textFields[
@@ -1485,6 +1494,11 @@ final class AetherRouteUITests: XCTestCase {
 
         let sni = app.textFields["manual-node-sni"]
         XCTAssertTrue(sni.waitForExistence(timeout: 2))
+        for _ in 0..<4 where !editorScroll.frame
+            .insetBy(dx: 8, dy: 8).contains(sni.frame)
+        {
+            editorScroll.swipeDown()
+        }
         sni.click()
         sni.typeText("edge.example")
         XCTAssertTrue(create.isEnabled)
@@ -3033,6 +3047,9 @@ final class AetherRouteUITests: XCTestCase {
                    "custom-group-kind-picker",
                    "custom-group-parent",
                    "region-groups-parent",
+                   "rules-section-filter",
+                   "rules-action-filter",
+                   "custom-rules-action-filter",
                ].contains(element.identifier),
                element.isHittable {
                 // The native SwiftUI menu Picker is clicked successfully by
@@ -3169,6 +3186,7 @@ final class AetherRouteUITests: XCTestCase {
                [
                    "connections-upload-title",
                    "connections-download-title",
+                   "connections-memory-title",
                    "overview-route-device",
                    "overview-route-policy",
                    "overview-route-exit",
@@ -4396,15 +4414,15 @@ final class AetherRouteUITests: XCTestCase {
             // copy, so a no-op launch flag cannot pass the expansion gate.
             let expandedLandmark = destination.landmark + " " + destination.landmark
             // XCTest's identifier subscript rejects strings longer than 128
-            // characters. Exact property matching also covers long copy.
-            let landmarkPredicate = NSPredicate(
-                format: "label == %@ OR value == %@", expandedLandmark, expandedLandmark
-            )
-            let landmarkText = app.staticTexts.matching(landmarkPredicate).firstMatch
-            let landmarkButton = app.buttons.matching(landmarkPredicate).firstMatch
+            // characters. Separate label and value predicates avoid Xcode 27
+            // nil-value failures on AXHeading StaticText elements (.isHeader).
+            let labelPredicate = NSPredicate(format: "label == %@", expandedLandmark)
+            let valuePredicate = NSPredicate(format: "value == %@", expandedLandmark)
+            let landmarkByLabel = app.descendants(matching: .any).matching(labelPredicate).firstMatch
+            let landmarkByValue = app.staticTexts.matching(valuePredicate).firstMatch
             XCTAssertTrue(
-                landmarkText.waitForExistence(timeout: 2)
-                    || landmarkButton.waitForExistence(timeout: 1),
+                landmarkByLabel.waitForExistence(timeout: 2)
+                    || landmarkByValue.waitForExistence(timeout: 1),
                 "Native Double-Length localization did not expand \(destination.landmark)."
             )
             print("UI_TEXT_EXPANSION language=\(language) page=\(destination.pageIdentifier) mode=NSDoubleLocalizedStrings expected=\(expandedLandmark)")
@@ -4494,12 +4512,20 @@ final class AetherRouteUITests: XCTestCase {
         populatedEgress: Bool = false,
         routeQuality: String? = nil,
         atmosphere: String? = nil,
-        windowTransparency: String? = nil
+        windowTransparency: String? = nil,
+        palette: Bool = false,
+        reviewSheet: String? = nil
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["AETHERROUTE_UI_REVIEW"] = state
         if panel {
             app.launchEnvironment["AETHERROUTE_UI_REVIEW_PANEL"] = "1"
+        }
+        if palette {
+            app.launchEnvironment["AETHERROUTE_UI_REVIEW_PALETTE"] = "1"
+        }
+        if let reviewSheet {
+            app.launchEnvironment["AETHERROUTE_UI_REVIEW_SHEET"] = reviewSheet
         }
         if failover {
             app.launchEnvironment["AETHERROUTE_UI_REVIEW_FAILOVER"] = "1"
@@ -4511,7 +4537,11 @@ final class AetherRouteUITests: XCTestCase {
             app.launchEnvironment["AETHERROUTE_UI_REVIEW_ROUTE_QUALITY"] = routeQuality
         }
         if let atmosphere {
-            app.launchEnvironment["AETHERROUTE_UI_REVIEW_ATMOSPHERE"] = atmosphere
+            let parts = atmosphere.split(separator: ":", maxSplits: 1).map(String.init)
+            app.launchEnvironment["AETHERROUTE_UI_REVIEW_ATMOSPHERE"] = parts[0]
+            if parts.count == 2 {
+                app.launchEnvironment["AETHERROUTE_UI_REVIEW_ATMOSPHERE_INTENSITY"] = parts[1]
+            }
         }
         if let windowTransparency {
             app.launchEnvironment["AETHERROUTE_UI_REVIEW_TRANSPARENCY"] = windowTransparency
@@ -4891,11 +4921,16 @@ final class AetherRouteUITests: XCTestCase {
             let baselineTrafficHeight = trafficCard.frame.height
             let baselineControlsHeight = controlsPanel.frame.height
             XCTAssertGreaterThan(baselineTrafficHeight, 160)
-            XCTAssertGreaterThan(baselineControlsHeight, 160)
+            XCTAssertGreaterThan(baselineControlsHeight, 60)
             XCTAssertLessThanOrEqual(
-                abs(baselineControlsHeight - baselineTrafficHeight),
-                90,
-                "Overview left/right Bento console heights must stay naturally balanced"
+                baselineControlsHeight,
+                150,
+                "v4.0 Overview control bar must stay a compact full-width strip above TrafficCard"
+            )
+            XCTAssertGreaterThan(
+                controlsPanel.frame.width,
+                mainWindow.frame.width * 0.65,
+                "v4.0 Overview control bar must span full Overview content width"
             )
 
             // 3. overview-zh-dark-profile-popover.png — floating popover with 0px stretch on TrafficCard
@@ -5192,6 +5227,134 @@ final class AetherRouteUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+    func testLiveColorStudyThemeSwitchUpdatesMainWindowAndSegmentedPicker() throws {
+        let app = launchReviewApp(
+            appearance: "dark",
+            state: "connected",
+            language: "zh-Hans",
+            windowSize: "1050x700",
+            reduceMotion: false,
+            section: "overview",
+            reviewProfile: "showcase",
+            populatedEgress: true,
+            atmosphere: "classic",
+            windowTransparency: "0.35"
+        )
+        defer { app.terminate() }
+
+        let mainWindow = mainProductWindow(in: app)
+        XCTAssertTrue(mainWindow.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 0.45)
+
+        let beforeShot = mainWindow.screenshot()
+        let beforeAttachment = XCTAttachment(screenshot: beforeShot)
+        beforeAttachment.name = "ui-live-switch-1-before-classic"
+        beforeAttachment.lifetime = .keepAlways
+        add(beforeAttachment)
+
+        openSettings(in: app, tabLabel: "通用")
+        let settingsWindow = app.windows["com_apple_SwiftUI_Settings_window"]
+        XCTAssertTrue(settingsWindow.waitForExistence(timeout: 5))
+
+        // Regression guard for "跟..." 34pt crushed segmented picker in Settings › General.
+        let appearancePicker = settingsWindow.descendants(matching: .any)["app-appearance-picker"]
+        XCTAssertTrue(appearancePicker.waitForExistence(timeout: 3))
+        XCTAssertGreaterThanOrEqual(
+            appearancePicker.frame.width,
+            200,
+            "Application theme segmented picker must occupy its full track width without min-width probe collapse."
+        )
+        let followSystemRadio = appearancePicker.radioButtons["跟随系统"]
+        if followSystemRadio.exists {
+            XCTAssertGreaterThanOrEqual(
+                followSystemRadio.frame.width,
+                58,
+                "Follow System segment must never collapse to 34pt ('跟...')."
+            )
+        }
+
+        let champagneTile = settingsWindow.buttons["color-study-tile-champagneSlate"]
+        XCTAssertTrue(champagneTile.waitForExistence(timeout: 3))
+        champagneTile.click()
+
+        let silkPhase = settingsWindow.buttons["color-study-phase-silk"]
+        if silkPhase.waitForExistence(timeout: 2) {
+            silkPhase.click()
+        }
+        Thread.sleep(forTimeInterval: 0.45)
+
+        XCTAssertTrue(
+            settingsWindow.buttons["color-study-reset-button"].waitForExistence(timeout: 2),
+            "Selecting a non-default Color Study must reveal color-study-reset-button."
+        )
+        let activeValue = settingsWindow.descendants(matching: .any)["color-study-active-value"]
+        if activeValue.exists {
+            let activeText = ((activeValue.value as? String) ?? "") + " " + activeValue.label
+            if !activeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                XCTAssertTrue(
+                    activeText.contains("香槟岩灰"),
+                    "Expected active Color Study summary to reflect 香槟岩灰, got: \(activeText)"
+                )
+            }
+        }
+
+        let settingsShot = settingsWindow.screenshot()
+        let settingsAttachment = XCTAttachment(screenshot: settingsShot)
+        settingsAttachment.name = "ui-live-switch-2-settings-champagneSlate"
+        settingsAttachment.lifetime = .keepAlways
+        add(settingsAttachment)
+
+        // Reset back to classic before exit? First close Settings and capture the live-mutated Main Window!
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(settingsWindow.waitForNonExistence(timeout: 4))
+        Thread.sleep(forTimeInterval: 0.5)
+
+        let afterShot = mainWindow.screenshot()
+        let afterAttachment = XCTAttachment(screenshot: afterShot)
+        afterAttachment.name = "ui-live-switch-3-after-champagneSlate"
+        afterAttachment.lifetime = .keepAlways
+        add(afterAttachment)
+
+        guard
+            let beforeTIFF = beforeShot.image.tiffRepresentation,
+            let afterTIFF = afterShot.image.tiffRepresentation,
+            let beforeRep = NSBitmapImageRep(data: beforeTIFF),
+            let afterRep = NSBitmapImageRep(data: afterTIFF)
+        else {
+            XCTFail("Could not decode main window screenshots into NSBitmapImageRep.")
+            return
+        }
+        let width = min(beforeRep.pixelsWide, afterRep.pixelsWide)
+        let height = min(beforeRep.pixelsHigh, afterRep.pixelsHigh)
+        XCTAssertGreaterThan(width, 400)
+        XCTAssertGreaterThan(height, 300)
+
+        var sampled = 0
+        var shifted = 0
+        let stepX = max(1, width / 80)
+        let stepY = max(1, height / 60)
+        for y in stride(from: stepY, to: height - stepY, by: stepY) {
+            for x in stride(from: stepX, to: width - stepX, by: stepX) {
+                guard
+                    let c0 = beforeRep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                    let c1 = afterRep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+                else { continue }
+                sampled += 1
+                let delta = abs(c0.redComponent - c1.redComponent)
+                    + abs(c0.greenComponent - c1.greenComponent)
+                    + abs(c0.blueComponent - c1.blueComponent)
+                if delta > 0.018 {
+                    shifted += 1
+                }
+            }
+        }
+        let ratio = sampled > 0 ? Double(shifted) / Double(sampled) : 0
+        XCTAssertGreaterThan(
+            ratio,
+            0.25,
+            "Switching Color Study in Settings must visibly transform the already-open Main Window live without relaunching (shifted ratio: \(ratio), sampled: \(sampled))."
+        )
     }
 }
 

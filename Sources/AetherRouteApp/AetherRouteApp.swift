@@ -286,6 +286,7 @@ final class WindowChromeView: NSView {
     nonisolated(unsafe) private weak var observedWindow: NSWindow?
     nonisolated(unsafe) private var titleObservation: NSKeyValueObservation?
     nonisolated(unsafe) private var transparencyCancellable: AnyCancellable?
+    nonisolated(unsafe) private var atmosphereCancellable: AnyCancellable?
     private let visibilityCoordinator = WindowVisibilityCoordinator()
 
     func update(title: String, showsTitle: Bool, isMainWindow: Bool = false, usesNativeToolbar: Bool = false) {
@@ -319,6 +320,13 @@ final class WindowChromeView: NSView {
             .dropFirst()
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in
+                    self?.applyWindowChrome()
+                }
+            }
+        atmosphereCancellable = AppAtmosphereController.shared.objectWillChange
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    await Task.yield()
                     self?.applyWindowChrome()
                 }
             }
@@ -415,6 +423,8 @@ final class WindowChromeView: NSView {
         titleObservation = nil
         transparencyCancellable?.cancel()
         transparencyCancellable = nil
+        atmosphereCancellable?.cancel()
+        atmosphereCancellable = nil
         observedWindow = nil
     }
 
@@ -620,7 +630,7 @@ struct AetherRouteApp: App {
         // with its content, and scrolls beneath the glass.
         .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .commands {
-            AetherRouteAppCommands(tunnel: tunnel)
+            AetherRouteAppCommands(tunnel: tunnel, language: language)
         }
     }
 
@@ -633,8 +643,10 @@ struct AetherRouteApp: App {
 
 private struct AetherRouteAppCommands: Commands {
     @ObservedObject var tunnel: TunnelManager
+    @ObservedObject var language: AppLanguageController
 
     var body: some Commands {
+        let _ = language.preference
         CommandGroup(after: .appInfo) {
             CheckForUpdatesCommandButton()
 #if AETHERROUTE_INDEPENDENT
@@ -882,6 +894,7 @@ private struct MenuBarContent: View {
     @Environment(\.openSettings) private var openSettings
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.aetherEffectiveWindowTransparency) private var effectiveTransparency
+    @Environment(\.aetherColorStudy) private var colorStudy
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingNodes = false
     @State private var selectedGroupName: String?
@@ -919,8 +932,24 @@ private struct MenuBarContent: View {
         // Transparency or Solid (0%) needs an opaque ground (detached panels host their
         // own rounded surface).
         .background {
-            if (reduceTransparency || effectiveTransparency <= 0.001) && telemetrySource != "detached-panel" {
-                AetherVisual.stageCanvasBackground
+            if telemetrySource != "detached-panel" {
+                Rectangle()
+                    .fill(
+                        AetherDynamicSurfaceStyle(
+                            role: (reduceTransparency || effectiveTransparency <= 0.001)
+                                ? .stageCanvas
+                                : .windowBackdropTint,
+                            colorStudy: colorStudy,
+                            transparency: effectiveTransparency
+                        )
+                    )
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height
+        } action: { newHeight in
+            if telemetrySource == "detached-panel" {
+                DetachedMenuPanelController.shared.updatePreferredContentHeight(newHeight)
             }
         }
         .onChange(of: tunnel.activeProfile?.yaml) { _, _ in showingNodes = false }
@@ -1348,7 +1377,7 @@ private struct MenuBarContent: View {
             }
             Spacer(minLength: AetherVisual.s2)
             Button {
-                detachedPanel.toggle {
+                detachedPanel.toggle(language: language, appearance: appearance) {
                     MenuBarContent(
                         telemetry: tunnel.telemetryViewModel,
                         telemetrySource: "detached-panel"
@@ -1356,9 +1385,6 @@ private struct MenuBarContent: View {
                     .environmentObject(tunnel)
                     .environmentObject(language)
                     .environmentObject(appearance)
-                    .environment(\.locale, language.locale)
-                    .preferredColorScheme(appearance.preference.colorScheme)
-                    .id(language.preference)
                 }
             } label: {
                 Image(systemName: detachedPanel.isPinned ? "pin.fill" : "pin")
@@ -1992,8 +2018,7 @@ private struct MenuBarContent: View {
                     )
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.aetherGlassCapsule)
-                .controlSize(.large)
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .accessibilityIdentifier("menu-privacy-review-button")
             }
             .padding(AetherVisual.s4)
@@ -2123,20 +2148,22 @@ private struct MenuBarLANAddressBanner: View {
                     .foregroundStyle(AetherReadableTint(color: .orange))
                     .fixedSize(horizontal: false, vertical: true)
             } else if canReachOverLAN {
-                HStack(spacing: AetherVisual.s2) {
-                    Image(systemName: "iphone.and.arrow.forward")
-                        .foregroundStyle(AetherReadableTint(color: .teal))
-                        .font(.callout)
-                        .accessibilityHidden(true)
-                    Text(verbatim: "\(lanIP):\(httpPort) · SOCKS5 :\(socksPort)")
-                        .font(.callout.monospaced().weight(.semibold))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer()
+                AetherWrapPairLayout(horizontalGap: AetherVisual.s2, verticalGap: AetherVisual.s1, trailingWhenStacked: true) {
+                    HStack(spacing: AetherVisual.s2) {
+                        Image(systemName: "iphone.and.arrow.forward")
+                            .foregroundStyle(AetherReadableTint(color: .teal))
+                            .font(.callout)
+                            .accessibilityHidden(true)
+                        Text(verbatim: "\(lanIP):\(httpPort) · SOCKS5 :\(socksPort)")
+                            .font(.caption.monospaced().weight(.semibold))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                     LanCopyGuideButton(
                         guideText: tunnel.localProxySettings.localizedLANConfigurationGuide(lanIP: lanIP),
                         isPopover: true
                     )
+                    .fixedSize()
                 }
                 Text(AppLocalization.string("Other devices on this Wi-Fi can connect to this proxy."))
                     .font(.caption2)
@@ -2736,7 +2763,7 @@ private struct MenuUpdateStatus: View {
                 } label: {
                     HStack(spacing: AetherVisual.sCompact) {
                         Circle()
-                            .fill(Color.accentColor)
+                            .fill(AetherVisual.dynamicThemeAccent)
                             .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                             .opacity(shouldPulse ? (isPulsing ? 0.5 : 1) : 1)
                             .animation(
@@ -2748,16 +2775,17 @@ private struct MenuUpdateStatus: View {
                             .accessibilityHidden(true)
                         Text(AppLocalization.format("New version %@", version))
                             .font(.callout.weight(.semibold))
+                            .monospacedDigit()
                         Spacer(minLength: AetherVisual.s2)
                         Image(systemName: "arrow.down.circle.fill")
                             .accessibilityHidden(true)
                     }
-                    .foregroundStyle(AetherReadableTint(color: .accentColor))
+                    .foregroundStyle(AetherReadableTint(color: AetherVisual.dynamicThemeAccent))
                     .padding(.horizontal, AetherVisual.s3)
                     .padding(.vertical, AetherVisual.s2)
-                    .background(AetherVisual.tintFill(.accentColor), in: Capsule())
+                    .background(AetherVisual.tintFill(AetherVisual.dynamicThemeAccent), in: Capsule())
                     .overlay {
-                        Capsule().strokeBorder(AetherVisual.tintBorder(.accentColor), lineWidth: 1)
+                        Capsule().strokeBorder(AetherVisual.tintBorder(AetherVisual.dynamicThemeAccent), lineWidth: 1)
                     }
                     .contentShape(Capsule())
                 }
@@ -4645,8 +4673,8 @@ private struct SettingsView: View {
                         .foregroundStyle(AetherReadableTint(color: .orange))
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("local-proxy-status")
-                } else if let message = tunnel.localProxySettingsMessage
-                    ?? localProxyCopyMessage {
+                } else if let message = localProxyCopyMessage
+                    ?? tunnel.localProxySettingsMessage {
                     Text(message)
                         .font(.caption)
                         .foregroundStyle(AetherVisual.secondaryText)
@@ -5097,18 +5125,18 @@ struct LatencyTestSettingsControls: View {
                                 .font(.caption2.monospacedDigit().weight(isSelected ? .semibold : .medium))
                                 .foregroundStyle(
                                     isSelected
-                                        ? AnyShapeStyle(Color.accentColor)
+                                        ? AnyShapeStyle(Color.primary)
                                         : AnyShapeStyle(AetherVisual.secondaryText)
                                 )
                                 .padding(.horizontal, AetherVisual.pillHorizontalPadding)
                                 .padding(.vertical, AetherVisual.sMicro)
                                 .background(
-                                    isSelected ? AetherVisual.selectionFill : AetherVisual.neutralFill,
+                                    isSelected ? AetherVisual.instrumentChipSelected : AetherVisual.instrumentChipTrack,
                                     in: Capsule()
                                 )
                                 .overlay {
                                     if isSelected {
-                                        Capsule().strokeBorder(AetherVisual.tintBorder(.accentColor), lineWidth: 0.5)
+                                        Capsule().strokeBorder(AetherVisual.instrumentChipSelectedStroke, lineWidth: 0.5)
                                     }
                                 }
                         }
@@ -5269,7 +5297,7 @@ private struct ShortcutAssignmentRow: View {
             Divider()
 
             ScrollView {
-                LazyVStack(spacing: 0) {
+                VStack(spacing: 0) {
                     ForEach(GlobalShortcutKey.allCases, id: \.self) { key in
                         Button {
                             automation.assignShortcut(key, to: action)
@@ -5281,7 +5309,7 @@ private struct ShortcutAssignmentRow: View {
                                 Spacer()
                                 if key == selection && automation.shortcutPreferences.customBindings[action] == nil {
                                     Image(systemName: "checkmark")
-                                        .foregroundStyle(Color.accentColor)
+                                        .foregroundStyle(AetherReadableTint(color: AetherVisual.dynamicThemeAccent))
                                 }
                             }
                             .padding(.horizontal, AetherVisual.s3)
@@ -5292,10 +5320,15 @@ private struct ShortcutAssignmentRow: View {
                     }
                 }
             }
-            .frame(maxHeight: 260)
+            .frame(
+                minHeight: AetherVisual.shortcutPopoverListMinHeight,
+                idealHeight: AetherVisual.shortcutPopoverListIdealHeight,
+                maxHeight: AetherVisual.shortcutPopoverListMaxHeight
+            )
         }
         .padding(AetherVisual.s2)
         .frame(width: 230)
+        .aetherPopoverSurface()
     }
 
     var body: some View {
@@ -5312,7 +5345,7 @@ private struct ShortcutAssignmentRow: View {
                         .monospaced()
                         .foregroundStyle(
                             isRecordingCustomKey
-                                ? AnyShapeStyle(Color.accentColor)
+                                ? AnyShapeStyle(AetherReadableTint(color: AetherVisual.dynamicThemeAccent))
                                 : (isConflictingSelection
                                     ? AnyShapeStyle(AetherReadableTint(color: .orange))
                                     : AnyShapeStyle(.primary))
@@ -5748,14 +5781,17 @@ private struct SettingsLANAddressRow: View {
                     .font(.caption)
                     .foregroundStyle(AetherReadableTint(color: .orange))
             } else if canReachOverLAN {
-                HStack(spacing: AetherVisual.s2) {
+                AetherWrapPairLayout(horizontalGap: AetherVisual.s2, verticalGap: AetherVisual.s1, trailingWhenStacked: true) {
                     Text(verbatim: "\(lanIP):\(tunnel.localProxySettings.httpPort) · SOCKS5 :\(tunnel.localProxySettings.socksPort)")
                         .font(.callout.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                         .textSelection(.enabled)
                     LanCopyGuideButton(
                         guideText: tunnel.localProxySettings.localizedLANConfigurationGuide(lanIP: lanIP),
                         accessibilityIdentifier: "copy-lan-guide-button"
                     )
+                    .fixedSize()
                 }
             } else {
                 Text(
@@ -5972,11 +6008,11 @@ private struct MenuBarIconCell: View {
         return ZStack {
             shape
                 .fill(backgroundFill)
-                .overlay(shape.strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 1.5))
+                .overlay(shape.strokeBorder(isSelected ? AetherVisual.dynamicThemeAccent : Color.clear, lineWidth: 1.5))
             Image(systemName: option.symbol(isConnected: isConnected))
                 .font(.body.weight(.medium))
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                .foregroundStyle(isSelected ? AetherReadableTint(color: AetherVisual.dynamicThemeAccent) : AetherReadableTint(color: .primary))
                 .frame(width: 22, height: 22)
         }
         .frame(height: 38)
@@ -5985,7 +6021,7 @@ private struct MenuBarIconCell: View {
 
     private var backgroundFill: Color {
         if isSelected {
-            return AetherVisual.selectionFill
+            return AetherVisual.instrumentChipSelected
         }
         if isHovered {
             return AetherVisual.hoverFill
@@ -6112,6 +6148,8 @@ private struct WindowTransparencyTierChipButton: View {
         Button(action: action) {
             Text(verbatim: title)
                 .font(.caption.weight(isSelected ? .semibold : .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
                 .foregroundStyle(
                     isSelected
                         ? AnyShapeStyle(Color.primary)
@@ -6210,6 +6248,8 @@ private struct ColorStudySettingsSection: View {
                     }
                 }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(AppLocalization.string("Color study"))
 
             if controller.style.isSpectrumTheme {
                 VStack(alignment: .leading, spacing: AetherVisual.s2) {
@@ -6262,6 +6302,7 @@ private struct ColorStudySettingsSection: View {
                             ) {
                                 controller.selectPhase(phase)
                             }
+                            .help(phase.localizedDetail)
                         }
                     }
 

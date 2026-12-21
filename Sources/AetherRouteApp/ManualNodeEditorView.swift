@@ -817,7 +817,7 @@ struct ManualNodeEditorSheet: View {
                     .accessibilityIdentifier("manual-node-validation-message")
             }
             storageStatusLabel
-            HStack(alignment: .bottom, spacing: AetherVisual.s3) {
+            AetherWrapPairLayout(horizontalGap: AetherVisual.s3, verticalGap: AetherVisual.s2, trailingWhenStacked: true) {
                 AetherFlowLayout(spacing: AetherVisual.s2) {
                     Button {
                         pasteNodeLink()
@@ -884,6 +884,7 @@ struct ManualNodeEditorSheet: View {
                 }
                 .fixedSize()
             }
+            .controlSize(.large)
         }
         .padding(AetherVisual.dialogPadding)
     }
@@ -1468,6 +1469,8 @@ private extension View {
         LabeledContent(AppLocalization.string(title)) {
             self
                 .labelsHidden()
+                .textContentType(.none)
+                .autocorrectionDisabled()
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: maxWidth, alignment: .trailing)
         }

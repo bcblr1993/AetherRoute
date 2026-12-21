@@ -91,6 +91,7 @@ struct NativeProfileEditorSheet: View {
                 Text(AppLocalization.string("Add a node to route traffic through this profile."))
             } actions: {
                 Button(AppLocalization.string("Add Node")) { isAddingNode = true }
+                    .aetherButton(prominent: true)
                     .disabled(!canModify)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -132,7 +133,7 @@ struct NativeProfileEditorSheet: View {
                     .font(.body.weight(.medium))
                     .lineLimit(1)
                 Text(verbatim: nodeSubtitle(for: node))
-                    .font(.caption)
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(AetherVisual.secondaryText)
                     .lineLimit(1)
             }
@@ -202,7 +203,7 @@ struct NativeProfileEditorSheet: View {
                     ),
                     systemImage: "lock.fill"
                 )
-                .font(.caption)
+                .font(.caption.monospacedDigit())
                 .foregroundStyle(AetherVisual.secondaryText)
             }
 
@@ -218,7 +219,7 @@ struct NativeProfileEditorSheet: View {
             if let saveErrorMessage {
                 AetherInlineMessage(text: saveErrorMessage)
             }
-            HStack {
+            HStack(spacing: AetherVisual.glassMinimumSpacing) {
                 // Cancel and the primary action share the trailing edge, as in
                 // every macOS sheet.
                 Spacer()
@@ -263,6 +264,7 @@ struct NativeProfileEditorSheet: View {
                 )
                 .accessibilityIdentifier("save-native-profile")
             }
+            .controlSize(.large)
         }
         .padding(AetherVisual.dialogPadding)
     }

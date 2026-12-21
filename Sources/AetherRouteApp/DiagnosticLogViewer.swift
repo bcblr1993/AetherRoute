@@ -93,7 +93,7 @@ struct DiagnosticLogViewer: View {
 
             HStack(spacing: AetherVisual.s2) {
                 Text(summary(filtered))
-                    .font(.caption)
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(AetherVisual.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -128,10 +128,8 @@ struct DiagnosticLogViewer: View {
                     .disabled(lines.isEmpty)
                     .accessibilityIdentifier("logs-clear")
                 } label: {
-                    Label(AppLocalization.string("More actions"), systemImage: "ellipsis.circle")
-                        .labelStyle(.iconOnly)
+                    Image(systemName: "ellipsis.circle")
                 }
-                .menuStyle(.button)
                 .menuIndicator(.hidden)
                 .aetherButton()
                 .fixedSize()
@@ -157,10 +155,15 @@ struct DiagnosticLogViewer: View {
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("logs-done")
             }
-            .controlSize(.regular)
+            .controlSize(.large)
         }
         .padding(AetherVisual.dialogPadding)
         .aetherLargeSheetFrame(minWidth: AetherVisual.splitSheetMinWidth)
+        .onExitCommand {
+            if !isExporterPresented {
+                dismiss()
+            }
+        }
         .fileExporter(
             isPresented: $isExporterPresented,
             document: exportDocument,

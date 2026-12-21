@@ -1,6 +1,100 @@
 import AppKit
 import SwiftUI
 
+final class AetherSegmentedControl: NSSegmentedControl {
+    private var lastAppliedTotalWidth: CGFloat = -1
+    private var lastAppliedFills: Bool?
+    private var lastAppliedSegmentCount: Int = -1
+    private var lastAppliedNaturalWidths: [CGFloat] = []
+
+    var naturalSegmentWidths: [CGFloat] = []
+    var fillsAvailableWidth: Bool = false {
+        didSet {
+            if oldValue != fillsAvailableWidth {
+                invalidateIntrinsicContentSize()
+            }
+        }
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let base = super.intrinsicContentSize
+        if fillsAvailableWidth {
+            return NSSize(width: NSView.noIntrinsicMetric, height: base.height)
+        }
+        return base
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if newSize.width > 1 {
+            applyEqualOrFittedWidths(totalWidth: floor(newSize.width))
+        }
+    }
+
+    func applyEqualOrFittedWidths(totalWidth: CGFloat) {
+        guard segmentCount > 0, totalWidth > 1 else { return }
+        if fillsAvailableWidth {
+            if lastAppliedFills == true,
+               lastAppliedSegmentCount == segmentCount,
+               abs(lastAppliedTotalWidth - totalWidth) < 0.5 {
+                return
+            }
+            lastAppliedFills = true
+            lastAppliedSegmentCount = segmentCount
+            lastAppliedTotalWidth = totalWidth
+            lastAppliedNaturalWidths = []
+            let baseWidth = max(34, floor(totalWidth / CGFloat(segmentCount)))
+            for index in 0..<segmentCount {
+                let targetWidth = index == segmentCount - 1
+                    ? max(34, totalWidth - baseWidth * CGFloat(segmentCount - 1))
+                    : baseWidth
+                if abs(width(forSegment: index) - targetWidth) > 0.5 {
+                    setWidth(targetWidth, forSegment: index)
+                }
+            }
+            return
+        }
+        guard naturalSegmentWidths.count == segmentCount else { return }
+        if lastAppliedFills == false,
+           lastAppliedSegmentCount == segmentCount,
+           abs(lastAppliedTotalWidth - totalWidth) < 0.5,
+           lastAppliedNaturalWidths == naturalSegmentWidths {
+            return
+        }
+        lastAppliedFills = false
+        lastAppliedSegmentCount = segmentCount
+        lastAppliedTotalWidth = totalWidth
+        lastAppliedNaturalWidths = naturalSegmentWidths
+        let applied = AetherSegmentedPicker<Int>.computeFittedWidths(
+            naturalWidths: naturalSegmentWidths,
+            proposedWidth: totalWidth
+        )
+        for (index, segmentWidth) in applied.enumerated()
+        where index < segmentCount && abs(width(forSegment: index) - segmentWidth) > 0.5 {
+            setWidth(segmentWidth, forSegment: index)
+        }
+    }
+
+    func applyNaturalWidthsIfUnset(_ widths: [CGFloat]) {
+        guard !fillsAvailableWidth, widths.count == segmentCount else { return }
+        let naturalTotal = floor(widths.reduce(CGFloat.zero, +))
+        if lastAppliedFills == false,
+           lastAppliedSegmentCount == segmentCount,
+           abs(lastAppliedTotalWidth - naturalTotal) < 0.5,
+           lastAppliedNaturalWidths == widths {
+            return
+        }
+        lastAppliedFills = false
+        lastAppliedSegmentCount = segmentCount
+        lastAppliedTotalWidth = naturalTotal
+        lastAppliedNaturalWidths = widths
+        for (index, segmentWidth) in widths.enumerated()
+        where index < segmentCount && abs(width(forSegment: index) - segmentWidth) > 0.5 {
+            setWidth(segmentWidth, forSegment: index)
+        }
+    }
+}
+
 /// A native segmented control with equal segments sized up front, which
 /// SwiftUI's segmented Picker does not offer. It draws exactly as the system
 /// does, Liquid Glass included. `.disabled` and `.controlSize` apply through
@@ -23,7 +117,7 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSSegmentedControl {
-        let control = NSSegmentedControl(
+        let control = AetherSegmentedControl(
             labels: options.map(\.title),
             trackingMode: .selectOne,
             target: context.coordinator,
@@ -41,40 +135,48 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
         configure(control, context: context)
     }
 
-    /// The control's size from the segment widths set in `configure`; a
-    /// full-width control takes whatever width it is offered.
+    /// Sizes segments up front during SwiftUI's layout pass when a concrete finite
+    /// width proposal arrives, so `setFrameSize` hits the memoized width cache with
+    /// zero second-pass Auto Layout invalidations.
     func sizeThatFits(
         _ proposal: ProposedViewSize,
         nsView control: NSSegmentedControl,
         context: Context
     ) -> CGSize? {
-        let intrinsicHeight = control.intrinsicContentSize.height
+        let targetControlSize = Self.resolvedControlSize(context.environment.controlSize)
+        let intrinsicHeight = Self.cachedControlHeight(for: targetControlSize, fallback: control)
         let isCompactControl = context.environment.controlSize == .mini || context.environment.controlSize == .small
         let height = isCompactControl ? intrinsicHeight : max(intrinsicHeight, AetherVisual.controlHeightCompact)
         guard fillsWidth else {
-            let targetControlSize = Self.resolvedControlSize(context.environment.controlSize)
             let naturalWidths = context.coordinator.naturalSegmentWidths(
                 for: options.map(\.title),
                 equalSegmentWidths: equalSegmentWidths,
                 controlSize: targetControlSize,
                 dynamicTypeSize: context.environment.dynamicTypeSize
             )
-            let appliedWidths = Self.fittedSegmentWidths(
+            let appliedWidths = Self.computeFittedWidths(
                 naturalWidths: naturalWidths,
                 proposedWidth: proposal.width
             )
-            for (index, segmentWidth) in appliedWidths.enumerated()
-            where index < control.segmentCount && control.width(forSegment: index) != segmentWidth {
-                control.setWidth(segmentWidth, forSegment: index)
-            }
             let width = appliedWidths.reduce(CGFloat.zero, +)
+            if let aetherControl = control as? AetherSegmentedControl {
+                aetherControl.naturalSegmentWidths = naturalWidths
+                if let pWidth = proposal.width, pWidth >= 1, pWidth.isFinite {
+                    aetherControl.applyEqualOrFittedWidths(totalWidth: floor(pWidth))
+                } else if proposal.width == nil {
+                    aetherControl.applyNaturalWidthsIfUnset(naturalWidths)
+                }
+            }
             return CGSize(width: width, height: height)
         }
-        let natural = control.intrinsicContentSize.width
-        guard let width = proposal.width, width.isFinite else {
-            return CGSize(width: natural, height: height)
+        let minimumFlexibleWidth = CGFloat(max(options.count, 1)) * 34
+        guard let width = proposal.width, width >= 0, width.isFinite else {
+            return CGSize(width: minimumFlexibleWidth, height: height)
         }
-        return CGSize(width: max(width, natural), height: height)
+        if width >= minimumFlexibleWidth, let aetherControl = control as? AetherSegmentedControl {
+            aetherControl.applyEqualOrFittedWidths(totalWidth: floor(width))
+        }
+        return CGSize(width: width, height: height)
     }
 
     private func configure(_ control: NSSegmentedControl, context: Context) {
@@ -97,17 +199,35 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
         if control.controlSize != targetControlSize {
             control.controlSize = targetControlSize
         }
-        // Equal segments, sized up front (or proportional per-label widths when
-        // `equalSegmentWidths == false`). `.fillEqually` widens the segments
-        // only after the first layout pass, so the width SwiftUI measured
-        // first was wrong and a narrow DNS page overflowed its window.
-        // A full-width control is sized by its container, so AppKit can
-        // share that width out equally without the first-pass problem.
-        let targetDistribution: NSSegmentedControl.Distribution = fillsWidth ? .fillEqually : .fit
-        if control.segmentDistribution != targetDistribution {
-            control.segmentDistribution = targetDistribution
+        // Never use AppKit's `.fillEqually`: it installs an internal Auto Layout
+        // minimum-width constraint equal to `segmentCount * widestLabel`, blowing
+        // 5-segment full-width bars out to ~1015 pt in 2x expanded localizations.
+        // Instead keep `.fit` and divide concrete widths equally in `AetherSegmentedControl`.
+        if control.segmentDistribution != .fit {
+            control.segmentDistribution = .fit
         }
-        if fillsWidth {
+        if let aetherControl = control as? AetherSegmentedControl {
+            aetherControl.fillsAvailableWidth = fillsWidth
+            if fillsWidth {
+                aetherControl.naturalSegmentWidths = []
+                if aetherControl.bounds.width > 1 {
+                    aetherControl.applyEqualOrFittedWidths(totalWidth: floor(aetherControl.bounds.width))
+                }
+            } else {
+                let naturalWidths = context.coordinator.naturalSegmentWidths(
+                    for: options.map(\.title),
+                    equalSegmentWidths: equalSegmentWidths,
+                    controlSize: targetControlSize,
+                    dynamicTypeSize: context.environment.dynamicTypeSize
+                )
+                aetherControl.naturalSegmentWidths = naturalWidths
+                if aetherControl.bounds.width > 1 {
+                    aetherControl.applyEqualOrFittedWidths(totalWidth: floor(aetherControl.bounds.width))
+                } else {
+                    aetherControl.applyNaturalWidthsIfUnset(naturalWidths)
+                }
+            }
+        } else if fillsWidth {
             for index in 0..<options.count
             where control.width(forSegment: index) != 0 {
                 control.setWidth(0, forSegment: index)
@@ -124,6 +244,17 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
                 control.setWidth(segmentWidth, forSegment: index)
             }
         }
+        let visualSig = SegmentVisualSignature(
+            style: context.environment.aetherColorStudy.style,
+            posPermille: Int((context.environment.aetherColorStudy.position * 1000).rounded()),
+            colorScheme: context.environment.colorScheme,
+            contrast: context.environment.colorSchemeContrast,
+            reduceTransparency: context.environment.accessibilityReduceTransparency
+        )
+        if context.coordinator.lastVisualSignature != visualSig {
+            context.coordinator.lastVisualSignature = visualSig
+            control.needsDisplay = true
+        }
         let targetHugging: NSLayoutConstraint.Priority = fillsWidth ? .defaultLow : .defaultHigh
         if control.contentHuggingPriority(for: .horizontal) != targetHugging {
             control.setContentHuggingPriority(targetHugging, for: .horizontal)
@@ -139,6 +270,19 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
         }
     }
 
+    @MainActor
+    private static func cachedControlHeight(for controlSize: NSControl.ControlSize, fallback control: NSSegmentedControl) -> CGFloat {
+        if let h = SegmentTitleWidthCache.heights[controlSize.rawValue] {
+            return h
+        }
+        let probe = NSSegmentedControl(labels: ["M"], trackingMode: .selectOne, target: nil, action: nil)
+        probe.installLiquidGlassCell()
+        probe.controlSize = controlSize
+        let h = probe.intrinsicContentSize.height > 0 ? probe.intrinsicContentSize.height : control.intrinsicContentSize.height
+        SegmentTitleWidthCache.heights[controlSize.rawValue] = h
+        return h
+    }
+
     private static func resolvedControlSize(_ controlSize: ControlSize) -> NSControl.ControlSize {
         switch controlSize {
         case .mini: .mini
@@ -148,7 +292,7 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
         }
     }
 
-    private static func fittedSegmentWidths(
+    static func computeFittedWidths(
         naturalWidths: [CGFloat],
         proposedWidth: CGFloat?
     ) -> [CGFloat] {
@@ -242,6 +386,7 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
     final class Coordinator: NSObject {
         var selection: Binding<Value>
         var options: [Option]
+        fileprivate var lastVisualSignature: SegmentVisualSignature? = nil
         /// Labels such as "All 12" refresh with live counts; measure only
         /// when the text (digits aside), equal/proportional mode, font/type size, or control size changes.
         private var measuredKey: ([String], Bool, NSControl.ControlSize, DynamicTypeSize)?
@@ -311,7 +456,16 @@ private func segmentTitleWithWidestDigits(_ title: String) -> String {
 /// same labels again on each page switch (1.5.1). The set of titles is small
 /// and fixed by the interface language. Outside the generic picker because a
 /// generic type cannot hold static storage.
+fileprivate struct SegmentVisualSignature: Equatable {
+    let style: AppAtmosphereStyle
+    let posPermille: Int
+    let colorScheme: ColorScheme
+    let contrast: ColorSchemeContrast
+    let reduceTransparency: Bool
+}
+
 @MainActor
 private enum SegmentTitleWidthCache {
     static var widths: [String: CGFloat] = [:]
+    static var heights: [UInt: CGFloat] = [:]
 }

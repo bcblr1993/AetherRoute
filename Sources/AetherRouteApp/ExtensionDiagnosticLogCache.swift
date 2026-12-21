@@ -133,7 +133,7 @@ final class ExtensionDiagnosticLogDiskCache: @unchecked Sendable {
         return Snapshot(process: process, text: body)
     }
 
-    static func writePayloadToDisk(
+    @Sendable static func writePayloadToDisk(
         url: URL,
         process: String,
         text: String,

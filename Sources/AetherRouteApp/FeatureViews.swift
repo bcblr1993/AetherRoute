@@ -127,7 +127,7 @@ struct StatePill: View {
     var body: some View {
         HStack(spacing: AetherVisual.s1) {
             Image(systemName: symbol)
-                .foregroundStyle(color)
+                .foregroundStyle(AetherReadableTint(color: color))
                 .accessibilityHidden(true)
             Text(title)
                 .foregroundStyle(.primary)
@@ -176,7 +176,7 @@ struct TruncationNotice: View {
                 ),
                 systemImage: "info.circle"
             )
-            .font(.caption)
+            .font(.caption.monospacedDigit())
             .foregroundStyle(AetherVisual.secondaryText)
         }
     }

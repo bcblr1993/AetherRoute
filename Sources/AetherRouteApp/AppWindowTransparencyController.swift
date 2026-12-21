@@ -157,12 +157,32 @@ enum AetherWindowTransparencyMetrics: Sendable {
     }
 }
 
+/// Thread-safe mirror of the active Window Transparency value so child/nested
+/// SwiftUI sheets and popovers never fall back to a stale hardcoded constant.
+enum AetherWindowTransparencyRuntimeState {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var storage: Double = AppWindowTransparencyController.defaultTransparency
+
+    static var current: Double {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
+
+    static func update(_ value: Double) {
+        lock.lock()
+        storage = value
+        lock.unlock()
+    }
+}
+
 /// Manages global window translucency independently of Window Atmosphere.
 @MainActor
 final class AppWindowTransparencyController: ObservableObject {
     static let shared: AppWindowTransparencyController = {
         let instance = AppWindowTransparencyController(defaults: .standard)
         instance.isSharedInstance = true
+        AetherWindowTransparencyRuntimeState.update(instance.transparency)
         instance.startObservingAccessibility()
         return instance
     }()
@@ -223,6 +243,7 @@ final class AppWindowTransparencyController: ObservableObject {
         transparency = clampedValue
         defaults.set(clampedValue, forKey: Self.storageKey)
         if isSharedInstance {
+            AetherWindowTransparencyRuntimeState.update(clampedValue)
             syncOpenWindows()
         }
     }
@@ -264,10 +285,15 @@ final class AppWindowTransparencyController: ObservableObject {
         }
     }
 
+    private static let sidebarTintLayerName = "AetherColorStudySidebarTintLayer"
+
     func syncSidebarBackdrop(in window: NSWindow) {
         let root = window.contentView?.superview ?? window.contentView
         guard let root else { return }
         let effective = effectiveTransparency
+        let snap = AetherColorStudyRuntimeState.current
+        let isDark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let sample = AetherColorStudySpectrum.sample(style: snap.style, position: snap.position, isDark: isDark)
 
         var effectViews: [NSVisualEffectView] = []
         collectVisualEffectViews(in: root, into: &effectViews)
@@ -293,6 +319,34 @@ final class AppWindowTransparencyController: ObservableObject {
                 : 1.0
             if abs(view.alphaValue - targetAlpha) > 0.001 {
                 view.alphaValue = targetAlpha
+            }
+
+            // Gently infuse the sidebar glass backdrop with the active Color Study's mineral
+            // stage palette so Sidebar and Detail stage read as one unified architectural window.
+            view.wantsLayer = true
+            if let backingLayer = view.layer {
+                let existing = backingLayer.sublayers?.first(where: { $0.name == Self.sidebarTintLayerName })
+                if snap.style.isSpectrumTheme {
+                    let tintLayer = existing ?? {
+                        let created = CALayer()
+                        created.name = Self.sidebarTintLayerName
+                        created.actions = [
+                            "backgroundColor": NSNull(),
+                            "bounds": NSNull(),
+                            "position": NSNull(),
+                            "hidden": NSNull(),
+                        ]
+                        created.zPosition = -1
+                        backingLayer.insertSublayer(created, at: 0)
+                        return created
+                    }()
+                    tintLayer.isHidden = false
+                    tintLayer.frame = view.bounds
+                    let tintAlpha: Double = effective <= 0.001 ? 0.94 : (isDark ? 0.44 : 0.48)
+                    tintLayer.backgroundColor = sample.stageRGB.nsColor(alpha: tintAlpha).cgColor
+                } else if let existing {
+                    existing.isHidden = true
+                }
             }
         }
     }
@@ -336,6 +390,11 @@ final class AppWindowTransparencyController: ObservableObject {
                         transparency: effectiveTransparency,
                         colorStudy: AetherColorStudyRuntimeState.current
                     )
+                } else if let solidOptics = current as? AetherSolidStageOpticsNSView {
+                    solidOptics.updateOptics(colorStudy: AetherColorStudyRuntimeState.current)
+                }
+                if current is NSSegmentedControl {
+                    current.needsDisplay = true
                 }
                 stack.append(contentsOf: current.subviews)
             }
@@ -394,7 +453,7 @@ final class AppWindowTransparencyController: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.syncOpenWindows()
+                self?.refreshColorStudyWindowSurfaces()
             }
         }
     }

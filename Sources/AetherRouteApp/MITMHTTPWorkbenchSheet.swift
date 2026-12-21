@@ -797,47 +797,54 @@ struct MITMHTTPWorkbenchSheet: View {
                     ForEach(controller.pendingBreakpoints) { hit in
                         let isEditing = editingBreakpointID == hit.id
                         VStack(alignment: .leading, spacing: AetherVisual.s2) {
-                            HStack(spacing: AetherVisual.s2) {
-                                Text(verbatim: hit.ruleName)
-                                    .font(.callout.weight(.semibold))
-                                Text(verbatim: "\(hit.method) \(hit.url)")
-                                    .font(.system(.caption, design: .monospaced))
-                                    .foregroundStyle(AetherVisual.secondaryText)
+                            AetherWrapPairLayout(horizontalGap: AetherVisual.s2, verticalGap: AetherVisual.s2, trailingWhenStacked: true) {
+                                HStack(spacing: AetherVisual.s2) {
+                                    Text(verbatim: hit.ruleName)
+                                        .font(.callout.weight(.semibold))
+                                        .lineLimit(1)
+                                    Text(verbatim: "\(hit.method) \(hit.url)")
+                                        .font(.system(.caption, design: .monospaced))
+                                        .foregroundStyle(AetherVisual.secondaryText)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                AetherFlowLayout(spacing: AetherVisual.s2) {
+                                    if !isEditing {
+                                        Button(AppLocalization.string("Inspect & Edit")) {
+                                            editingBreakpointID = hit.id
+                                            breakpointStatusText = String(hit.statusCode)
+                                            breakpointHeadersText = Self.formattedHeaders(hit.headers)
+                                            breakpointBodyText = hit.body
+                                        }
+                                        .aetherButton()
+                                        .controlSize(.small)
+                                        .lineLimit(1)
+                                    }
+                                    Button(AppLocalization.string("Save Local Edit")) {
+                                        let status = isEditing ? (UInt16(breakpointStatusText) ?? hit.statusCode) : hit.statusCode
+                                        let headers = isEditing ? Self.parseHeaders(breakpointHeadersText) : hit.headers
+                                        let body = isEditing ? breakpointBodyText : hit.body
+                                        controller.resumeBreakpoint(id: hit.id, statusCode: status, headers: headers, body: body)
+                                        if isEditing { editingBreakpointID = nil }
+                                        statusMessage = AppLocalization.format(
+                                            "Saved local edit for watchpoint %@ (applies to local replay & export).",
+                                            hit.ruleName
+                                        )
+                                        statusIsWarningOrError = false
+                                    }
+                                    .aetherButton(prominent: true)
+                                    .controlSize(.small)
                                     .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer(minLength: AetherVisual.s2)
-                                if !isEditing {
-                                    Button(AppLocalization.string("Inspect & Edit")) {
-                                        editingBreakpointID = hit.id
-                                        breakpointStatusText = String(hit.statusCode)
-                                        breakpointHeadersText = Self.formattedHeaders(hit.headers)
-                                        breakpointBodyText = hit.body
+                                    .accessibilityIdentifier("mitm-breakpoint-continue")
+
+                                    Button(AppLocalization.string("Dismiss"), role: .destructive) {
+                                        controller.dropBreakpoint(id: hit.id)
+                                        if isEditing { editingBreakpointID = nil }
                                     }
                                     .aetherButton()
                                     .controlSize(.small)
+                                    .lineLimit(1)
                                 }
-                                Button(AppLocalization.string("Save Local Edit")) {
-                                    let status = isEditing ? (UInt16(breakpointStatusText) ?? hit.statusCode) : hit.statusCode
-                                    let headers = isEditing ? Self.parseHeaders(breakpointHeadersText) : hit.headers
-                                    let body = isEditing ? breakpointBodyText : hit.body
-                                    controller.resumeBreakpoint(id: hit.id, statusCode: status, headers: headers, body: body)
-                                    if isEditing { editingBreakpointID = nil }
-                                    statusMessage = AppLocalization.format(
-                                        "Saved local edit for watchpoint %@ (applies to local replay & export).",
-                                        hit.ruleName
-                                    )
-                                    statusIsWarningOrError = false
-                                }
-                                .aetherButton(prominent: true)
-                                .controlSize(.small)
-                                .accessibilityIdentifier("mitm-breakpoint-continue")
-
-                                Button(AppLocalization.string("Dismiss"), role: .destructive) {
-                                    controller.dropBreakpoint(id: hit.id)
-                                    if isEditing { editingBreakpointID = nil }
-                                }
-                                .aetherButton()
-                                .controlSize(.small)
                             }
 
                             if isEditing {

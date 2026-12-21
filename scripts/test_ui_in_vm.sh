@@ -75,13 +75,7 @@ vm '/usr/sbin/DevToolsSecurity -status | grep -q "currently enabled" && xcodebui
 }
 
 host_network_hash() {
-  {
-    /usr/sbin/scutil --proxy
-    /usr/sbin/scutil --dns
-    /usr/sbin/netstat -rn -f inet | awk '$1 == "default" {print}'
-    /usr/sbin/netstat -rn -f inet6 | awk '$1 == "default" {print}'
-    /sbin/ifconfig -l
-  } | shasum -a 256 | awk '{print $1}'
+  "$ROOT/scripts/network_state_snapshot.sh" | shasum -a 256 | awk '{print $1}'
 }
 host_tunnel_pids() {
   pgrep -f 'com.aetherroute.desktop.(tunnel|transparent-proxy)' | sort | tr '\n' ' '
@@ -93,7 +87,7 @@ echo "==> Building and signing UI test products here (nothing is launched)"
 AETHERROUTE_UI_TEST_EXPORT_PRODUCTS="$EXPORT" "$ROOT/scripts/test_ui.sh"
 
 echo "==> Copying products to the VM"
-vm "rm -rf '$REMOTE_DIR' && mkdir -p '$REMOTE_DIR/Home/tmp'"
+vm "pkill -f '/Applications/AetherRoute.app' >/dev/null 2>&1 || true; defaults delete com.aetherroute.desktop.ui-review >/dev/null 2>&1 || true; rm -rf '$REMOTE_DIR' && mkdir -p '$REMOTE_DIR/Home/tmp'"
 rsync -a --delete -e "ssh $SSH_OPTIONS" "$EXPORT/" "$REMOTE:$REMOTE_DIR/Products/"
 CASES_ENV=
 if [ -n "${AETHERROUTE_UI_REVIEW_CASES_FILE:-}" ]; then
@@ -150,7 +144,7 @@ if [ "$RUN_RESPONSIVENESS" = YES ]; then
     [ "$status" -ne 0 ] || status=1
   fi
 fi
-vm "rm -rf '$REMOTE_DIR'; pkill -f aetherroute-ui-tests.remote 2>/dev/null; true"
+vm "rm -rf '$REMOTE_DIR'; defaults delete com.aetherroute.desktop.ui-review >/dev/null 2>&1 || true; pkill -f aetherroute-ui-tests.remote 2>/dev/null; true"
 find "$EXPORT" -depth -delete 2>/dev/null || true
 
 network_after=$(host_network_hash)

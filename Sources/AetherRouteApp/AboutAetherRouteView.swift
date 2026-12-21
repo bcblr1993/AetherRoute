@@ -131,7 +131,7 @@ struct AboutAetherRouteView: View {
                 .accessibilityHidden(true)
             Text(releaseChannelDescription)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(AetherVisual.secondaryText)
+                .foregroundStyle(.primary)
                 .accessibilityIdentifier("about-release-channel")
         }
         .padding(.horizontal, AetherVisual.pillHorizontalPadding)

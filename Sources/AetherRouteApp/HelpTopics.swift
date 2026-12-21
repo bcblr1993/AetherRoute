@@ -229,32 +229,13 @@ struct AetherHelpContent: View {
             Text(topic.title)
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            ScrollView {
-                VStack(alignment: .leading, spacing: AetherVisual.s3) {
-                    ForEach(Array(topic.sections.enumerated()), id: \.offset) { _, section in
-                        VStack(alignment: .leading, spacing: AetherVisual.s1) {
-                            if let heading = section.heading {
-                                Text(heading)
-                                    .font(.subheadline.weight(.semibold))
-                            }
-                            ForEach(Array(section.lines.enumerated()), id: \.offset) { _, line in
-                                HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s2) {
-                                    if section.lines.count > 1 {
-                                        Text(verbatim: "•")
-                                            .foregroundStyle(AetherVisual.tertiaryText)
-                                    }
-                                    Text(line)
-                                        .foregroundStyle(AetherVisual.secondaryText)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                .font(.callout)
-                            }
-                        }
-                    }
+            ViewThatFits(in: .vertical) {
+                sectionsContent
+                ScrollView {
+                    sectionsContent
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: AetherVisual.helpPopoverMaxHeight)
             Divider()
             Link(destination: AetherLinks.product) {
@@ -264,6 +245,33 @@ struct AetherHelpContent: View {
         }
         .padding(AetherVisual.s4)
         .frame(width: AetherVisual.popoverWidth, alignment: .leading)
+        .aetherPopoverSurface()
+    }
+
+    private var sectionsContent: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s3) {
+            ForEach(Array(topic.sections.enumerated()), id: \.offset) { _, section in
+                VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                    if let heading = section.heading {
+                        Text(heading)
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    ForEach(Array(section.lines.enumerated()), id: \.offset) { _, line in
+                        HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s2) {
+                            if section.lines.count > 1 {
+                                Text(verbatim: "•")
+                                    .foregroundStyle(AetherVisual.tertiaryText)
+                            }
+                            Text(line)
+                                .foregroundStyle(AetherVisual.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(.callout)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

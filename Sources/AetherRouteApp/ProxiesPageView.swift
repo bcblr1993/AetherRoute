@@ -406,12 +406,16 @@ struct ProxiesView: View {
             )
             .accessibilityIdentifier("proxies-show-subscription-notices")
         } label: {
-            Label(AppLocalization.string("More"), systemImage: "ellipsis.circle")
+            AetherVisual.menuButtonText(
+                title: AppLocalization.string("More"),
+                systemImage: "ellipsis.circle"
+            )
         }
-        .menuStyle(.button)
         .menuIndicator(.hidden)
+        .menuStyle(.button)
         .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .fixedSize()
+        .accessibilityLabel(AppLocalization.string("More"))
         .accessibilityIdentifier("proxies-more-menu")
     }
 
@@ -612,8 +616,8 @@ struct ProxiesView: View {
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
-            Label(
-                AppLocalization.format("All groups (%lld)", Int64(groups.count)),
+            AetherVisual.menuButtonText(
+                title: AppLocalization.format("All groups (%lld)", Int64(groups.count)),
                 systemImage: "square.stack.3d.up"
             )
             .font(.caption.weight(.medium))
@@ -2301,12 +2305,15 @@ private struct ActiveProxyGroupView: View {
             Text(selectionMode.localizedExplanation)
                 .accessibilityIdentifier("proxy-selection-mode-explanation")
         } label: {
-            Label(selectionMode.localizedTitle, systemImage: selectionMode.symbol)
-                .labelStyle(.titleAndIcon)
+            AetherVisual.menuButtonText(
+                title: selectionMode.localizedTitle,
+                systemImage: selectionMode.symbol
+            )
         }
-        .menuStyle(.button)
         .menuIndicator(.hidden)
+        .menuStyle(.button)
         .buttonStyle(.aetherGlassCapsule(tier: .compact))
+        .controlSize(.small)
         .fixedSize()
         .disabled(!canChangeMode)
         .help(selectionMode.localizedExplanation)
@@ -3911,7 +3918,7 @@ private struct FailoverBackupBanner: View {
     var body: some View {
         Label {
             Text(message)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(4)
         } icon: {
             Image(systemName: "arrow.triangle.branch")
                 .foregroundStyle(AetherReadableTint(color: .orange))
@@ -3966,14 +3973,19 @@ private struct ProxySwitchHistoryView: View {
                         }
                     }
                 }
-                .frame(maxHeight: 280)
+                .frame(
+                    minHeight: min(CGFloat(max(1, events.count)) * AetherVisual.compactRowHeight, 140),
+                    idealHeight: min(CGFloat(max(1, events.count)) * 52, 240),
+                    maxHeight: 280
+                )
             }
             Text(AppLocalization.string("Kept until AetherRoute quits."))
                 .font(.caption)
                 .foregroundStyle(AetherVisual.tertiaryText)
         }
         .padding(AetherVisual.s4)
-        .frame(width: 340)
+        .frame(width: AetherVisual.toolbarPopoverWidth)
+        .aetherPopoverSurface()
         .accessibilityIdentifier("proxy-switch-history")
     }
 
@@ -4095,6 +4107,7 @@ struct ProxyInventorySheet: View {
                 Spacer()
                 Button(AppLocalization.string("Done")) { dismiss() }
                     .aetherButton(prominent: true)
+                    .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -4937,7 +4950,11 @@ private struct BatchCreateCustomGroupSheet: View {
                     }
                     .padding(AetherVisual.s3)
                 }
-                .frame(maxHeight: 160)
+                .frame(
+                    minHeight: min(CGFloat(max(1, members.count)) * 28 + 24, 96),
+                    idealHeight: min(CGFloat(max(1, members.count)) * 28 + 24, 160),
+                    maxHeight: 160
+                )
                 .aetherPanel()
             }
 
@@ -5066,6 +5083,7 @@ private struct ProxyNodeDetailSheet: View {
                     dismiss()
                 }
                 .aetherButton(prominent: true)
+                .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
             }
         }

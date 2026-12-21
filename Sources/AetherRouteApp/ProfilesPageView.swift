@@ -147,15 +147,15 @@ struct ProfilesView: View {
             if isDropTargeted {
                 // Says where the file goes before it is let go.
                 RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous)
-                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                    .strokeBorder(AetherVisual.dynamicThemeAccent, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
                     .background(
-                        AetherVisual.tintWash(.accentColor),
+                        AetherVisual.tintWash(AetherVisual.dynamicThemeAccent),
                         in: RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous)
                     )
                     .overlay {
                         Label(AppLocalization.string("Drop to import the profile"), systemImage: "square.and.arrow.down")
                             .font(.title3.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(AetherReadableTint(color: AetherVisual.dynamicThemeAccent))
                     }
                     .padding(AetherVisual.s3)
                     .allowsHitTesting(false)
@@ -310,6 +310,10 @@ struct ProfilesView: View {
                 if let first = tunnel.profiles.first {
                     presentedSheet = .editNative(first)
                 }
+            case "yaml-preview":
+                if let first = tunnel.profiles.first {
+                    presentedSheet = .yamlPreview(first)
+                }
             default: break
             }
         }
@@ -405,14 +409,16 @@ struct ProfilesView: View {
                 )
                 .accessibilityIdentifier("merge-profiles-button")
             } label: {
-                Label(AppLocalization.string("Add"), systemImage: "plus")
-                    // The page's main action keeps its name in the toolbar.
-                    .labelStyle(.titleAndIcon)
+                AetherVisual.menuButtonText(
+                    title: AppLocalization.string("Add"),
+                    systemImage: "plus"
+                )
             }
-            .menuStyle(.button)
             .menuIndicator(.visible)
+            .menuStyle(.button)
             .buttonStyle(.aetherGlassProminent(tier: .compact))
             .fixedSize()
+            .accessibilityLabel(AppLocalization.string("Add"))
             .accessibilityIdentifier("profiles-add-menu")
 
             Menu {
@@ -453,12 +459,13 @@ struct ProfilesView: View {
                 .disabled(!tunnel.canModifyProfiles)
                 .help(!tunnel.canModifyProfiles ? (tunnel.profileEditLockReason ?? importLockReason) : "")
             } label: {
-                // Named, like Add beside it: a lone ellipsis drew a button
-                // half its height.
-                Label(AppLocalization.string("More"), systemImage: "ellipsis.circle")
+                AetherVisual.menuButtonText(
+                    title: AppLocalization.string("More"),
+                    systemImage: "ellipsis.circle"
+                )
             }
-            .menuStyle(.button)
             .menuIndicator(.hidden)
+            .menuStyle(.button)
             .buttonStyle(.aetherGlassCapsule(tier: .compact))
             .fixedSize()
             .accessibilityLabel(AppLocalization.string("More"))
@@ -517,6 +524,7 @@ struct ProfilesView: View {
             Button(AppLocalization.string("Cancel"), role: .cancel) {
                 tunnel.cancelProfileImport()
             }
+            .aetherButton()
         }
         .padding(.horizontal, AetherVisual.s4)
         .padding(.vertical, AetherVisual.s4)
@@ -544,7 +552,7 @@ struct ProfilesView: View {
 
             LazyVGrid(
                 columns: Array(
-                    repeating: GridItem(.flexible(minimum: 150), spacing: AetherVisual.s4, alignment: .top),
+                    repeating: GridItem(.flexible(minimum: 120), spacing: AetherVisual.s4, alignment: .top),
                     count: 3
                 ),
                 alignment: .center,
@@ -1159,22 +1167,24 @@ struct RoutingResourcesCard: View {
 /// pills, streamlined metadata, and vertically centered trailing actions.
 private struct ManagedProfileRowHoverModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.aetherColorStudy) private var colorStudy
     let isActive: Bool
     @State private var isHovered = false
 
     func body(content: Content) -> some View {
+        let _ = colorStudy
         let shape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
         content
             .background(
                 isActive
-                    ? AnyShapeStyle(AetherVisual.selectionFill)
+                    ? AnyShapeStyle(AetherVisual.instrumentChipSelected)
                     : AnyShapeStyle(isHovered ? AetherVisual.dynamicPanelHoverFill : AetherVisual.dynamicPanelFill),
                 in: shape
             )
             .overlay {
                 if isActive {
                     shape.strokeBorder(
-                        AetherVisual.liquidAccentBlue,
+                        AetherVisual.dynamicThemeAccent,
                         lineWidth: AetherVisual.proxyNodeSelectedBorderWidth
                     )
                 } else {
@@ -1189,6 +1199,8 @@ private struct ManagedProfileRowHoverModifier: ViewModifier {
 private struct ManagedProfileRow: View {
     static let tileSize = AetherVisual.cardTileSize
     @EnvironmentObject private var tunnel: TunnelManager
+    @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.colorScheme) private var colorScheme
     @State private var inspectedNodeCount: Int?
     @State private var inspectedFallbackUsage: SubscriptionUsage?
     @State private var inspectedCompatibility: ProfileCompatibilityReport?
@@ -1218,34 +1230,34 @@ private struct ManagedProfileRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: AetherVisual.s3) {
+        let accent = AetherVisual.activeThemeAccentColor(for: colorStudy, colorScheme: colorScheme)
+        return AetherWrapPairLayout(horizontalGap: AetherVisual.s3, verticalGap: AetherVisual.s2, trailingWhenStacked: true) {
             HStack(alignment: .center, spacing: AetherVisual.s3) {
                 AetherSubtleRowIcon(symbol: iconName, color: iconTint, size: Self.tileSize)
 
                 VStack(alignment: .leading, spacing: AetherVisual.s1) {
-                    HStack(alignment: .center, spacing: AetherVisual.s2) {
+                    AetherFlowLayout(spacing: AetherVisual.s2) {
                         Text(managed.profile.name)
                             .help(managed.profile.name)
                             .font(.body.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .layoutPriority(1)
 
                         if isActive && !isActivating {
                             HStack(spacing: AetherVisual.s1) {
                                 Circle()
-                                    .fill(AetherVisual.liquidAccentBlue)
+                                    .fill(accent)
                                     .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                                     .accessibilityHidden(true)
                                 Text(AppLocalization.string("Current profile"))
                                     .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(AetherReadableTint(color: AetherVisual.liquidAccentBlue))
+                                    .foregroundStyle(AetherReadableTint(color: accent))
                                     .lineLimit(1)
                             }
                             .padding(.horizontal, AetherVisual.pillHorizontalPadding)
                             .padding(.vertical, AetherVisual.sMicro)
-                            .background(AetherVisual.tintFill(AetherVisual.liquidAccentBlue), in: Capsule())
+                            .background(AetherVisual.tintFill(accent), in: Capsule())
                             .fixedSize()
                             .transition(.opacity)
                             .accessibilityElement(children: .combine)
@@ -1280,7 +1292,7 @@ private struct ManagedProfileRow: View {
                     }
 
                     Text(detail)
-                        .font(.caption)
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(AetherVisual.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -1480,7 +1492,7 @@ private struct ManagedProfileRow: View {
             Button(action: rename) {
                 Label(AppLocalization.string("Rename…"), systemImage: "pencil")
             }
-            .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine || tunnel.isUpdatingProfiles)
+            .disabled(!canModify)
             if managed.mergedSpec != nil {
                 Button {
                     Task { await tunnel.rebuildMergedProfile(id: managed.id) }
@@ -1568,7 +1580,7 @@ private struct ManagedProfileRow: View {
             Button(action: rename) {
                 Label(AppLocalization.string("Rename…"), systemImage: "pencil")
             }
-            .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine || tunnel.isUpdatingProfiles)
+            .disabled(!canModify)
 
             if managed.mergedSpec != nil {
                 Button {
@@ -2418,7 +2430,7 @@ struct SubscriptionUsageLine: View {
 
     private func tint(for alert: SubscriptionUsageAlert) -> Color {
         switch alert {
-        case .none: AetherVisual.liquidAccentBlue
+        case .none: AetherVisual.dynamicThemeAccent
         case .low, .expiring: .orange
         case .exhausted, .expired: .red
         }
@@ -2511,29 +2523,46 @@ private extension ProfilesView {
     @ViewBuilder
     var externalProvidersCard: some View {
         if proxyProviders.isEmpty && ruleProviders.isEmpty {
-            HStack(spacing: AetherVisual.s3) {
-                AetherSubtleRowIcon(
-                    symbol: "shippingbox",
-                    color: .secondary,
-                    size: AetherVisual.rowTileSize
-                )
-                HStack(spacing: AetherVisual.sCompact) {
-                    Text(AppLocalization.string("External Rule & Proxy Providers"))
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    Text(verbatim: "·")
-                        .font(.caption)
-                        .foregroundStyle(AetherVisual.tertiaryText)
-                        .accessibilityHidden(true)
-                    Text(AppLocalization.string("No staged providers yet"))
-                        .font(.caption)
-                        .foregroundStyle(AetherVisual.secondaryText)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+            AetherWrapPairLayout(
+                horizontalGap: AetherVisual.s3,
+                verticalGap: AetherVisual.s2,
+                trailingWhenStacked: true
+            ) {
+                HStack(spacing: AetherVisual.s3) {
+                    AetherSubtleRowIcon(
+                        symbol: "shippingbox",
+                        color: .secondary,
+                        size: AetherVisual.rowTileSize
+                    )
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: AetherVisual.sCompact) {
+                            Text(AppLocalization.string("External Rule & Proxy Providers"))
+                                .font(.callout.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text(verbatim: "·")
+                                .font(.caption)
+                                .foregroundStyle(AetherVisual.tertiaryText)
+                                .accessibilityHidden(true)
+                            Text(AppLocalization.string("No staged providers yet"))
+                                .font(.caption)
+                                .foregroundStyle(AetherVisual.secondaryText)
+                                .lineLimit(1)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+
+                        VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+                            Text(AppLocalization.string("External Rule & Proxy Providers"))
+                                .font(.callout.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                            Text(AppLocalization.string("No staged providers yet"))
+                                .font(.caption)
+                                .foregroundStyle(AetherVisual.secondaryText)
+                                .lineLimit(2)
+                        }
+                    }
                 }
-                Spacer(minLength: AetherVisual.s2)
                 refreshExternalProvidersButton
             }
             .padding(.horizontal, AetherVisual.s4)

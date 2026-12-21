@@ -893,6 +893,7 @@ struct AetherOverviewInstrumentMatrixView: View {
                     Text(AppLocalization.string("Node Spectrum"))
                         .font(.caption.weight(isHovered ? .medium : .regular))
                         .foregroundStyle(isHovered ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
+                        .lineLimit(1)
                     Image(systemName: "arrow.up.right")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Color.primary)
@@ -922,6 +923,7 @@ struct AetherOverviewInstrumentMatrixView: View {
                     Text(AppLocalization.string("AI & Media Matrix"))
                         .font(.caption.weight(isHovered ? .medium : .regular))
                         .foregroundStyle(isHovered ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
+                        .lineLimit(1)
                     Image(systemName: "arrow.up.right")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Color.primary)
@@ -950,6 +952,7 @@ struct AetherOverviewInstrumentMatrixView: View {
                     Text(AppLocalization.string("Optical Egress"))
                         .font(.caption)
                         .foregroundStyle(AetherVisual.secondaryText)
+                        .lineLimit(1)
                     Spacer(minLength: AetherVisual.s1)
                     Text(verbatim: purityText)
                         .font(.caption.weight(.semibold).monospacedDigit())
@@ -990,6 +993,7 @@ struct AetherOverviewInstrumentMatrixView: View {
                     Text(AppLocalization.string("Routing Rules"))
                         .font(.caption.weight(isHovered ? .medium : .regular))
                         .foregroundStyle(isHovered ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
+                        .lineLimit(1)
                     Image(systemName: "arrow.up.right")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Color.primary)
@@ -1017,6 +1021,7 @@ struct AetherOverviewInstrumentMatrixView: View {
             .padding(.vertical, AetherVisual.sCompact)
         }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(AppLocalization.string("Overview"))
         .accessibilityIdentifier("overview-instrument-matrix")
     }
 
@@ -1050,6 +1055,7 @@ private struct AetherTrafficSplitHeaderLeaf: View {
             Text(AppLocalization.string("Split Pulse"))
                 .font(.caption.weight(isHovered ? .medium : .regular))
                 .foregroundStyle(isHovered ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
+                .lineLimit(1)
             if showsDrilldownArrow {
                 Image(systemName: "arrow.up.right")
                     .font(.caption2.weight(.semibold))
@@ -1080,10 +1086,12 @@ private struct AetherMemoryRulerHeaderLeaf: View {
             Text(AppLocalization.string("Footprint"))
                 .font(.caption)
                 .foregroundStyle(AetherVisual.secondaryText)
+                .lineLimit(1)
             Spacer(minLength: AetherVisual.s1)
             Text(verbatim: String(format: "%.1f / %.0f MB", coreMB, totalMB))
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.primary)
+                .lineLimit(1)
                 .aetherLiveValue()
         }
     }

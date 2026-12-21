@@ -296,7 +296,7 @@ struct ProfileYAMLPreviewSheet: View {
                     }
                     .padding(AetherVisual.s2)
                 }
-                .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormIdealHeight, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormMinHeight, maxHeight: .infinity)
                 .background(
                     AetherVisual.subtleFill,
                     in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
@@ -306,7 +306,7 @@ struct ProfileYAMLPreviewSheet: View {
                     .font(.system(.caption, design: .monospaced))
                     .scrollContentBackground(.hidden)
                     .padding(AetherVisual.s2)
-                    .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormIdealHeight, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormMinHeight, maxHeight: .infinity)
                     .background(
                         AetherVisual.subtleFill,
                         in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
@@ -402,7 +402,7 @@ struct ProfileYAMLPreviewSheet: View {
             }
             .padding(AetherVisual.s2)
         }
-        .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormIdealHeight, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormMinHeight, maxHeight: .infinity)
     }
 
     @ViewBuilder
@@ -462,7 +462,7 @@ struct ProfileYAMLPreviewSheet: View {
                     }
                     .padding(AetherVisual.s1)
                 }
-                .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormIdealHeight, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormMinHeight, maxHeight: .infinity)
             }
         }
     }
@@ -477,7 +477,7 @@ struct ProfileYAMLPreviewSheet: View {
                     .font(.callout)
                     .foregroundStyle(AetherVisual.secondaryText)
             }
-            .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormIdealHeight, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormMinHeight, maxHeight: .infinity)
             .background(
                 AetherVisual.subtleFill,
                 in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
@@ -528,7 +528,7 @@ struct ProfileYAMLPreviewSheet: View {
                         }
                         .padding(AetherVisual.s3)
                     }
-                    .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormIdealHeight, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: AetherVisual.sheetFormMinHeight, maxHeight: .infinity)
                     .background(
                         AetherVisual.subtleFill,
                         in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
@@ -577,11 +577,14 @@ struct ProfileYAMLPreviewSheet: View {
                     .font(.system(.caption2, design: .monospaced).monospacedDigit())
                     .foregroundStyle(AetherVisual.tertiaryText)
                     .frame(minWidth: 36, alignment: .trailing)
+                    .fixedSize(horizontal: true, vertical: false)
                     .accessibilityHidden(true)
             }
             Text(verbatim: line.text)
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(foregroundStyle(for: line.kind))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .textSelection(.enabled)
         }
         .padding(.horizontal, AetherVisual.s1)

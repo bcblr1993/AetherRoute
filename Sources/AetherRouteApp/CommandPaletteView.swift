@@ -447,6 +447,7 @@ private struct CommandPaletteRow: View {
 private struct CommandPaletteContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.aetherEffectiveWindowTransparency) private var effectiveTransparency
+    @Environment(\.aetherColorStudy) private var colorStudy
     let results: [CommandPaletteItem]
     @Binding var query: String
     let reduceTransparency: Bool
@@ -457,7 +458,6 @@ private struct CommandPaletteContentView: View {
     @State private var lastKeyboardNavigationAt = Date.distantPast
     @FocusState private var isSearchFocused: Bool
     @State private var isClearHovered = false
-    @Namespace private var glassNamespace
 
     private static let hoverSuppressionWindow: TimeInterval = 0.45
 
@@ -488,17 +488,8 @@ private struct CommandPaletteContentView: View {
     }
 
     var body: some View {
-        let isSolid = reduceTransparency || effectiveTransparency <= 0.001
-        Group {
-            if #available(macOS 26, *), !isSolid {
-                GlassEffectContainer(spacing: AetherVisual.glassMinimumSpacing) {
-                    paletteStack
-                }
-            } else {
-                paletteStack
-            }
-        }
-        .frame(maxWidth: 560)
+        paletteStack
+            .frame(maxWidth: 560)
         .focusSection()
         .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isSearchFocused)
         .animation(AetherVisual.animation(AetherVisual.liquidPinchSpring, reduceMotion: reduceMotion), value: query.isEmpty)
@@ -576,14 +567,24 @@ private struct CommandPaletteContentView: View {
         .contentShape(Capsule())
         .background {
             if reduceTransparency || effectiveTransparency <= 0.001 {
-                Capsule().fill(AetherVisual.panelFill)
-            } else {
-                Color.clear.aetherGlass(
-                    in: Capsule(),
-                    interactive: true,
-                    prefersClear: effectiveTransparency >= 0.65,
-                    transparency: effectiveTransparency
+                Capsule().fill(
+                    AetherDynamicSurfaceStyle(
+                        role: .panel,
+                        colorStudy: colorStudy,
+                        transparency: 0.0
+                    )
                 )
+            } else {
+                ZStack {
+                    Capsule().fill(effectiveTransparency >= 0.65 ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(.regularMaterial))
+                    Capsule().fill(
+                        AetherDynamicSurfaceStyle(
+                            role: .panel,
+                            colorStudy: colorStudy,
+                            transparency: effectiveTransparency
+                        )
+                    )
+                }
             }
         }
         .overlay {
@@ -595,19 +596,11 @@ private struct CommandPaletteContentView: View {
                     lineWidth: isSearchFocused ? AetherVisual.focusRingWidth : AetherVisual.glassFallbackHairlineWidth
                 )
         }
-
-        let isSolid = reduceTransparency || effectiveTransparency <= 0.001
-        return Group {
-            if #available(macOS 26, *), !isSolid {
-                base.glassEffectID("command-palette-search", in: glassNamespace)
-            } else {
-                base
-            }
-        }
+        return base
     }
 
     private var clearSearchButton: some View {
-        let button = Button {
+        Button {
             query = ""
         } label: {
             Image(systemName: "xmark")
@@ -620,15 +613,6 @@ private struct CommandPaletteContentView: View {
         .onHover { isClearHovered = $0 }
         .help(AppLocalization.string("Clear"))
         .accessibilityLabel(AppLocalization.string("Clear"))
-
-        let isSolid = reduceTransparency || effectiveTransparency <= 0.001
-        return Group {
-            if #available(macOS 26, *), !isSolid {
-                button.glassEffectID("command-palette-clear", in: glassNamespace)
-            } else {
-                button
-            }
-        }
     }
 
     private var resultsShell: some View {
@@ -705,14 +689,24 @@ private struct CommandPaletteContentView: View {
         }
         .background {
             if reduceTransparency || effectiveTransparency <= 0.001 {
-                shape.fill(AetherVisual.panelFill)
-            } else {
-                Color.clear
-                    .aetherGlass(
-                        in: shape,
-                        prefersClear: effectiveTransparency >= 0.65,
-                        transparency: effectiveTransparency
+                shape.fill(
+                    AetherDynamicSurfaceStyle(
+                        role: .panel,
+                        colorStudy: colorStudy,
+                        transparency: 0.0
                     )
+                )
+            } else {
+                ZStack {
+                    shape.fill(effectiveTransparency >= 0.65 ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(.regularMaterial))
+                    shape.fill(
+                        AetherDynamicSurfaceStyle(
+                            role: .panel,
+                            colorStudy: colorStudy,
+                            transparency: effectiveTransparency
+                        )
+                    )
+                }
             }
         }
         .overlay {
@@ -788,6 +782,7 @@ private struct CommandPaletteClearButtonStyle: ButtonStyle {
 private struct CommandPaletteClearButtonLabel: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.aetherEffectiveWindowTransparency) private var effectiveTransparency
+    @Environment(\.aetherColorStudy) private var colorStudy
     let configuration: ButtonStyleConfiguration
     let reduceTransparency: Bool
     let isHovered: Bool
@@ -798,20 +793,28 @@ private struct CommandPaletteClearButtonLabel: View {
         configuration.label
             .background {
                 if isSolid {
-                    Circle().fill(AetherVisual.panelFill)
-                } else {
-                    Color.clear.aetherGlass(
-                        in: Circle(),
-                        interactive: true,
-                        prefersClear: effectiveTransparency >= 0.65,
-                        transparency: effectiveTransparency
+                    Circle().fill(
+                        AetherDynamicSurfaceStyle(
+                            role: .panel,
+                            colorStudy: colorStudy,
+                            transparency: 0.0
+                        )
                     )
+                } else {
+                    ZStack {
+                        Circle().fill(effectiveTransparency >= 0.65 ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(.regularMaterial))
+                        Circle().fill(
+                            AetherDynamicSurfaceStyle(
+                                role: .panel,
+                                colorStudy: colorStudy,
+                                transparency: effectiveTransparency
+                            )
+                        )
+                    }
                 }
             }
             .overlay {
-                if isSolid {
-                    Circle().stroke(AetherVisual.cardStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
-                }
+                Circle().stroke(AetherVisual.cardStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
             }
             .aetherLiquidSpring(isPressed: isPressed, isHovered: isHovered, tracksHover: true)
             .opacity(isEnabled ? (isPressed ? AetherVisual.glassPressedOpacity : 1) : AetherVisual.disabledControlOpacity)

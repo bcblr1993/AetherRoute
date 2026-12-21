@@ -15,17 +15,28 @@ final class DetachedMenuPanelController: NSObject, ObservableObject, NSWindowDel
         super.init()
     }
 
-    func toggle<Content: View>(@ViewBuilder makeContent: () -> Content) {
+    func toggle<Content: View>(
+        language: AppLanguageController,
+        appearance: AppAppearanceController,
+        @ViewBuilder makeContent: () -> Content
+    ) {
         if isPinned {
             close()
         } else {
-            present(makeContent: makeContent)
+            present(language: language, appearance: appearance, makeContent: makeContent)
         }
     }
 
-    func present<Content: View>(@ViewBuilder makeContent: () -> Content) {
+    func present<Content: View>(
+        language: AppLanguageController,
+        appearance: AppAppearanceController,
+        @ViewBuilder makeContent: () -> Content
+    ) {
         let hostingController = NSHostingController(
-            rootView: DetachedMenuPanelSurface {
+            rootView: DetachedMenuPanelHostView(
+                language: language,
+                appearance: appearance
+            ) {
                 makeContent()
             }
             .aetherWindowTransparencyRoot()
@@ -93,6 +104,18 @@ final class DetachedMenuPanelController: NSObject, ObservableObject, NSWindowDel
         isPinned = true
     }
 
+    func updatePreferredContentHeight(_ contentHeight: CGFloat) {
+        guard isPinned, let targetPanel = panel, targetPanel.isVisible else { return }
+        let width = AetherVisual.menuBarPopoverWidth
+        let desiredHeight = max(AetherVisual.menuNodePaneMinHeight, ceil(contentHeight + AetherVisual.s5))
+        guard abs(targetPanel.frame.height - desiredHeight) > 1.5 else { return }
+        var frame = targetPanel.frame
+        let topY = frame.maxY
+        frame.size = NSSize(width: width, height: desiredHeight)
+        frame.origin.y = topY - desiredHeight
+        targetPanel.setFrame(clampedFrame(frame, on: targetPanel.screen ?? NSScreen.main), display: true, animate: false)
+    }
+
     func close() {
         isPinned = false
         guard let panel else { return }
@@ -128,8 +151,23 @@ final class DetachedMenuPanelController: NSObject, ObservableObject, NSWindowDel
     }
 }
 
+private struct DetachedMenuPanelHostView<Content: View>: View {
+    @ObservedObject var language: AppLanguageController
+    @ObservedObject var appearance: AppAppearanceController
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        DetachedMenuPanelSurface {
+            content
+        }
+        .environment(\.locale, language.locale)
+        .preferredColorScheme(appearance.preference.colorScheme)
+        .id(language.preference)
+    }
+}
+
 /// Hosts detached popover content inside a cohesive Liquid Glass capsule/panel
-/// surface with a clean Reduce Transparency fallback.
+/// surface with a clean Reduce Transparency fallback and Color Study tint veil.
 private struct DetachedMenuPanelSurface<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.aetherEffectiveWindowTransparency) private var effectiveTransparency
@@ -143,14 +181,12 @@ private struct DetachedMenuPanelSurface<Content: View>: View {
             .frame(width: AetherVisual.menuBarPopoverWidth)
             .background {
                 if isSolid {
-                    shape.fill(AetherVisual.stageCanvasBackground)
+                    shape.fill(AetherDynamicSurfaceStyle(role: .stageCanvas))
                 } else {
-                    Color.clear
-                        .aetherGlass(
-                            in: shape,
-                            prefersClear: effectiveTransparency >= 0.65,
-                            transparency: effectiveTransparency
-                        )
+                    ZStack {
+                        shape.fill(effectiveTransparency >= 0.65 ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(.regularMaterial))
+                        shape.fill(AetherDynamicSurfaceStyle(role: .windowBackdropTint))
+                    }
                 }
             }
             .overlay {

@@ -127,7 +127,7 @@ struct ExternalControllerSettingsSection: View {
                 }
 
                 LabeledContent(AppLocalization.string("Web UI")) {
-                    HStack(spacing: AetherVisual.s2) {
+                    AetherFlowLayout(spacing: AetherVisual.s2) {
                         Button(AppLocalization.string("Open Local Dashboard")) {
                             if let url = URL(string: "http://127.0.0.1:\(tunnel.externalControllerSettings.port)/ui") {
                                 openURL(url)
@@ -199,7 +199,7 @@ struct ExternalControllerSettingsSection: View {
                                 .fixedSize()
                                 .padding(.horizontal, AetherVisual.sCompact)
                                 .padding(.vertical, AetherVisual.sMicro)
-                                .background(AetherVisual.tintFill(.accentColor), in: Capsule())
+                                .background(AetherVisual.tintFill(AetherVisual.dynamicThemeAccent), in: Capsule())
 
                             Text(listener.name)
                                 .font(.callout)

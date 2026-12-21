@@ -6,6 +6,7 @@ import SwiftUI
 enum AetherVisual {
     static let portalLight = Color.blue
     static let portalMid = Color.blue
+    static let dynamicThemeAccent = Color.blue
     static let sMicro: CGFloat = 2
     static let s1: CGFloat = 4
     static let sCompact: CGFloat = 6
@@ -77,6 +78,22 @@ struct AetherCompactLiquidSwitchToggleStyle: ToggleStyle {
         Toggle(configuration)
             .toggleStyle(.switch)
             .controlSize(.mini)
+    }
+}
+
+struct AetherGlassCapsuleButtonStyle: ButtonStyle {
+    let tier: AetherControlTier
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, AetherVisual.s3)
+            .frame(minHeight: tier == .inline ? 26 : 32)
+    }
+}
+
+extension ButtonStyle where Self == AetherGlassCapsuleButtonStyle {
+    static func aetherGlassCapsule(tier: AetherControlTier = .compact) -> AetherGlassCapsuleButtonStyle {
+        AetherGlassCapsuleButtonStyle(tier: tier)
     }
 }
 

@@ -105,7 +105,7 @@ struct LiveLogsPageView: View {
             verticalGap: AetherVisual.s2
         ) {
             severityFilterContainer {
-                HStack(spacing: AetherVisual.glassMinimumSpacing) {
+                AetherFlowLayout(spacing: AetherVisual.glassMinimumSpacing) {
                     levelFilterChip(title: AppLocalization.string("All"), level: nil)
                     ForEach(LiveLogSeverity.allCases, id: \.self) { level in
                         levelFilterChip(title: level.rawValue, level: level)
@@ -146,19 +146,26 @@ struct LiveLogsPageView: View {
 
     private func levelFilterChip(title: String, level: LiveLogSeverity?) -> some View {
         let isSelected = store.selectedLevel == level
+        let isNeutralChip = level == nil || level == .debug
         let tint = levelColor(level)
         return Button {
             store.selectedLevel = level
         } label: {
             Text(verbatim: title)
                 .font(.caption.weight(isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? AnyShapeStyle(Color.white) : unselectedLevelTextStyle(level))
+                .lineLimit(1)
+                .foregroundStyle(
+                    isSelected
+                        ? (isNeutralChip ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Color.white))
+                        : unselectedLevelTextStyle(level)
+                )
                 .padding(.horizontal, AetherVisual.s3)
                 .frame(minHeight: AetherVisual.controlHeightCompact)
                 .contentShape(Capsule())
-                .modifier(LiveLogFilterChipSurfaceModifier(isSelected: isSelected, tint: tint))
+                .modifier(LiveLogFilterChipSurfaceModifier(isSelected: isSelected, isNeutral: isNeutralChip, tint: tint))
         }
         .buttonStyle(.aetherLiquidChip)
+        .fixedSize()
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -209,19 +216,26 @@ struct LiveLogsPageView: View {
             Text(verbatim: Self.timeFormatter.string(from: entry.timestamp))
                 .font(.system(.caption2, design: .monospaced).monospacedDigit())
                 .foregroundStyle(AetherVisual.tertiaryText)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
 
             Text(verbatim: entry.level.rawValue)
                 .font(.system(.caption2, design: .monospaced).weight(.semibold))
                 .foregroundStyle(unselectedLevelTextStyle(entry.level))
-                .frame(width: 44, alignment: .leading)
+                .frame(minWidth: 44, alignment: .leading)
+                .fixedSize()
 
             Text(verbatim: "[\(entry.module)]")
                 .font(.system(.caption2, design: .monospaced))
                 .foregroundStyle(AetherVisual.secondaryText)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
 
             Text(verbatim: entry.message)
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(.primary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .textSelection(.enabled)
         }
         .padding(.vertical, AetherVisual.sMicro)
@@ -266,9 +280,9 @@ struct LiveLogsPageView: View {
 
     private func levelColor(_ level: LiveLogSeverity?) -> Color {
         switch level {
-        case .none: return AetherVisual.liquidAccentBlue
+        case .none: return AetherVisual.dynamicThemeAccent
         case .debug: return .secondary
-        case .info: return AetherVisual.liquidAccentBlue
+        case .info: return AetherVisual.dynamicThemeAccent
         case .warn: return .orange
         case .error: return .red
         }
@@ -276,9 +290,9 @@ struct LiveLogsPageView: View {
 
     private func unselectedLevelTextStyle(_ level: LiveLogSeverity?) -> AnyShapeStyle {
         switch level {
-        case .debug:
+        case .none, .debug:
             return AnyShapeStyle(AetherVisual.secondaryText)
-        case .none, .info, .warn, .error:
+        case .info, .warn, .error:
             return AnyShapeStyle(AetherReadableTint(color: levelColor(level)))
         }
     }
@@ -286,13 +300,23 @@ struct LiveLogsPageView: View {
 
 private struct LiveLogFilterChipSurfaceModifier: ViewModifier {
     let isSelected: Bool
+    let isNeutral: Bool
     let tint: Color
 
     func body(content: Content) -> some View {
-        content.aetherControlGlass(
-            in: Capsule(),
-            tint: isSelected ? tint : nil,
-            prominent: isSelected
-        )
+        if isSelected && isNeutral {
+            content
+                .background(AetherVisual.instrumentChipSelected, in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(AetherVisual.instrumentChipSelectedStroke, lineWidth: 0.5)
+                }
+        } else {
+            content.aetherControlGlass(
+                in: Capsule(),
+                tint: isSelected ? tint : nil,
+                prominent: isSelected
+            )
+        }
     }
 }

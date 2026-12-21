@@ -2056,7 +2056,7 @@ private struct OverrideFormRow<Control: View>: View {
         HStack(spacing: AetherVisual.s3) {
             Text(verbatim: title)
                 .foregroundStyle(.primary)
-                .fixedSize()
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: AetherVisual.s3)
             control
         }
@@ -2092,11 +2092,11 @@ private struct RegionChip: View {
             .padding(.horizontal, AetherVisual.pillHorizontalPadding)
             .padding(.vertical, AetherVisual.pillVerticalPadding)
             .background(
-                isSelected ? AetherVisual.tintFill(.accentColor) : AetherVisual.neutralFill,
+                isSelected ? AetherVisual.instrumentChipSelected : AetherVisual.instrumentChipTrack,
                 in: Capsule()
             )
             .overlay {
-                Capsule().stroke(isSelected ? AetherVisual.tintBorder(.accentColor) : .clear, lineWidth: 1)
+                Capsule().stroke(isSelected ? AetherVisual.instrumentChipSelectedStroke : .clear, lineWidth: 0.5)
             }
             .contentShape(Capsule())
         }
@@ -2168,7 +2168,7 @@ private struct MemberPreviewList: View {
                     }
                 }
             }
-            .frame(maxHeight: 180)
+            .frame(height: min(max(AetherVisual.tableRowHeight, CGFloat(members.count) * AetherVisual.tableRowHeight), 180))
             .padding(AetherVisual.listCardInset)
             .aetherPanel()
         }
@@ -2276,7 +2276,8 @@ private struct NodeChecklist: View {
             }
         }
         .padding(AetherVisual.s3)
-        .frame(width: 320)
+        .frame(width: AetherVisual.overviewPopoverWidth)
+        .aetherPopoverSurface()
         // A container's identifier would otherwise replace every child's.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("node-checklist")

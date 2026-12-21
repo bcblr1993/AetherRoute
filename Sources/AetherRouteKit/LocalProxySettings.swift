@@ -445,7 +445,7 @@ public final class LANProxyCredentialStore: @unchecked Sendable {
         try delete(baseQuery())
     }
 
-    public static func defaultRead(_ query: [String: Any]) throws -> Data? {
+    @Sendable public static func defaultRead(_ query: [String: Any]) throws -> Data? {
         var lookup = query
         lookup[kSecReturnData as String] = true
         lookup[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -460,7 +460,7 @@ public final class LANProxyCredentialStore: @unchecked Sendable {
         return result as? Data
     }
 
-    public static func defaultWrite(_ query: [String: Any], _ data: Data) throws {
+    @Sendable public static func defaultWrite(_ query: [String: Any], _ data: Data) throws {
         let attributes: [String: Any] = [kSecValueData as String: data]
         let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         if updateStatus == errSecSuccess {
@@ -478,7 +478,7 @@ public final class LANProxyCredentialStore: @unchecked Sendable {
         }
     }
 
-    public static func defaultDelete(_ query: [String: Any]) throws {
+    @Sendable public static func defaultDelete(_ query: [String: Any]) throws {
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))

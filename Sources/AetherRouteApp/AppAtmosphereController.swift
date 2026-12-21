@@ -40,6 +40,12 @@ struct AetherSRGB: Equatable, Sendable {
         return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
     }
 
+    func contrastRatio(against other: AetherSRGB) -> Double {
+        let l1 = relativeLuminance
+        let l2 = other.relativeLuminance
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+    }
+
     /// Clamps luminance smoothly toward `anchor` so white foreground labels on prominent
     /// CTA buttons and active switches always maintain >= 4.8:1 WCAG contrast.
     func clampedMaxLuminance(_ maxLum: Double, toward anchor: AetherSRGB) -> AetherSRGB {
@@ -492,29 +498,37 @@ enum AetherColorStudySpectrum {
 
             if p <= 0.5 {
                 let u = p / 0.5
-                stageTintTarget = t4.mixed(with: t3, by: 0.10 * u)
-                panelTintTarget = t4.mixed(with: t3, by: 0.28 * u)
-                chipRGB = t4.mixed(with: t3, by: 0.26 + 0.38 * u)
-                pulsePrimary = t4.mixed(with: t3, by: 0.62 + 0.38 * u)
-                pulseSecondary = t4.mixed(with: t3, by: 0.42 + 0.34 * u)
+                stageTintTarget = t4.mixed(with: t3, by: 0.16 * u)
+                panelTintTarget = t4.mixed(with: t3, by: 0.36 * u)
+                chipRGB = t4.mixed(with: t3, by: 0.30 + 0.40 * u)
+                pulsePrimary = t4.mixed(with: t3, by: 0.65 + 0.35 * u)
+                pulseSecondary = t4.mixed(with: t3, by: 0.45 + 0.34 * u)
             } else {
                 let u = (p - 0.5) / 0.5
-                stageTintTarget = t4.mixed(with: t3, by: 0.10 + 0.08 * u)
-                panelTintTarget = t4.mixed(with: t3, by: 0.28).mixed(with: t4.mixed(with: t2, by: 0.25), by: u)
-                chipRGB = t4.mixed(with: t3, by: 0.64).mixed(with: t3.mixed(with: t2, by: 0.46), by: u)
-                pulsePrimary = t3.mixed(with: t2.mixed(with: t1, by: 0.38), by: u)
-                pulseSecondary = t4.mixed(with: t3, by: 0.76).mixed(with: t3.mixed(with: t2, by: 0.45), by: u)
+                stageTintTarget = t4.mixed(with: t3, by: 0.16 + 0.16 * u)
+                panelTintTarget = t4.mixed(with: t3, by: 0.36).mixed(with: t4.mixed(with: t2, by: 0.32), by: u)
+                chipRGB = t4.mixed(with: t3, by: 0.70).mixed(with: t3.mixed(with: t2, by: 0.50), by: u)
+                pulsePrimary = t3.mixed(with: t2.mixed(with: t1, by: 0.44), by: u)
+                pulseSecondary = t4.mixed(with: t3, by: 0.79).mixed(with: t3.mixed(with: t2, by: 0.48), by: u)
             }
 
-            let stageRGB = baseCharcoal.mixed(with: stageTintTarget, by: style == .silverNoir ? (0.14 + 0.10 * p) : (0.24 + 0.20 * p))
-            let panelSolidRGB = basePanel.mixed(with: panelTintTarget, by: 0.34 + 0.36 * p)
-            let panelHoverRGB = baseHover.mixed(with: panelTintTarget.mixed(with: t2, by: 0.14), by: 0.32 + 0.34 * p)
-            let popoverCardRGB = basePopover.mixed(with: panelTintTarget, by: 0.36 + 0.34 * p)
+            let rawStageRGB = baseCharcoal.mixed(
+                with: stageTintTarget,
+                by: style == .silverNoir ? (0.16 + 0.12 * p) : (0.46 + 0.34 * p)
+            )
+            let stageRGB = rawStageRGB.clampedMaxLuminance(0.032, toward: baseCharcoal)
+            let rawPanelRGB = basePanel.mixed(with: panelTintTarget, by: 0.48 + 0.38 * p)
+            let panelSolidRGB = rawPanelRGB.clampedMaxLuminance(0.058, toward: basePanel)
+            let panelHoverRGB = baseHover.mixed(with: panelTintTarget.mixed(with: t2, by: 0.16), by: 0.42 + 0.36 * p)
+                .clampedMaxLuminance(0.076, toward: baseHover)
+            let popoverCardRGB = basePopover.mixed(with: panelTintTarget, by: 0.46 + 0.36 * p)
+                .clampedMaxLuminance(0.056, toward: basePopover)
             let backdropVeilRGB = AetherSRGB(r: 10.0 / 255.0, g: 12.0 / 255.0, b: 16.0 / 255.0)
-                .mixed(with: stageTintTarget, by: 0.48 + 0.36 * p)
-            let chipStrokeRGB = chipRGB.mixed(with: t1, by: 0.42 + 0.22 * p)
+                .mixed(with: stageTintTarget, by: 0.58 + 0.32 * p)
+                .clampedMaxLuminance(0.038, toward: baseCharcoal)
+            let chipStrokeRGB = chipRGB.mixed(with: t1, by: 0.46 + 0.22 * p)
             let primaryInkRGB = AetherSRGB(r: 245.0 / 255.0, g: 246.0 / 255.0, b: 248.0 / 255.0)
-                .mixed(with: t1, by: 0.45)
+                .mixed(with: t1, by: 0.48)
 
             return AetherColorStudySample(
                 style: style,
@@ -655,6 +669,12 @@ final class AppAtmosphereController: ObservableObject {
 #if DEBUG || AETHERROUTE_UI_RESPONSIVENESS
         if isSharedInstance {
             let env = ProcessInfo.processInfo.environment
+            if env["AETHERROUTE_UI_REVIEW"] != nil {
+                resolvedStyle = AppAtmosphereStyle.defaultStyle
+                resolvedIntensity = Self.defaultIntensity
+                resolvedMotion = Self.defaultMotionEnabled
+                shouldPersistStyle = false
+            }
             if let envStyle = env["AETHERROUTE_UI_REVIEW_ATMOSPHERE"] ?? env["AETHERROUTE_UI_REVIEW_COLOR_STUDY"],
                let decoded = AppAtmosphereStyle.decode(rawValue: envStyle) {
                 resolvedStyle = decoded
@@ -697,11 +717,21 @@ final class AppAtmosphereController: ObservableObject {
             && isMotionEnabled == Self.defaultMotionEnabled
     }
 
+    private var skipsDefaultsPersistenceInReview: Bool {
+#if DEBUG || AETHERROUTE_UI_RESPONSIVENESS
+        return isSharedInstance && ProcessInfo.processInfo.environment["AETHERROUTE_UI_REVIEW"] != nil
+#else
+        return false
+#endif
+    }
+
     func select(_ newStyle: AppAtmosphereStyle) {
         if style != newStyle {
             style = newStyle
         }
-        defaults.set(newStyle.rawValue, forKey: Self.storageKey)
+        if !skipsDefaultsPersistenceInReview {
+            defaults.set(newStyle.rawValue, forKey: Self.storageKey)
+        }
         syncRuntimeStateIfNeeded()
     }
 
@@ -710,7 +740,9 @@ final class AppAtmosphereController: ObservableObject {
         if abs(intensity - clamped) > 0.0005 {
             intensity = clamped
         }
-        defaults.set(clamped, forKey: Self.intensityStorageKey)
+        if !skipsDefaultsPersistenceInReview {
+            defaults.set(clamped, forKey: Self.intensityStorageKey)
+        }
         syncRuntimeStateIfNeeded()
     }
 
@@ -718,7 +750,9 @@ final class AppAtmosphereController: ObservableObject {
         if isMotionEnabled != enabled {
             isMotionEnabled = enabled
         }
-        defaults.set(enabled, forKey: Self.motionStorageKey)
+        if !skipsDefaultsPersistenceInReview {
+            defaults.set(enabled, forKey: Self.motionStorageKey)
+        }
         syncRuntimeStateIfNeeded()
     }
 

@@ -29,14 +29,7 @@ struct ProfileCompatibilityNotice: View {
                 Spacer(minLength: 0)
             }
             .padding(AetherVisual.s4)
-            .background(
-                AetherVisual.cardFill,
-                in: RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: AetherVisual.panelRadius, style: .continuous)
-                    .strokeBorder(AetherVisual.panelStroke, lineWidth: 1)
-            }
+            .aetherPanel()
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("profile-compatibility-notice")
         }

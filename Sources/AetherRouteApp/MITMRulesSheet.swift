@@ -87,8 +87,7 @@ struct MITMRulesSheet: View {
                     Button(AppLocalization.string("Done")) {
                         dismiss()
                     }
-                    .aetherButton(prominent: true)
-                    .controlSize(.small)
+                    .buttonStyle(.aetherGlassProminent(tier: .compact))
                     .keyboardShortcut(.defaultAction)
                 }
 
@@ -137,10 +136,13 @@ struct MITMRulesSheet: View {
                 .aetherSettingsForm(isSheet: true)
 
             case .scripts:
-                scriptsDedicatedContainer
+                ScrollView {
+                    scriptsDedicatedContainer
+                }
             }
         }
         .aetherLargeSheetFrame()
+        .onExitCommand { dismiss() }
     }
 
     private func mitmMessageBanner(_ message: String) -> some View {
@@ -815,6 +817,7 @@ struct MITMRulesSheet: View {
                                 ) {
                                     Text(verbatim: rule.name)
                                 }
+                                .toggleStyle(AetherCompactLiquidSwitchToggleStyle())
                                 .labelsHidden()
 
                                 Text(rule.hook.displayTitle)
@@ -823,7 +826,7 @@ struct MITMRulesSheet: View {
                                     .fixedSize()
                                     .padding(.horizontal, AetherVisual.sCompact)
                                     .padding(.vertical, AetherVisual.sMicro)
-                                    .background(AetherVisual.tintFill(.accentColor), in: Capsule())
+                                    .background(AetherVisual.tintFill(AetherVisual.dynamicThemeAccent), in: Capsule())
 
                                 VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                                     Text(verbatim: rule.name)

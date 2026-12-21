@@ -48,7 +48,7 @@ struct EmptyProfileOnboardingCard: View {
             HStack(spacing: AetherVisual.s2) {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.caption)
-                    .foregroundStyle(AetherVisual.liquidAccentBlue)
+                    .foregroundStyle(AetherReadableTint(color: AetherVisual.dynamicThemeAccent))
                 Text(AppLocalization.string("Supports Clash YAML/Meta, sing-box JSON, Surge .conf/.sgmodule, Stash .stoverride, and share links with automatic latency testing."))
                     .font(.caption)
                     .foregroundStyle(AetherVisual.secondaryText)
@@ -295,6 +295,7 @@ struct ExternalEcosystemModulesSheet: View {
                                 ) {
                                     Text(verbatim: module.name)
                                 }
+                                .toggleStyle(AetherCompactLiquidSwitchToggleStyle())
                                 .labelsHidden()
 
                                 VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
@@ -315,7 +316,7 @@ struct ExternalEcosystemModulesSheet: View {
                                             String(module.urlRewrites.count + module.headerRewrites.count)
                                         )
                                     )
-                                    .font(.caption2)
+                                    .font(.caption2.monospacedDigit())
                                     .foregroundStyle(AetherVisual.tertiaryText)
                                 }
 

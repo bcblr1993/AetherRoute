@@ -129,22 +129,10 @@ private struct OverviewEgressRowContent: View {
 
     @ViewBuilder
     private var headerRow: some View {
-        Group {
-            if isCompactHeader {
-                VStack(alignment: .leading, spacing: AetherVisual.s2) {
-                    headerLabel
-                    HStack(spacing: AetherVisual.s2) {
-                        trailingContent
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.vertical, AetherVisual.s3)
-            } else {
-                HStack(spacing: AetherVisual.s3) {
-                    headerLabel
-                    Spacer(minLength: AetherVisual.s2)
-                    trailingContent
-                }
+        AetherWrapPairLayout(horizontalGap: AetherVisual.s3, verticalGap: AetherVisual.s2) {
+            headerLabel
+            HStack(spacing: AetherVisual.s2) {
+                trailingContent
             }
         }
         .frame(minHeight: AetherVisual.compactRowHeight)

@@ -232,6 +232,7 @@ struct ContentView: View {
     @Environment(\.openSettings) private var openSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.aetherColorStudy) private var colorStudy
     @State private var selectedSection: AppSection? = .overview
     @State private var isCommandPalettePresented = false
     @State private var pageDrafts = PageSessionDraftStore()
@@ -280,11 +281,16 @@ struct ContentView: View {
     }
 
     var body: some View {
+        let _ = colorStudy
         Group {
             if tunnel.hasAcceptedPrivacyDisclosure && tunnel.isNetworkSetupRequired {
-                NetworkSetupView(isOnboarding: true)
-                    .environmentObject(tunnel)
-                    .transition(.opacity.combined(with: .move(edge: .trailing)))
+                ZStack {
+                    AetherWindowFrostedBackdropView()
+                        .ignoresSafeArea()
+                    NetworkSetupView(isOnboarding: true)
+                        .environmentObject(tunnel)
+                }
+                .transition(.opacity.combined(with: .move(edge: .trailing)))
             } else if tunnel.hasAcceptedPrivacyDisclosure {
                 applicationContent
                     // Any visible page keeps a 10 s traffic history, so the
@@ -296,8 +302,12 @@ struct ContentView: View {
                     .accessibilityHidden(isCommandPalettePresented)
                     .transition(.opacity)
             } else {
-                PrivacyDisclosureView(isOnboarding: true)
-                    .environmentObject(tunnel)
+                ZStack {
+                    AetherWindowFrostedBackdropView()
+                        .ignoresSafeArea()
+                    PrivacyDisclosureView(isOnboarding: true)
+                        .environmentObject(tunnel)
+                }
             }
         }
         .accessibilityElement(children: .contain)
@@ -1759,6 +1769,8 @@ private struct ConnectionHero: View {
                     .font(.title2.weight(.bold))
                     .tracking(-0.4)
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
                     .accessibilityAddTraits(.isHeader)
 
                 HStack(spacing: AetherVisual.s2) {
@@ -1801,14 +1813,16 @@ private struct ConnectionHero: View {
                             .foregroundStyle(AetherVisual.secondaryText)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                            .layoutPriority(-1)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Spacer(minLength: AetherVisual.s3)
 
                 if tunnel.isConnected {
                     HeroRouteCheckCapsule(latencyStore: tunnel.latencyStore)
-                        .fixedSize()
                 }
+
                 ConnectionSwitch()
                     .fixedSize()
             }
@@ -2036,6 +2050,7 @@ private struct HeroRouteCheckCapsule: View {
                         .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(showsConfirmFlash ? AnyShapeStyle(AetherVisual.actionConfirmText) : AnyShapeStyle(foregroundTint(quality)))
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .aetherLiveValue()
                 }
 
@@ -2415,7 +2430,7 @@ private struct MedallionCornerBadge: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(Color(nsColor: .windowBackgroundColor))
+                .fill(AetherDynamicSurfaceStyle(role: .stageCanvas))
                 .frame(
                     width: diameter + AetherVisual.sMicro * 2,
                     height: diameter + AetherVisual.sMicro * 2
@@ -3019,6 +3034,7 @@ private struct OverviewExitRow: View {
                             latencyStore: tunnel.latencyStore,
                             tunnel: tunnel
                         )
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                 } else {
                     Text(AppLocalization.string("Choose a node"))
@@ -3278,6 +3294,7 @@ private struct OverviewExitRow: View {
         }
         .padding(AetherVisual.s3)
         .background(AetherVisual.popoverSlateBackground)
+        .aetherWindowTransparencyRoot()
         .task(id: "\(activeProfileID?.uuidString ?? "none"):\(group.name):\(tunnel.isConnected)") {
             if group.name == "GLOBAL" {
                 tunnel.seedGlobalSelectionIfNeeded()
@@ -4322,30 +4339,35 @@ private struct TrafficCard: View {
 
     private var trafficSection: some View {
         VStack(alignment: .leading, spacing: AetherVisual.sRow) {
-            HStack(alignment: .center, spacing: AetherVisual.s3) {
-                Text(AppLocalization.string("Live traffic"))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .accessibilityAddTraits(.isHeader)
-                LiveTrafficHeaderPeakObserver(
-                    isConnected: isConnected,
-                    isRealtime: isRealtime,
-                    model: telemetry
-                )
-                Spacer(minLength: AetherVisual.s2)
-                HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s1) {
-                    Text(AppLocalization.string("Active connections"))
-                        .font(.caption)
-                        .foregroundStyle(AetherVisual.secondaryText)
-                    LiveTelemetryMetricValue(
-                        metric: .connections,
+            AetherWrapPairLayout(horizontalGap: AetherVisual.s3, verticalGap: AetherVisual.s1) {
+                HStack(alignment: .center, spacing: AetherVisual.s3) {
+                    Text(AppLocalization.string("Live traffic"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityAddTraits(.isHeader)
+                    LiveTrafficHeaderPeakObserver(
                         isConnected: isConnected,
-                        telemetry: telemetry,
-                        isHero: false
+                        isRealtime: isRealtime,
+                        model: telemetry
                     )
                 }
-                .fixedSize(horizontal: true, vertical: false)
-                TrafficStatisticsButton(action: openStatistics)
+                HStack(alignment: .center, spacing: AetherVisual.s3) {
+                    HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s1) {
+                        Text(AppLocalization.string("Active connections"))
+                            .font(.caption)
+                            .foregroundStyle(AetherVisual.secondaryText)
+                        LiveTelemetryMetricValue(
+                            metric: .connections,
+                            isConnected: isConnected,
+                            telemetry: telemetry,
+                            isHero: false
+                        )
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    TrafficStatisticsButton(action: openStatistics)
+                }
             }
             if isConnected {
                 LiveTrafficHistoryGraph(model: telemetry, isRealtime: isRealtime, isBackground: isBackground)
@@ -4634,8 +4656,106 @@ private struct OverviewTrafficAreaChart: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
+    @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.colorScheme) private var colorScheme
     @State private var hoverX: CGFloat?
     @State private var tipPulse = false
+
+    private var usesSpectrumChartPalette: Bool {
+        colorStudy.style.isSpectrumTheme && colorStudy.style != .silverNoir
+    }
+
+    private var rxSeriesColor: Color {
+        guard usesSpectrumChartPalette else {
+            return AetherVisual.trafficDownloadTipColor
+        }
+        let isDark = colorScheme == .dark
+        let sample = AetherColorStudySpectrum.sample(style: colorStudy.style, position: colorStudy.position, isDark: isDark)
+        return sample.pulsePrimaryRGB
+            .mixed(with: isDark ? sample.t1 : sample.t4, by: isDark ? 0.36 : 0.18)
+            .color()
+    }
+
+    private var txSeriesColor: Color {
+        guard usesSpectrumChartPalette else {
+            return AetherVisual.trafficUploadTipColor
+        }
+        let isDark = colorScheme == .dark
+        let sample = AetherColorStudySpectrum.sample(style: colorStudy.style, position: colorStudy.position, isDark: isDark)
+        return sample.pulseSecondaryRGB.color(opacity: isDark ? 0.82 : 0.72)
+    }
+
+    private var rxAreaGradient: LinearGradient {
+        guard usesSpectrumChartPalette else {
+            return AetherVisual.trafficDownloadAreaGradient
+        }
+        let c = rxSeriesColor
+        return LinearGradient(
+            stops: [
+                .init(color: c.opacity(0.24), location: 0.0),
+                .init(color: c.opacity(0.08), location: 0.48),
+                .init(color: c.opacity(0.0), location: 1.0),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    private var txAreaGradient: LinearGradient {
+        guard usesSpectrumChartPalette else {
+            return AetherVisual.trafficUploadAreaGradient
+        }
+        let c = txSeriesColor
+        return LinearGradient(
+            stops: [
+                .init(color: c.opacity(0.14), location: 0.0),
+                .init(color: c.opacity(0.03), location: 0.48),
+                .init(color: c.opacity(0.0), location: 1.0),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    private var rxStrokeGradient: LinearGradient {
+        guard usesSpectrumChartPalette else {
+            return AetherVisual.trafficDownloadStrokeGradient
+        }
+        let c = rxSeriesColor
+        return LinearGradient(
+            stops: [
+                .init(color: c.opacity(0.54), location: 0.0),
+                .init(color: c.opacity(0.92), location: 0.56),
+                .init(color: c, location: 1.0),
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+    }
+
+    private var txStrokeGradient: LinearGradient {
+        guard usesSpectrumChartPalette else {
+            return AetherVisual.trafficUploadStrokeGradient
+        }
+        let c = txSeriesColor
+        return LinearGradient(
+            stops: [
+                .init(color: c.opacity(0.45), location: 0.0),
+                .init(color: c.opacity(0.86), location: 0.56),
+                .init(color: c, location: 1.0),
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+    }
+
+    private var rxGlowStroke: Color {
+        usesSpectrumChartPalette ? rxSeriesColor.opacity(0.16) : AetherVisual.trafficDownloadGlowStroke
+    }
+
+    private var txGlowStroke: Color {
+        usesSpectrumChartPalette ? txSeriesColor.opacity(0.10) : AetherVisual.trafficUploadGlowStroke
+    }
 
     private var shouldPulseTip: Bool {
         isLive
@@ -4754,7 +4874,7 @@ private struct OverviewTrafficAreaChart: View {
                         scaleMax: prepared.scaleMax,
                         closedArea: true
                     )
-                    .fill(AetherVisual.trafficDownloadAreaGradient)
+                    .fill(rxAreaGradient)
 
                     SeriesPathShape(
                         points: prepared.points,
@@ -4763,7 +4883,7 @@ private struct OverviewTrafficAreaChart: View {
                         closedArea: false
                     )
                     .stroke(
-                        AetherVisual.trafficDownloadGlowStroke,
+                        rxGlowStroke,
                         style: StrokeStyle(lineWidth: 5.0, lineCap: .round, lineJoin: .round)
                     )
 
@@ -4774,7 +4894,7 @@ private struct OverviewTrafficAreaChart: View {
                         closedArea: false
                     )
                     .stroke(
-                        AetherVisual.trafficDownloadStrokeGradient,
+                        rxStrokeGradient,
                         style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
                     )
 
@@ -4784,7 +4904,7 @@ private struct OverviewTrafficAreaChart: View {
                         scaleMax: prepared.scaleMax,
                         closedArea: true
                     )
-                    .fill(AetherVisual.trafficUploadAreaGradient)
+                    .fill(txAreaGradient)
 
                     SeriesPathShape(
                         points: prepared.points,
@@ -4793,7 +4913,7 @@ private struct OverviewTrafficAreaChart: View {
                         closedArea: false
                     )
                     .stroke(
-                        AetherVisual.trafficUploadGlowStroke,
+                        txGlowStroke,
                         style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round)
                     )
 
@@ -4804,7 +4924,7 @@ private struct OverviewTrafficAreaChart: View {
                         closedArea: false
                     )
                     .stroke(
-                        AetherVisual.trafficUploadStrokeGradient,
+                        txStrokeGradient,
                         style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
                     )
                 }
@@ -4833,9 +4953,9 @@ private struct OverviewTrafficAreaChart: View {
                                     AetherVisual.trafficCrosshairGradient,
                                     style: StrokeStyle(lineWidth: 1, dash: [3, 2])
                                 )
-                            hoverMarkerDot(color: AetherVisual.trafficDownloadTipColor)
+                            hoverMarkerDot(color: rxSeriesColor)
                                 .position(x: readout.x, y: readout.downloadY)
-                            hoverMarkerDot(color: AetherVisual.trafficUploadTipColor)
+                            hoverMarkerDot(color: txSeriesColor)
                                 .position(x: readout.x, y: readout.uploadY)
                             hoverReadoutPill(readout)
                                 .offset(x: clampedPillX(for: readout.x, chartWidth: chartWidth), y: AetherVisual.s1)
@@ -4909,11 +5029,11 @@ private struct OverviewTrafficAreaChart: View {
                 ).last
                 ZStack(alignment: .topLeading) {
                     if let uploadTip {
-                        liveTipBeacon(color: AetherVisual.trafficUploadTipColor)
+                        liveTipBeacon(color: txSeriesColor)
                             .position(x: uploadTip.x, y: uploadTip.y)
                     }
                     if let downloadTip {
-                        liveTipBeacon(color: AetherVisual.trafficDownloadTipColor)
+                        liveTipBeacon(color: rxSeriesColor)
                             .position(x: downloadTip.x, y: downloadTip.y)
                     }
                 }
@@ -4949,7 +5069,7 @@ private struct OverviewTrafficAreaChart: View {
     private func hoverMarkerDot(color: Color) -> some View {
         ZStack {
             Circle()
-                .fill(Color(nsColor: .windowBackgroundColor))
+                .fill(AetherDynamicSurfaceStyle(role: .stageCanvas))
                 .frame(width: AetherVisual.sCompact + AetherVisual.s1, height: AetherVisual.sCompact + AetherVisual.s1)
             Circle()
                 .fill(color)
@@ -5199,7 +5319,7 @@ extension NSSegmentedControl {
     private static let selectionDot: NSImage = {
         let diameter = selectionDotDiameter
         let image = NSImage(size: NSSize(width: diameter + selectionDotSpacing, height: diameter), flipped: false) { _ in
-            NSColor.controlAccentColor.setFill()
+            NSColor(AetherVisual.dynamicThemeAccent).setFill()
             NSBezierPath(ovalIn: NSRect(x: 0, y: 0, width: diameter, height: diameter)).fill()
             return true
         }
@@ -5234,7 +5354,7 @@ struct UpdateAvailableBannerView: View {
     private var leadingIcon: some View {
         AetherSubtleRowIcon(
             symbol: "sparkles",
-            color: .accentColor,
+            color: AetherVisual.dynamicThemeAccent,
             size: AetherVisual.rowTileSize
         )
     }
@@ -5243,16 +5363,16 @@ struct UpdateAvailableBannerView: View {
         VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
             HStack(spacing: AetherVisual.s1) {
                 Text(AppLocalization.format("AetherRoute v%@ is available", version))
-                    .font(.system(.subheadline, design: .default, weight: .semibold))
+                    .font(.system(.subheadline, design: .default, weight: .semibold).monospacedDigit())
 
                 Text(AppLocalization.string("New"))
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(AetherReadableTint(color: AetherVisual.dynamicThemeAccent))
                     .padding(.horizontal, AetherVisual.sCompact)
                     .padding(.vertical, AetherVisual.sMicro)
                     .background(
                         Capsule()
-                            .fill(AetherVisual.tintFill(.accentColor))
+                            .fill(AetherVisual.tintFill(AetherVisual.dynamicThemeAccent))
                     )
             }
 

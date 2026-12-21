@@ -151,7 +151,7 @@ public protocol CloudKitSyncTransporting: Sendable {
 /// `com.apple.developer.icloud-container-identifiers` entitlement containing `containerIdentifier`.
 /// Calling `CKContainer(identifier:)` without this entitlement raises an uncatchable `NSException`.
 public enum CloudKitEntitlementProbe: Sendable {
-    public static func hasContainerEntitlement(_ containerIdentifier: String) -> Bool {
+    @Sendable public static func hasContainerEntitlement(_ containerIdentifier: String) -> Bool {
         guard let task = SecTaskCreateFromSelf(nil) else {
             return false
         }

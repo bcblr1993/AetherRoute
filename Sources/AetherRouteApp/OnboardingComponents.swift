@@ -238,7 +238,7 @@ private struct OnboardingCardRowView: View {
                         .contentTransition(.opacity)
                 }
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
             Spacer(minLength: AetherVisual.s3)
             accessory
         }

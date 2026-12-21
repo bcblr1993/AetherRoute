@@ -23,49 +23,21 @@ struct MITMSettingsSection: View {
             .accessibilityIdentifier("mitm-enable-toggle")
 
             LabeledContent(AppLocalization.string("Root CA certificate")) {
-                VStack(alignment: .trailing, spacing: AetherVisual.s2) {
-                    if let fingerprint = tunnel.mitmCAFingerprint, !fingerprint.isEmpty {
-                        HStack(spacing: AetherVisual.s2) {
-                            caTrustBadge
-                            Text(verbatim: fingerprint)
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(AetherVisual.secondaryText)
-                                .textSelection(.enabled)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .frame(maxWidth: 220, alignment: .trailing)
-                        }
-                    } else {
-                        Text(AppLocalization.string("Not generated yet"))
-                            .font(.caption)
+                if let fingerprint = tunnel.mitmCAFingerprint, !fingerprint.isEmpty {
+                    HStack(spacing: AetherVisual.s2) {
+                        caTrustBadge
+                        Text(verbatim: fingerprint)
+                            .font(.system(.caption, design: .monospaced))
                             .foregroundStyle(AetherVisual.secondaryText)
+                            .textSelection(.enabled)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: 220, alignment: .trailing)
                     }
-
-                    VStack(alignment: .trailing, spacing: AetherVisual.glassMinimumSpacing) {
-                        caPrimaryActionRow
-                        caSecondaryActionRow
-                    }
-
-                    if tunnel.mitmCAFingerprint != nil && !isRootCATrusted {
-                        HStack(spacing: AetherVisual.s2) {
-                            Text(
-                                AppLocalization.string(
-                                    "Use Install & Trust Guide to add the Root CA to Keychain Access or download it on LAN mobile devices."
-                                )
-                            )
-                            .font(.caption)
-                            .foregroundStyle(AetherVisual.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .multilineTextAlignment(.trailing)
-
-                            Button(AppLocalization.string("Recheck")) {
-                                Task { await refreshRootCATrust() }
-                            }
-                            .buttonStyle(.link)
-                            .font(.caption)
-                            .disabled(isCheckingTrust)
-                        }
-                    }
+                } else {
+                    Text(AppLocalization.string("Not generated yet"))
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
                 }
             }
             .task(id: tunnel.mitmCAFingerprint) {
@@ -73,6 +45,33 @@ struct MITMSettingsSection: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 Task { await refreshRootCATrust() }
+            }
+
+            VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                caPrimaryActionRow
+                caSecondaryActionRow
+
+                if tunnel.mitmCAFingerprint != nil && !isRootCATrusted {
+                    HStack(spacing: AetherVisual.s2) {
+                        Text(
+                            AppLocalization.string(
+                                "Use Install & Trust Guide to add the Root CA to Keychain Access or download it on LAN mobile devices."
+                            )
+                        )
+                        .font(.caption)
+                        .foregroundStyle(AetherVisual.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                        Spacer(minLength: AetherVisual.s2)
+
+                        Button(AppLocalization.string("Recheck")) {
+                            Task { await refreshRootCATrust() }
+                        }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                        .disabled(isCheckingTrust)
+                    }
+                }
             }
 
             if tunnel.mitmConfiguration.isEnabled {
@@ -194,7 +193,7 @@ struct MITMSettingsSection: View {
 
     @ViewBuilder
     private var caPrimaryActionRow: some View {
-        let row = HStack(spacing: AetherVisual.glassMinimumSpacing) {
+        let row = AetherFlowLayout(spacing: AetherVisual.glassMinimumSpacing) {
             if isRootCATrusted {
                 Button(AppLocalization.string("Install & Trust Guide…")) {
                     isCAOnboardingPresented = true
@@ -246,7 +245,7 @@ struct MITMSettingsSection: View {
 
     @ViewBuilder
     private var caSecondaryActionRow: some View {
-        let row = HStack(spacing: AetherVisual.glassMinimumSpacing) {
+        let row = AetherFlowLayout(spacing: AetherVisual.glassMinimumSpacing) {
             if tunnel.mitmCAFingerprint != nil && !isRootCATrusted {
                 Button(AppLocalization.string("Open Keychain Access")) {
                     tunnel.openKeychainAccess()

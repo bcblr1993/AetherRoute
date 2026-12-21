@@ -533,6 +533,32 @@ extension TunnelManager {
         }.value
         guard generation == activeProfileSummaryGeneration else { return }
         activeProfileSummary = inspected
+        if isUIReviewMode || state != .connected {
+            var nextSelections = proxySelections
+            let validGroupNames = Set(inspected.proxyGroups.map(\.name))
+            for key in Array(nextSelections.keys) where key != "GLOBAL" && !validGroupNames.contains(key) {
+                nextSelections.removeValue(forKey: key)
+            }
+            for group in inspected.proxyGroups {
+                if let existing = nextSelections[group.name] {
+                    let nextSelected: String?
+                    if let selected = existing.selectedMember, group.members.contains(selected) {
+                        nextSelected = selected
+                    } else {
+                        nextSelected = group.members.first
+                    }
+                    if existing.members != group.members || existing.selectedMember != nextSelected {
+                        nextSelections[group.name] = ProxySelectionState(
+                            selectedMember: nextSelected,
+                            members: group.members
+                        )
+                    }
+                }
+            }
+            if nextSelections != proxySelections {
+                proxySelections = nextSelections
+            }
+        }
         refreshRoutingResourceStatuses()
     }
 }

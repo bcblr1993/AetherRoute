@@ -37,8 +37,7 @@ struct MITMCertificateOnboardingSheet: View {
                 Button(AppLocalization.string("Done")) {
                     dismiss()
                 }
-                .aetherButton(prominent: true)
-                .controlSize(.small)
+                .buttonStyle(.aetherGlassProminent(tier: .compact))
                 .keyboardShortcut(.defaultAction)
             }
 
@@ -57,6 +56,7 @@ struct MITMCertificateOnboardingSheet: View {
         }
         .padding(AetherVisual.dialogPadding)
         .aetherSheetFrame()
+        .onExitCommand { dismiss() }
         .task(id: tunnel.mitmCAFingerprint) {
             await refreshTrustStatus()
         }

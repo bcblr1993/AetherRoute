@@ -374,7 +374,7 @@ struct ShareLinkImportSheet: View {
                         }
                     }
                 }
-                .frame(maxHeight: AetherVisual.s6 * 5)
+                .frame(height: min(max(AetherVisual.tableRowHeight, CGFloat(preview.nodes.count) * AetherVisual.tableRowHeight), AetherVisual.s6 * 5))
                 .background(
                     AetherVisual.subtleFill,
                     in: RoundedRectangle(cornerRadius: AetherVisual.insetRadius, style: .continuous)

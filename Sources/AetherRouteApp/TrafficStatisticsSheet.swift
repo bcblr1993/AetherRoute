@@ -51,9 +51,9 @@ struct TrafficStatisticsSheet: View {
                     selection: $range,
                     options: StatisticsRange.allCases.map { .init(value: $0, title: $0.title) },
                     accessibilityLabel: AppLocalization.string("Period"),
-                    accessibilityIdentifier: "traffic-statistics-range"
+                    accessibilityIdentifier: "traffic-statistics-range",
+                    equalSegmentWidths: false
                 )
-                .fixedSize()
             }
 
             if !tunnel.isTrafficStatisticsEnabled {
@@ -78,19 +78,22 @@ struct TrafficStatisticsSheet: View {
                 .aetherPanel()
             }
 
-            HStack(spacing: AetherVisual.s6) {
-                totalMetric(
-                    title: AppLocalization.string("Download"),
-                    value: summary.total.download
-                )
-                totalMetric(
-                    title: AppLocalization.string("Upload"),
-                    value: summary.total.upload
-                )
-                Spacer(minLength: AetherVisual.s2)
+            AetherWrapPairLayout(horizontalGap: AetherVisual.s4, verticalGap: AetherVisual.s2, trailingWhenStacked: true) {
+                HStack(spacing: AetherVisual.s5) {
+                    totalMetric(
+                        title: AppLocalization.string("Download"),
+                        value: summary.total.download
+                    )
+                    .fixedSize(horizontal: true, vertical: false)
+                    totalMetric(
+                        title: AppLocalization.string("Upload"),
+                        value: summary.total.upload
+                    )
+                    .fixedSize(horizontal: true, vertical: false)
+                }
                 VStack(alignment: .trailing, spacing: AetherVisual.sMicro) {
                     Text(samplingPeriodRangeText)
-                        .font(.caption.weight(.medium))
+                        .font(.caption.weight(.medium).monospacedDigit())
                         .foregroundStyle(.primary)
                     Text(
                         AppLocalization.format(
@@ -99,7 +102,7 @@ struct TrafficStatisticsSheet: View {
                             Int64(statistics.ledger.days.count)
                         )
                     )
-                    .font(.caption2)
+                    .font(.caption2.monospacedDigit())
                     .foregroundStyle(AetherVisual.secondaryText)
                 }
             }
@@ -128,6 +131,7 @@ struct TrafficStatisticsSheet: View {
                 }
             }
             .contentMargins(.vertical, AetherVisual.s2, for: .scrollContent)
+            .frame(minHeight: AetherVisual.codeEditorMinHeight)
 
             HStack(spacing: AetherVisual.glassMinimumSpacing) {
                 Button(AppLocalization.string("Clear Statistics…"), role: .destructive) {
@@ -161,7 +165,6 @@ struct TrafficStatisticsSheet: View {
         }
         .padding(AetherVisual.dialogPadding)
         .aetherLargeSheetFrame()
-        .aetherStageBackground()
         .onAppear { tunnel.loadTrafficLedgerIfNeeded() }
         .onExitCommand {
             if !isClearConfirmationPresented {
@@ -273,7 +276,7 @@ struct TrafficStatisticsSheet: View {
                         )
                     }
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .font(.caption.monospacedDigit())
                 }
                 .padding(.horizontal, AetherVisual.sectionHeaderInset)
             }
@@ -282,11 +285,14 @@ struct TrafficStatisticsSheet: View {
 }
 
 private struct StatisticsRow: View {
+    @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.colorScheme) private var colorScheme
     let name: String
     let volume: TrafficVolume
     let total: UInt64
 
     var body: some View {
+        let barColor = AetherVisual.activeThemeAccentColor(for: colorStudy, colorScheme: colorScheme)
         HStack(spacing: AetherVisual.s3) {
             VStack(alignment: .leading, spacing: AetherVisual.s1) {
                 Text(verbatim: name)
@@ -299,7 +305,7 @@ private struct StatisticsRow: View {
                     .fill(AetherVisual.neutralFill)
                     .overlay(alignment: .leading) {
                         Capsule()
-                            .fill(AetherVisual.liquidAccentBlue)
+                            .fill(barColor)
                             .scaleEffect(x: share.isFinite ? min(1, max(0, share)) : 0, y: 1, anchor: .leading)
                     }
                     .clipShape(Capsule())

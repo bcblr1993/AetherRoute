@@ -149,7 +149,7 @@ struct ThirdPartyLicensesView: View {
                                             )
                                             .fill(
                                                 isSelected
-                                                    ? Color.accentColor
+                                                    ? AetherVisual.dynamicThemeAccent
                                                     : Color.clear
                                             )
                                             .accessibilityHidden(true)
@@ -195,7 +195,7 @@ struct ThirdPartyLicensesView: View {
                 componentSummary(report, filteredCount: filtered.count)
             }
             .frame(width: 220)
-            .background(.bar)
+            .background(AetherVisual.dynamicPanelFill)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(AppLocalization.string("Open-Source Software"))
             .accessibilityIdentifier("license-navigation")

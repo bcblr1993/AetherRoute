@@ -283,18 +283,16 @@ struct RulesView: View {
                 // stays lazy inside the same scroll view.
                 VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1) {
                     AetherPageHeader(.rules) {
-                        AetherFlowLayout(spacing: AetherVisual.glassMinimumSpacing) {
-                            blockQUICButton
-                            Button {
-                                activeSheet = .addOrEditRule(nil)
-                            } label: {
-                                Label(AppLocalization.string("Add Rule"), systemImage: "plus")
-                                    .labelStyle(.titleAndIcon)
-                            }
-                            .buttonStyle(.aetherGlassProminent(tier: .compact))
-                            .disabled(isRuleMutationBusy)
-                            .accessibilityIdentifier("add-custom-rule")
+                        blockQUICButton
+                        Button {
+                            activeSheet = .addOrEditRule(nil)
+                        } label: {
+                            Label(AppLocalization.string("Add Rule"), systemImage: "plus")
+                                .labelStyle(.titleAndIcon)
                         }
+                        .buttonStyle(.aetherGlassProminent(tier: .compact))
+                        .disabled(isRuleMutationBusy)
+                        .accessibilityIdentifier("add-custom-rule")
                     }
 
                     if let summary {
@@ -806,6 +804,8 @@ struct RulesView: View {
                 }
             }
             .aetherPanel()
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(AppLocalization.string("Custom rules"))
             .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: allRulesList.map(\.id))
         }
     }
@@ -1246,6 +1246,8 @@ struct RulesView: View {
                         }
                     }
                     .padding(AetherVisual.listCardInset)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(AppLocalization.string("Custom rule providers"))
                 }
             }
             .aetherPanel()
@@ -1400,6 +1402,8 @@ struct RulesView: View {
                 }
             }
             .aetherPanel()
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(AppLocalization.string("Profile rules"))
             .animation(
                 displayedRules.count <= 60
                     ? AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion)
@@ -1472,9 +1476,9 @@ struct RulesView: View {
                 selection: $selectedAction,
                 options: items.map { .init(value: $0.filter, title: $0.title) },
                 accessibilityLabel: AppLocalization.string("Filter by target"),
-                accessibilityIdentifier: "rules-action-filter"
+                accessibilityIdentifier: "rules-action-filter",
+                equalSegmentWidths: false
             )
-            .fixedSize()
         }
     }
 
@@ -1510,9 +1514,9 @@ struct RulesView: View {
                 selection: $selectedCustomAction,
                 options: items.map { .init(value: $0.filter, title: $0.title) },
                 accessibilityLabel: AppLocalization.string("Filter custom rules by target"),
-                accessibilityIdentifier: "custom-rules-action-filter"
+                accessibilityIdentifier: "custom-rules-action-filter",
+                equalSegmentWidths: false
             )
-            .fixedSize()
         }
     }
 
@@ -1591,15 +1595,21 @@ private struct RuleKindFilterStrip: View {
                         .font(.caption.weight(isSelected ? .semibold : .medium))
                         .foregroundStyle(
                             isSelected
-                                ? AnyShapeStyle(AetherReadableTint(color: .accentColor))
+                                ? AnyShapeStyle(Color.primary)
                                 : AnyShapeStyle(AetherVisual.secondaryText)
                         )
                         .padding(.horizontal, AetherVisual.pillHorizontalPadding)
                         .padding(.vertical, AetherVisual.pillVerticalPadding)
                         .background(
-                            isSelected ? AetherVisual.selectionFill : AetherVisual.neutralFill,
+                            isSelected ? AetherVisual.instrumentChipSelected : AetherVisual.instrumentChipTrack,
                             in: Capsule()
                         )
+                        .overlay {
+                            if isSelected {
+                                Capsule()
+                                    .strokeBorder(AetherVisual.instrumentChipSelectedStroke, lineWidth: 0.5)
+                            }
+                        }
                 }
                 .buttonStyle(.aetherPressable)
                 .accessibilityIdentifier("\(accessibilityIdentifierPrefix)-\(kind.rawValue)")
@@ -2406,7 +2416,7 @@ struct CustomRuleRow: View {
     @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: AetherVisual.s3) {
+        HStack(spacing: AetherVisual.s2) {
             Image(systemName: "line.3.horizontal")
                 .font(.caption)
                 .foregroundStyle(
@@ -2429,9 +2439,6 @@ struct CustomRuleRow: View {
             .labelsHidden()
             .disabled(isBusy)
             .accessibilityLabel(AppLocalization.format("Enable rule %@", rule.value))
-
-            CustomRuleBadge()
-                .opacity(rule.isEnabled ? 1.0 : 0.65)
 
             // The same neutral tag as the rule list: a rule kind names
             // what is matched, it is not a state, so it carries no colour.
@@ -2517,7 +2524,7 @@ struct CustomRuleRow: View {
                 Button {
                     onTest()
                 } label: {
-                    AetherRowIconLabel(symbol: "bolt.badge.clock", tint: .accentColor)
+                    AetherRowIconLabel(symbol: "bolt.badge.clock", tint: AetherVisual.dynamicThemeAccent)
                 }
                 .buttonStyle(.aetherPressable)
                 .help(AppLocalization.string("Verify rule"))
@@ -3900,11 +3907,13 @@ private struct RuleProviderPreviewSheet: View {
                     dismiss()
                 }
                 .aetherButton(prominent: true)
-                .keyboardShortcut(.cancelAction)
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
             }
         }
         .padding(AetherVisual.dialogPadding)
         .aetherLargeSheetFrame()
+        .onExitCommand { dismiss() }
         .task(id: provider.id) {
             isLoading = true
             loadError = nil

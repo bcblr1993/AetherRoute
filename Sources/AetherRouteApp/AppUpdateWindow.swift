@@ -823,8 +823,8 @@ private struct AppUpdateWindowView: View {
             }
             RadialGradient(
                 colors: [
-                    AetherVisual.tintWash(AetherVisual.portalLight),
-                    AetherVisual.tintWash(AetherVisual.portalMid),
+                    AetherVisual.tintWash(AetherVisual.dynamicThemeAccent),
+                    AetherVisual.tintWash(AetherVisual.dynamicThemeAccent),
                     .clear
                 ],
                 center: UnitPoint(x: 0.14, y: 0.0),
@@ -871,12 +871,12 @@ private struct AppUpdateWindowView: View {
                         if case .available = model.phase {
                             Text(AppLocalization.string("Recommended"))
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(AetherReadableTint(color: .blue))
+                                .foregroundStyle(AetherReadableTint(color: AetherVisual.dynamicThemeAccent))
                                 .padding(.horizontal, AetherVisual.s2)
                                 .padding(.vertical, AetherVisual.sMicro)
                                 .background(
                                     Capsule()
-                                        .fill(AetherVisual.tintFill(.blue))
+                                        .fill(AetherVisual.tintFill(AetherVisual.dynamicThemeAccent))
                                 )
                         }
                     }
@@ -916,12 +916,12 @@ private struct AppUpdateWindowView: View {
 
                 Text(verbatim: targetVersion)
                     .font(.caption.monospaced().weight(.semibold))
-                    .foregroundStyle(AetherReadableTint(color: .blue))
+                    .foregroundStyle(AetherReadableTint(color: AetherVisual.dynamicThemeAccent))
                     .padding(.horizontal, AetherVisual.sCompact)
                     .padding(.vertical, AetherVisual.sMicro)
                     .background(
                         RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
-                            .fill(AetherVisual.tintFill(.blue))
+                            .fill(AetherVisual.tintFill(AetherVisual.dynamicThemeAccent))
                     )
 
                 if let build = model.targetBuild, !build.isEmpty {
@@ -938,7 +938,7 @@ private struct AppUpdateWindowView: View {
             }
         } else if !model.currentVersion.isEmpty {
             Text(AppLocalization.format("Current version %@", model.currentVersion))
-                .font(.footnote)
+                .font(.footnote.monospacedDigit())
                 .foregroundStyle(UpdateReadableTextStyle.secondary)
         }
     }
@@ -972,7 +972,7 @@ private struct AppUpdateWindowView: View {
                                 RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
                                     .fill(
                                         LinearGradient(
-                                            colors: [AetherVisual.portalLight, Color.teal],
+                                            colors: [AetherVisual.dynamicThemeAccent, Color.teal],
                                             startPoint: .top,
                                             endPoint: .bottom
                                         )
@@ -1027,7 +1027,7 @@ private struct AppUpdateWindowView: View {
                                     .font(.caption2.weight(.semibold))
                             }
                             .font(.footnote.weight(.medium))
-                            .foregroundStyle(AetherReadableTint(color: .blue))
+                            .foregroundStyle(AetherReadableTint(color: AetherVisual.dynamicThemeAccent))
                             .fixedSize()
                         }
                         .buttonStyle(.plain)
@@ -1060,7 +1060,7 @@ private struct AppUpdateWindowView: View {
                         if let fraction = progress.fraction {
                             ProgressView(value: fraction)
                                 .progressViewStyle(.linear)
-                                .tint(AetherVisual.portalMid)
+                                .tint(AetherVisual.dynamicThemeAccent)
                         } else {
                             ProgressView()
                                 .progressViewStyle(.linear)
@@ -1105,7 +1105,7 @@ private struct AppUpdateWindowView: View {
                     }
                     ProgressView(value: progress)
                         .progressViewStyle(.linear)
-                        .tint(AetherVisual.portalMid)
+                        .tint(AetherVisual.dynamicThemeAccent)
                 }
             }
 
@@ -1267,6 +1267,7 @@ private struct AppUpdateWindowView: View {
                 Button(AppLocalization.string("Cancel")) {
                     model.triggerSecondaryAction()
                 }
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .lineLimit(1)
                 .fixedSize()
                 .keyboardShortcut(.cancelAction)
@@ -1275,6 +1276,7 @@ private struct AppUpdateWindowView: View {
                 Button(AppLocalization.string("Remind Me Later")) {
                     model.triggerSecondaryAction()
                 }
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .lineLimit(1)
                 .fixedSize()
                 .keyboardShortcut(.cancelAction)
@@ -1295,6 +1297,7 @@ private struct AppUpdateWindowView: View {
                 Button(AppLocalization.string("Cancel")) {
                     model.triggerSecondaryAction()
                 }
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .lineLimit(1)
                 .fixedSize()
                 .keyboardShortcut(.cancelAction)
@@ -1324,6 +1327,7 @@ private struct AppUpdateWindowView: View {
                 Button(AppLocalization.string("Later")) {
                     model.triggerSecondaryAction()
                 }
+                .buttonStyle(.aetherGlassCapsule(tier: .compact))
                 .lineLimit(1)
                 .fixedSize()
                 .keyboardShortcut(.cancelAction)
@@ -1362,7 +1366,7 @@ private struct AppUpdateWindowView: View {
 
     private var cardBackground: some View {
         RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-            .fill(reduceTransparency ? AetherVisual.panelFill : AetherVisual.glassPanelFill)
+            .fill((reduceTransparency || effectiveTransparency <= 0.001) ? AetherVisual.panelFill : AetherVisual.glassPanelFill)
     }
 
     private var cardBorder: some View {

@@ -727,18 +727,20 @@ private struct ConnectionsBodyView: View {
             .pickerStyle(.inline)
             .accessibilityIdentifier("connections-sort-order-picker")
         } label: {
-            Label(
-                AppLocalization.string("View"),
+            AetherVisual.menuButtonText(
+                title: AppLocalization.string("View"),
                 systemImage: (drafts.groupsByApp || drafts.groupingDimension != nil || drafts.showsRecentlyClosed)
                     ? "line.3.horizontal.decrease.circle.fill"
                     : "line.3.horizontal.decrease.circle"
             )
         }
-        .menuStyle(.button)
         .menuIndicator(.visible)
-        .buttonStyle(.aetherGlassCapsule(tier: .compact))
+        .menuStyle(.button)
+        .controlSize(.small)
         .fixedSize()
         .help(AppLocalization.string("Group and sort connections"))
+        .accessibilityLabel(AppLocalization.string("View"))
+        .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .accessibilityIdentifier("connections-view-menu")
 
         Button {
@@ -944,13 +946,18 @@ private struct ConnectionsMoreMenuButton: View {
         } label: {
             // Named, like the actions beside it: a lone ellipsis drew a
             // button half their height.
-            Label(AppLocalization.string("More"), systemImage: "ellipsis.circle")
+            AetherVisual.menuButtonText(
+                title: AppLocalization.string("More"),
+                systemImage: "ellipsis.circle"
+            )
         }
-        .menuStyle(.button)
         .menuIndicator(.hidden)
-        .buttonStyle(.aetherGlassCapsule(tier: .compact))
+        .menuStyle(.button)
+        .controlSize(.small)
         .fixedSize()
         .help(AppLocalization.string("Close all active connections or disconnect"))
+        .accessibilityLabel(AppLocalization.string("More"))
+        .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .accessibilityIdentifier("connections-more-menu")
     }
 }
@@ -1113,7 +1120,7 @@ private struct ConnectionsListSection: View {
             Label(AppLocalization.string("List paused · session counters are live"), systemImage: "pause.circle.fill")
                 .foregroundStyle(AetherReadableTint(color: .orange))
                 .lineLimit(1)
-                .fixedSize()
+                .truncationMode(.tail)
                 .transition(AetherVisual.insertion)
         }
         // "Showing 0 of 0" only repeats the empty state above it.
@@ -1312,30 +1319,29 @@ private struct ConnectionsListSection: View {
                     .contextMenu { connectionRowContextMenu(for: row) }
                     .onTapGesture(count: 2) { inspectedConnection = row }
             }
-            .width(min: 88, ideal: 110, max: 260)
+            .width(min: 48, ideal: 56, max: 260)
             TableColumn(AppLocalization.string("Destination")) { row in
                 ConnectionDestinationCell(connection: row.connection)
                     .help(Text(verbatim: row.connection.destinationAddress))
                     .contextMenu { connectionRowContextMenu(for: row) }
                     .onTapGesture(count: 2) { inspectedConnection = row }
             }
-            .width(min: 140, ideal: 220, max: 520)
-            // Table shares extra width in proportion to `ideal`. Rebalanced
-            // budgets keep App, Destination, Matched rule, and Outlet legible
-            // at the default 960 pt window width while preserving Duration's
-            // 56/60/100 budget (verify_ui_design_tokens.sh).
+            .width(min: 80, ideal: 96, max: 520)
+            // Table shares extra width in proportion to `ideal`. Ideal widths
+            // sum to 424 pt (+ 117 pt AppKit inter-column gutters = 541 pt <= 542 pt
+            // at 780 pt min window width) while preserving Duration's 56/60/100 budget.
             TableColumn(AppLocalization.string("Matched rule")) { row in
                 ConnectionRuleCell(connection: row.connection)
                     .contextMenu { connectionRowContextMenu(for: row) }
                     .onTapGesture(count: 2) { inspectedConnection = row }
             }
-            .width(min: 110, ideal: 140, max: 400)
+            .width(min: 60, ideal: 84, max: 400)
             TableColumn(AppLocalization.string("Outlet")) { row in
                 ConnectionOutletCell(connection: row.connection)
                     .contextMenu { connectionRowContextMenu(for: row) }
                     .onTapGesture(count: 2) { inspectedConnection = row }
             }
-            .width(min: 96, ideal: 124, max: 320)
+            .width(min: 64, ideal: 76, max: 320)
             TableColumn(AppLocalization.string("Traffic")) { row in
                 ConnectionTrafficCell(
                     connection: row.connection,
@@ -1344,7 +1350,7 @@ private struct ConnectionsListSection: View {
                 .contextMenu { connectionRowContextMenu(for: row) }
                 .onTapGesture(count: 2) { inspectedConnection = row }
             }
-            .width(min: 76, ideal: 92, max: 180)
+            .width(min: 52, ideal: 52, max: 180)
             // Numbers sit on the right; the title follows them.
             .alignment(.numeric)
             TableColumn(AppLocalization.string("Duration")) { row in
@@ -1456,75 +1462,86 @@ private struct ConnectionsListSection: View {
         allConnections: [ConnectionTelemetry]
     ) -> some View {
         let distinctRules = Set(allConnections.lazy.map(\.rule).filter { !$0.isEmpty }).sorted()
-        HStack(spacing: AetherVisual.s2) {
-            transportChip(title: AppLocalization.string("All"), value: nil)
-            transportChip(title: "TCP", value: .tcp)
-            transportChip(title: "UDP", value: .udp)
+        AetherWrapPairLayout(horizontalGap: AetherVisual.s2, verticalGap: AetherVisual.s2, trailingWhenStacked: true) {
+            AetherFlowLayout(spacing: AetherVisual.s2) {
+                transportChip(title: AppLocalization.string("All"), value: nil)
+                    .fixedSize()
+                transportChip(title: "TCP", value: .tcp)
+                    .fixedSize()
+                transportChip(title: "UDP", value: .udp)
+                    .fixedSize()
 
-            if !distinctRules.isEmpty {
-                Menu {
-                    Button(AppLocalization.string("All Rules")) {
-                        drafts.ruleFilter = nil
-                    }
-                    Divider()
-                    ForEach(distinctRules.prefix(25), id: \.self) { rule in
-                        Button(rule) {
-                            drafts.ruleFilter = rule
+                if !distinctRules.isEmpty {
+                    Menu {
+                        Button(AppLocalization.string("All Rules")) {
+                            drafts.ruleFilter = nil
                         }
-                    }
-                } label: {
-                    Label(
-                        drafts.ruleFilter ?? AppLocalization.string("Rule Filter"),
-                        systemImage: "line.3.horizontal.decrease.circle"
-                    )
-                    .font(.caption)
-                    .lineLimit(1)
-                }
-                .aetherButton()
-                .fixedSize()
-            }
-
-            Spacer(minLength: AetherVisual.s2)
-
-            if !drafts.selectedConnectionIDs.isEmpty, tunnel.isConnected, !drafts.showsRecentlyClosed {
-                let selectedRows = rows.filter { drafts.selectedConnectionIDs.contains($0.id) }
-                if !selectedRows.isEmpty {
-                    Button(role: .destructive) {
-                        let toClose = selectedRows
-                        drafts.selectedConnectionIDs.removeAll()
-                        Task {
-                            for item in toClose {
-                                _ = await tunnel.closeConnections(.init(row: item.connection))
+                        Divider()
+                        ForEach(distinctRules.prefix(25), id: \.self) { rule in
+                            Button(rule) {
+                                drafts.ruleFilter = rule
                             }
                         }
                     } label: {
-                        Label(
-                            AppLocalization.format("Close Selected (%lld)", Int64(selectedRows.count)),
-                            systemImage: "xmark.circle"
+                        AetherVisual.menuButtonText(
+                            title: drafts.ruleFilter ?? AppLocalization.string("Rule Filter"),
+                            systemImage: "line.3.horizontal.decrease.circle"
                         )
-                        .font(.caption.weight(.medium))
+                        .font(.caption)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                     }
                     .aetherButton()
-                    .controlSize(.small)
-                    .accessibilityIdentifier("connections-close-selected-button")
+                    .frame(maxWidth: 180)
+                    .accessibilityLabel(drafts.ruleFilter ?? AppLocalization.string("Rule Filter"))
                 }
             }
 
-            if !rows.isEmpty {
-                Menu {
-                    Button(AppLocalization.string("Export as CSV…")) {
-                        exportConnections(rows, asJSON: false)
+            HStack(spacing: AetherVisual.s2) {
+                if !drafts.selectedConnectionIDs.isEmpty, tunnel.isConnected, !drafts.showsRecentlyClosed {
+                    let selectedRows = rows.filter { drafts.selectedConnectionIDs.contains($0.id) }
+                    if !selectedRows.isEmpty {
+                        Button(role: .destructive) {
+                            let toClose = selectedRows
+                            drafts.selectedConnectionIDs.removeAll()
+                            Task {
+                                for item in toClose {
+                                    _ = await tunnel.closeConnections(.init(row: item.connection))
+                                }
+                            }
+                        } label: {
+                            Label(
+                                AppLocalization.format("Close Selected (%lld)", Int64(selectedRows.count)),
+                                systemImage: "xmark.circle"
+                            )
+                            .font(.caption.weight(.medium).monospacedDigit())
+                        }
+                        .aetherButton()
+                        .controlSize(.small)
+                        .accessibilityIdentifier("connections-close-selected-button")
                     }
-                    Button(AppLocalization.string("Export as JSON…")) {
-                        exportConnections(rows, asJSON: true)
-                    }
-                } label: {
-                    Label(AppLocalization.string("Export"), systemImage: "square.and.arrow.up")
-                        .font(.caption)
                 }
-                .aetherButton()
-                .fixedSize()
-                .accessibilityIdentifier("connections-export-menu")
+
+                if !rows.isEmpty {
+                    Menu {
+                        Button(AppLocalization.string("Export as CSV…")) {
+                            exportConnections(rows, asJSON: false)
+                        }
+                        Button(AppLocalization.string("Export as JSON…")) {
+                            exportConnections(rows, asJSON: true)
+                        }
+                    } label: {
+                        AetherVisual.menuButtonText(
+                            title: AppLocalization.string("Export"),
+                            systemImage: "square.and.arrow.up"
+                        )
+                            .font(.caption)
+                    }
+                    .aetherButton()
+                    .fixedSize()
+                    .accessibilityLabel(AppLocalization.string("Export"))
+                    .accessibilityIdentifier("connections-export-menu")
+                }
             }
         }
         .padding(.horizontal, AetherVisual.s3)
@@ -2073,6 +2090,7 @@ private struct ConnectionsListSection: View {
         }
         let segmentsWidth = AetherSegmentedPicker<ConnectionOutletFilter>.measureTotalWidth(
             for: titles,
+            equalSegmentWidths: false,
             controlSize: .regular
         )
         let horizontalInsets = AetherVisual.s3 * 2
@@ -2087,9 +2105,9 @@ private struct ConnectionsListSection: View {
                 .init(value: $0, title: "\($0.localizedTitle) \(counts[$0, default: 0])")
             },
             accessibilityLabel: AppLocalization.string("Filter"),
-            accessibilityIdentifier: "connections-filter-picker"
+            accessibilityIdentifier: "connections-filter-picker",
+            equalSegmentWidths: false
         )
-        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func copyDestination(_ connection: ConnectionTelemetry) {
@@ -2178,7 +2196,7 @@ private struct SessionBar: View {
                             .accessibilityHidden(true)
                         Text(memorySummaryText)
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(AetherVisual.secondaryText)
+                            .foregroundStyle(.primary)
                             .lineLimit(1)
                             .fixedSize()
                             .aetherLiveValue()
@@ -2449,29 +2467,35 @@ private struct ConnectionOutletCell: View {
     var body: some View {
         let currentOutlet = outlet
         let title = currentOutlet.localizedTitle
-        HStack(spacing: AetherVisual.s2) {
+        let isProxied: Bool = {
+            if case .proxied = currentOutlet { return true }
+            return false
+        }()
+        HStack(spacing: AetherVisual.sCompact) {
             if case let .proxied(nodeName) = currentOutlet,
                AetherRegionFlag.region(for: nodeName) != nil {
                 AetherRegionCode(name: nodeName, reservesSlot: false)
+                    .accessibilityHidden(true)
             } else {
                 AetherIconTile(symbol: outletSymbol(for: currentOutlet), color: outletTint(for: currentOutlet), size: AetherVisual.iconTileSize)
+                    .accessibilityHidden(true)
             }
             Text(title)
                 .font(.body.weight(.medium))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
-                .truncationMode(.middle)
+                .truncationMode(isProxied ? .middle : .tail)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: AetherVisual.tableRowHeight)
         .help(title)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     private func outletTint(for currentOutlet: ConnectionOutlet) -> Color {
         switch currentOutlet {
         case .proxied: .indigo
-        case .direct: .green
+        case .direct: AetherVisual.directOutletTileTint
         case .rejected: .red
         }
     }
@@ -2805,6 +2829,7 @@ private struct ConnectionInspector: View {
                         NSPasteboard.general.clearContents()
                         return NSPasteboard.general.setString(connection.destinationAddress, forType: .string)
                     }
+                    .aetherButton()
                     .lineLimit(1)
 
                     Button {
@@ -2849,6 +2874,7 @@ private struct ConnectionInspector: View {
                     .lineLimit(1)
                     .keyboardShortcut(.defaultAction)
             }
+            .controlSize(.large)
             .padding([.horizontal, .bottom], AetherVisual.dialogPadding)
         }
         .aetherSheetFrame()

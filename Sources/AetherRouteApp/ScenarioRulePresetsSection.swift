@@ -176,7 +176,7 @@ private struct ScenarioRulePresetRow: View {
                         .font(.body.weight(.medium))
                         .lineLimit(1)
                     Text(verbatim: ruleCountCaption)
-                        .font(.caption2)
+                        .font(.caption2.monospacedDigit())
                         .foregroundStyle(AetherVisual.tertiaryText)
                         .lineLimit(1)
                         .fixedSize()
@@ -190,6 +190,7 @@ private struct ScenarioRulePresetRow: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .layoutPriority(1)
 
             Spacer(minLength: AetherVisual.s2)
 
@@ -222,8 +223,8 @@ private struct ScenarioRulePresetRow: View {
             .aetherButton()
             .controlSize(.small)
             .frame(
-                minWidth: AetherVisual.searchFieldMinWidth + AetherVisual.s5,
-                maxWidth: AetherVisual.searchFieldWidth + AetherVisual.s5,
+                minWidth: 108,
+                maxWidth: 168,
                 alignment: .trailing
             )
             .disabled(isBusy)

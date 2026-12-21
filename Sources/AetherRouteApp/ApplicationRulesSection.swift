@@ -568,12 +568,16 @@ private struct ApplicationRulesAddMenu: View {
                 }
             }
         } label: {
-            Label(AppLocalization.string("Add App"), systemImage: "plus")
+            AetherVisual.menuButtonText(
+                title: AppLocalization.string("Add App"),
+                systemImage: "plus"
+            )
         }
         .aetherButton()
         .controlSize(.small)
         .fixedSize()
         .disabled(isBusy)
+        .accessibilityLabel(AppLocalization.string("Add App"))
         .accessibilityIdentifier("add-application-rule")
     }
 }

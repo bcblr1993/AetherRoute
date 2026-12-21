@@ -39,6 +39,7 @@ struct AtmosphereTests {
         testWindowTransparencyPersistenceAndFallback()
         testWindowTransparencyOpticalCurvesMonotonicity()
         try testWindowTransparencySourceAndLayoutGuards(rootURL: rootURL)
+        testLiveColorStudyWindowAndPanelReactivity()
 
         print("All AtmosphereTests passed.")
     }
@@ -1620,5 +1621,99 @@ struct AtmosphereTests {
                 )
             }
         }
+    }
+
+    @MainActor
+    private static func testLiveColorStudyWindowAndPanelReactivity() {
+        let originalStyle = AppAtmosphereController.shared.style
+        let originalIntensity = AppAtmosphereController.shared.intensity
+        let originalMotion = AppAtmosphereController.shared.isMotionEnabled
+        defer {
+            AppAtmosphereController.shared.select(originalStyle)
+            AppAtmosphereController.shared.setIntensity(originalIntensity)
+            AppAtmosphereController.shared.setMotionEnabled(originalMotion)
+        }
+
+        // 1. Dynamic NSColor inequality across Color Study switches:
+        //    `window.backgroundColor != AetherVisual.stageCanvasNSColor` MUST evaluate true
+        //    when switching from .classic to .champagneSlate or .velvetBordeaux!
+        AppAtmosphereController.shared.select(.classic)
+        let classicStage = AetherVisual.stageCanvasNSColor
+        let classicAccent = AetherVisual.dynamicThemeAccent
+
+        AppAtmosphereController.shared.select(.champagneSlate)
+        AppAtmosphereController.shared.setIntensity(0.82)
+        let champagneStage = AetherVisual.stageCanvasNSColor
+        let champagneAccent = AetherVisual.dynamicThemeAccent
+
+        precondition(
+            classicStage != champagneStage,
+            "stageCanvasNSColor must not be a static singleton equal to itself across Color Study switches"
+        )
+        precondition(
+            classicAccent != champagneAccent,
+            "dynamicThemeAccent must update value identity across Color Study switches so SwiftUI redraws"
+        )
+
+        // 2. Live already-mounted SwiftUI NSHostingView invalidation:
+        //    Mount a view using `.aetherStageBackground()` and `.aetherPanel()` under `.aetherWindowTransparencyRoot()`,
+        //    render pixels in `.classic`, then mutate `AppAtmosphereController.shared.select(.velvetBordeaux)` on the
+        //    LIVE mounted view and verify both stage and panel RGB pixels visibly change in Dark Mode!
+        struct LiveProbeView: View {
+            var body: some View {
+                VStack(spacing: 16) {
+                    Text(verbatim: "Overview Card")
+                        .frame(width: 240, height: 96)
+                        .aetherPanel()
+                }
+                .padding(24)
+                .frame(width: 320, height: 180)
+                .aetherStageBackground()
+                .aetherWindowTransparencyRoot()
+            }
+        }
+
+        AppAtmosphereController.shared.select(.classic)
+        let host = NSHostingView(rootView: LiveProbeView())
+        host.appearance = NSAppearance(named: .darkAqua)
+        host.frame = NSRect(x: 0, y: 0, width: 320, height: 180)
+        host.layoutSubtreeIfNeeded()
+
+        func samplePixel(_ view: NSView, x: Int, y: Int) -> (Double, Double, Double) {
+            view.layoutSubtreeIfNeeded()
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                preconditionFailure("bitmapImageRepForCachingDisplay failed")
+            }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            let c = (rep.colorAt(x: x, y: y) ?? .black).usingColorSpace(.sRGB) ?? .black
+            return (Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent))
+        }
+
+        let classicCenter = samplePixel(host, x: 160, y: 90)
+        let classicCorner = samplePixel(host, x: 8, y: 8)
+
+        // Mutate live controller WITHOUT recreating NSHostingView!
+        AppAtmosphereController.shared.select(.velvetBordeaux)
+        AppAtmosphereController.shared.setIntensity(0.82)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+        let bordeauxCenter = samplePixel(host, x: 160, y: 90)
+        let bordeauxCorner = samplePixel(host, x: 8, y: 8)
+
+        let centerDelta = abs(bordeauxCenter.0 - classicCenter.0)
+            + abs(bordeauxCenter.1 - classicCenter.1)
+            + abs(bordeauxCenter.2 - classicCenter.2)
+        let cornerDelta = abs(bordeauxCorner.0 - classicCorner.0)
+            + abs(bordeauxCorner.1 - classicCorner.1)
+            + abs(bordeauxCorner.2 - classicCorner.2)
+
+        precondition(
+            centerDelta >= 0.045,
+            "Live .aetherPanel() failed to visibly re-tint when switching from .classic to .velvetBordeaux on mounted NSHostingView (delta=\(centerDelta), classic=\(classicCenter), bordeaux=\(bordeauxCenter))"
+        )
+        precondition(
+            cornerDelta >= 0.025,
+            "Live .aetherStageBackground() failed to visibly re-tint when switching from .classic to .velvetBordeaux on mounted NSHostingView (delta=\(cornerDelta), classic=\(classicCorner), bordeaux=\(bordeauxCorner))"
+        )
     }
 }

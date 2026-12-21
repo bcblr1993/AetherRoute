@@ -1505,6 +1505,7 @@ private struct DNSContentView: View {
                             .padding(.horizontal, AetherVisual.s2)
                             .padding(.vertical, AetherVisual.sMicro)
                             .background(AetherVisual.neutralFill, in: Capsule())
+                            .accessibilityLabel(AppLocalization.format("Test %@", domain))
                         }
                     }
                 }
@@ -3097,15 +3098,21 @@ private struct RecentDNSQueriesCard: View {
                     .font(.caption.weight(isSelected ? .semibold : .medium))
                 Text(verbatim: "\(count)")
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(isSelected ? AnyShapeStyle(AetherReadableTint(color: .accentColor)) : AnyShapeStyle(AetherVisual.secondaryText))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
             }
-            .foregroundStyle(isSelected ? AnyShapeStyle(AetherReadableTint(color: .accentColor)) : AnyShapeStyle(Color.primary))
+            .foregroundStyle(isSelected ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
             .padding(.horizontal, AetherVisual.pillHorizontalPadding)
             .padding(.vertical, AetherVisual.pillVerticalPadding)
             .background(
-                isSelected ? AetherVisual.selectionFill : AetherVisual.neutralFill,
+                isSelected ? AetherVisual.instrumentChipSelected : AetherVisual.instrumentChipTrack,
                 in: Capsule()
             )
+            .overlay {
+                if isSelected {
+                    Capsule()
+                        .strokeBorder(AetherVisual.instrumentChipSelectedStroke, lineWidth: 0.5)
+                }
+            }
         }
         .buttonStyle(.aetherPressable)
         .accessibilityIdentifier("dns-recent-filter-\(filter.rawValue)")
@@ -3114,14 +3121,8 @@ private struct RecentDNSQueriesCard: View {
     private func queryRow(_ record: DNSRecentQueryRecord) -> some View {
         let suggestedIP = DNSQuickActionHelpers.literalIPAddress(record.resolvedValue)
         let candidates = DNSQuickActionHelpers.ruleCandidates(for: record.domain, fallbackIP: suggestedIP)
-        return VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
+        return VStack(alignment: .leading, spacing: AetherVisual.s1) {
             HStack(spacing: AetherVisual.s2) {
-                Text(verbatim: AppLocalization.date(record.timestamp, date: .omitted, time: .standard))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .lineLimit(1)
-                    .fixedSize()
-
                 Text(verbatim: record.queryType.rawValue)
                     .font(.caption2.monospaced().weight(.semibold))
                     .foregroundStyle(AetherVisual.secondaryText)
@@ -3144,6 +3145,7 @@ private struct RecentDNSQueriesCard: View {
                         .truncationMode(.middle)
                 }
                 .buttonStyle(.plain)
+                .layoutPriority(1)
                 .help(AppLocalization.string("Resolve this domain above"))
                 .accessibilityHint(AppLocalization.string("Resolves this domain in the lookup panel above"))
 
@@ -3157,9 +3159,57 @@ private struct RecentDNSQueriesCard: View {
                     .foregroundStyle(kindTextStyle(record.kind))
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .layoutPriority(1)
                     .textSelection(.enabled)
 
                 Spacer(minLength: AetherVisual.s2)
+
+                HStack(spacing: AetherVisual.sMicro) {
+                    if !candidates.isEmpty {
+                        Menu {
+                            DNSCreateRuleSubmenu(
+                                candidates: candidates,
+                                onFeedback: { feedback in
+                                    actionFeedback = feedback
+                                }
+                            )
+                        } label: {
+                            AetherRowIconLabel(symbol: "arrow.triangle.branch")
+                        }
+                        .menuStyle(.button)
+                        .menuIndicator(.hidden)
+                        .buttonStyle(.aetherLiquidChip)
+                        .fixedSize()
+                        .help(AppLocalization.string("Create Rule"))
+                        .accessibilityLabel(AppLocalization.string("Create Rule"))
+                    }
+
+                    Button {
+                        onAddCustomHost(record.domain, suggestedIP)
+                    } label: {
+                        AetherRowIconLabel(symbol: "pin")
+                    }
+                    .buttonStyle(.aetherPressable)
+                    .help(AppLocalization.string("Add to Custom Hosts"))
+                    .accessibilityLabel(AppLocalization.string("Add to Custom Hosts"))
+
+                    Button {
+                        onTestInSimulator(record.domain, suggestedIP)
+                    } label: {
+                        AetherRowIconLabel(symbol: "bolt.badge.clock", tint: AetherVisual.dynamicThemeAccent)
+                    }
+                    .buttonStyle(.aetherPressable)
+                    .help(AppLocalization.string("Test in Route Simulator"))
+                    .accessibilityLabel(AppLocalization.string("Test in Route Simulator"))
+                }
+            }
+
+            AetherFlowLayout(spacing: AetherVisual.s2) {
+                Text(verbatim: AppLocalization.date(record.timestamp, date: .omitted, time: .standard))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(1)
+                    .fixedSize()
 
                 if let sourceApp = record.sourceApp, !sourceApp.isEmpty {
                     Text(verbatim: sourceApp)
@@ -3187,45 +3237,6 @@ private struct RecentDNSQueriesCard: View {
                         .foregroundStyle(AetherVisual.secondaryText)
                         .lineLimit(1)
                         .fixedSize()
-                }
-
-                HStack(spacing: AetherVisual.sMicro) {
-                    if !candidates.isEmpty {
-                        Menu {
-                            DNSCreateRuleSubmenu(
-                                candidates: candidates,
-                                onFeedback: { feedback in
-                                    actionFeedback = feedback
-                                }
-                            )
-                        } label: {
-                            AetherRowIconLabel(symbol: "arrow.triangle.branch")
-                        }
-                        .menuStyle(.button)
-                        .menuIndicator(.hidden)
-                        .buttonStyle(.aetherLiquidChip)
-                        .fixedSize()
-                        .help(AppLocalization.string("Create Rule"))
-                        .accessibilityLabel(AppLocalization.string("Create Rule"))
-                    }
-
-                    Button {
-                        onAddCustomHost(record.domain, suggestedIP)
-                    } label: {
-                        AetherRowIconLabel(symbol: "pin")
-                    }
-                    .buttonStyle(.aetherLiquidChip)
-                    .help(AppLocalization.string("Add to Custom Hosts"))
-                    .accessibilityLabel(AppLocalization.string("Add to Custom Hosts"))
-
-                    Button {
-                        onTestInSimulator(record.domain, suggestedIP)
-                    } label: {
-                        AetherRowIconLabel(symbol: "bolt.badge.clock", tint: .accentColor)
-                    }
-                    .buttonStyle(.aetherPressable)
-                    .help(AppLocalization.string("Test in Route Simulator"))
-                    .accessibilityLabel(AppLocalization.string("Test in Route Simulator"))
                 }
             }
 
@@ -3478,12 +3489,16 @@ private struct DNSDestinationQuickActionsBar: View {
                 Menu {
                     DNSCreateRuleSubmenu(candidates: candidates, onFeedback: onFeedback)
                 } label: {
-                    Label(AppLocalization.string("Create Rule"), systemImage: "arrow.triangle.branch")
+                    AetherVisual.menuButtonText(
+                        title: AppLocalization.string("Create Rule"),
+                        systemImage: "arrow.triangle.branch"
+                    )
                 }
                 .aetherButton()
                 .controlSize(.small)
                 .fixedSize()
                 .disabled(tunnel.isTransitioning || tunnel.isUpdatingCustomRules)
+                .accessibilityLabel(AppLocalization.string("Create Rule"))
             }
 
             if let onAddCustomHost {

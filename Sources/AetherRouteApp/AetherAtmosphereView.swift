@@ -147,6 +147,15 @@ private final class AetherLivingCausticNSView: NSView {
         refreshLayers()
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            stopAnimations()
+        } else {
+            refreshLayers()
+        }
+    }
+
     private func stopAnimations() {
         guard !animSignature.isEmpty else { return }
         animSignature = ""
@@ -217,8 +226,8 @@ private final class AetherLivingCausticNSView: NSView {
             return
         }
 
-        let sig = "\(style.rawValue)-\(Int((p * 100.0).rounded()))-\(Int(w))x\(Int(h))"
-        guard sig != animSignature else { return }
+        let sig = "\(Int((p * 100.0).rounded()))"
+        guard sig != animSignature || sheenLayer.animation(forKey: "previewSweepStart") == nil else { return }
         animSignature = sig
 
         let ease = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -229,6 +238,7 @@ private final class AetherLivingCausticNSView: NSView {
         sweepStart.duration = 6.4
         sweepStart.autoreverses = true
         sweepStart.repeatCount = .infinity
+        sweepStart.isRemovedOnCompletion = false
         sweepStart.timingFunction = ease
 
         let sweepEnd = CABasicAnimation(keyPath: "endPoint")
@@ -237,6 +247,7 @@ private final class AetherLivingCausticNSView: NSView {
         sweepEnd.duration = 6.4
         sweepEnd.autoreverses = true
         sweepEnd.repeatCount = .infinity
+        sweepEnd.isRemovedOnCompletion = false
         sweepEnd.timingFunction = ease
 
         sheenLayer.add(sweepStart, forKey: "previewSweepStart")
@@ -251,6 +262,7 @@ private final class AetherLivingCausticNSView: NSView {
             drift.timeOffset = Double(idx) * 0.75
             drift.autoreverses = true
             drift.repeatCount = .infinity
+            drift.isRemovedOnCompletion = false
             drift.timingFunction = ease
 
             let pulse = CABasicAnimation(keyPath: "opacity")
@@ -260,6 +272,7 @@ private final class AetherLivingCausticNSView: NSView {
             pulse.timeOffset = Double(idx) * 0.6
             pulse.autoreverses = true
             pulse.repeatCount = .infinity
+            pulse.isRemovedOnCompletion = false
             pulse.timingFunction = ease
 
             rib.add(drift, forKey: "previewRibDrift")
@@ -407,9 +420,25 @@ struct AetherColorStudyPreviewCard: View {
         }
         .frame(height: AetherVisual.colorStudyPreviewHeight)
         .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isImage)
         .accessibilityLabel(AppLocalization.string("Color study preview"))
         .accessibilityValue(Text(verbatim: style.localizedTitle))
         .accessibilityIdentifier("color-study-preview-card")
+    }
+
+    @ViewBuilder
+    private func spectrumFlutedRibs(sample: AetherColorStudySample, position: Double) -> some View {
+        ForEach(0..<7, id: \.self) { ribIndex in
+            let ribShape = AetherColorStudyFlutedRibShape(
+                ribIndex: ribIndex,
+                position: position,
+                waveFrontRatio: sample.waveFrontRatio
+            )
+            let highlightOpacity = max(0.14, 0.56 - Double(abs(ribIndex - 3)) * 0.10)
+            let highlightWidth: CGFloat = ribIndex == 3 ? 1.25 : 0.80
+            ribShape.stroke(sample.t4.color(opacity: 0.12), lineWidth: 11)
+            ribShape.stroke(sample.t1.color(opacity: highlightOpacity), lineWidth: highlightWidth)
+        }
     }
 
     private func spectrumPreview(in cardShape: RoundedRectangle) -> some View {
@@ -419,25 +448,28 @@ struct AetherColorStudyPreviewCard: View {
 
         let stop1 = min(0.84, max(0.06, sample.waveFrontRatio - 0.16))
         let stop2 = min(0.95, max(stop1 + 0.06, sample.waveFrontRatio + 0.12))
-        let obsidianRamp = min(1.0, max(0.0, p / 0.34))
-        let topLeadingColor = sample.t3.mixed(with: sample.t4, by: 0.38)
+        let obsidianRamp = min(1.0, max(0.0, (p - 0.16) / 0.26))
+        let topLeadingColor = sample.t3.mixed(with: sample.t4, by: 0.46)
             .mixed(with: sample.t1, by: obsidianRamp)
-        let midLeadingColor = sample.t3.mixed(with: sample.t4, by: 0.52)
+        let midLeadingColor = sample.t3.mixed(with: sample.t4, by: 0.56)
             .mixed(with: sample.t2.mixed(with: sample.t1, by: 0.35 * p), by: obsidianRamp)
         let deepRight = AetherSRGB(r: 12.0 / 255.0, g: 12.0 / 255.0, b: 15.0 / 255.0)
             .mixed(with: sample.t4, by: 0.84)
 
-        let leftIsLuminous = p >= 0.25
+        let leadingBackdrop = topLeadingColor.mixed(with: midLeadingColor, by: 0.35)
+        let darkInkCandidate = AetherSRGB(r: 15.0 / 255.0, g: 16.0 / 255.0, b: 19.0 / 255.0)
+            .mixed(with: sample.t4, by: 0.68)
+        let lightInkCandidate = sample.t1
+        let leftIsLuminous = darkInkCandidate.contrastRatio(against: leadingBackdrop)
+            >= lightInkCandidate.contrastRatio(against: leadingBackdrop)
         let leadingInk = leftIsLuminous
-            ? AetherSRGB(r: 15.0 / 255.0, g: 16.0 / 255.0, b: 19.0 / 255.0)
-                .mixed(with: sample.t4, by: 0.70)
-                .color(opacity: 0.94)
-            : sample.t1.color(opacity: 0.96)
+            ? darkInkCandidate.color(opacity: 0.94)
+            : lightInkCandidate.color(opacity: 0.96)
         let leadingSecondaryInk = leftIsLuminous
             ? AetherSRGB(r: 24.0 / 255.0, g: 25.0 / 255.0, b: 29.0 / 255.0)
-                .mixed(with: sample.t4, by: 0.65)
-                .color(opacity: 0.78)
-            : sample.t1.mixed(with: sample.t2, by: 0.35).color(opacity: 0.88)
+                .mixed(with: sample.t4, by: 0.62)
+                .color(opacity: 0.80)
+            : sample.t1.mixed(with: sample.t2, by: 0.28).color(opacity: 0.90)
         let englishFullTitle = "\(style.englishLead) \(style.englishAccent)"
         let showsDistinctLocalizedName = style.localizedTitle != englishFullTitle
         let shouldAnimatePreview = isMotionEnabled && !AetherVisual.isReduceMotionEffective(reduceMotion)
@@ -470,23 +502,7 @@ struct AetherColorStudyPreviewCard: View {
                         )
                     )
 
-                ForEach(0..<7, id: \.self) { ribIndex in
-                    let ribShape = AetherColorStudyFlutedRibShape(
-                        ribIndex: ribIndex,
-                        position: p,
-                        waveFrontRatio: sample.waveFrontRatio
-                    )
-                    ribShape
-                        .stroke(
-                            sample.t4.color(opacity: 0.12),
-                            lineWidth: 11
-                        )
-                    ribShape
-                        .stroke(
-                            sample.t1.color(opacity: max(0.14, 0.56 - Double(abs(ribIndex - 3)) * 0.10)),
-                            lineWidth: ribIndex == 3 ? 1.25 : 0.80
-                        )
-                }
+                spectrumFlutedRibs(sample: sample, position: p)
 
                 if onScrubPosition != nil {
                     AetherLivingCausticOverlayRepresentable(
@@ -597,6 +613,7 @@ struct AetherColorStudyPreviewCard: View {
         }
         .frame(height: AetherVisual.colorStudyPreviewHeight)
         .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isImage)
         .accessibilityLabel(AppLocalization.string("Color study preview"))
         .accessibilityValue(Text(verbatim: "\(style.localizedTitle), \(percentValue)%"))
         .accessibilityHint(AppLocalization.string("Drag horizontally to shift color across the four-tier spectrum"))

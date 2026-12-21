@@ -88,7 +88,7 @@ struct ProfileSwitcherMenu: View {
         }
         .padding(.vertical, AetherVisual.s1)
         .frame(width: AetherVisual.toolbarPopoverWidth)
-        .background(AetherVisual.popoverSlateBackground)
+        .aetherPopoverSurface()
     }
 
     private var overviewRowBody: some View {
@@ -144,7 +144,7 @@ struct ProfileSwitcherMenu: View {
         }
         .padding(.vertical, AetherVisual.s1)
         .frame(width: AetherVisual.overviewPopoverWidth)
-        .background(AetherVisual.popoverSlateBackground)
+        .aetherPopoverSurface()
     }
 
     private var menuBarRowBody: some View {
@@ -215,7 +215,7 @@ struct ProfileSwitcherMenu: View {
                         ScrollView {
                             drawerRows(items: items, isCompact: isCompact)
                         }
-                        .frame(maxHeight: listMaxHeight)
+                        .frame(minHeight: min(listMaxHeight, 200), idealHeight: listMaxHeight, maxHeight: listMaxHeight)
                     } else {
                         drawerRows(items: items, isCompact: isCompact)
                     }

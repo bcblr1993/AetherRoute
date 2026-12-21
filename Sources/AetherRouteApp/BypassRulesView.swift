@@ -36,6 +36,7 @@ struct BypassRulesSection: View {
                         isWorking: isAddingRule
                     )
                 }
+                .aetherButton(prominent: true)
                 .disabled(
                     newRule.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         || !tunnel.canModifyBypassPolicy
@@ -92,6 +93,7 @@ struct BypassRulesSection: View {
                     )
                 )
                 .foregroundStyle(AetherVisual.secondaryText)
+                .monospacedDigit()
                 .aetherNumericValue(tunnel.bypassPolicy.rules.count)
             }
         } footer: {
@@ -106,7 +108,7 @@ struct BypassRulesSection: View {
                 .buttonStyle(.link)
                 // The footer's secondary style otherwise paints the link
                 // gray, so it read as one more line of footnote text.
-                .foregroundStyle(AetherReadableTint(color: .accentColor))
+                .foregroundStyle(AetherReadableTint(color: AetherVisual.dynamicThemeAccent))
             }
             .font(.caption)
             .foregroundStyle(AetherVisual.secondaryText)
