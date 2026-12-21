@@ -4811,6 +4811,60 @@ struct MacUISmoothnessAndPolishTests {
                 && segPickerSrc.contains("NSView.noIntrinsicMetric"),
             "[V40-SEG-WIDTH] AetherSegmentedPicker must report flexible min/ideal width for fillsWidth controls (including nil and zero proposals inside ScrollView) so long Double-Length labels never widen pages past 780pt"
         )
+        if let sizeThatFitsBlock = swiftBraceBlock(in: segPickerSrc, from: "func sizeThatFits(") {
+            check(
+                !sizeThatFitsBlock.contains("applyEqualOrFittedWidths")
+                    && !sizeThatFitsBlock.contains("applyNaturalWidthsIfUnset")
+                    && !sizeThatFitsBlock.contains("setWidth("),
+                "[V40-SEG-PURE-PROBE] AetherSegmentedPicker.sizeThatFits must be strictly read-only so narrow layout probes never crush segments to 34pt inside a wider final frame"
+            )
+        }
+        // Live AppKit regression: simulate narrow probe (10pt) followed by final 240pt layout
+        // on ["跟随系统", "浅色", "深色"] (`equalSegmentWidths: true`, `fillsWidth: false`).
+        do {
+            let probeHost = AetherSegmentedControl(
+                labels: ["跟随系统", "浅色", "深色"],
+                trackingMode: .selectOne,
+                target: nil,
+                action: nil
+            )
+            probeHost.installLiquidGlassCell()
+            probeHost.segmentDistribution = .fit
+            probeHost.fillsAvailableWidth = false
+            let naturals = AetherSegmentedPicker<Int>.measureSegmentWidth(
+                for: ["跟随系统", "浅色", "深色"],
+                controlSize: .regular
+            )
+            let naturalWidths = Array(repeating: naturals, count: 3)
+            probeHost.naturalSegmentWidths = naturalWidths
+            probeHost.applyNaturalWidthsIfUnset(naturalWidths)
+            _ = AetherSegmentedPicker<Int>.computeFittedWidths(naturalWidths: naturalWidths, proposedWidth: 10)
+            probeHost.setFrameSize(NSSize(width: 240, height: 32))
+            let seg0 = probeHost.width(forSegment: 0)
+            let seg1 = probeHost.width(forSegment: 1)
+            let seg2 = probeHost.width(forSegment: 2)
+            let sumW = seg0 + seg1 + seg2
+            check(
+                seg0 >= 70 && seg1 >= 70 && seg2 >= 70 && sumW >= 220,
+                "[V40-SEG-FOLLOW-SYSTEM] Application theme picker must keep every segment >= 70pt and total >= 220pt at 240pt frame after a narrow probe (got seg0=\(seg0), seg1=\(seg1), seg2=\(seg2), sum=\(sumW))"
+            )
+        }
+
+        let contentSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/ContentView.swift")
+        if let switchBlock = swiftBraceBlock(in: contentSrc, from: "private struct ConnectionSwitchBody: View") {
+            check(
+                switchBlock.contains("isOn ? AnyShapeStyle(AetherVisual.liquidConnectedGreen)"),
+                "[V40-SWITCH-ON-GREEN] ConnectionSwitchBody must fill its ON capsule track with AetherVisual.liquidConnectedGreen"
+            )
+        }
+        if let heroCheckBlock = swiftBraceBlock(in: contentSrc, from: "private struct HeroRouteCheckCapsule: View") {
+            check(
+                heroCheckBlock.contains("AetherVisual.actionConfirmText")
+                    && heroCheckBlock.contains("AetherVisual.actionConfirmStroke")
+                    && heroCheckBlock.contains("AetherVisual.tintWash(AetherVisual.liquidConnectedGreen)"),
+                "[V40-HERO-VERIFIED-EMERALD] HeroRouteCheckCapsule must highlight .verified routes with emerald confirmation tinting"
+            )
+        }
 
         let customRulesSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/TunnelManager+CustomRules.swift")
         if let refreshBlock = swiftBraceBlock(in: customRulesSrc, from: "func refreshActiveProfileSummaryOffMainActor()") {

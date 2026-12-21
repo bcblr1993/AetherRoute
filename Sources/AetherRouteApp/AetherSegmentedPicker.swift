@@ -31,6 +31,13 @@ final class AetherSegmentedControl: NSSegmentedControl {
         }
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil, bounds.width > 1 {
+            applyEqualOrFittedWidths(totalWidth: floor(bounds.width))
+        }
+    }
+
     func applyEqualOrFittedWidths(totalWidth: CGFloat) {
         guard segmentCount > 0, totalWidth > 1 else { return }
         if fillsAvailableWidth {
@@ -135,9 +142,9 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
         configure(control, context: context)
     }
 
-    /// Sizes segments up front during SwiftUI's layout pass when a concrete finite
-    /// width proposal arrives, so `setFrameSize` hits the memoized width cache with
-    /// zero second-pass Auto Layout invalidations.
+    /// Pure geometry query from cached segment widths; never mutates `control`
+    /// segment widths during SwiftUI min/ideal/max layout probes so a narrow probe
+    /// can never leave segments crushed inside a wider final frame.
     func sizeThatFits(
         _ proposal: ProposedViewSize,
         nsView control: NSSegmentedControl,
@@ -159,22 +166,11 @@ struct AetherSegmentedPicker<Value: Hashable>: NSViewRepresentable {
                 proposedWidth: proposal.width
             )
             let width = appliedWidths.reduce(CGFloat.zero, +)
-            if let aetherControl = control as? AetherSegmentedControl {
-                aetherControl.naturalSegmentWidths = naturalWidths
-                if let pWidth = proposal.width, pWidth >= 1, pWidth.isFinite {
-                    aetherControl.applyEqualOrFittedWidths(totalWidth: floor(pWidth))
-                } else if proposal.width == nil {
-                    aetherControl.applyNaturalWidthsIfUnset(naturalWidths)
-                }
-            }
             return CGSize(width: width, height: height)
         }
         let minimumFlexibleWidth = CGFloat(max(options.count, 1)) * 34
         guard let width = proposal.width, width >= 0, width.isFinite else {
             return CGSize(width: minimumFlexibleWidth, height: height)
-        }
-        if width >= minimumFlexibleWidth, let aetherControl = control as? AetherSegmentedControl {
-            aetherControl.applyEqualOrFittedWidths(totalWidth: floor(width))
         }
         return CGSize(width: width, height: height)
     }

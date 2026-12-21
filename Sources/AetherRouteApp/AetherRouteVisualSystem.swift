@@ -4748,11 +4748,11 @@ final class AetherLiquidGlassSegmentedCell: NSSegmentedCell {
     private static let trackStrokeLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.06)
     private static let trackStrokeDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.075)
     private static let thumbFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
-    private static let thumbStrokeLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.075)
-    private static let thumbTopDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.21)
-    private static let thumbBottomDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.16)
-    private static let thumbRimTopDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.26)
-    private static let thumbRimBotDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.08)
+    private static let thumbStrokeLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.14)
+    private static let thumbTopDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.28)
+    private static let thumbBottomDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.20)
+    private static let thumbRimTopDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.34)
+    private static let thumbRimBotDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.10)
 
     private var animatedThumbRect: NSRect?
     private var startThumbRect: NSRect?
@@ -4800,7 +4800,18 @@ final class AetherLiquidGlassSegmentedCell: NSSegmentedCell {
             rects.append(r)
             accumulatedX += w
         }
-        if let last = rects.last {
+        let totalExplicitWidth = accumulatedX - cellFrame.minX
+        if count > 0, totalExplicitWidth > 0, totalExplicitWidth < cellFrame.width - 2.0 {
+            let scale = cellFrame.width / totalExplicitWidth
+            var cursorX = cellFrame.minX
+            for index in 0..<count {
+                let scaledW = index == count - 1
+                    ? max(0, cellFrame.maxX - cursorX)
+                    : rects[index].width * scale
+                rects[index] = NSRect(x: cursorX, y: cellFrame.minY, width: scaledW, height: cellFrame.height)
+                cursorX += scaledW
+            }
+        } else if let last = rects.last {
             let remaining = cellFrame.maxX - last.minX
             if abs(remaining - last.width) > 0.5 && width(forSegment: count - 1) <= 0 {
                 rects[count - 1].size.width = max(0, remaining)
@@ -4906,14 +4917,17 @@ final class AetherLiquidGlassSegmentedCell: NSSegmentedCell {
 
         if isDark {
             if reduceTrans {
-                sample.panelHoverRGB.nsColor(alpha: 1.0).setFill()
+                let solidFill = useSpectrumThumb
+                    ? sample.prominentAccentRGB.nsColor(alpha: 0.92)
+                    : sample.panelHoverRGB.nsColor(alpha: 1.0)
+                solidFill.setFill()
                 pillPath.fill()
             } else {
                 let topC = useSpectrumThumb
-                    ? sample.chipSelectedRGB.mixed(with: sample.t1, by: 0.18).nsColor(alpha: 0.44)
+                    ? sample.prominentAccentRGB.mixed(with: sample.t2, by: 0.25).nsColor(alpha: 0.78)
                     : Self.thumbTopDark
                 let botC = useSpectrumThumb
-                    ? sample.chipSelectedRGB.nsColor(alpha: 0.32)
+                    ? sample.prominentAccentRGB.nsColor(alpha: 0.62)
                     : Self.thumbBottomDark
                 if let grad = NSGradient(starting: topC, ending: botC) {
                     grad.draw(in: pillPath, angle: 90)
@@ -4926,22 +4940,26 @@ final class AetherLiquidGlassSegmentedCell: NSSegmentedCell {
                 NSGraphicsContext.restoreGraphicsState()
             }
             let strokeC = increasedContrast
-                ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.30)
-                : (useSpectrumThumb ? sample.chipStrokeRGB.nsColor(alpha: sample.chipStrokeOpacity) : Self.trackStrokeDark)
+                ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.36)
+                : (useSpectrumThumb
+                    ? sample.t1.nsColor(alpha: 0.36)
+                    : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.32))
             strokeC.setStroke()
             pillPath.lineWidth = increasedContrast ? 1.0 : 0.75
             pillPath.stroke()
         } else {
             let fillC = useSpectrumThumb
-                ? sample.panelHoverRGB.mixed(with: AetherSRGB(r: 1, g: 1, b: 1), by: 0.65).nsColor(alpha: 1.0)
+                ? sample.panelHoverRGB.mixed(with: AetherSRGB(r: 1, g: 1, b: 1), by: 0.50).nsColor(alpha: 1.0)
                 : Self.thumbFillLight
             fillC.setFill()
             pillPath.fill()
             let strokeC = increasedContrast
-                ? NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.26)
-                : (useSpectrumThumb ? sample.chipStrokeRGB.nsColor(alpha: 0.18) : Self.thumbStrokeLight)
+                ? NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.28)
+                : (useSpectrumThumb
+                    ? sample.prominentAccentRGB.nsColor(alpha: 0.38)
+                    : Self.thumbStrokeLight)
             strokeC.setStroke()
-            pillPath.lineWidth = increasedContrast ? 1.0 : 0.75
+            pillPath.lineWidth = increasedContrast ? 1.0 : 0.85
             pillPath.stroke()
         }
     }
@@ -4960,11 +4978,13 @@ final class AetherLiquidGlassSegmentedCell: NSSegmentedCell {
                     : NSColor(srgbRed: 0.14, green: 0.14, blue: 0.17, alpha: 0.44)
             }
             if isSelected {
-                return NSColor.labelColor
+                return isDark
+                    ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+                    : NSColor.labelColor
             }
             return isDark
-                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.86)
-                : NSColor(srgbRed: 0.14, green: 0.14, blue: 0.17, alpha: 0.92)
+                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.66)
+                : NSColor(srgbRed: 0.22, green: 0.22, blue: 0.26, alpha: 0.78)
         }()
 
         let titleText = label(forSegment: segment) ?? ""

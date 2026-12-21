@@ -1164,6 +1164,7 @@ private struct ConnectionSwitchButtonStyle: ButtonStyle {
 
 private struct ConnectionSwitchBody: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isEnabled) private var isEnabled
     let isOn: Bool
     let isWorking: Bool
@@ -1180,24 +1181,25 @@ private struct ConnectionSwitchBody: View {
         let trackHeight: CGFloat = isCompact ? 28 : AetherVisual.controlHeightCompact
         let knobDiameter = trackHeight - AetherVisual.switchKnobInset * 2
         let knobWidth = activeLensKnob ? knobDiameter * 1.28 : knobDiameter
+        let borderWidth: CGFloat = contrast == .increased ? 1.0 : 0.75
 
         ZStack(alignment: isOn ? .trailing : .leading) {
             Capsule()
-                .fill(isOn ? AetherVisual.instrumentChipSelected : AetherVisual.instrumentChipTrack)
+                .fill(isOn ? AnyShapeStyle(AetherVisual.liquidConnectedGreen) : AnyShapeStyle(AetherVisual.instrumentChipTrack))
                 .overlay {
                     Capsule()
                         .strokeBorder(
-                            isOn ? AnyShapeStyle(AetherVisual.instrumentChipSelectedStroke) : AnyShapeStyle(AetherVisual.cardStroke),
-                            lineWidth: 0.5
+                            isOn ? AnyShapeStyle(AetherVisual.glassSpecularStroke) : AnyShapeStyle(AetherVisual.cardStroke),
+                            lineWidth: borderWidth
                         )
                 }
 
             if isOn {
-                Circle()
-                    .fill(AetherVisual.liquidConnectedGreen)
-                    .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                Capsule()
+                    .fill(AetherVisual.switchOnIndicator)
+                    .frame(width: 1.5, height: trackHeight * 0.34)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, isCompact ? AetherVisual.s2 : AetherVisual.sRow)
+                    .padding(.leading, isCompact ? AetherVisual.s2 + AetherVisual.sMicro : AetherVisual.sRow + AetherVisual.sMicro)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -2035,7 +2037,13 @@ private struct HeroRouteCheckCapsule: View {
                 } else {
                     Image(systemName: showsConfirmFlash ? "checkmark" : symbol(quality))
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(showsConfirmFlash ? AnyShapeStyle(AetherVisual.actionConfirmText) : AnyShapeStyle(foregroundTint(quality)))
+                        .foregroundStyle(
+                            showsConfirmFlash
+                                ? AnyShapeStyle(AetherVisual.actionConfirmText)
+                                : (quality == .verified
+                                    ? AnyShapeStyle(AetherVisual.actionConfirmText)
+                                    : AnyShapeStyle(foregroundTint(quality)))
+                        )
                         .aetherSymbolReplaceTransition(reduceMotion: effectiveReduceMotion)
                         .accessibilityHidden(true)
                 }
@@ -2161,9 +2169,11 @@ private struct HeroRouteCheckCapsule: View {
             return AetherVisual.instrumentChipTrack
         }
         return switch quality {
+        case .verified:
+            isHovered ? AetherVisual.actionConfirmFill : AetherVisual.tintWash(AetherVisual.liquidConnectedGreen)
         case .degraded:
             isHovered ? AetherVisual.tintFill(.orange) : AetherVisual.tintWash(.orange)
-        case .verified, .verifying, nil, .unknown:
+        case .verifying, nil, .unknown:
             isHovered ? AetherVisual.interactiveRowActiveFill : AetherVisual.instrumentChipTrack
         }
     }
@@ -2173,8 +2183,10 @@ private struct HeroRouteCheckCapsule: View {
             return AetherVisual.subtleHairlineStroke
         }
         return switch quality {
+        case .verified:
+            isHovered ? AetherVisual.actionConfirmStroke : AetherVisual.actionConfirmStroke.opacity(0.65)
         case .degraded: AetherVisual.tintBorder(.orange)
-        case .verified, .verifying, nil, .unknown: AetherVisual.subtleHairlineStroke
+        case .verifying, nil, .unknown: AetherVisual.subtleHairlineStroke
         }
     }
 
@@ -4672,7 +4684,7 @@ private struct OverviewTrafficAreaChart: View {
         let isDark = colorScheme == .dark
         let sample = AetherColorStudySpectrum.sample(style: colorStudy.style, position: colorStudy.position, isDark: isDark)
         return sample.pulsePrimaryRGB
-            .mixed(with: isDark ? sample.t1 : sample.t4, by: isDark ? 0.36 : 0.18)
+            .mixed(with: isDark ? sample.t2 : sample.t4, by: isDark ? 0.16 : 0.12)
             .color()
     }
 
@@ -4692,8 +4704,8 @@ private struct OverviewTrafficAreaChart: View {
         let c = rxSeriesColor
         return LinearGradient(
             stops: [
-                .init(color: c.opacity(0.24), location: 0.0),
-                .init(color: c.opacity(0.08), location: 0.48),
+                .init(color: c.opacity(0.28), location: 0.0),
+                .init(color: c.opacity(0.10), location: 0.48),
                 .init(color: c.opacity(0.0), location: 1.0),
             ],
             startPoint: .top,
