@@ -4043,6 +4043,8 @@ private enum LiveMemoryMetricKind {
 /// One inline memory metric (Core or App) with its static label and leaf
 /// observed current footprint, keeping 30-second peak details in its tooltip.
 private struct LiveMemoryWell: View {
+    @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.colorScheme) private var colorScheme
     let kind: LiveMemoryMetricKind
     let isConnected: Bool
     let telemetry: NetworkTelemetryViewModel
@@ -4055,9 +4057,10 @@ private struct LiveMemoryWell: View {
     }
 
     private var tint: Color {
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
         switch kind {
-        case .core: AetherVisual.instrumentInkPrimary
-        case .app: AetherVisual.instrumentInkMid
+        case .core: return palette.memoryCore
+        case .app: return palette.memoryApp
         }
     }
 
@@ -4139,6 +4142,8 @@ private struct LiveMemoryWellValue: View {
 /// Dual-color proportional bar + total physical memory footprint on the
 /// trailing end of the bottom memory status strip.
 private struct LiveMemoryTotalFooter: View {
+    @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.colorScheme) private var colorScheme
     let isConnected: Bool
     @ObservedObject var model: NetworkTelemetryViewModel
 
@@ -4151,17 +4156,18 @@ private struct LiveMemoryTotalFooter: View {
     }
 
     var body: some View {
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
         let barWidth: CGFloat = 64
         let coreWidth = barWidth * min(max(coreFraction, 0), 1)
         return HStack(spacing: AetherVisual.s2) {
             HStack(spacing: 0) {
                 if coreWidth > 0 {
                     Rectangle()
-                        .fill(AetherVisual.instrumentInkPrimary)
+                        .fill(palette.memoryCore)
                         .frame(width: coreWidth)
                 }
                 Rectangle()
-                    .fill(AetherVisual.instrumentInkMid)
+                    .fill(palette.memoryApp)
                     .frame(maxWidth: .infinity)
             }
             .frame(width: barWidth, height: 6)
@@ -4364,6 +4370,26 @@ private struct TrafficCard: View {
                         isRealtime: isRealtime,
                         model: telemetry
                     )
+                    HStack(spacing: AetherVisual.s2) {
+                        HStack(spacing: AetherVisual.s1) {
+                            Circle()
+                                .fill(AetherVisual.trafficDownloadColor)
+                                .frame(width: AetherVisual.trafficTipCoreSize, height: AetherVisual.trafficTipCoreSize)
+                            Text(AppLocalization.string("Download"))
+                                .font(.caption2)
+                                .foregroundStyle(AetherVisual.secondaryText)
+                        }
+                        HStack(spacing: AetherVisual.s1) {
+                            Circle()
+                                .fill(AetherVisual.trafficUploadColor)
+                                .frame(width: AetherVisual.trafficTipCoreSize, height: AetherVisual.trafficTipCoreSize)
+                            Text(AppLocalization.string("Upload"))
+                                .font(.caption2)
+                                .foregroundStyle(AetherVisual.secondaryText)
+                        }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityHidden(true)
                 }
                 HStack(alignment: .center, spacing: AetherVisual.s3) {
                     HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s1) {
@@ -4570,7 +4596,7 @@ private struct LiveTrafficHistoryGraphActive: View {
 
     /// Live: the window slides continuously, one sampling period behind the
     /// clock, so each new sample enters at the right edge and drifts left
-    /// instead of appearing mid-chart every 3 seconds. Paused: nothing new
+    /// instead of appearing mid-chart every 1 second. Paused: nothing new
     /// arrives; anchoring the window at the last sample keeps the final 30
     /// seconds on screen instead of sliding them off into an empty chart.
     private func windowEnd(at date: Date, lastSample: Date?) -> Date {
@@ -4618,7 +4644,7 @@ private struct LiveTrafficHistoryGraphActive: View {
     private func refreshStatus(lastSample: Date?) -> some View {
         Group {
             if isRealtime {
-                Text(AppLocalization.string("Refresh: every 3 seconds"))
+                Text(AppLocalization.string("Refresh: every 1 second"))
             } else if isBackground {
                 Text(AppLocalization.string("Refresh: every 10 seconds"))
             } else if let lastSample {
@@ -4668,106 +4694,17 @@ private struct OverviewTrafficAreaChart: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
-    @Environment(\.aetherColorStudy) private var colorStudy
-    @Environment(\.colorScheme) private var colorScheme
     @State private var hoverX: CGFloat?
     @State private var tipPulse = false
 
-    private var usesSpectrumChartPalette: Bool {
-        colorStudy.style.isSpectrumTheme && colorStudy.style != .silverNoir
-    }
-
-    private var rxSeriesColor: Color {
-        guard usesSpectrumChartPalette else {
-            return AetherVisual.trafficDownloadTipColor
-        }
-        let isDark = colorScheme == .dark
-        let sample = AetherColorStudySpectrum.sample(style: colorStudy.style, position: colorStudy.position, isDark: isDark)
-        return sample.pulsePrimaryRGB
-            .mixed(with: isDark ? sample.t2 : sample.t4, by: isDark ? 0.16 : 0.12)
-            .color()
-    }
-
-    private var txSeriesColor: Color {
-        guard usesSpectrumChartPalette else {
-            return AetherVisual.trafficUploadTipColor
-        }
-        let isDark = colorScheme == .dark
-        let sample = AetherColorStudySpectrum.sample(style: colorStudy.style, position: colorStudy.position, isDark: isDark)
-        return sample.pulseSecondaryRGB.color(opacity: isDark ? 0.82 : 0.72)
-    }
-
-    private var rxAreaGradient: LinearGradient {
-        guard usesSpectrumChartPalette else {
-            return AetherVisual.trafficDownloadAreaGradient
-        }
-        let c = rxSeriesColor
-        return LinearGradient(
-            stops: [
-                .init(color: c.opacity(0.28), location: 0.0),
-                .init(color: c.opacity(0.10), location: 0.48),
-                .init(color: c.opacity(0.0), location: 1.0),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
-    private var txAreaGradient: LinearGradient {
-        guard usesSpectrumChartPalette else {
-            return AetherVisual.trafficUploadAreaGradient
-        }
-        let c = txSeriesColor
-        return LinearGradient(
-            stops: [
-                .init(color: c.opacity(0.14), location: 0.0),
-                .init(color: c.opacity(0.03), location: 0.48),
-                .init(color: c.opacity(0.0), location: 1.0),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
-    private var rxStrokeGradient: LinearGradient {
-        guard usesSpectrumChartPalette else {
-            return AetherVisual.trafficDownloadStrokeGradient
-        }
-        let c = rxSeriesColor
-        return LinearGradient(
-            stops: [
-                .init(color: c.opacity(0.54), location: 0.0),
-                .init(color: c.opacity(0.92), location: 0.56),
-                .init(color: c, location: 1.0),
-            ],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
-    }
-
-    private var txStrokeGradient: LinearGradient {
-        guard usesSpectrumChartPalette else {
-            return AetherVisual.trafficUploadStrokeGradient
-        }
-        let c = txSeriesColor
-        return LinearGradient(
-            stops: [
-                .init(color: c.opacity(0.45), location: 0.0),
-                .init(color: c.opacity(0.86), location: 0.56),
-                .init(color: c, location: 1.0),
-            ],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
-    }
-
-    private var rxGlowStroke: Color {
-        usesSpectrumChartPalette ? rxSeriesColor.opacity(0.16) : AetherVisual.trafficDownloadGlowStroke
-    }
-
-    private var txGlowStroke: Color {
-        usesSpectrumChartPalette ? txSeriesColor.opacity(0.10) : AetherVisual.trafficUploadGlowStroke
-    }
+    private var rxSeriesColor: Color { AetherVisual.trafficDownloadTipColor }
+    private var txSeriesColor: Color { AetherVisual.trafficUploadTipColor }
+    private var rxAreaGradient: LinearGradient { AetherVisual.trafficDownloadAreaGradient }
+    private var txAreaGradient: LinearGradient { AetherVisual.trafficUploadAreaGradient }
+    private var rxStrokeGradient: LinearGradient { AetherVisual.trafficDownloadStrokeGradient }
+    private var txStrokeGradient: LinearGradient { AetherVisual.trafficUploadStrokeGradient }
+    private var rxGlowStroke: Color { AetherVisual.trafficDownloadGlowStroke }
+    private var txGlowStroke: Color { AetherVisual.trafficUploadGlowStroke }
 
     private var shouldPulseTip: Bool {
         isLive

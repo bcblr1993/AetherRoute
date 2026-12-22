@@ -4,6 +4,31 @@ All notable changes to AetherRoute are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.0.1] - 2026-12-22
+
+### 体验优化
+- **上传与下载双色实时曲线 + 1 秒刷新文案对齐（[AetherRouteVisualSystem.swift](Sources/AetherRouteApp/AetherRouteVisualSystem.swift)、[ContentView.swift](Sources/AetherRouteApp/ContentView.swift)、[TrafficStatisticsSheet.swift](Sources/AetherRouteApp/TrafficStatisticsSheet.swift)、[Localizable.xcstrings](Sources/AetherRouteApp/Localizable.xcstrings)）**：
+  - 将原单色 `trafficDownloadColor` / `trafficUploadColor` 升级为高对比、色弱友好的动态双色：下载（RX）海蓝（浅色 `#0284C7` / 深色 `#38BDF8`）、上传（TX）暖琥珀（浅色 `#D97706` / 深色 `#F59E0B`），面积渐变、描边渐变、发光底线、端点光晕、悬停提示点统一衍生自双色 token；移除 `OverviewTrafficAreaChart` 对光谱主题的单色覆盖并在「实时流量」标题行右侧增加「下载 / 上传」双色圆点图例；
+  - 对齐底层 `activeTelemetryPollingIntervalSeconds = 1` 秒的实时遥测轮询，将概览页 `"Refresh: every 3 seconds"` 更新为 `"Refresh: every 1 second"`（`刷新间隔：1 秒`），同步更新统计弹窗采样说明与 `TunnelManager` / `TunnelManager+Telemetry` 过时注释。
+- **全应用微仪表主题自适应撞色色板（[AppAtmosphereController.swift](Sources/AetherRouteApp/AppAtmosphereController.swift)、[AetherInstrumentGraphics.swift](Sources/AetherRouteApp/AetherInstrumentGraphics.swift)、[ContentView.swift](Sources/AetherRouteApp/ContentView.swift)）**：
+  - 新增 `AetherInstrumentPalette`（含动态色度提纯算法，确保柔和矿物质主题在浅/深色下都清晰鲜明），根据当前色彩研究主题家族自动配对互补/撞色辅色（经典/银雾：海蓝×靛紫×翡翠；暖色系：主题主色×青绿×靛紫；冷色系：主题主色×暖琥珀×珊瑚红，松针/抹茶提亮薄荷绿健康色；烟熏鸢尾：主题紫×薄荷青×暖琥珀）；
+  - 全面接入概览页与菜单栏浮窗的下载/上传转子环、水平速度槽、实时脉冲条、节点光谱柱、AI 与流媒体矩阵、分流脉冲点阵、光学出口透镜、分流规则槽、内存刻度尺、内核/应用内存比例条及活跃应用流量三段条。
+- **菜单栏浮窗「方案 B」紧凑全展布局（[AetherRouteApp.swift](Sources/AetherRouteApp/AetherRouteApp.swift)、[AetherInstrumentGraphics.swift](Sources/AetherRouteApp/AetherInstrumentGraphics.swift)、[AetherRouteVisualSystem.swift](Sources/AetherRouteApp/AetherRouteVisualSystem.swift)）**：
+  - 拆分 `MenuBarContent.readyContent` 固定顶部状态栏与底部操作栏，小屏下仅中间内容区域平滑滚动；
+  - 将「允许局域网」与「MITM 流量检测」升级为并排双列圆角玻璃磁贴（保留原 `accessibilityIdentifier`）；收紧行高、间距、脉冲条高度与 4 格微仪表纵向密度，并新增 `menuCompactTrafficChartHeight = 40` token，同时在曲线标题行同步加入双色图例圆点并接入 `AetherInstrumentPalette` 内存条，使 14 寸与 16 寸 MacBook 无需折叠即可一屏舒适展示。
+
+### 问题修复
+- **窗口透明度滑块拖动卡顿掉帧修复（[AppWindowTransparencyController.swift](Sources/AetherRouteApp/AppWindowTransparencyController.swift)、[AetherRouteVisualSystem.swift](Sources/AetherRouteApp/AetherRouteVisualSystem.swift)、[AetherRouteApp.swift](Sources/AetherRouteApp/AetherRouteApp.swift)）**：
+  - 缓存 `cachedReduceTransparency`（随 `accessibilityDisplayOptionsDidChangeNotification` 更新），消除拖动过程中逐帧调用 `NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency` 的同步 IPC；
+  - 新增 `setTransparencyInteractive(_:)`（200ms 防抖写入）与 `commitTransparency()`（松手立即落盘），新增 `scheduleSyncOpenWindows()` 合并单 runloop tick 同步，优先复用已追踪视图并缓存 `knownFrostedWindows` 避免每帧遍历整棵 `NSView` 树；
+  - `WindowChromeView.transparencyCancellable` 仅在跨越 `实底 ↔ 透明` 边界时（`.map { $0 <= 0.001 }.removeDuplicates()`）重跑 `applyWindowChrome()`；`AetherLensSlider` 新增可选 `onEditingChanged`，`WindowTransparencySettingsSection` 使用本地 `draftTransparency` 与 30ms 节流实现 0%–100% 跟手流畅拖拽。
+
+### 验收
+- 核心引擎 `Core/Engine` 未做改动，提交与 `v3.9.5` / `v4.0.0` 一致（`8fc667b3c5746c274aa2b7516020a65482cdd1c0`），重新编译的 `clash-lib` release 互通测试二进制 SHA-256 逐字节一致（`6e6b9478e29930290e2ae5115e1842c7035374790176468573e326aad23706a0`）。本版 `./scripts/test_fast_lane.sh` **14/14 PASS**、Chrome 指纹真实站点测试 `real_site_tests` **2/2 PASS**（`2.31s`）；双指纹 12 协议互通与 43 节点实网对照沿用同哈希 `v3.9.5` 已通过证据（见 [验收记录](Docs/ReleaseExceptions/4.0.1.md)）。
+- 新增双色对比度、1 秒刷新文案、`setTransparencyInteractive` / `commitTransparency` 持久化隔离及 `AetherInstrumentPalette` 跨主题色差断言，全部通过 `Tests/Atmosphere/run.sh`、`Tests/AetherRouteTests/run.sh`、`verify_ui_design_tokens.sh` 与 `verify_localizations.sh`。
+- `macos27` 六维“引擎 × 路由”矩阵全部通过（210 项检查中 **160 通过、0 失败、50 跳过**；透明代理 5 大专项各 3 轮全过），远程 arm64 完整源码门禁（`outputs/test-evidence/remote-arm64-20261222T060506Z-fast`）通过。公证候选 DMG 在 TUN 与透明代理下均通过 50 秒空闲复用与 2 MiB 大请求上传；三轮共 6 次网卡断连/切换自动恢复耗时依次为 **TUN `1/2/2/0/1/0` 秒、透明代理 `3/1/0/2/1/1` 秒**（均远低于 15 秒上限）。未使用外部物理真机。
+- UI 卡顿与内存预算门禁（两档各 300 秒，`outputs/acceptance-4.0.1-2026122201-20261222-131519/ui-perf/result.txt`）全部在预算内且切页延迟较 `4.0.0` 进一步降低：日常档（`showcase`，`n=420`）切页 `p50 / p95 / max` 为 **`111.5 / 156.1 / 189.2 ms`**（预算 `<= 180 / 300 ms`），内存中位数 / 峰值 / 尾端增长为 **`95 / 111 / +2 MB`**；大数据档（`large`，`n=420`）切页 `p50 / p95 / max` 为 **`115.3 / 158.1 / 165.8 ms`**，内存中位数 / 峰值 / 尾端增长为 **`90 / 111 / +4 MB`**。
+
 ## [4.0.0] - 2026-12-22
 
 ### 界面与主题

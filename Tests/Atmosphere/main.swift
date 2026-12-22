@@ -1715,5 +1715,113 @@ struct AtmosphereTests {
             cornerDelta >= 0.025,
             "Live .aetherStageBackground() failed to visibly re-tint when switching from .classic to .velvetBordeaux on mounted NSHostingView (delta=\(cornerDelta), classic=\(classicCorner), bordeaux=\(bordeauxCorner))"
         )
+
+        // v4.0.1 regressions:
+        // 1. Distinct dual-hue RX vs TX traffic colors in both Light and Dark appearances.
+        let rxNS = NSColor(AetherVisual.trafficDownloadColor)
+        let txNS = NSColor(AetherVisual.trafficUploadColor)
+        for mode: NSAppearance.Name in [.aqua, .darkAqua] {
+            let appearance = NSAppearance(named: mode)!
+            var rxRGB: (Double, Double, Double) = (0, 0, 0)
+            var txRGB: (Double, Double, Double) = (0, 0, 0)
+            appearance.performAsCurrentDrawingAppearance {
+                let r = rxNS.usingColorSpace(.sRGB)!
+                let t = txNS.usingColorSpace(.sRGB)!
+                rxRGB = (Double(r.redComponent), Double(r.greenComponent), Double(r.blueComponent))
+                txRGB = (Double(t.redComponent), Double(t.greenComponent), Double(t.blueComponent))
+            }
+            let hueDistance = abs(rxRGB.0 - txRGB.0) + abs(rxRGB.1 - txRGB.1) + abs(rxRGB.2 - txRGB.2)
+            let rxChroma = max(rxRGB.0, rxRGB.1, rxRGB.2) - min(rxRGB.0, rxRGB.1, rxRGB.2)
+            let txChroma = max(txRGB.0, txRGB.1, txRGB.2) - min(txRGB.0, txRGB.1, txRGB.2)
+            precondition(
+                hueDistance >= 0.60 && rxChroma >= 0.35 && txChroma >= 0.35,
+                "Traffic RX/TX colors must be clearly distinct and chromatic in \(mode.rawValue) (rx=\(rxRGB), tx=\(txRGB), dist=\(hueDistance))"
+            )
+        }
+
+        // 2. 1-second refresh copy & legend in Overview and TrafficStatisticsSheet.
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let contentSrc = try! String(contentsOf: root.appendingPathComponent("Sources/AetherRouteApp/ContentView.swift"), encoding: .utf8)
+        let statsSrc = try! String(contentsOf: root.appendingPathComponent("Sources/AetherRouteApp/TrafficStatisticsSheet.swift"), encoding: .utf8)
+        let transparencySrc = try! String(contentsOf: root.appendingPathComponent("Sources/AetherRouteApp/AppWindowTransparencyController.swift"), encoding: .utf8)
+        let appSrc = try! String(contentsOf: root.appendingPathComponent("Sources/AetherRouteApp/AetherRouteApp.swift"), encoding: .utf8)
+        precondition(
+            contentSrc.contains("\"Refresh: every 1 second\"") && !contentSrc.contains("\"Refresh: every 3 seconds\""),
+            "ContentView must display 1-second refresh interval and remove stale 3-second caption"
+        )
+        precondition(
+            statsSrc.contains("every 1s while traffic views are open") && !statsSrc.contains("every 3s while traffic views are open"),
+            "TrafficStatisticsSheet must reflect 1-second active sampling"
+        )
+        precondition(
+            transparencySrc.contains("cachedReduceTransparency")
+                && transparencySrc.contains("func setTransparencyInteractive(")
+                && transparencySrc.contains("func commitTransparency(")
+                && transparencySrc.contains("scheduleSyncOpenWindows()"),
+            "AppWindowTransparencyController must cache Reduce Transparency and defer persistence/window sync during interactive drags"
+        )
+        precondition(
+            appSrc.contains("onEditingChanged:")
+                && appSrc.contains(".removeDuplicates()"),
+            "WindowTransparencySettingsSection must use onEditingChanged and WindowChromeView must deduplicate opaque boundary changes"
+        )
+
+        // 3. Interactive transparency updates live value immediately without synchronous UserDefaults write.
+        let perfSuiteName = "com.aetherroute.tests.transparency-interactive.\(UUID().uuidString)"
+        let perfDefaults = UserDefaults(suiteName: perfSuiteName)!
+        defer { perfDefaults.removePersistentDomain(forName: perfSuiteName) }
+        let perfController = AppWindowTransparencyController(defaults: perfDefaults)
+        perfController.setTransparency(0.20)
+        perfController.setTransparencyInteractive(0.68)
+        precondition(
+            abs(perfController.transparency - 0.68) < 0.0001,
+            "setTransparencyInteractive must update live transparency immediately"
+        )
+        let midDragPersisted = perfDefaults.double(forKey: AppWindowTransparencyController.storageKey)
+        precondition(
+            abs(midDragPersisted - 0.20) < 0.0001,
+            "setTransparencyInteractive must not synchronously write UserDefaults on drag ticks (got \(midDragPersisted))"
+        )
+        perfController.commitTransparency()
+        let committed = perfDefaults.double(forKey: AppWindowTransparencyController.storageKey)
+        precondition(
+            abs(committed - 0.68) < 0.0001,
+            "commitTransparency must persist the final transparency value (got \(committed))"
+        )
+
+        // 4. Theme-adaptive AetherInstrumentPalette contrast & differentiation across theme families.
+        func rgbDist(_ a: AetherSRGB, _ b: AetherSRGB) -> Double {
+            abs(a.r - b.r) + abs(a.g - b.g) + abs(a.b - b.b)
+        }
+        func chroma(_ c: AetherSRGB) -> Double {
+            max(c.r, c.g, c.b) - min(c.r, c.g, c.b)
+        }
+        let sampledStyles: [AppAtmosphereStyle] = [.classic, .velvetBordeaux, .nordicFjord, .smokedIris]
+        for scheme: ColorScheme in [.light, .dark] {
+            for style in sampledStyles {
+                let p = AetherInstrumentPalette.resolve(
+                    colorStudy: AetherColorStudySnapshot(style: style, position: 0.78),
+                    colorScheme: scheme
+                )
+                precondition(
+                    chroma(p.downloadRGB) >= 0.45 && chroma(p.uploadRGB) >= 0.45 && rgbDist(p.downloadRGB, p.uploadRGB) >= 0.60,
+                    "Download/Upload colors must stay distinct and chromatic for \(style) in \(scheme)"
+                )
+                precondition(
+                    chroma(p.primaryRGB) >= 0.14 && chroma(p.secondaryRGB) >= 0.40 && chroma(p.tertiaryRGB) >= 0.40 && chroma(p.healthyRGB) >= 0.45,
+                    "Instrument palette slots must be chromatic for \(style) in \(scheme) (primary=\(p.primaryRGB), secondary=\(p.secondaryRGB), tertiary=\(p.tertiaryRGB), healthy=\(p.healthyRGB))"
+                )
+                precondition(
+                    rgbDist(p.primaryRGB, p.secondaryRGB) >= 0.45 && rgbDist(p.secondaryRGB, p.tertiaryRGB) >= 0.35,
+                    "Instrument primary/secondary/tertiary must clearly contrast for \(style) in \(scheme)"
+                )
+            }
+            let warmP = AetherInstrumentPalette.resolve(colorStudy: .init(style: .velvetBordeaux, position: 0.78), colorScheme: scheme)
+            let coolP = AetherInstrumentPalette.resolve(colorStudy: .init(style: .nordicFjord, position: 0.78), colorScheme: scheme)
+            precondition(
+                rgbDist(warmP.secondaryRGB, coolP.secondaryRGB) >= 0.50,
+                "Warm and cool themes must pick distinct contrasting secondary hues in \(scheme)"
+            )
+        }
     }
 }

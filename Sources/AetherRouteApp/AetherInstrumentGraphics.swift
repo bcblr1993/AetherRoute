@@ -10,7 +10,7 @@ import SwiftUI
 // `accessibilityReduceMotion`, and isolates high-frequency telemetry to leaf
 // views so page-level redraws remain zero.
 
-/// Concentric dashed monochrome rotor with directional throughput arrow (`↓` / `↑`),
+/// Concentric dashed theme-aware rotor with directional throughput arrow (`↓` / `↑`),
 /// flanking the mirrored Hero RX / TX readouts.
 struct AetherInstrumentRotorBadge: View {
     enum Direction {
@@ -18,11 +18,15 @@ struct AetherInstrumentRotorBadge: View {
         case up
     }
 
+    @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.colorScheme) private var colorScheme
     let direction: Direction
     var size: CGFloat = AetherVisual.cardTileSize
     var isActive: Bool = true
 
     var body: some View {
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
+        let accent = direction == .down ? palette.download : palette.upload
         Canvas { context, canvasSize in
             let w = canvasSize.width
             let h = canvasSize.height
@@ -38,7 +42,7 @@ struct AetherInstrumentRotorBadge: View {
             )
             context.stroke(
                 Path(ellipseIn: outerRect),
-                with: .color(AetherVisual.instrumentInkDim),
+                with: .color(isActive ? accent.opacity(0.28) : AetherVisual.instrumentInkDim),
                 lineWidth: 1.15
             )
 
@@ -51,7 +55,7 @@ struct AetherInstrumentRotorBadge: View {
             )
             context.stroke(
                 Path(ellipseIn: innerRect),
-                with: .color(isActive ? AetherVisual.instrumentInkMid : AetherVisual.instrumentInkDim),
+                with: .color(isActive ? accent.opacity(0.68) : AetherVisual.instrumentInkDim),
                 style: StrokeStyle(lineWidth: 1.15, dash: [3.2, 2.6])
             )
 
@@ -78,7 +82,7 @@ struct AetherInstrumentRotorBadge: View {
             }
             context.stroke(
                 arrow,
-                with: .color(isActive ? AetherVisual.instrumentInkPrimary : AetherVisual.instrumentInkMid),
+                with: .color(isActive ? accent : AetherVisual.instrumentInkMid),
                 style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
             )
         }
@@ -87,8 +91,14 @@ struct AetherInstrumentRotorBadge: View {
     }
 }
 
-/// Razor-thin 4pt monochrome horizontal load gauge with a vertical peak/target needle (`|`).
+/// Razor-thin 4pt theme-adaptive horizontal load gauge with a vertical peak/target needle (`|`).
 struct AetherInstrumentTargetGauge: View {
+    enum Role {
+        case themePrimary
+        case download
+        case upload
+    }
+
     @Environment(\.aetherColorStudy) private var colorStudy
     @Environment(\.colorScheme) private var colorScheme
     /// Current normalized fill (`0...1`).
@@ -96,20 +106,20 @@ struct AetherInstrumentTargetGauge: View {
     /// Normalized peak/target marker position (`0...1`).
     let targetMarker: Double
     var usesSecondaryTone: Bool = false
+    var role: Role = .themePrimary
 
     var body: some View {
-        let isDark = colorScheme == .dark
-        let sample = AetherColorStudySpectrum.sample(
-            style: colorStudy.style,
-            position: colorStudy.position,
-            isDark: isDark
-        )
-        let primaryFill: Color = (!colorStudy.style.isSpectrumTheme || colorStudy.style == .silverNoir)
-            ? AetherVisual.instrumentInkPrimary
-            : sample.pulsePrimaryRGB.color(opacity: isDark ? 0.92 : 0.88)
-        let secondaryFill: Color = (!colorStudy.style.isSpectrumTheme || colorStudy.style == .silverNoir)
-            ? AetherVisual.instrumentInkMid
-            : sample.pulseSecondaryRGB.color(opacity: isDark ? 0.76 : 0.72)
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
+        let (fillColor, needleColor): (Color, Color) = switch role {
+        case .download:
+            (palette.download, palette.download)
+        case .upload:
+            (palette.upload, palette.upload)
+        case .themePrimary:
+            usesSecondaryTone
+                ? (palette.secondary, palette.primary)
+                : (palette.primary, palette.secondary)
+        }
 
         Canvas { context, size in
             let w = size.width
@@ -130,7 +140,7 @@ struct AetherInstrumentTargetGauge: View {
                 let fillRect = CGRect(x: 0, y: trackY, width: min(w, fillW), height: trackH)
                 context.fill(
                     Path(roundedRect: fillRect, cornerRadius: trackH * 0.5),
-                    with: .color(usesSecondaryTone ? secondaryFill : primaryFill)
+                    with: .color(fillColor)
                 )
             }
 
@@ -140,7 +150,7 @@ struct AetherInstrumentTargetGauge: View {
                 let needleRect = CGRect(x: needleX - 0.75, y: max(0, trackY - 3), width: 1.5, height: min(h, trackH + 6))
                 context.fill(
                     Path(roundedRect: needleRect, cornerRadius: AetherVisual.instrumentBarRadius),
-                    with: .color(primaryFill)
+                    with: .color(needleColor)
                 )
             }
         }
@@ -173,7 +183,8 @@ struct AetherLiveThroughputGaugeLeaf: View {
         AetherInstrumentTargetGauge(
             progress: isLive || isConnected ? normRate : 0,
             targetMarker: isConnected ? normPeak : 0,
-            usesSecondaryTone: !isDownload
+            usesSecondaryTone: !isDownload,
+            role: isDownload ? .download : .upload
         )
     }
 }
@@ -191,6 +202,7 @@ struct AetherSynchronizedPulseBars: View {
 
     var body: some View {
         let isDark = colorScheme == .dark
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
         let studySample = AetherColorStudySpectrum.sample(
             style: colorStudy.style,
             position: colorStudy.position,
@@ -238,17 +250,14 @@ struct AetherSynchronizedPulseBars: View {
                 let x = CGFloat(idx) * step
                 let rect = CGRect(x: x, y: h - bh, width: barW, height: bh)
                 let tone: Color
-                if isCustomTone && ratio > 0.24 {
+                if ratio > 0.24 {
                     let nearBoost = max(0.0, 1.0 - abs(Double(idx) - waveIdx) / 14.0)
-                    let barRGB = studySample.pulseSecondaryRGB.mixed(
-                        with: studySample.pulsePrimaryRGB,
-                        by: 0.35 + 0.65 * nearBoost
-                    )
-                    tone = barRGB.color(opacity: (isDark ? 0.68 : 0.64) + 0.24 * nearBoost)
+                    let baseA = isCustomTone ? palette.secondaryRGB : palette.uploadRGB
+                    let baseB = isCustomTone ? palette.primaryRGB : palette.downloadRGB
+                    let barRGB = baseA.mixed(with: baseB, by: 0.35 + 0.65 * nearBoost)
+                    tone = barRGB.color(opacity: (isDark ? 0.62 : 0.56) + 0.28 * nearBoost)
                 } else {
-                    tone = ratio > 0.28
-                        ? AetherVisual.instrumentInkMid
-                        : AetherVisual.instrumentInkDim
+                    tone = AetherVisual.instrumentInkDim
                 }
                 context.fill(
                     Path(roundedRect: rect, cornerRadius: min(1.5, barW * 0.5)),
@@ -292,11 +301,9 @@ struct AetherNodeSpectrumPillars: View {
     var height: CGFloat = 24
 
     var body: some View {
-        let isDark = colorScheme == .dark
-        let useSpectrum = colorStudy.style.isSpectrumTheme && colorStudy.style != .silverNoir
-        let sample = AetherColorStudySpectrum.sample(style: colorStudy.style, position: colorStudy.position, isDark: isDark)
-        let primaryTone = useSpectrum ? sample.pulsePrimaryRGB.color(opacity: isDark ? 0.92 : 0.88) : AetherVisual.instrumentInkPrimary
-        let secondaryTone = useSpectrum ? sample.pulseSecondaryRGB.color(opacity: isDark ? 0.68 : 0.64) : AetherVisual.instrumentInkMid
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
+        let primaryTone = palette.healthy
+        let secondaryTone = palette.caution
         let bars = resolvedBarRatios()
         Canvas { context, size in
             let w = size.width
@@ -399,10 +406,8 @@ struct AetherAvailabilityCellMatrix: View {
     var height: CGFloat = 22
 
     var body: some View {
-        let isDark = colorScheme == .dark
-        let useSpectrum = colorStudy.style.isSpectrumTheme && colorStudy.style != .silverNoir
-        let sample = AetherColorStudySpectrum.sample(style: colorStudy.style, position: colorStudy.position, isDark: isDark)
-        let readyTone = useSpectrum ? sample.pulsePrimaryRGB.color(opacity: isDark ? 0.92 : 0.88) : AetherVisual.instrumentInkPrimary
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
+        let readyTone = palette.healthy
         let total = columns * 2
         let states = resolvedCellStates(total: total)
         Canvas { context, size in
@@ -422,7 +427,7 @@ struct AetherAvailabilityCellMatrix: View {
                 let rect = CGRect(x: x, y: y, width: cellW, height: cellH)
                 let color: Color = switch states[idx] {
                 case .ready: readyTone
-                case .limited: AetherVisual.instrumentAmberCell
+                case .limited: palette.caution
                 case .idle: AetherVisual.instrumentInkDim
                 }
                 context.fill(
@@ -481,11 +486,9 @@ struct AetherTrafficSplitDotMatrix: View {
     var height: CGFloat = 16
 
     var body: some View {
-        let isDark = colorScheme == .dark
-        let useSpectrum = colorStudy.style.isSpectrumTheme && colorStudy.style != .silverNoir
-        let sample = AetherColorStudySpectrum.sample(style: colorStudy.style, position: colorStudy.position, isDark: isDark)
-        let primaryTone = useSpectrum ? sample.pulsePrimaryRGB.color(opacity: isDark ? 0.92 : 0.88) : AetherVisual.instrumentInkPrimary
-        let secondaryTone = useSpectrum ? sample.pulseSecondaryRGB.color(opacity: isDark ? 0.68 : 0.64) : AetherVisual.instrumentInkMid
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
+        let primaryTone = palette.primary
+        let secondaryTone = palette.secondary
         let counts = model.snapshotOutletCounts()
         let total = max(1, counts.proxied + counts.direct + counts.rejected)
         let proxiedDots = isConnected
@@ -534,11 +537,9 @@ struct AetherOpticalEgressLens: View {
     let isConnected: Bool
 
     var body: some View {
-        let isDark = colorScheme == .dark
-        let useSpectrum = colorStudy.style.isSpectrumTheme && colorStudy.style != .silverNoir
-        let sample = AetherColorStudySpectrum.sample(style: colorStudy.style, position: colorStudy.position, isDark: isDark)
-        let primaryTone = useSpectrum ? sample.pulsePrimaryRGB.color(opacity: isDark ? 0.92 : 0.88) : AetherVisual.instrumentInkPrimary
-        let secondaryTone = useSpectrum ? sample.pulseSecondaryRGB.color(opacity: isDark ? 0.68 : 0.64) : AetherVisual.instrumentInkMid
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
+        let primaryTone = palette.primary
+        let secondaryTone = palette.secondary
         HStack(spacing: AetherVisual.s2) {
             Text(verbatim: sourceLabel)
                 .font(.caption2.monospacedDigit())
@@ -596,7 +597,10 @@ struct AetherOpticalEgressLens: View {
 
                 let coreR: CGFloat = 4.6
                 let coreRect = CGRect(x: cx - coreR, y: cy - coreR, width: coreR * 2, height: coreR * 2)
-                context.fill(Path(ellipseIn: coreRect), with: .color(AetherVisual.stageCanvasBackground))
+                context.fill(
+                    Path(ellipseIn: coreRect),
+                    with: .color(isConnected ? primaryTone.opacity(0.18) : AetherVisual.stageCanvasBackground)
+                )
                 context.stroke(
                     Path(ellipseIn: coreRect),
                     with: .color(isConnected ? primaryTone : secondaryTone),
@@ -624,15 +628,13 @@ struct AetherMemoryTickRuler: View {
     let isConnected: Bool
 
     var body: some View {
-        let isDark = colorScheme == .dark
-        let useSpectrum = colorStudy.style.isSpectrumTheme && colorStudy.style != .silverNoir
-        let sample = AetherColorStudySpectrum.sample(style: colorStudy.style, position: colorStudy.position, isDark: isDark)
-        let primaryTone = useSpectrum ? sample.pulsePrimaryRGB.color(opacity: isDark ? 0.92 : 0.88) : AetherVisual.instrumentInkPrimary
-        let secondaryTone = useSpectrum ? sample.pulseSecondaryRGB.color(opacity: isDark ? 0.68 : 0.64) : AetherVisual.instrumentInkMid
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
         let coreBytes = isConnected ? model.snapshot.memoryBytes : 0
         let totalBytes = coreBytes + model.appMemoryBytes
         // Normalized against the 117 MB peak UI performance budget.
         let ratio = min(1.0, Double(totalBytes) / (117.0 * 1_048_576.0))
+        let primaryTone = ratio > 0.80 ? palette.caution : palette.memoryCore
+        let secondaryTone = palette.memoryApp
         let tickCount = 24
         let activeTicks = Int(round(ratio * Double(tickCount)))
 
@@ -726,8 +728,10 @@ struct AetherNodeMiniLatencyHistogram: View {
     }
 }
 
-/// Fanito-style monochrome segmented Top Active Apps traffic bar for the 368pt Menu Bar Panel.
+/// Theme-adaptive segmented Top Active Apps traffic bar for the 368pt Menu Bar Panel.
 struct AetherTopAppsProportionStrip: View {
+    @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var model: NetworkTelemetryViewModel
     let isConnected: Bool
     var showsTopHairline = false
@@ -740,12 +744,14 @@ struct AetherTopAppsProportionStrip: View {
     }
 
     var body: some View {
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
+        let sliceTones: [Color] = [palette.primary, palette.secondary, palette.tertiary]
         let slices = computeTopApps()
         if isConnected, !slices.isEmpty {
             if showsTopHairline {
                 AetherInstrumentHairline()
             }
-            VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
+            VStack(alignment: .leading, spacing: AetherVisual.s1) {
                 HStack(spacing: AetherVisual.s2) {
                     Text(AppLocalization.string("Active App Traffic"))
                         .font(.caption.weight(.semibold))
@@ -771,11 +777,6 @@ struct AetherTopAppsProportionStrip: View {
                         with: .color(AetherVisual.instrumentInkDim)
                     )
                     var cursorX: CGFloat = 0
-                    let tones: [Color] = [
-                        AetherVisual.instrumentInkPrimary,
-                        AetherVisual.instrumentInkMid,
-                        AetherVisual.instrumentInkDim
-                    ]
                     for (idx, slice) in slices.enumerated() {
                         let segW = max(6, (w - CGFloat(slices.count) * 1.5) * slice.fraction)
                         let clampedW = min(segW, max(0, w - cursorX))
@@ -783,7 +784,7 @@ struct AetherTopAppsProportionStrip: View {
                         let rect = CGRect(x: cursorX, y: 0, width: clampedW, height: h)
                         context.fill(
                             Path(roundedRect: rect, cornerRadius: h * 0.5),
-                            with: .color(tones[min(idx, tones.count - 1)])
+                            with: .color(sliceTones[min(idx, sliceTones.count - 1)])
                         )
                         cursorX += clampedW + 1.5
                     }
@@ -794,7 +795,7 @@ struct AetherTopAppsProportionStrip: View {
                     ForEach(Array(slices.enumerated()), id: \.element.id) { idx, slice in
                         HStack(spacing: AetherVisual.s1) {
                             RoundedRectangle(cornerRadius: AetherVisual.instrumentMicroRadius, style: .continuous)
-                                .fill(idx == 0 ? AetherVisual.instrumentInkPrimary : AetherVisual.instrumentInkMid)
+                                .fill(sliceTones[min(idx, sliceTones.count - 1)])
                                 .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                             Text(verbatim: slice.name)
                                 .font(.caption2)
@@ -1146,16 +1147,16 @@ struct AetherMenuInstrumentMatrixView: View {
         let exitCode = report?.identity?.countryCode?.uppercased() ?? "EXIT"
         let purityScore = report?.identity.map { "\($0.purity.score)%" } ?? "—"
 
-        VStack(alignment: .leading, spacing: AetherVisual.s3) {
+        VStack(alignment: .leading, spacing: AetherVisual.s2) {
             LazyVGrid(
                 columns: [
                     GridItem(.flexible(), spacing: AetherVisual.s4),
                     GridItem(.flexible(), spacing: AetherVisual.s4),
                 ],
                 alignment: .leading,
-                spacing: AetherVisual.s3
+                spacing: AetherVisual.s2
             ) {
-                VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
+                VStack(alignment: .leading, spacing: AetherVisual.s1) {
                     HStack(spacing: AetherVisual.s1) {
                         Text(AppLocalization.string("Node Spectrum"))
                             .font(.caption2)
@@ -1170,11 +1171,11 @@ struct AetherMenuInstrumentMatrixView: View {
                         members: members,
                         latencyStore: tunnel.latencyStore,
                         pillarCount: 15,
-                        height: AetherVisual.s5
+                        height: AetherVisual.s4
                     )
                 }
 
-                VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
+                VStack(alignment: .leading, spacing: AetherVisual.s1) {
                     HStack(spacing: AetherVisual.s1) {
                         Text(AppLocalization.string("AI & Media"))
                             .font(.caption2)
@@ -1188,17 +1189,17 @@ struct AetherMenuInstrumentMatrixView: View {
                         report: report,
                         isConnected: tunnel.isConnected,
                         columns: 8,
-                        height: AetherVisual.s5
+                        height: AetherVisual.s4
                     )
                 }
 
-                VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
+                VStack(alignment: .leading, spacing: AetherVisual.s1) {
                     AetherTrafficSplitHeaderLeaf(model: telemetry, isConnected: tunnel.isConnected)
                     AetherTrafficSplitDotMatrix(
                         model: telemetry,
                         isConnected: tunnel.isConnected,
                         columns: 20,
-                        height: AetherVisual.s3 + AetherVisual.sMicro
+                        height: AetherVisual.s3
                     )
                 }
 

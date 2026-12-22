@@ -613,6 +613,134 @@ enum AetherColorStudySpectrum {
     }
 }
 
+/// Centralized theme-adaptive chromatic palette for Overview and Menu Bar micro-instruments.
+/// Ensures every gauge, rotor, matrix, dot row, lens, memory ruler, and app strip displays
+/// crisp color differentiation in both `.classic` and all 10 Color Study themes (Light & Dark),
+/// picking complementary/contrasting companion hues per theme family.
+struct AetherInstrumentPalette: Equatable, Sendable {
+    let downloadRGB: AetherSRGB
+    let uploadRGB: AetherSRGB
+    let primaryRGB: AetherSRGB
+    let secondaryRGB: AetherSRGB
+    let tertiaryRGB: AetherSRGB
+    let healthyRGB: AetherSRGB
+    let cautionRGB: AetherSRGB
+
+    var download: Color { downloadRGB.color() }
+    var upload: Color { uploadRGB.color() }
+    var primary: Color { primaryRGB.color() }
+    var secondary: Color { secondaryRGB.color() }
+    var tertiary: Color { tertiaryRGB.color() }
+    var healthy: Color { healthyRGB.color() }
+    var caution: Color { cautionRGB.color() }
+    var memoryCore: Color { primary }
+    var memoryApp: Color { secondary }
+
+    static func resolve(colorStudy: AetherColorStudySnapshot, colorScheme: ColorScheme) -> Self {
+        let isDark = colorScheme == .dark
+        let downloadRGB = isDark
+            ? AetherSRGB(r: 56.0 / 255.0, g: 189.0 / 255.0, b: 248.0 / 255.0)
+            : AetherSRGB(r: 2.0 / 255.0, g: 132.0 / 255.0, b: 199.0 / 255.0)
+        let uploadRGB = isDark
+            ? AetherSRGB(r: 245.0 / 255.0, g: 158.0 / 255.0, b: 11.0 / 255.0)
+            : AetherSRGB(r: 217.0 / 255.0, g: 119.0 / 255.0, b: 6.0 / 255.0)
+        let cautionRGB = isDark
+            ? AetherSRGB(r: 245.0 / 255.0, g: 158.0 / 255.0, b: 11.0 / 255.0)
+            : AetherSRGB(r: 217.0 / 255.0, g: 119.0 / 255.0, b: 6.0 / 255.0)
+        let defaultHealthyRGB = isDark
+            ? AetherSRGB(r: 52.0 / 255.0, g: 211.0 / 255.0, b: 153.0 / 255.0)
+            : AetherSRGB(r: 5.0 / 255.0, g: 150.0 / 255.0, b: 105.0 / 255.0)
+
+        let style = colorStudy.style
+        guard style.isSpectrumTheme && style != .silverNoir else {
+            return Self(
+                downloadRGB: downloadRGB,
+                uploadRGB: uploadRGB,
+                primaryRGB: downloadRGB,
+                secondaryRGB: isDark
+                    ? AetherSRGB(r: 129.0 / 255.0, g: 140.0 / 255.0, b: 248.0 / 255.0)
+                    : AetherSRGB(r: 99.0 / 255.0, g: 102.0 / 255.0, b: 241.0 / 255.0),
+                tertiaryRGB: defaultHealthyRGB,
+                healthyRGB: defaultHealthyRGB,
+                cautionRGB: cautionRGB
+            )
+        }
+
+        let sample = AetherColorStudySpectrum.sample(
+            style: style,
+            position: colorStudy.position,
+            isDark: isDark
+        )
+        // Preserve the theme's exact hue while dynamically boosting chroma so even muted
+        // mineral studies (e.g. smokedIris, cashmereSand, champagneSlate) stay crisp and colorful.
+        let basePrimary = isDark
+            ? sample.pulsePrimaryRGB
+            : sample.pulsePrimaryRGB.mixed(with: sample.t4, by: 0.06)
+        let mean = (basePrimary.r + basePrimary.g + basePrimary.b) / 3.0
+        let rawChroma = max(basePrimary.r, basePrimary.g, basePrimary.b) - min(basePrimary.r, basePrimary.g, basePrimary.b)
+        let targetMinChroma = isDark ? 0.28 : 0.24
+        let boost = rawChroma > 0.005 ? max(1.35, min(3.2, targetMinChroma / rawChroma)) : 1.0
+        let primaryRGB = AetherSRGB(
+            r: min(1.0, max(0.0, mean + (basePrimary.r - mean) * boost)),
+            g: min(1.0, max(0.0, mean + (basePrimary.g - mean) * boost)),
+            b: min(1.0, max(0.0, mean + (basePrimary.b - mean) * boost))
+        )
+
+        let secondaryRGB: AetherSRGB
+        let tertiaryRGB: AetherSRGB
+        let healthyRGB: AetherSRGB
+
+        switch style {
+        case .cashmereSand, .velvetBordeaux, .amberDusk, .champagneSlate, .venetianClay:
+            // Warm studies -> Cool Sky/Teal contrast + Indigo third accent.
+            secondaryRGB = isDark
+                ? AetherSRGB(r: 45.0 / 255.0, g: 212.0 / 255.0, b: 191.0 / 255.0)
+                : AetherSRGB(r: 13.0 / 255.0, g: 148.0 / 255.0, b: 136.0 / 255.0)
+            tertiaryRGB = isDark
+                ? AetherSRGB(r: 129.0 / 255.0, g: 140.0 / 255.0, b: 248.0 / 255.0)
+                : AetherSRGB(r: 99.0 / 255.0, g: 102.0 / 255.0, b: 241.0 / 255.0)
+            healthyRGB = defaultHealthyRGB
+        case .nordicFjord:
+            // Cool blue study -> Warm Amber contrast + Coral-Rose third accent.
+            secondaryRGB = uploadRGB
+            tertiaryRGB = isDark
+                ? AetherSRGB(r: 251.0 / 255.0, g: 113.0 / 255.0, b: 133.0 / 255.0)
+                : AetherSRGB(r: 225.0 / 255.0, g: 29.0 / 255.0, b: 72.0 / 255.0)
+            healthyRGB = defaultHealthyRGB
+        case .obsidianPine, .kyotoMatcha:
+            // Green-tinted cool studies -> Warm Amber contrast + Coral third + bright Mint healthy.
+            secondaryRGB = uploadRGB
+            tertiaryRGB = isDark
+                ? AetherSRGB(r: 251.0 / 255.0, g: 113.0 / 255.0, b: 133.0 / 255.0)
+                : AetherSRGB(r: 225.0 / 255.0, g: 29.0 / 255.0, b: 72.0 / 255.0)
+            healthyRGB = isDark
+                ? AetherSRGB(r: 74.0 / 255.0, g: 222.0 / 255.0, b: 128.0 / 255.0)
+                : AetherSRGB(r: 16.0 / 255.0, g: 185.0 / 255.0, b: 129.0 / 255.0)
+        case .smokedIris:
+            // Violet study -> Cool Mint-Teal contrast + Warm Amber third accent.
+            secondaryRGB = isDark
+                ? AetherSRGB(r: 45.0 / 255.0, g: 212.0 / 255.0, b: 191.0 / 255.0)
+                : AetherSRGB(r: 13.0 / 255.0, g: 148.0 / 255.0, b: 136.0 / 255.0)
+            tertiaryRGB = uploadRGB
+            healthyRGB = defaultHealthyRGB
+        case .classic, .silverNoir:
+            secondaryRGB = downloadRGB
+            tertiaryRGB = defaultHealthyRGB
+            healthyRGB = defaultHealthyRGB
+        }
+
+        return Self(
+            downloadRGB: downloadRGB,
+            uploadRGB: uploadRGB,
+            primaryRGB: primaryRGB,
+            secondaryRGB: secondaryRGB,
+            tertiaryRGB: tertiaryRGB,
+            healthyRGB: healthyRGB,
+            cautionRGB: cautionRGB
+        )
+    }
+}
+
 @MainActor
 final class AppAtmosphereController: ObservableObject {
     static let shared: AppAtmosphereController = {

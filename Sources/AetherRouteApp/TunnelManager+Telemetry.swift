@@ -95,7 +95,7 @@ extension TunnelManager {
         // Statistics need a sample now and then even with no traffic view
         // open; once a minute is enough because the engine keeps exact
         // lifetime totals between samples. When menu bar real-time traffic is
-        // enabled, keep 3 s polling active even if all windows are closed,
+        // enabled, keep 1 s polling active even if all windows are closed,
         // without marking window surfaces as realtime.
         let cadence = TelemetryCadence.resolve(
             realtimeSources: isRealtimeTelemetryPreferred ? 1 : 0,

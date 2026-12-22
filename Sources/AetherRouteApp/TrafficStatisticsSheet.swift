@@ -123,7 +123,7 @@ struct TrafficStatisticsSheet: View {
                         total: summary.total.total,
                         showsAll: $showsAllNodes
                     )
-                    Text(AppLocalization.string("Totals come from the network engine, sampled every 60s in the background and every 3s while traffic views are open. The split by app and node is estimated from the connection list, so the parts can add up to less than the total."))
+                    Text(AppLocalization.string("Totals come from the network engine, sampled every 60s in the background and every 1s while traffic views are open. The split by app and node is estimated from the connection list, so the parts can add up to less than the total."))
                         .font(.caption)
                         .foregroundStyle(AetherVisual.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)

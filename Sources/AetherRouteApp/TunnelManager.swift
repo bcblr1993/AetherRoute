@@ -820,7 +820,7 @@ final class TunnelManager: ObservableObject {
     var telemetry: NetworkTelemetrySnapshot { telemetryViewModel.snapshot }
     var realtimeTelemetrySources: Set<String> = []
     var backgroundTelemetrySources: Set<String> = []
-    /// Some surface showing live traffic is frontmost: poll every 3 seconds.
+    /// Some surface showing live traffic is frontmost: poll every 1 second.
     @Published var isRealtimeTelemetryPreferred = false
     /// Some surface showing live traffic is visible but the app is not
     /// frontmost: poll every 10 seconds so the numbers on screen stay true.

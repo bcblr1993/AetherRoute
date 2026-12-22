@@ -317,6 +317,8 @@ final class WindowChromeView: NSView {
             object: window?.toolbar
         )
         transparencyCancellable = AppWindowTransparencyController.shared.$transparency
+            .map { $0 <= 0.001 }
+            .removeDuplicates()
             .dropFirst()
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in
@@ -899,7 +901,9 @@ private struct MenuBarContent: View {
     @State private var showingNodes = false
     @State private var selectedGroupName: String?
     @State private var mainPaneHeight: CGFloat = AetherVisual.menuNodePaneDefaultHeight
-    @State private var controlCenterContentHeight: CGFloat = 0
+    @State private var controlCenterHeaderHeight: CGFloat = 0
+    @State private var controlCenterFooterHeight: CGFloat = 0
+    @State private var controlCenterMiddleHeight: CGFloat = 0
     @State private var isMenuVisible = false
     @State private var copiedMessage: String?
     @State private var isPinHovered = false
@@ -1011,6 +1015,9 @@ private struct MenuBarContent: View {
     /// geometry stays steady without clipping off-screen.
     private var readyContent: some View {
         let maxPanelHeight = availableMenuMaxHeight
+        let pinnedHeight = controlCenterHeaderHeight + controlCenterFooterHeight + 2
+        let maxMiddleHeight = max(220, maxPanelHeight - pinnedHeight)
+        let totalMeasured = controlCenterHeaderHeight + controlCenterMiddleHeight + controlCenterFooterHeight
         return ZStack {
             if showingNodes, !selectableMenuGroups.isEmpty {
                 MenuNodeSelectorPane(
@@ -1026,24 +1033,50 @@ private struct MenuBarContent: View {
                 .frame(height: min(maxPanelHeight, max(AetherVisual.menuNodePaneMinHeight, mainPaneHeight)))
                 .transition(nodePaneTransition)
             } else {
-                ScrollView {
-                    mainControlCenterContent
-                        .onGeometryChange(for: CGFloat.self) { proxy in
-                            proxy.size.height
-                        } action: { newHeight in
-                            if !showingNodes, newHeight > 0 {
-                                controlCenterContentHeight = newHeight
-                                mainPaneHeight = min(maxPanelHeight, newHeight)
+                VStack(spacing: 0) {
+                    header
+                        .padding(.horizontal, AetherVisual.s3)
+                        .padding(.vertical, AetherVisual.s2)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                            if h > 0 { controlCenterHeaderHeight = h }
+                        }
+
+                    AetherInstrumentHairline()
+
+                    ScrollView {
+                        mainMiddleContent
+                            .onGeometryChange(for: CGFloat.self) { proxy in
+                                proxy.size.height
+                            } action: { newHeight in
+                                if !showingNodes, newHeight > 0 {
+                                    controlCenterMiddleHeight = newHeight
+                                    let combined = controlCenterHeaderHeight + newHeight + controlCenterFooterHeight
+                                    mainPaneHeight = min(maxPanelHeight, combined)
+                                }
                             }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(
+                        height: controlCenterMiddleHeight > 0
+                            ? min(controlCenterMiddleHeight, maxMiddleHeight)
+                            : nil
+                    )
+                    .frame(maxHeight: maxMiddleHeight)
+
+                    AetherInstrumentHairline()
+
+                    footer
+                        .padding(.horizontal, AetherVisual.s3)
+                        .padding(.vertical, AetherVisual.s2)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                            if h > 0 { controlCenterFooterHeight = h }
                         }
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(
-                    height: controlCenterContentHeight > 0
-                        ? min(controlCenterContentHeight, maxPanelHeight)
-                        : nil
-                )
-                .frame(maxHeight: maxPanelHeight)
+                .onChange(of: totalMeasured) { _, newTotal in
+                    if !showingNodes, newTotal > 0 {
+                        mainPaneHeight = min(maxPanelHeight, newTotal)
+                    }
+                }
                 .transition(mainPaneTransition)
             }
         }
@@ -1068,17 +1101,13 @@ private struct MenuBarContent: View {
             )
     }
 
-    private var mainControlCenterContent: some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s3) {
-            header
-
+    private var mainMiddleContent: some View {
+        VStack(alignment: .leading, spacing: AetherVisual.s2) {
             if tunnel.isConnected {
-                AetherInstrumentHairline()
-
-                // v4.0 Fanito-inspired unified instrument telemetry:
-                // 1) Mirrored dual RX / TX big readouts + target gauges
-                // 2) Monochrome multi-curve + 42 synchronized connection micro-bars
-                VStack(alignment: .leading, spacing: AetherVisual.sRow) {
+                // Plan B compact unified instrument telemetry:
+                // 1) Mirrored dual RX / TX readouts + target gauges
+                // 2) Dual-hue multi-curve + 42 compact connection micro-bars
+                VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
                     HStack(alignment: .top, spacing: AetherVisual.s3) {
                         VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
                             HStack(spacing: AetherVisual.s2) {
@@ -1137,7 +1166,23 @@ private struct MenuBarContent: View {
                             Text(AppLocalization.string("Live traffic"))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.primary)
-                            Spacer(minLength: AetherVisual.s2)
+                            HStack(spacing: AetherVisual.s1) {
+                                Circle()
+                                    .fill(AetherVisual.trafficDownloadColor)
+                                    .frame(width: AetherVisual.trafficTipCoreSize, height: AetherVisual.trafficTipCoreSize)
+                                Text(AppLocalization.string("Download"))
+                                    .font(.caption2)
+                                    .foregroundStyle(AetherVisual.secondaryText)
+                            }
+                            HStack(spacing: AetherVisual.s1) {
+                                Circle()
+                                    .fill(AetherVisual.trafficUploadColor)
+                                    .frame(width: AetherVisual.trafficTipCoreSize, height: AetherVisual.trafficTipCoreSize)
+                                Text(AppLocalization.string("Upload"))
+                                    .font(.caption2)
+                                    .foregroundStyle(AetherVisual.secondaryText)
+                            }
+                            Spacer(minLength: AetherVisual.s1)
                             MenuLiveTrafficMetric(
                                 title: "Connections",
                                 dot: nil,
@@ -1152,7 +1197,7 @@ private struct MenuBarContent: View {
                             model: telemetry,
                             isConnected: true,
                             barCount: 42,
-                            barHeight: AetherVisual.s3
+                            barHeight: AetherVisual.s2
                         )
                     }
 
@@ -1273,11 +1318,9 @@ private struct MenuBarContent: View {
                 }
                 .accessibilityIdentifier("menu-network-engine-message")
             }
-
-            footer
-                .padding(.bottom, AetherVisual.sCompact)
         }
-        .padding(AetherVisual.s3)
+        .padding(.horizontal, AetherVisual.s3)
+        .padding(.vertical, AetherVisual.s2)
         .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: tunnel.isConnected)
     }
 
@@ -1532,13 +1575,11 @@ private struct MenuBarContent: View {
                 .frame(width: 176)
             }
             rowDivider
-            panelRow(
-                symbol: "network",
-                tint: .teal,
-                title: AppLocalization.string("Allow LAN")
-            ) {
-                Toggle(
-                    AppLocalization.string("Allow LAN"),
+            HStack(spacing: AetherVisual.s2) {
+                compactToggleTile(
+                    symbol: "network",
+                    tint: .teal,
+                    title: AppLocalization.string("Allow LAN"),
                     isOn: Binding(
                         get: { tunnel.localProxySettings.allowLAN },
                         set: { enabled in
@@ -1546,33 +1587,26 @@ private struct MenuBarContent: View {
                                 await tunnel.setAllowLAN(enabled, reconnectTUNIfNeeded: true)
                             }
                         }
-                    )
+                    ),
+                    isDisabled: tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine,
+                    identifier: "menu-allow-lan-toggle"
                 )
-                .toggleStyle(MenuPopoverSwitchToggleStyle())
-                .labelsHidden()
-                .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine)
-                .accessibilityIdentifier("menu-allow-lan-toggle")
-            }
-            rowDivider
-            panelRow(
-                symbol: "waveform.path.ecg.rectangle",
-                tint: .purple,
-                title: AppLocalization.string("MITM Inspection")
-            ) {
-                Toggle(
-                    AppLocalization.string("MITM Inspection"),
+                compactToggleTile(
+                    symbol: "waveform.path.ecg.rectangle",
+                    tint: .purple,
+                    title: AppLocalization.string("MITM Inspection"),
                     isOn: Binding(
                         get: { tunnel.mitmConfiguration.isEnabled },
                         set: { enabled in
                             tunnel.setMITMEnabled(enabled)
                         }
-                    )
+                    ),
+                    isDisabled: tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine,
+                    identifier: "menu-mitm-toggle"
                 )
-                .toggleStyle(MenuPopoverSwitchToggleStyle())
-                .labelsHidden()
-                .disabled(tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine)
-                .accessibilityIdentifier("menu-mitm-toggle")
             }
+            .padding(.horizontal, AetherVisual.s1)
+            .padding(.vertical, AetherVisual.s1)
             if tunnel.activeProfile?.subscription != nil || tunnel.isConnected {
                 rowDivider
                 HStack(spacing: AetherVisual.s2) {
@@ -1644,6 +1678,40 @@ private struct MenuBarContent: View {
         AetherInstrumentHairline(leadingInset: AetherVisual.rowTileSize + AetherVisual.s2)
     }
 
+    private func compactToggleTile(
+        symbol: String,
+        tint: Color,
+        title: String,
+        isOn: Binding<Bool>,
+        isDisabled: Bool,
+        identifier: String
+    ) -> some View {
+        HStack(spacing: AetherVisual.s1) {
+            AetherSubtleRowIcon(symbol: symbol, color: tint, size: AetherVisual.s5)
+            Text(title)
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Toggle(title, isOn: isOn)
+                .toggleStyle(MenuPopoverSwitchToggleStyle())
+                .labelsHidden()
+                .disabled(isDisabled)
+                .accessibilityIdentifier(identifier)
+        }
+        .padding(.horizontal, AetherVisual.s2)
+        .frame(minHeight: AetherVisual.controlHeightCompact)
+        .frame(maxWidth: .infinity)
+        .background(
+            AetherVisual.dynamicControlGlassFill,
+            in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                .strokeBorder(AetherVisual.subtleHairlineStroke, lineWidth: AetherVisual.glassFallbackHairlineWidth)
+        }
+    }
+
     private func panelRow<Trailing: View>(
         symbol: String,
         tint: Color,
@@ -1659,7 +1727,7 @@ private struct MenuBarContent: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             trailing()
         }
-        .frame(minHeight: AetherVisual.listRowHeight)
+        .frame(minHeight: AetherVisual.controlHeightCompact)
         .padding(.horizontal, AetherVisual.s1)
     }
 
@@ -1672,7 +1740,7 @@ private struct MenuBarContent: View {
             .truncationMode(.tail)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minHeight: AetherVisual.listRowHeight)
+        .frame(minHeight: AetherVisual.controlHeightCompact)
         .padding(.horizontal, AetherVisual.s1)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("menu-direct-outlet-row")
@@ -1713,7 +1781,7 @@ private struct MenuBarContent: View {
                 }
                 AetherDisclosureChevron(isExpanded: showingNodes)
             }
-            .frame(minHeight: AetherVisual.listRowHeight)
+            .frame(minHeight: AetherVisual.controlHeightCompact)
             .padding(.horizontal, AetherVisual.s1)
             .contentShape(Rectangle())
         }
@@ -3378,7 +3446,7 @@ private struct MenuTrafficAreaSparkline: View {
     let uploadSamples: [Double]
     let samplePositions: [Double]
 
-    private static let sparklineHeight: CGFloat = 40
+    private static let sparklineHeight: CGFloat = AetherVisual.menuCompactTrafficChartHeight
 
     private struct GridShape: Shape {
         func path(in rect: CGRect) -> Path {
@@ -3698,16 +3766,19 @@ private struct MenuStaticTrafficValue: View {
 }
 
 private struct MenuMemoryFooter: View {
+    @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.colorScheme) private var colorScheme
     let telemetry: NetworkTelemetryViewModel
     var isLive: Bool = true
 
     var body: some View {
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
         VStack(alignment: .leading, spacing: AetherVisual.s1) {
             MenuMemoryProportionBar(model: telemetry, isLive: isLive)
             HStack(spacing: AetherVisual.s2) {
                 HStack(spacing: AetherVisual.s1) {
                     Circle()
-                        .fill(AetherVisual.instrumentInkPrimary)
+                        .fill(palette.memoryCore)
                         .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                     Text(AppLocalization.string("Core memory"))
                         .layoutPriority(1)
@@ -3724,7 +3795,7 @@ private struct MenuMemoryFooter: View {
                 Spacer(minLength: AetherVisual.s2)
                 HStack(spacing: AetherVisual.s1) {
                     Circle()
-                        .fill(AetherVisual.instrumentInkMid)
+                        .fill(palette.memoryApp)
                         .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
                     Text(AppLocalization.string("App memory"))
                         .layoutPriority(1)
@@ -3780,11 +3851,14 @@ private struct MenuLiveMemoryProportionBar: View {
 }
 
 private struct MenuMemoryProportionCanvas: View {
+    @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.colorScheme) private var colorScheme
     let coreBytes: UInt64
     let appBytes: UInt64
 
     var body: some View {
         let total = coreBytes + appBytes
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
         let coreShare: CGFloat = total > 0 ? CGFloat(Double(coreBytes) / Double(total)) : 0
         let appShare: CGFloat = total > 0 ? CGFloat(Double(appBytes) / Double(total)) : 0
 
@@ -3803,12 +3877,12 @@ private struct MenuMemoryProportionCanvas: View {
                 HStack(spacing: gap) {
                     if coreWidth > 0 {
                         Capsule()
-                            .fill(AetherVisual.instrumentInkPrimary)
+                            .fill(palette.memoryCore)
                             .frame(width: coreWidth)
                     }
                     if appWidth > 0 {
                         Capsule()
-                            .fill(AetherVisual.instrumentInkMid)
+                            .fill(palette.memoryApp)
                             .frame(width: appWidth)
                     }
                 }
@@ -6033,19 +6107,29 @@ private struct MenuBarIconCell: View {
 private struct WindowTransparencySettingsSection: View {
     @ObservedObject private var controller: AppWindowTransparencyController
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var draftTransparency: Double
+    @State private var isDraggingSlider = false
+    @State private var lastLiveSyncTime: CFTimeInterval = 0
 
     init(controller: AppWindowTransparencyController = .shared) {
         self._controller = ObservedObject(wrappedValue: controller)
+        self._draftTransparency = State(initialValue: controller.transparency)
+    }
+
+    private var displayedTransparency: Double {
+        reduceTransparency ? 0.0 : (isDraggingSlider ? draftTransparency : controller.transparency)
     }
 
     private var activePercent: Int {
-        Int((controller.effectiveTransparency(reduceTransparency: reduceTransparency) * 100).rounded())
+        Int((displayedTransparency * 100).rounded())
     }
 
     private var activeTier: AppWindowTransparencyTier {
-        AppWindowTransparencyTier.tier(
-            for: controller.effectiveTransparency(reduceTransparency: reduceTransparency)
-        )
+        AppWindowTransparencyTier.tier(for: displayedTransparency)
+    }
+
+    private var isDisplayedDefault: Bool {
+        abs(displayedTransparency - AppWindowTransparencyController.defaultTransparency) < 0.005
     }
 
     var body: some View {
@@ -6053,8 +6137,9 @@ private struct WindowTransparencySettingsSection: View {
             HStack(spacing: AetherVisual.s2) {
                 Text(AppLocalization.string("Window transparency"))
                 Spacer(minLength: AetherVisual.s2)
-                if !reduceTransparency && !controller.isDefault {
+                if !reduceTransparency && !isDisplayedDefault {
                     Button(AppLocalization.string("Reset")) {
+                        draftTransparency = AppWindowTransparencyController.defaultTransparency
                         controller.resetToDefault()
                     }
                     .buttonStyle(.aetherGlassCapsule(tier: .inline))
@@ -6069,6 +6154,7 @@ private struct WindowTransparencySettingsSection: View {
 
             HStack(spacing: AetherVisual.s3) {
                 Button {
+                    draftTransparency = AppWindowTransparencyTier.solid.presetValue
                     controller.selectTier(.solid)
                 } label: {
                     Image(systemName: "square.2.layers.3d.top.filled")
@@ -6083,18 +6169,35 @@ private struct WindowTransparencySettingsSection: View {
 
                 AetherLensSlider(
                     value: Binding(
-                        get: { reduceTransparency ? 0.0 : controller.transparency },
-                        set: { controller.setTransparency($0) }
+                        get: { reduceTransparency ? 0.0 : draftTransparency },
+                        set: { newValue in
+                            let clamped = AppWindowTransparencyController.clamped(newValue)
+                            draftTransparency = clamped
+                            let now = CACurrentMediaTime()
+                            let atEdge = clamped <= 0.001 || clamped >= 0.999
+                            if !isDraggingSlider || atEdge || now - lastLiveSyncTime >= 0.03 {
+                                lastLiveSyncTime = now
+                                controller.setTransparencyInteractive(clamped)
+                            }
+                        }
                     ),
                     in: AppWindowTransparencyController.range,
                     step: 0.01,
                     usesMonochromeTrack: true,
                     accessibilityLabel: AppLocalization.string("Window transparency"),
-                    accessibilityIdentifier: "window-transparency-slider"
+                    accessibilityIdentifier: "window-transparency-slider",
+                    onEditingChanged: { editing in
+                        isDraggingSlider = editing
+                        if !editing {
+                            controller.setTransparencyInteractive(draftTransparency)
+                            controller.commitTransparency()
+                        }
+                    }
                 )
                 .disabled(reduceTransparency)
 
                 Button {
+                    draftTransparency = AppWindowTransparencyTier.ultraClear.presetValue
                     controller.selectTier(.ultraClear)
                 } label: {
                     Image(systemName: "square.on.square")
@@ -6117,6 +6220,7 @@ private struct WindowTransparencySettingsSection: View {
                         isDisabled: reduceTransparency,
                         identifier: "window-transparency-tier-\(tier.rawValue)"
                     ) {
+                        draftTransparency = tier.presetValue
                         controller.selectTier(tier)
                     }
                 }
@@ -6132,6 +6236,12 @@ private struct WindowTransparencySettingsSection: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, AetherVisual.s1)
+        .onChange(of: controller.transparency) { _, newValue in
+            guard !isDraggingSlider else { return }
+            if abs(draftTransparency - newValue) > 0.0005 {
+                draftTransparency = newValue
+            }
+        }
     }
 }
 

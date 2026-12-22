@@ -25457,13 +25457,19 @@
         }
       }
     },
-    "Refresh: every 3 seconds": {
+    "Refresh: every 1 second": {
       "extractionState": "manual",
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh: every 1 second"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "刷新间隔：3 秒"
+            "value": "刷新间隔：1 秒"
           }
         }
       }
@@ -35151,18 +35157,18 @@
         }
       }
     },
-    "Totals come from the network engine, sampled every 60s in the background and every 3s while traffic views are open. The split by app and node is estimated from the connection list, so the parts can add up to less than the total.": {
+    "Totals come from the network engine, sampled every 60s in the background and every 1s while traffic views are open. The split by app and node is estimated from the connection list, so the parts can add up to less than the total.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Totals come from the network engine, sampled every 60s in the background and every 3s while traffic views are open. The split by app and node is estimated from the connection list, so the parts can add up to less than the total."
+            "value": "Totals come from the network engine, sampled every 60s in the background and every 1s while traffic views are open. The split by app and node is estimated from the connection list, so the parts can add up to less than the total."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "总流量来自网络引擎（后台每 60 秒采样一次，打开流量或连接页面时每 3 秒采样一次）。按应用和节点的分项根据连接列表估算，因此分项之和可能小于总计。"
+            "value": "总流量来自网络引擎（后台每 60 秒采样一次，打开流量或连接页面时每秒采样一次）。按应用和节点的分项根据连接列表估算，因此分项之和可能小于总计。"
           }
         }
       }

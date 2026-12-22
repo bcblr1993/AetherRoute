@@ -6,12 +6,12 @@
         <description>Most recent updates for AetherRoute</description>
         <language>en</language>
         <item>
-            <title>Version 4.0.0 (Build 2026122101)</title>
-            <pubDate>Tue, 22 Dec 2026 06:11:36 +0800</pubDate>
-            <sparkle:version>2026122101</sparkle:version>
-            <sparkle:shortVersionString>4.0.0</sparkle:shortVersionString>
+            <title>Version 4.0.1 (Build 2026122201)</title>
+            <pubDate>Tue, 22 Dec 2026 16:03:01 +0800</pubDate>
+            <sparkle:version>2026122201</sparkle:version>
+            <sparkle:shortVersionString>4.0.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/4.0.0/</sparkle:fullReleaseNotesLink>
+            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/4.0.1/</sparkle:fullReleaseNotesLink>
             <description xml:lang="en"><![CDATA[
 <style>
   :root {
@@ -113,31 +113,26 @@
 </style>
 
 <div class="release-header">
-  <span class="release-title">AetherRoute 4.0.0 更新要点</span>
-  <span class="release-badge">Build 2026122101 · 正式发布</span>
+  <span class="release-title">AetherRoute 4.0.1 更新要点</span>
+  <span class="release-badge">Build 2026122201 · 正式发布</span>
 </div>
-<div class="section"><span class="section-tag tag-feature">新增功能</span><ul>
-<li><strong>「00 纯净默认」+ 10 款静奢光谱动态主题引擎</strong>：完整保留经典的画廊白与曜石黑默认外观，新增羊绒暖沙、丝绒波尔多、北欧峡湾、烟熏鸢尾、琥珀暮光、香槟岩灰、威尼斯陶土、曜黑银雾、黑曜松针与京都抹茶 10 款四阶光谱主题，支持直接在预览卡上左右拖动（0%–100%）实时连续变色。</li>
-<li><strong>GPU 硬件合成流光呼吸动效</strong>：零主线程唤醒的 CoreAnimation 斜向光束呼吸与竖纹玻璃视差微漂移，覆盖纯色与毛玻璃模式，窗口失焦/隐藏或开启「减弱动态效果」时自动暂停。</li>
-<li><strong>全应用精密单轴微仪表与统一视觉语言</strong>：概览页升级为对称吞吐量仪表、节点光谱柱、AI 与流媒体可用矩阵、分流脉冲点阵、光学出口透镜及内存刻度尺，全部随当前光谱主题细腻联动。</li>
-</ul></div>
 <div class="section"><span class="section-tag tag-improve">体验优化</span><ul>
-<li><strong>主界面状态高亮与视觉层次增强</strong>：总开关开启态统一升级为语义翡翠绿，「线路已校验」胶囊补齐翡翠绿图标与淡绿描边，分段选择器选中滑块与未选中文字拉开对比层次，重要状态一目了然。</li>
-<li><strong>全窗口与 34+ 弹窗实时同步及内存优化</strong>：切换主题或拖动光谱滑杆实时同步主窗口、设置、侧边栏、菜单栏弹窗、悬浮面板、升级窗口与全部模态弹窗；大数据档（500 节点 / 1 万规则 / 2000 连接）600 秒切页基准峰值内存降至 107 MB、尾端增长仅 +2 MB。</li>
+<li><strong>上传与下载双色实时曲线 + 1 秒刷新对齐</strong>：概览页与菜单栏流量曲线在全主题（含纯净默认与 10 款色彩研究主题）统一采用海蓝（下载）× 暖琥珀（上传）高对比双色并新增图例圆点，实时刷新文案与统计采样说明对齐底层每秒刷新周期。</li>
+<li><strong>全应用微仪表主题自适应撞色色板</strong>：新增 <code>AetherInstrumentPalette</code>，为概览页与菜单栏浮窗的下载/上传转子环、水平速度槽、节点光谱柱、AI 与流媒体矩阵、分流脉冲点阵、光学出口透镜、分流规则槽、内存刻度尺、内核/应用内存条及活跃应用流量三段条注入高对比语义撞色，随浅深色及主题色系动态拉开层次。</li>
+<li><strong>菜单栏浮窗紧凑全展布局（适配 14 寸与 16 寸屏幕）</strong>：采用固定顶栏与固定底栏设计（小屏仅中间区域滚动），「允许局域网」与「MITM 流量检测」升级为并排双列玻璃磁贴，收紧行高、脉冲条与微仪表间距，14 寸 MacBook 底部留白更充裕且无需折叠。</li>
 </ul></div>
 <div class="section"><span class="section-tag tag-fix">问题修复</span><ul>
-<li><strong>「应用主题」分段选择器裁切修复</strong>：修复设置页「跟随系统」在窄布局探测期间被压成“跟...”并造成右侧大面积留白的问题，确保所有分段满宽等分排布。</li>
-<li><strong>macOS 27 菜单无障碍与窄窗排版修复</strong>：统一收拢自定义胶囊菜单标签并补齐无障碍描述，修复 780pt 窄窗下连接表与放大文案挤压截断，以及离线/审查模式下代理组状态同步与本地代理拷贝提示被遮蔽的问题。</li>
+<li><strong>窗口透明度滑块拖动卡顿掉帧修复</strong>：缓存辅助功能「降低透明度」状态避免逐帧同步 IPC，新增 <code>setTransparencyInteractive</code> / <code>commitTransparency</code> 防抖落盘与合并窗口同步，优先复用已追踪视图并去重窗口外观刷新，同时在透明度设置区引入本地拖拽状态与 30ms 节流，拖动 0%–100% 全程跟手丝滑。</li>
 </ul></div>
 <div class="footer-bar">
   <span>已通过 Apple 官方公证 · Ed25519 签名验证</span>
-  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/4.0.0/" target="_blank">查看网页完整更新日志 ↗</a>
+  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/4.0.1/" target="_blank">查看网页完整更新日志 ↗</a>
 </div>
             ]]></description>
             <enclosure
-                url="https://github.com/bcblr1993/AetherRoute/releases/download/v4.0.0/AetherRoute-4.0.0-build-2026122101-arm64.dmg"
-                sparkle:edSignature="jd/X1rzP+mpiWH5Hfn/dw7JXo62WYmcS+mAHmozsteWwc+PFSmZdN6mPYPO7ORN0IxOymtkN5+E/HDkXmcWEAg=="
-                length="39022598"
+                url="https://github.com/bcblr1993/AetherRoute/releases/download/v4.0.1/AetherRoute-4.0.1-build-2026122201-arm64.dmg"
+                sparkle:edSignature="9DuWvjdwvWo9Va9axaPdq53lWd+uxwcHzM78MgYe79Q/fpprjPv99qfLfIYpJyIhM4ZS+H5S7pD5aVmE8taKCA=="
+                length="39044914"
                 type="application/octet-stream" />
         </item>
     </channel>

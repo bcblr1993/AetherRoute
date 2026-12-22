@@ -691,62 +691,74 @@ enum AetherVisual {
         endPoint: .bottomTrailing
     )
 
-    /// v4.0 Fanito Achromatic Silver-White / Pure-Ink waveform palette:
-    /// Primary RX curve renders in crisp instrument ink (`#FFFFFF` Dark / `#16161A` Light);
-    /// Secondary TX curve renders in cool mid-silver (`54%` white Dark / `50%` ink Light).
-    static let trafficDownloadColor = instrumentInkPrimary
-    static let trafficUploadColor = instrumentInkMid
+    /// Calibrated colorblind-safe dual-hue waveform palette tuned for Light & Dark contrast:
+    /// Primary RX (Download) renders in crisp sapphire/ocean blue (`#0284C7` Light / `#38BDF8` Dark);
+    /// Secondary TX (Upload) renders in warm amber (`#D97706` Light / `#F59E0B` Dark).
+    static let trafficDownloadColor = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherTrafficDownloadColor")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 56.0 / 255.0, green: 189.0 / 255.0, blue: 248.0 / 255.0, alpha: 1.0)
+                : NSColor(srgbRed: 2.0 / 255.0, green: 132.0 / 255.0, blue: 199.0 / 255.0, alpha: 1.0)
+        }
+    )
+    static let trafficUploadColor = Color(
+        nsColor: NSColor(name: NSColor.Name("AetherTrafficUploadColor")) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 245.0 / 255.0, green: 158.0 / 255.0, blue: 11.0 / 255.0, alpha: 1.0)
+                : NSColor(srgbRed: 217.0 / 255.0, green: 119.0 / 255.0, blue: 6.0 / 255.0, alpha: 1.0)
+        }
+    )
 
-    /// Whisper-quiet monochrome area wash under the RX curve (Fanito instrument restraint).
+    /// Refined translucent area wash under the RX (Download) curve.
     static let trafficDownloadAreaGradient = LinearGradient(
         stops: [
-            .init(color: instrumentInkPrimary.opacity(0.11), location: 0.0),
-            .init(color: instrumentInkPrimary.opacity(0.04), location: 0.45),
-            .init(color: instrumentInkPrimary.opacity(0.0), location: 1.0),
+            .init(color: trafficDownloadColor.opacity(0.16), location: 0.0),
+            .init(color: trafficDownloadColor.opacity(0.05), location: 0.45),
+            .init(color: trafficDownloadColor.opacity(0.0), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
     )
 
-    /// Whisper-quiet silver area wash under the TX curve.
+    /// Refined translucent area wash under the TX (Upload) curve.
     static let trafficUploadAreaGradient = LinearGradient(
         stops: [
-            .init(color: instrumentInkMid.opacity(0.08), location: 0.0),
-            .init(color: instrumentInkMid.opacity(0.02), location: 0.45),
-            .init(color: instrumentInkMid.opacity(0.0), location: 1.0),
+            .init(color: trafficUploadColor.opacity(0.12), location: 0.0),
+            .init(color: trafficUploadColor.opacity(0.03), location: 0.45),
+            .init(color: trafficUploadColor.opacity(0.0), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
     )
 
-    /// Crisp monochrome stroke gradient peaking at the live RX leading edge.
+    /// Crisp sapphire stroke gradient peaking at the live RX leading edge.
     static let trafficDownloadStrokeGradient = LinearGradient(
         stops: [
-            .init(color: instrumentInkPrimary.opacity(0.52), location: 0.0),
-            .init(color: instrumentInkPrimary.opacity(0.92), location: 0.56),
-            .init(color: instrumentInkPrimary, location: 1.0),
+            .init(color: trafficDownloadColor.opacity(0.56), location: 0.0),
+            .init(color: trafficDownloadColor.opacity(0.92), location: 0.56),
+            .init(color: trafficDownloadColor, location: 1.0),
         ],
         startPoint: .leading,
         endPoint: .trailing
     )
 
-    /// Translucent silver stroke gradient peaking at the live TX leading edge.
+    /// Warm amber stroke gradient peaking at the live TX leading edge.
     static let trafficUploadStrokeGradient = LinearGradient(
         stops: [
-            .init(color: instrumentInkMid.opacity(0.45), location: 0.0),
-            .init(color: instrumentInkMid.opacity(0.86), location: 0.56),
-            .init(color: instrumentInkMid, location: 1.0),
+            .init(color: trafficUploadColor.opacity(0.50), location: 0.0),
+            .init(color: trafficUploadColor.opacity(0.88), location: 0.56),
+            .init(color: trafficUploadColor, location: 1.0),
         ],
         startPoint: .leading,
         endPoint: .trailing
     )
 
     /// Subtle specular companion stroke underneath the crisp RX curve (no blur pass).
-    static let trafficDownloadGlowStroke = instrumentInkPrimary.opacity(0.12)
+    static let trafficDownloadGlowStroke = trafficDownloadColor.opacity(0.16)
     /// Subtle specular companion stroke underneath the crisp TX curve (no blur pass).
-    static let trafficUploadGlowStroke = instrumentInkMid.opacity(0.08)
-    static let trafficDownloadTipColor = instrumentInkPrimary
-    static let trafficUploadTipColor = instrumentInkMid
+    static let trafficUploadGlowStroke = trafficUploadColor.opacity(0.12)
+    static let trafficDownloadTipColor = trafficDownloadColor
+    static let trafficUploadTipColor = trafficUploadColor
     static let trafficTipCoreSize: CGFloat = 6
     static let trafficTipHaloSize: CGFloat = 14
     static let trafficRightInset: CGFloat = 6
@@ -961,6 +973,8 @@ enum AetherVisual {
     static let overviewBentoMinWidth: CGFloat = 740
     /// Height of the Overview live RX/TX area waveform chart.
     static let trafficChartHeight: CGFloat = 110
+    /// Compact height of the Menu Bar popover RX/TX area sparkline (Plan B).
+    static let menuCompactTrafficChartHeight: CGFloat = 40
     /// Medallion diameter in the single-row Overview Hero strip.
     static let overviewHeroMedallionSize: CGFloat = 48
     /// Medallion diameter in the compact Menu Bar popover header.
@@ -2914,6 +2928,7 @@ struct AetherLensSlider: View {
     var usesMonochromeTrack: Bool = true
     var accessibilityLabel: String? = nil
     var accessibilityIdentifier: String? = nil
+    var onEditingChanged: ((Bool) -> Void)? = nil
 
     @State private var isDragging = false
     @State private var isHovered = false
@@ -2924,7 +2939,8 @@ struct AetherLensSlider: View {
         step: Double? = nil,
         usesMonochromeTrack: Bool = true,
         accessibilityLabel: String? = nil,
-        accessibilityIdentifier: String? = nil
+        accessibilityIdentifier: String? = nil,
+        onEditingChanged: ((Bool) -> Void)? = nil
     ) {
         self._value = value
         self.range = range
@@ -2932,6 +2948,7 @@ struct AetherLensSlider: View {
         self.usesMonochromeTrack = usesMonochromeTrack
         self.accessibilityLabel = accessibilityLabel
         self.accessibilityIdentifier = accessibilityIdentifier
+        self.onEditingChanged = onEditingChanged
     }
 
     private var normalizedFraction: Double {
@@ -2977,11 +2994,14 @@ struct AetherLensSlider: View {
                         guard isEnabled else { return }
                         if !isDragging {
                             isDragging = true
+                            onEditingChanged?(true)
                         }
                         updateValue(for: gesture.location.x, totalWidth: totalWidth, thumbWidth: thumbWidth)
                     }
                     .onEnded { _ in
+                        guard isDragging else { return }
                         isDragging = false
+                        onEditingChanged?(false)
                     }
             )
         }

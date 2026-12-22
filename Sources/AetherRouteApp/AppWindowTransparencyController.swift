@@ -195,12 +195,17 @@ final class AppWindowTransparencyController: ObservableObject {
 
     private let defaults: UserDefaults
     private var isSharedInstance = false
+    private var cachedReduceTransparency: Bool
+    private var pendingPersistTask: Task<Void, Never>?
+    private var windowSyncScheduled = false
     nonisolated(unsafe) private var accessibilityObserver: NSObjectProtocol?
     private let trackedSidebarViews = NSHashTable<NSVisualEffectView>.weakObjects()
     private let trackedPopoverViews = NSHashTable<NSVisualEffectView>.weakObjects()
+    private let knownFrostedWindows = NSHashTable<NSWindow>.weakObjects()
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        self.cachedReduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
 #if DEBUG || AETHERROUTE_UI_RESPONSIVENESS
         if let envRaw = ProcessInfo.processInfo.environment["AETHERROUTE_UI_REVIEW_TRANSPARENCY"],
            let parsed = Double(envRaw), parsed.isFinite {
@@ -216,6 +221,7 @@ final class AppWindowTransparencyController: ObservableObject {
     }
 
     deinit {
+        pendingPersistTask?.cancel()
         if let accessibilityObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(accessibilityObserver)
         }
@@ -230,7 +236,7 @@ final class AppWindowTransparencyController: ObservableObject {
     }
 
     var effectiveTransparency: Double {
-        effectiveTransparency(reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+        effectiveTransparency(reduceTransparency: cachedReduceTransparency)
     }
 
     func effectiveTransparency(reduceTransparency: Bool) -> Double {
@@ -239,12 +245,60 @@ final class AppWindowTransparencyController: ObservableObject {
 
     func setTransparency(_ value: Double) {
         let clampedValue = Self.clamped(value)
-        guard abs(transparency - clampedValue) > 0.0005 else { return }
+        pendingPersistTask?.cancel()
+        pendingPersistTask = nil
+        let didChange = abs(transparency - clampedValue) > 0.0005
+        guard didChange else { return }
         transparency = clampedValue
         defaults.set(clampedValue, forKey: Self.storageKey)
         if isSharedInstance {
             AetherWindowTransparencyRuntimeState.update(clampedValue)
             syncOpenWindows()
+        }
+    }
+
+    /// Updates live translucency during continuous slider dragging without hitting
+    /// `UserDefaults` (`cfprefsd`) synchronously on every drag tick.
+    func setTransparencyInteractive(_ value: Double) {
+        let clampedValue = Self.clamped(value)
+        guard abs(transparency - clampedValue) > 0.0005 else { return }
+        transparency = clampedValue
+        if isSharedInstance {
+            AetherWindowTransparencyRuntimeState.update(clampedValue)
+            scheduleSyncOpenWindows()
+        }
+        scheduleDebouncedPersist()
+    }
+
+    /// Flushes the current transparency value to `UserDefaults` immediately when
+    /// an interactive drag ends.
+    func commitTransparency() {
+        pendingPersistTask?.cancel()
+        pendingPersistTask = nil
+        defaults.set(transparency, forKey: Self.storageKey)
+    }
+
+    private func scheduleDebouncedPersist() {
+        pendingPersistTask?.cancel()
+        pendingPersistTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(200))
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.pendingPersistTask = nil
+            self.defaults.set(self.transparency, forKey: Self.storageKey)
+        }
+    }
+
+    private func scheduleSyncOpenWindows() {
+        guard !windowSyncScheduled else { return }
+        windowSyncScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.windowSyncScheduled = false
+            self.syncOpenWindows()
         }
     }
 
@@ -295,8 +349,10 @@ final class AppWindowTransparencyController: ObservableObject {
         let isDark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let sample = AetherColorStudySpectrum.sample(style: snap.style, position: snap.position, isDark: isDark)
 
-        var effectViews: [NSVisualEffectView] = []
-        collectVisualEffectViews(in: root, into: &effectViews)
+        var effectViews = trackedSidebarViews.allObjects.filter { $0.window === window }
+        if effectViews.isEmpty {
+            collectVisualEffectViews(in: root, into: &effectViews)
+        }
         for view in effectViews {
             let isSidebar = trackedSidebarViews.contains(view) || view.material == .sidebar
             guard isSidebar else { continue }
@@ -356,8 +412,10 @@ final class AppWindowTransparencyController: ObservableObject {
         guard let root else { return }
         let effective = effectiveTransparency
 
-        var effectViews: [NSVisualEffectView] = []
-        collectVisualEffectViews(in: root, into: &effectViews)
+        var effectViews = trackedPopoverViews.allObjects.filter { $0.window === window }
+        if effectViews.isEmpty {
+            collectVisualEffectViews(in: root, into: &effectViews)
+        }
         for view in effectViews {
             let isPopoverBacking = trackedPopoverViews.contains(view) || view.blendingMode == .behindWindow
             guard isPopoverBacking else { continue }
@@ -416,7 +474,14 @@ final class AppWindowTransparencyController: ObservableObject {
             let isManagedChromeWindow = identifier == "main"
                 || identifier.hasPrefix("main-")
                 || className.localizedCaseInsensitiveContains("Settings")
-                || windowHasFrostedBackdrop(window)
+                || knownFrostedWindows.contains(window)
+                || {
+                    let found = windowHasFrostedBackdrop(window)
+                    if found {
+                        knownFrostedWindows.add(window)
+                    }
+                    return found
+                }()
             guard isManagedChromeWindow else { continue }
 
             applyWindowBacking(to: window, opaqueBackgroundColor: AetherVisual.stageCanvasNSColor)
@@ -453,7 +518,9 @@ final class AppWindowTransparencyController: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.refreshColorStudyWindowSurfaces()
+                guard let self else { return }
+                self.cachedReduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+                self.refreshColorStudyWindowSurfaces()
             }
         }
     }
