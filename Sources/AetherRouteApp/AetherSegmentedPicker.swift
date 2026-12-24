@@ -465,3 +465,53 @@ private enum SegmentTitleWidthCache {
     static var widths: [String: CGFloat] = [:]
     static var heights: [UInt: CGFloat] = [:]
 }
+
+struct PageSegmentPicker<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [AetherSegmentedPicker<Value>.Option]
+    var accessibilityLabel: String? = nil
+    var accessibilityIdentifier: String? = nil
+    var fillsWidth = false
+    var equalSegmentWidths = true
+    @Environment(\.deferPageControls) private var deferred
+    @Environment(\.controlSize) private var size
+
+    var body: some View {
+        if !deferred {
+            AetherSegmentedPicker(
+                selection: $selection, options: options,
+                accessibilityLabel: accessibilityLabel,
+                accessibilityIdentifier: accessibilityIdentifier,
+                fillsWidth: fillsWidth, equalSegmentWidths: equalSegmentWidths
+            )
+        } else {
+            HStack(spacing: AetherVisual.sMicro) {
+                ForEach(options, id: \.value) { option in
+                    let selected = selection == option.value
+                    Button { selection = option.value } label: {
+                        Text(option.title)
+                            .lineLimit(1)
+                            .font(size == .small ? .caption : .callout)
+                            .fontWeight(selected ? .semibold : .regular)
+                            .padding(.horizontal, AetherVisual.s2)
+                            .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: size == .small ? 18 : 22)
+                            .background {
+                                if selected {
+                                    Capsule().fill(.background)
+                                        .strokeBorder(AetherVisual.subtleHairlineStroke, lineWidth: 0.5)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(AetherVisual.sMicro)
+            .background(.quaternary, in: Capsule())
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(accessibilityLabel ?? "")
+            .aetherAccessibilityIdentifier(accessibilityIdentifier)
+        }
+    }
+}

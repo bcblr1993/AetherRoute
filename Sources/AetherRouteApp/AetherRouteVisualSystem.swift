@@ -2848,7 +2848,7 @@ struct AetherSearchField: View {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(isFocused ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
                 .accessibilityHidden(true)
-            TextField(prompt, text: $text)
+            PageEntryField(prompt, text: $text, bordered: false)
                 .textFieldStyle(.plain)
                 .focusEffectDisabled()
                 .focused($isFocused)
@@ -5284,6 +5284,75 @@ extension AetherVisual {
             case .nordicFjord: .winter
             case .obsidianPine, .kyotoMatcha: .aurora
             }
+        }
+    }
+}
+
+// Repeatedly mounting SwiftUI text fields on macOS 27 retains notification
+// observers. Keep the native field for editing and keyboard/assistive input.
+private struct DeferredPageControlsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var deferPageControls: Bool {
+        get { self[DeferredPageControlsKey.self] }
+        set { self[DeferredPageControlsKey.self] = newValue }
+    }
+}
+
+struct PageEntryField: View {
+    let prompt: String
+    @Binding var text: String
+    let bordered: Bool
+    @Environment(\.deferPageControls) private var deferred
+    @State private var mounted = false
+    @FocusState private var focused: Bool
+
+    init(_ prompt: String, text: Binding<String>, bordered: Bool = true) {
+        self.prompt = prompt
+        self._text = text
+        self.bordered = bordered
+    }
+
+    var body: some View {
+        if mounted || !deferred {
+            TextField(prompt, text: $text)
+                .focused($focused)
+        } else {
+            Text(verbatim: text.isEmpty ? prompt : text)
+                .foregroundStyle(text.isEmpty ? .tertiary : .primary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, bordered ? AetherVisual.sCompact : 0)
+                .frame(minHeight: bordered ? 22 : 16)
+                .background {
+                    if bordered {
+                        RoundedRectangle(cornerRadius: AetherVisual.insetRadius)
+                            .fill(.background)
+                            .strokeBorder(.quaternary)
+                    }
+                }
+                .contentShape(Rectangle())
+                .focusable()
+                .focusEffectDisabled()
+                .focused($focused)
+                .onChange(of: focused) { _, active in
+                    if active { edit() }
+                }
+                .onHover { inside in if inside { mounted = true } }
+                .onTapGesture { edit() }
+                .accessibilityLabel(prompt)
+                .accessibilityValue(text)
+                .accessibilityAction { edit() }
+        }
+    }
+
+    private func edit() {
+        mounted = true
+        Task { @MainActor in
+            await Task.yield()
+            focused = true
         }
     }
 }

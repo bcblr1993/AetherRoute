@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ProfilesView: View {
+    @Environment(\.aetherPageActive) private var pageActive
     private enum FileImporterKind {
         case profile
         case portableArchive
@@ -93,28 +94,30 @@ struct ProfilesView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
-                pageHeader
+            if pageActive {
+                VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
+                    pageHeader
 
-                if let message = tunnel.profileMessage, !tunnel.isImportingProfile {
-                    profileMessageBanner(message: message, isError: tunnel.profileMessageIsError)
-                        .transition(AetherVisual.insertion)
-                }
+                    if let message = tunnel.profileMessage, !tunnel.isImportingProfile {
+                        profileMessageBanner(message: message, isError: tunnel.profileMessageIsError)
+                            .transition(AetherVisual.insertion)
+                    }
 
-                if tunnel.isImportingProfile {
-                    importProgressCard
-                }
+                    if tunnel.isImportingProfile {
+                        importProgressCard
+                    }
 
-                if tunnel.profiles.isEmpty {
-                    emptyOnboardingSection
-                    supportedFormatsCard
-                } else {
-                    profileLibraryCard
-                    externalProvidersCard
+                    if tunnel.profiles.isEmpty {
+                        emptyOnboardingSection
+                        supportedFormatsCard
+                    } else {
+                        profileLibraryCard
+                        externalProvidersCard
+                    }
                 }
+                .aetherPageContent(.wide)
+                .aetherAnimation(AetherVisual.gentleSpring, value: tunnel.profileMessage)
             }
-            .aetherPageContent(.wide)
-            .aetherAnimation(AetherVisual.gentleSpring, value: tunnel.profileMessage)
         }
         .scrollIndicators(.hidden)
         .onChange(of: tunnel.profiles.count) { _, newCount in
@@ -217,7 +220,8 @@ struct ProfilesView: View {
         } message: { _ in
             Text(AppLocalization.string("The profile and its encrypted nodes are deleted from this Mac. This cannot be undone."))
         }
-        .task(id: externalProvidersReloadKey) {
+        .task(id: pageActive ? externalProvidersReloadKey : nil) {
+            guard pageActive else { return }
             let loaded = await tunnel.loadAllExternalProviders()
             ruleProviders = loaded.rules
             proxyProviders = loaded.proxies

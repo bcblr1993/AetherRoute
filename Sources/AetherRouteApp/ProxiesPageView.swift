@@ -1406,6 +1406,7 @@ private final class ActiveProxyGroupListModel: ObservableObject {
 /// One card: the group and its current node with its controls pinned on
 /// top, then the nodes, which scroll on their own.
 private struct ActiveProxyGroupView: View {
+    @Environment(\.aetherPageActive) private var pageActive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// A choice made while disconnected takes effect later; say so for a
     /// moment instead of keeping a permanent caption on the card.
@@ -1626,7 +1627,9 @@ private struct ActiveProxyGroupView: View {
 
                 ScrollView {
                     Color.clear.frame(height: 0).id(Self.listTopAnchor)
-                    if totalCount == 0 {
+                    if !pageActive {
+                        EmptyView()
+                    } else if totalCount == 0 {
                         Text(AppLocalization.string("This group has no nodes."))
                             .font(.subheadline)
                             .foregroundStyle(AetherVisual.secondaryText)
@@ -1684,7 +1687,8 @@ private struct ActiveProxyGroupView: View {
         .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: backupMember)
         .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: isBatchSelectionMode)
         .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: overrideActionError)
-        .task(id: "\(inputs.profileID?.uuidString ?? "none")|\(group.name)|\(inputs.isConnected)") {
+        .task(id: pageActive ? "\(inputs.profileID?.uuidString ?? "none")|\(group.name)|\(inputs.isConnected)" : nil) {
+            guard pageActive else { return }
             if isManuallySelectable {
                 await tunnel.refreshProxySelection(group: group.name)
             }
@@ -1720,13 +1724,18 @@ private struct ActiveProxyGroupView: View {
                 pendingSelections.removeValue(forKey: group.name)
             }
         }
-        .onDisappear {
-            activeLatencyTask?.cancel()
-            activeLatencyTask = nil
-            activeBatchLatencyTask?.cancel()
-            activeBatchLatencyTask = nil
-            isBatchTestingLatency = false
+        .onChange(of: pageActive) { _, active in
+            if !active { stopLatencyTasks() }
         }
+        .onDisappear { stopLatencyTasks() }
+    }
+
+    private func stopLatencyTasks() {
+        activeLatencyTask?.cancel()
+        activeLatencyTask = nil
+        activeBatchLatencyTask?.cancel()
+        activeBatchLatencyTask = nil
+        isBatchTestingLatency = false
     }
 
     private func resetTransientGroupState(scroller: ScrollViewProxy) {

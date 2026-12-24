@@ -105,7 +105,7 @@ struct BypassRulesSection: View {
                     NotificationCenter.default.post(name: .aetherRouteNavigateToSection, object: AppSection.rules.rawValue)
                     AppWindowManager.shared.showMainWindow()
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.plain).foregroundStyle(Color.accentColor)
                 // The footer's secondary style otherwise paints the link
                 // gray, so it read as one more line of footnote text.
                 .foregroundStyle(AetherReadableTint(color: AetherVisual.dynamicThemeAccent))

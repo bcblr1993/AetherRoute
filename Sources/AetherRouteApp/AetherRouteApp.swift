@@ -448,6 +448,10 @@ private enum NavigationShortcutMonitor {
             let modifiers = event.modifierFlags.intersection(
                 .deviceIndependentFlagsMask
             )
+            if event.keyCode == 48, let window = NSApp.keyWindow,
+               AppWindowManager.isMainWindowCandidate(window), window.attachedSheet == nil {
+                NotificationCenter.default.post(name: .pageKeyboardNavigation, object: nil)
+            }
             guard modifiers == .command,
                   let tunnel = self.tunnel,
                   tunnel.hasAcceptedPrivacyDisclosure,

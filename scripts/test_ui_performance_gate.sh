@@ -211,6 +211,12 @@ for profile in $PROFILES; do
   run_profile "$profile"
 done
 
+# Use the same review binary, but a separate process after sampling so AX
+# inspection and keyboard input cannot affect timing or memory results.
+keyboard_status=0
+$SCP "$ROOT/Tests/PageRetention/main.swift" "$ROOT/Tests/PageRetention/run.sh" "$REMOTE:$REMOTE_DIR/" &&
+  $SSH "$REMOTE" "sh '$REMOTE_DIR/run.sh'" >"$OUTPUT/keyboard.log" 2>&1 || keyboard_status=$?
+
 $SSH "$REMOTE" "pkill -f '$REMOTE_DIR/AetherRoute.app' 2>/dev/null; find '$REMOTE_DIR' -depth -delete 2>/dev/null; true"
 
 python3 -I - "$OUTPUT" "$PROFILES" \
@@ -292,3 +298,10 @@ if [ "$SECONDS_PER_PROFILE" -ge 86400 ]; then
     python3 -I "$ROOT/scripts/verify_ui_memory_soak.py" "$OUTPUT/$profile"
   done
 fi
+
+if [ "$keyboard_status" -ne 0 ]; then
+  cat "$OUTPUT/keyboard.log" >&2
+  echo "UI keyboard regression failed" >&2
+  exit "$keyboard_status"
+fi
+cat "$OUTPUT/keyboard.log"

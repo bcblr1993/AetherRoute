@@ -24,6 +24,7 @@ private struct DNSStandaloneView: View {
 }
 
 private struct DNSContentView: View {
+    @Environment(\.aetherPageActive) private var pageActive
     @EnvironmentObject private var tunnel: TunnelManager
     @ObservedObject var drafts: DNSPageDraftState
     @State private var tailscale = TailscalePresence.absent
@@ -46,66 +47,68 @@ private struct DNSContentView: View {
                     ScrollView {
                         // Plain VStack (matching RulesPageView 1.7.1) to prevent LazyVStack
                         // width/constraint invalidation loops inside NavigationSplitView.
-                        VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
-                            AetherPageHeader(.dns)
-                            if tailscale.isRunning {
-                                TailscaleCoexistenceNote(presence: tailscale)
-                            }
-                            if usesAutomaticTUNDNS(summary.dns) {
+                        if pageActive {
+                            VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
+                                AetherPageHeader(.dns)
+                                if tailscale.isRunning {
+                                    TailscaleCoexistenceNote(presence: tailscale)
+                                }
+                                if usesAutomaticTUNDNS(summary.dns) {
 #if AETHERROUTE_INDEPENDENT
-                                automaticTUNDNSCard(summary.dns)
-                                tunAdjustmentsSection(summary.dns)
+                                    automaticTUNDNSCard(summary.dns)
+                                    tunAdjustmentsSection(summary.dns)
 #endif
-                            } else if summary.dns.isPresent {
-                                configuredContent(summary.dns)
-                            } else {
-                                systemResolverContent
+                                } else if summary.dns.isPresent {
+                                    configuredContent(summary.dns)
+                                } else {
+                                    systemResolverContent
+                                }
+                                dnsLookupSection(summary: summary, scrollProxy: scrollProxy)
+                                    .id("dns-lookup-section")
+                                RecentDNSQueriesCard(
+                                    viewModel: tunnel.dnsQueriesViewModel,
+                                    telemetry: tunnel.telemetryViewModel,
+                                    selectedFilter: $drafts.recentQueryFilter,
+                                    onSelectDomain: { domain in
+                                        drafts.lookupQuery = domain
+                                        withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
+                                            scrollProxy.scrollTo("dns-lookup-section", anchor: .top)
+                                        }
+                                        runDNSLookup(summary: summary)
+                                    },
+                                    onAddCustomHost: { domain, ip in
+                                        prepareCustomHost(domain: domain, ip: ip, scrollProxy: scrollProxy)
+                                    },
+                                    onTestInSimulator: { host, ip in
+                                        triggerRouteSimulator(host: host, ip: ip, scrollProxy: scrollProxy)
+                                    }
+                                )
+                                .environmentObject(tunnel)
+                                RouteSimulatorSection(
+                                    drafts: drafts,
+                                    externalTrigger: simulatorTrigger,
+                                    onAddCustomHost: { domain, ip in
+                                        prepareCustomHost(domain: domain, ip: ip, scrollProxy: scrollProxy)
+                                    },
+                                    onResolveInLookup: { domain in
+                                        drafts.lookupQuery = domain
+                                        withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
+                                            scrollProxy.scrollTo("dns-lookup-section", anchor: .top)
+                                        }
+                                        runDNSLookup(summary: summary)
+                                    }
+                                )
+                                .id("route-simulator-section")
+                                networkDiagnosticSection(summary: summary)
+                                ipv6LeakCheckSection(summary: summary)
+                                customHostsSection
+                                    .id("dns-custom-hosts-section")
                             }
-                            dnsLookupSection(summary: summary, scrollProxy: scrollProxy)
-                                .id("dns-lookup-section")
-                            RecentDNSQueriesCard(
-                                viewModel: tunnel.dnsQueriesViewModel,
-                                telemetry: tunnel.telemetryViewModel,
-                                selectedFilter: $drafts.recentQueryFilter,
-                                onSelectDomain: { domain in
-                                    drafts.lookupQuery = domain
-                                    withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
-                                        scrollProxy.scrollTo("dns-lookup-section", anchor: .top)
-                                    }
-                                    runDNSLookup(summary: summary)
-                                },
-                                onAddCustomHost: { domain, ip in
-                                    prepareCustomHost(domain: domain, ip: ip, scrollProxy: scrollProxy)
-                                },
-                                onTestInSimulator: { host, ip in
-                                    triggerRouteSimulator(host: host, ip: ip, scrollProxy: scrollProxy)
-                                }
-                            )
-                            .environmentObject(tunnel)
-                            RouteSimulatorSection(
-                                drafts: drafts,
-                                externalTrigger: simulatorTrigger,
-                                onAddCustomHost: { domain, ip in
-                                    prepareCustomHost(domain: domain, ip: ip, scrollProxy: scrollProxy)
-                                },
-                                onResolveInLookup: { domain in
-                                    drafts.lookupQuery = domain
-                                    withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
-                                        scrollProxy.scrollTo("dns-lookup-section", anchor: .top)
-                                    }
-                                    runDNSLookup(summary: summary)
-                                }
-                            )
-                            .id("route-simulator-section")
-                            networkDiagnosticSection(summary: summary)
-                            ipv6LeakCheckSection(summary: summary)
-                            customHostsSection
-                                .id("dns-custom-hosts-section")
+                            .aetherPageContent(.wide)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityLabel(AppLocalization.string("DNS configuration details"))
+                            .accessibilityIdentifier("dns-page-content")
                         }
-                        .aetherPageContent(.wide)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityLabel(AppLocalization.string("DNS configuration details"))
-                        .accessibilityIdentifier("dns-page-content")
                     }
                     .scrollIndicators(.hidden)
                 }
@@ -126,6 +129,7 @@ private struct DNSContentView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("dns-page")
+        .backgroundTelemetryDemand(source: "dns-recent-queries")
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name.aetherRouteTestRuleWithContext)) { notification in
             guard let info = notification.userInfo else { return }
             drafts.simHostInput = (info["host"] as? String) ?? ""
@@ -148,17 +152,22 @@ private struct DNSContentView: View {
         .onChange(of: tunnel.activeProfileID) { _, _ in
             resetTransientState()
         }
-        .onAppear {
-            startTailscalePathMonitor()
+        .onChange(of: pageActive, initial: true) { _, _ in
+            if pageActive { startTailscalePathMonitor() }
+            else {
+                stopTailscalePathMonitor()
+                cancelRunningTasks()
+            }
         }
-        .task(id: tunnel.activeProfileID) {
+        .task(id: pageActive ? tunnel.activeProfileID : nil) {
+            guard pageActive else { return }
             await Task.yield()
             guard !Task.isCancelled else { return }
             tunnel.syncRecentDNSQueriesFromTelemetry()
             await tunnel.refreshKernelDNSQueries()
         }
-        .task(id: tunnel.isConnected) {
-            guard tunnel.isConnected else { return }
+        .task(id: pageActive && tunnel.isConnected) {
+            guard pageActive && tunnel.isConnected else { return }
             await tunnel.refreshKernelDNSQueries()
         }
         .onDisappear {
@@ -962,7 +971,7 @@ private struct DNSContentView: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: AetherVisual.s2) {
-                    TextField(
+                    PageEntryField(
                         AppLocalization.string("Domain (e.g. nas.local, *.dev.internal, +.corp.example)"),
                         text: $drafts.newHostDomain
                     )
@@ -977,7 +986,7 @@ private struct DNSContentView: View {
                     .disabled(isSavingCustomHosts)
                     .accessibilityIdentifier("dns-custom-host-domain-field")
 
-                    TextField(
+                    PageEntryField(
                         AppLocalization.string("IPv4 or IPv6 address"),
                         text: $drafts.newHostIP
                     )
@@ -1291,9 +1300,9 @@ private struct DNSContentView: View {
                         Image(systemName: "magnifyingglass")
                             .foregroundStyle(AetherVisual.secondaryText)
                             .accessibilityHidden(true)
-                        TextField(
+                        PageEntryField(
                             AppLocalization.string("Enter a domain or Fake-IP (198.18.x.x) to inspect DNS and reverse lookup"),
-                            text: $drafts.lookupQuery
+                            text: $drafts.lookupQuery, bordered: false
                         )
                         .textFieldStyle(.plain)
                         .font(.body)
@@ -2642,7 +2651,7 @@ private struct RouteSimulatorSection: View {
                 .foregroundStyle(AetherVisual.secondaryText)
 
                 HStack(spacing: AetherVisual.s2) {
-                    TextField(
+                    PageEntryField(
                         AppLocalization.string("Domain or IP (e.g. api.openai.com)"),
                         text: $drafts.simHostInput
                     )
@@ -2651,7 +2660,7 @@ private struct RouteSimulatorSection: View {
                     .onSubmit(runSimulation)
                     .accessibilityIdentifier("route-sim-host-field")
 
-                    TextField(
+                    PageEntryField(
                         AppLocalization.string("Port"),
                         text: $drafts.simPortInput
                     )
@@ -2661,7 +2670,7 @@ private struct RouteSimulatorSection: View {
                     .onSubmit(runSimulation)
                     .accessibilityIdentifier("route-sim-port-field")
 
-                    AetherSegmentedPicker(
+                    PageSegmentPicker(
                         selection: $drafts.simNetwork,
                         options: [
                             .init(value: .tcp, title: "TCP"),
@@ -2675,7 +2684,7 @@ private struct RouteSimulatorSection: View {
                 }
 
                 HStack(spacing: AetherVisual.s2) {
-                    TextField(
+                    PageEntryField(
                         AppLocalization.string("Optional IP override (for IP-ASN / IP-CIDR)"),
                         text: $drafts.simIPInput
                     )
@@ -2684,7 +2693,7 @@ private struct RouteSimulatorSection: View {
                     .onSubmit(runSimulation)
                     .accessibilityIdentifier("route-sim-ip-field")
 
-                    TextField(
+                    PageEntryField(
                         AppLocalization.string("Optional process path (e.g. /usr/bin/curl)"),
                         text: $drafts.simProcessPathInput
                     )
@@ -3075,7 +3084,6 @@ private struct RecentDNSQueriesCard: View {
         .padding(AetherVisual.cardPadding)
         .aetherPanel()
     }
-    .backgroundTelemetryDemand(source: "dns-recent-queries")
     .onReceive(telemetry.$snapshot) { newSnapshot in
         viewModel.ingestConnections(
             newSnapshot.connections,

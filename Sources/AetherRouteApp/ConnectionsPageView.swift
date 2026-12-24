@@ -566,6 +566,8 @@ private struct ConnectionsStandaloneView: View {
 }
 
 private struct ConnectionsBodyView: View {
+    @Environment(\.aetherPageActive) private var pageActive
+
     @EnvironmentObject private var tunnel: TunnelManager
     let telemetry: NetworkTelemetryViewModel
     @ObservedObject var drafts: ConnectionsPageDraftState
@@ -590,17 +592,19 @@ private struct ConnectionsBodyView: View {
         VStack(spacing: 0) {
             // Tables use the full width, so the header and bars carry the
             // page margins themselves instead of `aetherPageContent`.
-            AetherPageHeader(.connections) {
-                connectionActions
-            }
-                .padding(.horizontal, AetherVisual.pageHorizontalPadding)
-                .padding(.top, AetherVisual.pageTopPadding)
-                .padding(.bottom, AetherVisual.s3)
+            if pageActive {
+                AetherPageHeader(.connections) {
+                    connectionActions
+                }
+                    .padding(.horizontal, AetherVisual.pageHorizontalPadding)
+                    .padding(.top, AetherVisual.pageTopPadding)
+                    .padding(.bottom, AetherVisual.s3)
 
-            SessionBar(telemetry: telemetry)
-                .environmentObject(tunnel)
-                .padding(.horizontal, AetherVisual.pageHorizontalPadding)
-                .padding(.bottom, AetherVisual.s2)
+                SessionBar(telemetry: telemetry)
+                    .environmentObject(tunnel)
+                    .padding(.horizontal, AetherVisual.pageHorizontalPadding)
+                    .padding(.bottom, AetherVisual.s2)
+            }
 
             if let closeConnectionsError {
                 AetherInlineMessage(text: closeConnectionsError, kind: .failure, isCompact: true)
@@ -952,6 +956,7 @@ private struct ConnectionsMoreMenuButton: View {
 }
 
 private struct ConnectionsListSection: View {
+    @Environment(\.aetherPageActive) private var pageActive
     @EnvironmentObject private var tunnel: TunnelManager
     @ObservedObject var telemetry: NetworkTelemetryViewModel
     @ObservedObject var drafts: ConnectionsPageDraftState
@@ -995,6 +1000,7 @@ private struct ConnectionsListSection: View {
     }
 
     private func refreshRows() {
+        guard pageActive else { return }
         rowsModel.refresh(
             telemetry: telemetry,
             drafts: drafts,
@@ -1044,8 +1050,8 @@ private struct ConnectionsListSection: View {
                 .padding(.vertical, AetherVisual.s2)
                 .overlay(alignment: .top) { Divider() }
         }
-        .onAppear {
-            refreshRows()
+        .onChange(of: pageActive, initial: true) { _, active in
+            if active { refreshRows() }
         }
         .onDisappear {
             searchDebounceTask?.cancel()

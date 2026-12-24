@@ -250,6 +250,7 @@ private struct HostWindowProbeView: NSViewRepresentable {
 /// 10 s while it is visible behind another app, and not at all once its own
 /// host window is closed (`orderOut`), minimized, hidden, covered or navigated away from.
 private struct TelemetryDemandModifier: ViewModifier {
+    @Environment(\.aetherPageActive) private var pageActive
     @EnvironmentObject private var tunnel: TunnelManager
     let source: String
     /// The strongest demand this surface may ask for.
@@ -275,6 +276,7 @@ private struct TelemetryDemandModifier: ViewModifier {
                 isPresented = true
                 update()
             }
+            .onChange(of: pageActive) { _, _ in update() }
             .onDisappear {
                 isPresented = false
                 onDemandChanged?(.none)
@@ -311,6 +313,11 @@ private struct TelemetryDemandModifier: ViewModifier {
         // reported them, so read them on the next turn of the run loop.
         DispatchQueue.main.async {
             guard isPresented else { return }
+            guard pageActive else {
+                onDemandChanged?(.none)
+                tunnel.setTelemetryDemand(.none, for: source)
+                return
+            }
             let app = NSApplication.shared
             let isOwnWindowVisible: Bool
             if let window = hostWindowBox.window {

@@ -78,6 +78,7 @@ enum AppSection: String, CaseIterable, Identifiable {
 
 extension Notification.Name {
     static let aetherRouteNavigateToSettings = Notification.Name("com.aetherroute.desktop.navigate-to-settings")
+    static let pageKeyboardNavigation = Notification.Name("AetherRoute.pageKeyboardNavigation")
     static let aetherRouteNavigateToSection = Notification.Name(
         "com.aetherroute.desktop.navigate-to-section"
     )
@@ -217,7 +218,16 @@ private struct PageSessionDraftStoreKey: EnvironmentKey {
     static let defaultValue: PageSessionDraftStore? = nil
 }
 
+private struct PageActiveKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
 extension EnvironmentValues {
+    var aetherPageActive: Bool {
+        get { self[PageActiveKey.self] }
+        set { self[PageActiveKey.self] = newValue }
+    }
+
     var pageSessionDrafts: PageSessionDraftStore? {
         get { self[PageSessionDraftStoreKey.self] }
         set { self[PageSessionDraftStoreKey.self] = newValue }
@@ -233,6 +243,11 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.accessibilityEnabled) private var accessibilityEnabled
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @State private var keyboardNavigation = false
+    @State private var visitedSections: Set<AppSection> = [.overview]
     @State private var selectedSection: AppSection? = .overview
     @State private var isCommandPalettePresented = false
     @State private var requestCloseAll = false
@@ -842,12 +857,13 @@ struct ContentView: View {
         if let section {
             UIResponsivenessProbe.begin("main.\(section.rawValue)")
         }
+        visitedSections.insert(section ?? .overview)
         selectedSection = section
     }
 
     private var detail: some View {
         let section = selectedSection ?? .overview
-        let pageTransition = AnyTransition.asymmetric(insertion: .opacity, removal: .identity)
+        let nativeControls = accessibilityEnabled || voiceOver || switchControl || NSApp.isFullKeyboardAccessEnabled
         return ZStack {
             AetherWindowFrostedBackdropView()
                 .ignoresSafeArea()
@@ -867,42 +883,31 @@ struct ContentView: View {
                     .transition(AetherVisual.toastArrive(reduceMotion: reduceMotion))
                 }
 
-                Group {
-                    switch section {
-                    case .overview:
-                        OverviewView {
-                            selectSection(.profiles)
+                // Keep one identity per visited section. AppKit otherwise accumulates
+                // dependency observers as scroll views are rebuilt on every switch.
+                ZStack {
+                    ForEach(AppSection.allCases) { page in
+                        if visitedSections.contains(page) {
+                            let active = section == page
+                            sectionPage(page)
+                                .environment(\.aetherPageActive, active)
+                                .environment(\.deferPageControls, !nativeControls)
+                                .focusEffectDisabled(!nativeControls && !keyboardNavigation)
+                                .environment(\.aetherMainWindowVisible, active && windowManager.isMainWindowVisible)
+                                .allowsHitTesting(active)
+                                .accessibilityHidden(!active)
+                                .disabled(!active)
+                                .transaction { if !active { $0.disablesAnimations = true } }
+                                .offset(x: active ? 0 : 16384)
                         }
-                        .transition(pageTransition)
-                    case .proxies:
-                        ProxiesView()
-                            .id(language.preference)
-                            .transition(pageTransition)
-                    case .connections:
-                        ConnectionsView(telemetry: tunnel.telemetryViewModel)
-                            .id(language.preference)
-                            .transition(pageTransition)
-                    case .profiles:
-                        ProfilesView()
-                            .id(language.preference)
-                            .transition(pageTransition)
-                    case .rules:
-                        RulesView()
-                            .id(language.preference)
-                            .transition(pageTransition)
-                    case .dns:
-                        DNSView()
-                            .id(language.preference)
-                            .transition(pageTransition)
-                    case .logs:
-                        LiveLogsPageView(tunnel: tunnel)
-                            .id(language.preference)
-                            .transition(pageTransition)
                     }
+                }
+                .clipped()
+                .onReceive(NotificationCenter.default.publisher(for: .pageKeyboardNavigation)) { _ in
+                    keyboardNavigation = true
                 }
                 .environment(\.pageSessionDrafts, pageDrafts)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .animation(AetherVisual.animation(AetherVisual.pageFade, reduceMotion: reduceMotion), value: section)
             }
         }
         .onChange(of: tunnel.activeProfileID) { _, _ in
@@ -928,6 +933,34 @@ struct ContentView: View {
 #if DEBUG
         .task { await runReviewPerformanceTour() }
 #endif
+    }
+
+    @ViewBuilder
+    private func sectionPage(_ section: AppSection) -> some View {
+        switch section {
+        case .overview:
+            OverviewView {
+                selectSection(.profiles)
+            }
+        case .proxies:
+            ProxiesView()
+                .id(language.preference)
+        case .connections:
+            ConnectionsView(telemetry: tunnel.telemetryViewModel)
+                .id(language.preference)
+        case .profiles:
+            ProfilesView()
+                .id(language.preference)
+        case .rules:
+            RulesView()
+                .id(language.preference)
+        case .dns:
+            DNSView()
+                .id(language.preference)
+        case .logs:
+            LiveLogsPageView(tunnel: tunnel)
+                .id(language.preference)
+        }
     }
 
 #if DEBUG
@@ -1263,6 +1296,7 @@ private enum OverviewSheet: String, Identifiable {
 }
 
 private struct OverviewView: View {
+    @Environment(\.aetherPageActive) private var pageActive
     @EnvironmentObject private var tunnel: TunnelManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
@@ -1276,93 +1310,97 @@ private struct OverviewView: View {
         let _ = locale
         ScrollView {
             VStack(spacing: AetherVisual.sectionSpacing) {
-                if needsOnboarding {
-                    AetherPageHeader(.overview)
-                    onboardingCard
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                if pageActive {
+                    if needsOnboarding {
+                        AetherPageHeader(.overview)
+                        onboardingCard
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                    ConnectionHero(
+                        openProfiles: openProfiles,
+                        openNetworkSetup: { activeSheet = .networkSetup }
+                    )
                 }
-                ConnectionHero(
-                    openProfiles: openProfiles,
-                    openNetworkSetup: { activeSheet = .networkSetup }
-                )
                 if !needsOnboarding {
                     controlsSection
 
-                    if showsTraffic {
-                        TrafficHeroReadoutsBar(
-                            isConnected: tunnel.isConnected,
-                            telemetry: tunnel.telemetryViewModel
-                        )
-                        .transition(.opacity)
-                    }
-
-                    if showsTraffic {
-                        AetherInstrumentHairline()
-
-                        TrafficCard(
-                            isConnected: tunnel.isConnected,
-                            isRealtime: overviewWindowDemand == .realtime,
-                            isBackground: overviewWindowDemand == .background,
-                            subscriptionUsage: tunnel.effectiveActiveSubscriptionUsage,
-                            telemetry: tunnel.telemetryViewModel,
-                            openStatistics: { activeSheet = .trafficStatistics }
-                        )
-                        .transition(.opacity)
-                    }
-
-                    AetherInstrumentHairline()
-
-                    Button {
-                        showsNetworkDetails.toggle()
-                    } label: {
-                        HStack {
-                            Label(AppLocalization.string("Network details"), systemImage: "chart.bar")
-                            Spacer()
-                            Image(systemName: showsNetworkDetails ? "chevron.up" : "chevron.down")
-                        }
-                        .font(.headline)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("overview-network-details")
-                    if showsNetworkDetails {
-                        AetherOverviewInstrumentMatrixView(
-                            egressStore: tunnel.egressProbeStore,
-                            telemetry: tunnel.telemetryViewModel,
-                            openProxies: {
-                                NotificationCenter.default.post(
-                                    name: .aetherRouteNavigateToSection,
-                                    object: AppSection.proxies.rawValue
-                                )
-                            },
-                            openConnections: {
-                                NotificationCenter.default.post(
-                                    name: .aetherRouteNavigateToSection,
-                                    object: AppSection.connections.rawValue
-                                )
-                            },
-                            openRules: {
-                                NotificationCenter.default.post(
-                                    name: .aetherRouteNavigateToSection,
-                                    object: AppSection.rules.rawValue
-                                )
-                            },
-                            expandEgress: {
-                                NotificationCenter.default.post(
-                                    name: .aetherRouteExpandOverviewEgress,
-                                    object: nil
-                                )
-                            }
-                        )
-                        AetherInstrumentHairline()
-
-                        OverviewEgressRow()
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                    if pageActive {
+                        if showsTraffic {
+                            TrafficHeroReadoutsBar(
+                                isConnected: tunnel.isConnected,
+                                telemetry: tunnel.telemetryViewModel
+                            )
                             .transition(.opacity)
+                        }
+
+                        if showsTraffic {
+                            AetherInstrumentHairline()
+
+                            TrafficCard(
+                                isConnected: tunnel.isConnected,
+                                isRealtime: overviewWindowDemand == .realtime,
+                                isBackground: overviewWindowDemand == .background,
+                                subscriptionUsage: tunnel.effectiveActiveSubscriptionUsage,
+                                telemetry: tunnel.telemetryViewModel,
+                                openStatistics: { activeSheet = .trafficStatistics }
+                            )
+                            .transition(.opacity)
+                        }
 
                         AetherInstrumentHairline()
 
-                        OverviewQuickDiagnosticsCard(telemetry: tunnel.telemetryViewModel)
+                        Button {
+                            showsNetworkDetails.toggle()
+                        } label: {
+                            HStack {
+                                Label(AppLocalization.string("Network details"), systemImage: "chart.bar")
+                                Spacer()
+                                Image(systemName: showsNetworkDetails ? "chevron.up" : "chevron.down")
+                            }
+                            .font(.headline)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("overview-network-details")
+                        if showsNetworkDetails {
+                            AetherOverviewInstrumentMatrixView(
+                                egressStore: tunnel.egressProbeStore,
+                                telemetry: tunnel.telemetryViewModel,
+                                openProxies: {
+                                    NotificationCenter.default.post(
+                                        name: .aetherRouteNavigateToSection,
+                                        object: AppSection.proxies.rawValue
+                                    )
+                                },
+                                openConnections: {
+                                    NotificationCenter.default.post(
+                                        name: .aetherRouteNavigateToSection,
+                                        object: AppSection.connections.rawValue
+                                    )
+                                },
+                                openRules: {
+                                    NotificationCenter.default.post(
+                                        name: .aetherRouteNavigateToSection,
+                                        object: AppSection.rules.rawValue
+                                    )
+                                },
+                                expandEgress: {
+                                    NotificationCenter.default.post(
+                                        name: .aetherRouteExpandOverviewEgress,
+                                        object: nil
+                                    )
+                                }
+                            )
+                            AetherInstrumentHairline()
+
+                            OverviewEgressRow()
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                                .transition(.opacity)
+
+                            AetherInstrumentHairline()
+
+                            OverviewQuickDiagnosticsCard(telemetry: tunnel.telemetryViewModel)
+                        }
                     }
                 }
             }
@@ -2966,6 +3004,7 @@ enum OverviewExitDrawerPolicy {
 /// The exit node; clicking expands an inline drawer in Rule/Global mode so nodes can be
 /// switched right from Overview without leaving the page.
 private struct OverviewExitRow: View {
+    @Environment(\.aetherPageActive) private var pageActive
     @EnvironmentObject private var tunnel: TunnelManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
@@ -3118,7 +3157,8 @@ private struct OverviewExitRow: View {
         // The selection is read from the extension (or the profile while
         // disconnected); without this the row said "Choose a node" until
         // the Proxies page had been opened once.
-        .task(id: exitRefreshTaskID) {
+        .task(id: pageActive ? exitRefreshTaskID : nil) {
+            guard pageActive else { return }
             if effectiveRoutingMode == .global {
                 tunnel.seedGlobalSelectionIfNeeded()
                 await tunnel.refreshProxySelection(group: "GLOBAL")

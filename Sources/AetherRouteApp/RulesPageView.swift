@@ -207,6 +207,7 @@ private enum RulesSheet: Identifiable {
 }
 
 struct RulesView: View {
+    @Environment(\.aetherPageActive) private var pageActive
     @EnvironmentObject private var tunnel: TunnelManager
     @Environment(\.openSettings) private var openSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -276,105 +277,116 @@ struct RulesView: View {
                 // Constraints in Window passes than there are views").
                 // It holds a dozen sections; the rule list below
                 // stays lazy inside the same scroll view.
-                VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1) {
-                    AetherPageHeader(.rules) {
-                        blockQUICButton
-                        Button {
-                            activeSheet = .addOrEditRule(nil)
-                        } label: {
-                            Label(AppLocalization.string("Add Rule"), systemImage: "plus")
-                                .labelStyle(.titleAndIcon)
+                if pageActive {
+                    VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1) {
+                        AetherPageHeader(.rules) {
+                            blockQUICButton
+                            Button {
+                                activeSheet = .addOrEditRule(nil)
+                            } label: {
+                                Label(AppLocalization.string("Add Rule"), systemImage: "plus")
+                                    .labelStyle(.titleAndIcon)
+                            }
+                            .buttonStyle(.aetherGlassProminent(tier: .compact))
+                            .disabled(isRuleMutationBusy)
+                            .accessibilityIdentifier("add-custom-rule")
                         }
-                        .buttonStyle(.aetherGlassProminent(tier: .compact))
-                        .disabled(isRuleMutationBusy)
-                        .accessibilityIdentifier("add-custom-rule")
-                    }
 
-                    if let summary {
-                        // Only the rules: the nodes have their own page.
-                        ProfileCompatibilityNotice(report: ProfileCompatibilityReport(
-                            unsupportedProxies: [],
-                            unsupportedRules: summary.compatibility.unsupportedRules,
-                            limitedOptions: []
-                        ))
-                    }
+                        if let summary {
+                            // Only the rules: the nodes have their own page.
+                            ProfileCompatibilityNotice(report: ProfileCompatibilityReport(
+                                unsupportedProxies: [],
+                                unsupportedRules: summary.compatibility.unsupportedRules,
+                                limitedOptions: []
+                            ))
+                        }
 
-                    if tunnel.effectiveRoutingMode == .direct || tunnel.effectiveRoutingMode == .global {
-                        AetherInlineMessage(
-                            text: tunnel.effectiveRoutingMode == .direct
-                                ? AppLocalization.string("Direct mode is active. Routing rules are bypassed until you switch back to Rule mode.")
-                                : AppLocalization.string("Global mode is active. Proxy traffic skips routing rules until you switch back to Rule mode."),
-                            kind: .warning,
-                            systemImage: "arrow.triangle.branch"
-                        )
-                    }
+                        if tunnel.effectiveRoutingMode == .direct || tunnel.effectiveRoutingMode == .global {
+                            AetherInlineMessage(
+                                text: tunnel.effectiveRoutingMode == .direct
+                                    ? AppLocalization.string("Direct mode is active. Routing rules are bypassed until you switch back to Rule mode.")
+                                    : AppLocalization.string("Global mode is active. Proxy traffic skips routing rules until you switch back to Rule mode."),
+                                kind: .warning,
+                                systemImage: "arrow.triangle.branch"
+                            )
+                        }
 
-                    rulesSectionFilterControl
+                        rulesSectionFilterControl
 
-                    if selectedSection == .all || selectedSection == .routeTester {
-                        RouteTesterCard(
-                            summary: summary,
-                            externalRequest: externalRouteTestRequest,
-                            effectiveGeoSiteData: { effectiveGeoSiteData(for: summary) },
-                            onLocateRule: { matchedRuleID in
-                                locateRule(matchedRuleID, using: scrollProxy)
-                            }
-                        )
-                        .environmentObject(tunnel)
-                        .transition(.opacity)
-                    }
-
-                    if selectedSection == .all || selectedSection == .appAndCustom {
-                        ScenarioRulePresetsSection()
+                        if selectedSection == .all || selectedSection == .routeTester {
+                            RouteTesterCard(
+                                summary: summary,
+                                externalRequest: externalRouteTestRequest,
+                                effectiveGeoSiteData: { effectiveGeoSiteData(for: summary) },
+                                onLocateRule: { matchedRuleID in
+                                    locateRule(matchedRuleID, using: scrollProxy)
+                                }
+                            )
+                            .environmentObject(tunnel)
                             .transition(.opacity)
+                        }
 
-                        ApplicationRulesSection()
+                        if selectedSection == .all || selectedSection == .appAndCustom {
+                            ScenarioRulePresetsSection()
+                                .transition(.opacity)
+
+                            ApplicationRulesSection()
+                                .transition(.opacity)
+
+                            customRulesSection(
+                                onTestRequest: { request in
+                                    scrollToRouteTester(using: scrollProxy, request: request)
+                                }
+                            )
                             .transition(.opacity)
+                        }
 
-                        customRulesSection(
-                            onTestRequest: { request in
-                                scrollToRouteTester(using: scrollProxy, request: request)
-                            }
-                        )
-                        .transition(.opacity)
-                    }
+                        if selectedSection == .all || selectedSection == .providers {
+                            customRuleProvidersSection()
+                                .transition(.opacity)
 
-                    if selectedSection == .all || selectedSection == .providers {
-                        customRuleProvidersSection()
-                            .transition(.opacity)
-
-                        if let summary, !summary.ruleProviders.isEmpty {
-                            section(title: AppLocalization.string("Rule providers"), note: nil) {
-                                VStack(spacing: 0) {
-                                    ForEach(summary.ruleProviders) { provider in
-                                        ProviderRow(provider: provider, tint: AppSection.rules.tileColor)
-                                        if provider.id != summary.ruleProviders.last?.id {
-                                            Divider().padding(.leading, AetherVisual.rowDividerInset)
+                            if let summary, !summary.ruleProviders.isEmpty {
+                                section(title: AppLocalization.string("Rule providers"), note: nil) {
+                                    VStack(spacing: 0) {
+                                        ForEach(summary.ruleProviders) { provider in
+                                            ProviderRow(provider: provider, tint: AppSection.rules.tileColor)
+                                            if provider.id != summary.ruleProviders.last?.id {
+                                                Divider().padding(.leading, AetherVisual.rowDividerInset)
+                                            }
                                         }
                                     }
+                                    .aetherPanel()
                                 }
-                                .aetherPanel()
+                                .transition(.opacity)
                             }
-                            .transition(.opacity)
-                        }
 
-                        if let routingMessage = tunnel.routingResourceMessage {
-                            Group {
-                                if tunnel.routingResourceMessageIsError {
-                                    AetherInlineMessage(text: routingMessage, kind: .failure, isCompact: true)
-                                } else {
-                                    Label(routingMessage, systemImage: "checkmark.circle.fill")
-                                        .font(.caption)
-                                        .foregroundStyle(AetherReadableTint(color: .green))
-                                        .fixedSize(horizontal: false, vertical: true)
+                            if let routingMessage = tunnel.routingResourceMessage {
+                                Group {
+                                    if tunnel.routingResourceMessageIsError {
+                                        AetherInlineMessage(text: routingMessage, kind: .failure, isCompact: true)
+                                    } else {
+                                        Label(routingMessage, systemImage: "checkmark.circle.fill")
+                                            .font(.caption)
+                                            .foregroundStyle(AetherReadableTint(color: .green))
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
                                 }
+                                .padding(.horizontal, AetherVisual.s1)
+                                .transition(.opacity)
                             }
-                            .padding(.horizontal, AetherVisual.s1)
-                            .transition(.opacity)
-                        }
 
-                        if !tunnel.requiredRoutingResources.isEmpty {
-                            RoutingResourcesCard(
+                            if !tunnel.requiredRoutingResources.isEmpty {
+                                RoutingResourcesCard(
+                                    importResource: { kind in
+                                        routingResourceImportKind = kind
+                                        isResourceImporterPresented = true
+                                    }
+                                )
+                                .environmentObject(tunnel)
+                                .transition(.opacity)
+                            }
+
+                            RoutingResourceMirrorSettingsCard(
                                 importResource: { kind in
                                     routingResourceImportKind = kind
                                     isResourceImporterPresented = true
@@ -382,67 +394,58 @@ struct RulesView: View {
                             )
                             .environmentObject(tunnel)
                             .transition(.opacity)
-                        }
 
-                        RoutingResourceMirrorSettingsCard(
-                            importResource: { kind in
-                                routingResourceImportKind = kind
-                                isResourceImporterPresented = true
-                            }
-                        )
-                        .environmentObject(tunnel)
-                        .transition(.opacity)
-
-                        if let summary {
-                            TruncationNotice(
-                                visibleCount: summary.ruleProviders.count,
-                                totalCount: summary.ruleProviderCount
-                            )
-                            .transition(.opacity)
-                        }
-                    }
-
-                    if selectedSection == .all || selectedSection == .profileRules {
-                        if let summary {
-                            profileRulesSection(
-                                summary: summary,
-                                displayedRules: displayedRules,
-                                onTestDestination: { destination in
-                                    scrollToRouteTester(using: scrollProxy, query: destination)
-                                }
-                            )
-                            .transition(.opacity)
-
-                            if !isProfileFiltered {
+                            if let summary {
                                 TruncationNotice(
-                                    visibleCount: displayedRules.count,
-                                    totalCount: summary.ruleCount
+                                    visibleCount: summary.ruleProviders.count,
+                                    totalCount: summary.ruleProviderCount
                                 )
                                 .transition(.opacity)
                             }
-                        } else {
-                            FeatureEmptyState(
-                                symbol: "list.bullet.rectangle.portrait",
-                                title: AppLocalization.string("No rule set loaded"),
-                                detail: AppLocalization.string("Import a validated profile to inspect profile routing order and targets.")
-                            )
-                            .transition(.opacity)
+                        }
+
+                        if selectedSection == .all || selectedSection == .profileRules {
+                            if let summary {
+                                profileRulesSection(
+                                    summary: summary,
+                                    displayedRules: displayedRules,
+                                    onTestDestination: { destination in
+                                        scrollToRouteTester(using: scrollProxy, query: destination)
+                                    }
+                                )
+                                .transition(.opacity)
+
+                                if !isProfileFiltered {
+                                    TruncationNotice(
+                                        visibleCount: displayedRules.count,
+                                        totalCount: summary.ruleCount
+                                    )
+                                    .transition(.opacity)
+                                }
+                            } else {
+                                FeatureEmptyState(
+                                    symbol: "list.bullet.rectangle.portrait",
+                                    title: AppLocalization.string("No rule set loaded"),
+                                    detail: AppLocalization.string("Import a validated profile to inspect profile routing order and targets.")
+                                )
+                                .transition(.opacity)
+                            }
                         }
                     }
-                }
-                .aetherPageContent(.wide)
-                .onGeometryChange(for: Bool.self) { proxy in
-                    proxy.size.width > 0 && proxy.size.width < 600
-                } action: { isCompact in
-                    if usesCompactSectionFilter != isCompact {
-                        usesCompactSectionFilter = isCompact
+                    .aetherPageContent(.wide)
+                    .onGeometryChange(for: Bool.self) { proxy in
+                        proxy.size.width > 0 && proxy.size.width < 600
+                    } action: { isCompact in
+                        if usesCompactSectionFilter != isCompact {
+                            usesCompactSectionFilter = isCompact
+                        }
                     }
+                    .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: selectedSection)
+                    .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: tunnel.customRuleMessage)
+                    .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: tunnel.ruleProviderMessage)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(AppLocalization.string("Routing rules content"))
                 }
-                .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: selectedSection)
-                .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: tunnel.customRuleMessage)
-                .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: tunnel.ruleProviderMessage)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(AppLocalization.string("Routing rules content"))
             }
             .scrollIndicators(.hidden)
             .onAppear {
@@ -516,11 +519,10 @@ struct RulesView: View {
                 debouncedCustomSearchText = current
             }
         }
-        .onDisappear {
-            locateRuleTask?.cancel()
-            locateRuleTask = nil
-            flushPendingCustomRuleOrderOnDisappear()
+        .onChange(of: pageActive) { _, active in
+            if !active { finishRuleEditing() }
         }
+        .onDisappear { finishRuleEditing() }
         .accessibilityIdentifier("rules-page")
 #if DEBUG
         .task {
@@ -647,7 +649,7 @@ struct RulesView: View {
                 .accessibilityIdentifier("rules-section-filter")
             }
         } else {
-            AetherSegmentedPicker(
+            PageSegmentPicker(
                 selection: $selectedSection,
                 options: RulesPageSectionFilter.allCases.map {
                     .init(value: $0, title: $0.title)
@@ -717,7 +719,7 @@ struct RulesView: View {
                                 selectedCustomAction = .all
                                 selectedCustomKindFilter = .all
                             }
-                            .buttonStyle(.link)
+                            .buttonStyle(.plain).foregroundStyle(Color.accentColor)
                             .font(.caption)
                             .accessibilityIdentifier("custom-rules-clear-filters")
                         }
@@ -926,6 +928,12 @@ struct RulesView: View {
             guard !Task.isCancelled else { return }
             await commitPendingCustomRuleOrder(orderedDestinationRules)
         }
+    }
+
+    private func finishRuleEditing() {
+        locateRuleTask?.cancel()
+        locateRuleTask = nil
+        flushPendingCustomRuleOrderOnDisappear()
     }
 
     private func flushPendingCustomRuleOrderOnDisappear() {
@@ -1385,7 +1393,7 @@ struct RulesView: View {
                                     )
                                     .font(.caption.weight(.medium))
                                 }
-                                .buttonStyle(.link)
+                                .buttonStyle(.plain).foregroundStyle(Color.accentColor)
                                 .accessibilityIdentifier("rules-toggle-show-all")
                                 Spacer()
                             }
@@ -1412,7 +1420,7 @@ struct RulesView: View {
                     AppWindowManager.shared.requestSettingsTab("bypass")
                     openSettings()
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.plain).foregroundStyle(Color.accentColor)
             }
             .font(.caption)
             .foregroundStyle(AetherVisual.secondaryText)
@@ -1467,7 +1475,7 @@ struct RulesView: View {
             .accessibilityLabel(AppLocalization.string("Filter by target"))
             .accessibilityIdentifier("rules-action-filter")
         } else {
-            AetherSegmentedPicker(
+            PageSegmentPicker(
                 selection: $selectedAction,
                 options: items.map { .init(value: $0.filter, title: $0.title) },
                 accessibilityLabel: AppLocalization.string("Filter by target"),
@@ -1505,7 +1513,7 @@ struct RulesView: View {
             .accessibilityLabel(AppLocalization.string("Filter custom rules by target"))
             .accessibilityIdentifier("custom-rules-action-filter")
         } else {
-            AetherSegmentedPicker(
+            PageSegmentPicker(
                 selection: $selectedCustomAction,
                 options: items.map { .init(value: $0.filter, title: $0.title) },
                 accessibilityLabel: AppLocalization.string("Filter custom rules by target"),
@@ -1674,9 +1682,9 @@ private struct RouteTesterCard: View {
                     Image(systemName: "globe")
                         .foregroundStyle(AetherVisual.secondaryText)
                         .accessibilityHidden(true)
-                    TextField(
+                    PageEntryField(
                         AppLocalization.string("Enter a website or IP to see which route it takes"),
-                        text: $testQuery
+                        text: $testQuery, bordered: false
                     )
                     .textFieldStyle(.plain)
                     .font(.body)
@@ -1697,7 +1705,7 @@ private struct RouteTesterCard: View {
                 .frame(minHeight: AetherVisual.tableRowHeight)
                 .background(AetherVisual.neutralFill, in: Capsule())
 
-                TextField(
+                PageEntryField(
                     AppLocalization.string("Port"),
                     text: $portInput
                 )
@@ -1707,7 +1715,7 @@ private struct RouteTesterCard: View {
                 .onSubmit { performMatch() }
                 .accessibilityIdentifier("rule-test-port-field")
 
-                AetherSegmentedPicker(
+                PageSegmentPicker(
                     selection: $selectedNetwork,
                     options: [
                         .init(value: .tcp, title: "TCP"),
@@ -1738,7 +1746,7 @@ private struct RouteTesterCard: View {
             }
 
             HStack(spacing: AetherVisual.s2) {
-                TextField(
+                PageEntryField(
                     AppLocalization.string("Optional IP override (for IP-ASN / IP-CIDR)"),
                     text: $ipOverrideInput
                 )
@@ -1747,7 +1755,7 @@ private struct RouteTesterCard: View {
                 .onSubmit { performMatch() }
                 .accessibilityIdentifier("rule-test-ip-field")
 
-                TextField(
+                PageEntryField(
                     AppLocalization.string("Optional process path (e.g. /usr/bin/curl)"),
                     text: $processPathInput
                 )
