@@ -88,6 +88,20 @@ if stage_remote_interop_verifier "$WORK/default-verifier" "$WORK/missing-verifie
   exit 1
 fi
 
+# A linked checkout's .git points to a host-only absolute path.
+git -C "$FIXTURE/Core/Engine" worktree add -q --detach "$WORK/linked/Engine" HEAD
+printf 'changed\n' >>"$WORK/linked/Engine/src/main.rs"
+printf 'new\n' >"$WORK/linked/Engine/new.rs"
+stage_remote_core "$WORK/linked" "$WORK/staged-core"
+staged="$WORK/staged-core/Engine"
+test -d "$staged/.git"
+test "$(git -C "$staged" rev-parse HEAD)" = "$(git -C "$WORK/linked/Engine" rev-parse HEAD)"
+test -z "$(git -C "$staged" remote)"
+git -C "$staged" status --porcelain >"$WORK/copied-status"
+git -C "$WORK/linked/Engine" status --porcelain >"$WORK/original-status"
+cmp "$WORK/original-status" "$WORK/copied-status"
+cmp "$staged/src/main.rs" "$WORK/linked/Engine/src/main.rs"
+
 find "$FIXTURE/Core/Engine/src/main.rs" -delete
 if sh "$FIXTURE/scripts/source_manifest.sh" >"$WORK/missing.txt" 2>"$WORK/missing.err"; then
   echo "source manifest accepted a checkout missing a tracked engine file" >&2

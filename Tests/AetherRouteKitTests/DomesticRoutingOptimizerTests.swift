@@ -775,4 +775,87 @@ final class DomesticRoutingOptimizerTests: XCTestCase {
         )
         try ProfileImportValidator.validate(data: Data(customOptimized.utf8))
     }
+
+    func testOptimizeDNSInjectsDomesticProxyServerNameserverWhenAbsentAndPreservesExplicit() throws {
+        // Case 1: Minimal profile without dns: section must emit domestic proxy-server-nameserver
+        let minimalInput = """
+        mode: rule
+        proxies:
+          - {name: S1, type: vless, server: node.example.com, port: 443, uuid: 00000000-0000-0000-0000-000000000000}
+        proxy-groups:
+          - {name: G1, type: select, proxies: [S1]}
+        rules:
+          - MATCH,G1
+        """
+        let defaultOptimized = DomesticRoutingOptimizer.optimizedProfile(for: minimalInput)
+        XCTAssertTrue(
+            defaultOptimized.contains("proxy-server-nameserver:\n    - 223.5.5.5\n    - 119.29.29.29"),
+            "defaultDNSBlock must inject domestic proxy-server-nameserver:\n\(defaultOptimized)"
+        )
+        XCTAssertEqual(
+            DomesticRoutingOptimizer.optimizedProfile(for: defaultOptimized),
+            defaultOptimized,
+            "Optimization with default proxy-server-nameserver must be idempotent"
+        )
+        try ProfileImportValidator.validate(data: Data(defaultOptimized.utf8))
+
+        // Case 2: Profile with IP-only dns and overseas fallback but no proxy-server-nameserver
+        let overseasFallbackInput = """
+        mode: rule
+        dns:
+          enable: true
+          nameserver:
+            - 223.5.5.5
+          fallback:
+            - tls://8.8.8.8:853
+        proxies:
+          - {name: S1, type: vless, server: node.example.com, port: 443, uuid: 00000000-0000-0000-0000-000000000000}
+        proxy-groups:
+          - {name: G1, type: select, proxies: [S1]}
+        rules:
+          - MATCH,G1
+        """
+        let fallbackOptimized = DomesticRoutingOptimizer.optimizedProfile(for: overseasFallbackInput)
+        XCTAssertTrue(
+            fallbackOptimized.contains("fallback:\n    - tls://8.8.8.8:853"),
+            "Existing fallback must be preserved:\n\(fallbackOptimized)"
+        )
+        XCTAssertTrue(
+            fallbackOptimized.contains("proxy-server-nameserver:\n    - 223.5.5.5\n    - 119.29.29.29"),
+            "optimizeDNSSection must inject domestic proxy-server-nameserver when missing:\n\(fallbackOptimized)"
+        )
+        XCTAssertEqual(
+            DomesticRoutingOptimizer.optimizedProfile(for: fallbackOptimized),
+            fallbackOptimized,
+            "Optimization with injected proxy-server-nameserver must be idempotent"
+        )
+        try ProfileImportValidator.validate(data: Data(fallbackOptimized.utf8))
+
+        // Case 3: Profile with explicit proxy-server-nameserver must preserve it verbatim
+        let explicitInput = """
+        mode: rule
+        dns:
+          enable: true
+          nameserver:
+            - 223.5.5.5
+          proxy-server-nameserver:
+            - 114.114.114.114
+        proxies:
+          - {name: S1, type: vless, server: node.example.com, port: 443, uuid: 00000000-0000-0000-0000-000000000000}
+        proxy-groups:
+          - {name: G1, type: select, proxies: [S1]}
+        rules:
+          - MATCH,G1
+        """
+        let explicitOptimized = DomesticRoutingOptimizer.optimizedProfile(for: explicitInput)
+        XCTAssertTrue(
+            explicitOptimized.contains("proxy-server-nameserver:\n    - 114.114.114.114"),
+            "Explicit proxy-server-nameserver must be preserved verbatim:\n\(explicitOptimized)"
+        )
+        XCTAssertFalse(
+            explicitOptimized.contains("proxy-server-nameserver:\n    - 223.5.5.5"),
+            "Explicit proxy-server-nameserver must not be overwritten:\n\(explicitOptimized)"
+        )
+        try ProfileImportValidator.validate(data: Data(explicitOptimized.utf8))
+    }
 }

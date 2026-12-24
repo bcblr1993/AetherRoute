@@ -152,7 +152,7 @@ run_profile() {
   evidence="$OUTPUT/$profile"
   mkdir -p "$evidence"
   echo "==> $profile: switching pages for $SECONDS_PER_PROFILE s on $REMOTE"
-  $SSH "$REMOTE" "pkill -f '$REMOTE_DIR/AetherRoute.app' 2>/dev/null; find '$REMOTE_DIR/Home' -depth -delete 2>/dev/null; rm -f '$REMOTE_DIR/footprint.txt' '$REMOTE_DIR/app.log'; mkdir -p '$REMOTE_DIR/Home/tmp'"
+  $SSH "$REMOTE" "pkill -f '$REMOTE_DIR/AetherRoute.app' 2>/dev/null; find '$REMOTE_DIR/Home' -depth -delete 2>/dev/null; rm -f '$REMOTE_DIR/memory.csv' '$REMOTE_DIR/footprint.txt' '$REMOTE_DIR/app.log'; mkdir -p '$REMOTE_DIR/Home/tmp'"
   # `open` starts the app in the logged-in GUI session; cfprefsd ignores
   # HOME, so the review bundle's defaults are cleared before and after.
   # Keep the VM display awake for the profile run, and sample every 2 s
@@ -181,6 +181,7 @@ b = (ctypes.c_uint64 * 64)()
 out = subprocess.run(['pgrep', '-f', '$REMOTE_DIR/AetherRoute.app/Contents/MacOS/AetherRoute'], capture_output=True, text=True).stdout.split()
 pid = int(out[0]) if out else 0
 waited, limit = 0, $SECONDS_PER_PROFILE + 90
+started = time.monotonic()
 while pid > 0:
     try:
         os.kill(pid, 0)
@@ -189,6 +190,8 @@ while pid > 0:
     if l.proc_pid_rusage(pid, 4, ctypes.byref(b)) == 0:
         with open('$REMOTE_DIR/footprint.txt', 'a') as f:
             f.write(f'{round(b[9] / 1048576)}\\n')
+        with open('$REMOTE_DIR/memory.csv', 'a') as f:
+            f.write(f'{time.monotonic()-started:.3f},{b[9] / 1048576:.3f}\\n')
     time.sleep(2)
     waited += 2
     if waited > limit:
@@ -199,9 +202,9 @@ while pid > 0:
         break
 \"; kill \$CAFF_PID 2>/dev/null || true; true"
   rsync -a -e "$SSH" "$REMOTE:$REMOTE_DIR/Home/samples.csv" \
-    "$REMOTE:$REMOTE_DIR/footprint.txt" "$REMOTE:$REMOTE_DIR/app.log" \
+    "$REMOTE:$REMOTE_DIR/footprint.txt" "$REMOTE:$REMOTE_DIR/memory.csv" "$REMOTE:$REMOTE_DIR/app.log" \
     "$evidence/" 2>/dev/null || true
-  $SSH "$REMOTE" "find '$REMOTE_DIR/Home' -depth -delete 2>/dev/null; rm -f '$REMOTE_DIR/footprint.txt' '$REMOTE_DIR/app.log'; defaults delete com.aetherroute.desktop.ui-review >/dev/null 2>&1; true"
+  $SSH "$REMOTE" "find '$REMOTE_DIR/Home' -depth -delete 2>/dev/null; rm -f '$REMOTE_DIR/memory.csv' '$REMOTE_DIR/footprint.txt' '$REMOTE_DIR/app.log'; defaults delete com.aetherroute.desktop.ui-review >/dev/null 2>&1; true"
 }
 
 for profile in $PROFILES; do
@@ -280,3 +283,12 @@ open(f"{output}/result.txt", "w").write(report)
 sys.stdout.write(report)
 sys.exit(0 if not failures else 1)
 PY
+
+
+# Long-run verification uses the same app and thresholds as the mandatory
+# 300-second matrix. Extra time accounts for launch and warmup.
+if [ "$SECONDS_PER_PROFILE" -ge 86400 ]; then
+  for profile in $PROFILES; do
+    python3 -I "$ROOT/scripts/verify_ui_memory_soak.py" "$OUTPUT/$profile"
+  done
+fi

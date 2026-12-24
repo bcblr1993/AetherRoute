@@ -65,4 +65,32 @@ require_pin "$RUN_ALL" "mihomo-darwin-arm64-v$(fetch_pin MIHOMO_VERSION).gz"
 require_pin "$RUNNER" "$(fetch_pin SING_BOX_SHA256)"
 require_pin "$RUNNER" "$(fetch_pin SHADOW_TLS_SHA256)"
 
+
+# Cargo can emit the unit binary before a different test target fails.
+# Exercise the actual build block with that ordering. The stale executable
+# must never reach the interop gates.
+(
+  tmp=$(mktemp -d)
+  trap 'rm -f "$tmp/build.log" "$tmp/build.json" "$tmp/build-block.sh"; rmdir "$tmp"' EXIT HUP INT TERM
+  OUTPUT=$tmp
+  CORE_ROOT=$tmp
+  TARGET_DIR=$tmp
+  PROFILE=release
+  PROFILE_FLAG=--release
+  FEATURES=fixture
+  cargo() {
+    printf '%s\n' '{"profile":{"test":true},"target":{"name":"clash_lib"},"executable":"/usr/bin/true"}'
+    return "$cargo_status"
+  }
+  sed -n '/^echo "Building clash-lib interop tests/,/^TEST_SHA256=/ { /^TEST_SHA256=/!p; }' "$RUN_ALL" > "$tmp/build-block.sh"
+  test -s "$tmp/build-block.sh"
+  cargo_status=0
+  ( . "$tmp/build-block.sh" ) >/dev/null
+  cargo_status=101
+  if ( . "$tmp/build-block.sh" ) >/dev/null 2>&1; then
+    echo "FAIL: failed Cargo build yielded a usable interop binary" >&2
+    exit 1
+  fi
+)
+
 echo "Protocol interoperability runner guards verified"

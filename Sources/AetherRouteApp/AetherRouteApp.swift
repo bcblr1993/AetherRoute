@@ -907,8 +907,8 @@ private struct MenuBarContent: View {
     @State private var isMenuVisible = false
     @State private var copiedMessage: String?
     @State private var isPinHovered = false
-    @State private var didCloseAllConnections = false
-    @State private var closeConfirmTask: Task<Void, Never>?
+    @State private var requestCloseAll = false
+    @AppStorage("showMenuDetails") private var showsMenuDetails = false
     @State private var copyFeedbackTask: Task<Void, Never>?
     let telemetry: NetworkTelemetryViewModel
     var telemetrySource: String = "menubar"
@@ -1104,9 +1104,6 @@ private struct MenuBarContent: View {
     private var mainMiddleContent: some View {
         VStack(alignment: .leading, spacing: AetherVisual.s2) {
             if tunnel.isConnected {
-                // Plan B compact unified instrument telemetry:
-                // 1) Mirrored dual RX / TX readouts + target gauges
-                // 2) Dual-hue multi-curve + 42 compact connection micro-bars
                 VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
                     HStack(alignment: .top, spacing: AetherVisual.s3) {
                         VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
@@ -1125,12 +1122,6 @@ private struct MenuBarContent: View {
                                     isHero: true
                                 )
                             }
-                            AetherLiveThroughputGaugeLeaf(
-                                isDownload: true,
-                                isConnected: true,
-                                isLive: isMenuVisible,
-                                model: telemetry
-                            )
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1151,12 +1142,6 @@ private struct MenuBarContent: View {
                                     isActive: true
                                 )
                             }
-                            AetherLiveThroughputGaugeLeaf(
-                                isDownload: false,
-                                isConnected: true,
-                                isLive: isMenuVisible,
-                                model: telemetry
-                            )
                         }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     }
@@ -1193,15 +1178,11 @@ private struct MenuBarContent: View {
                             )
                         }
                         MenuTrafficGraph(model: telemetry, isLive: isMenuVisible)
-                        AetherLivePulseBarsLeaf(
-                            model: telemetry,
-                            isConnected: true,
-                            barCount: 42,
-                            barHeight: AetherVisual.s2
-                        )
                     }
 
-                    MenuMemoryFooter(telemetry: telemetry, isLive: isMenuVisible)
+                    if showsMenuDetails {
+                        MenuMemoryFooter(telemetry: telemetry, isLive: isMenuVisible)
+                    }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -1256,7 +1237,7 @@ private struct MenuBarContent: View {
 
             routeGroup
 
-            if tunnel.isConnected {
+            if showsMenuDetails && isMenuVisible && tunnel.isConnected {
                 AetherInstrumentHairline()
                 AetherMenuInstrumentMatrixView(
                     egressStore: tunnel.egressProbeStore,
@@ -1526,19 +1507,19 @@ private struct MenuBarContent: View {
     /// Settings.
     private var routeGroup: some View {
         VStack(spacing: 0) {
+            if tunnel.effectiveRoutingMode == .direct, tunnel.activeProfileSummary != nil {
+                directExitRow
+                rowDivider
+            } else if let group = activeMenuExitGroup {
+                exitRow(group)
+                rowDivider
+            }
             if !tunnel.profiles.isEmpty {
                 ProfileSwitcherMenu(
                     style: .menuBarRow,
                     opensMainWindowOnManage: true,
                     accessibilityIdentifier: "menu-profile-switcher"
                 )
-                rowDivider
-            }
-            if tunnel.effectiveRoutingMode == .direct, tunnel.activeProfileSummary != nil {
-                directExitRow
-                rowDivider
-            } else if let group = activeMenuExitGroup {
-                exitRow(group)
                 rowDivider
             }
             panelRow(
@@ -1575,82 +1556,87 @@ private struct MenuBarContent: View {
                 .frame(width: 176)
             }
             rowDivider
-            HStack(spacing: AetherVisual.s2) {
-                compactToggleTile(
-                    symbol: "network",
-                    tint: .teal,
-                    title: AppLocalization.string("Allow LAN"),
-                    isOn: Binding(
-                        get: { tunnel.localProxySettings.allowLAN },
-                        set: { enabled in
-                            Task {
-                                await tunnel.setAllowLAN(enabled, reconnectTUNIfNeeded: true)
-                            }
-                        }
-                    ),
-                    isDisabled: tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine,
-                    identifier: "menu-allow-lan-toggle"
-                )
-                compactToggleTile(
-                    symbol: "waveform.path.ecg.rectangle",
-                    tint: .purple,
-                    title: AppLocalization.string("MITM Inspection"),
-                    isOn: Binding(
-                        get: { tunnel.mitmConfiguration.isEnabled },
-                        set: { enabled in
-                            tunnel.setMITMEnabled(enabled)
-                        }
-                    ),
-                    isDisabled: tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine,
-                    identifier: "menu-mitm-toggle"
-                )
+#endif
+            Button {
+                showsMenuDetails.toggle()
+            } label: {
+                HStack {
+                    Label(AppLocalization.string("More network controls"), systemImage: "slider.horizontal.3")
+                    Spacer()
+                    Image(systemName: showsMenuDetails ? "chevron.up" : "chevron.down")
+                }
+                .font(.callout)
+                .padding(.horizontal, AetherVisual.s2)
+                .padding(.vertical, AetherVisual.s2)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, AetherVisual.s1)
-            .padding(.vertical, AetherVisual.s1)
-            if tunnel.activeProfile?.subscription != nil || tunnel.isConnected {
-                rowDivider
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("menu-network-details")
+#if AETHERROUTE_INDEPENDENT
+            if showsMenuDetails {
                 HStack(spacing: AetherVisual.s2) {
-                    if let activeID = tunnel.activeProfileID, tunnel.activeProfile?.subscription != nil {
-                        Button {
-                            Task { await tunnel.refreshSubscription(id: activeID) }
-                        } label: {
-                            Label(AppLocalization.string("Refresh Subscription"), systemImage: "arrow.clockwise")
-                                .font(.caption.weight(.medium))
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(MenuInlineActionButtonStyle(isDestructive: false))
-                        .disabled(!tunnel.canRefreshSubscription(id: activeID))
-                        .accessibilityIdentifier("menu-refresh-subscription-button")
-                    }
-                    if tunnel.isConnected {
-                        Button {
-                            Task {
-                                let closed = await tunnel.closeConnections(.all)
-                                guard closed else { return }
-                                didCloseAllConnections = true
-                                closeConfirmTask?.cancel()
-                                closeConfirmTask = Task { @MainActor in
-                                    try? await Task.sleep(for: .seconds(1.4))
-                                    guard !Task.isCancelled else { return }
-                                    didCloseAllConnections = false
+                    compactToggleTile(
+                        symbol: "network",
+                        tint: .teal,
+                        title: AppLocalization.string("Allow LAN"),
+                        isOn: Binding(
+                            get: { tunnel.localProxySettings.allowLAN },
+                            set: { enabled in
+                                Task {
+                                    await tunnel.setAllowLAN(enabled, reconnectTUNIfNeeded: true)
                                 }
                             }
-                        } label: {
-                            Label(
-                                didCloseAllConnections
-                                    ? AppLocalization.string("Closed")
-                                    : AppLocalization.string("Close All"),
-                                systemImage: didCloseAllConnections ? "checkmark" : "xmark.circle"
-                            )
-                            .font(.caption.weight(didCloseAllConnections ? .semibold : .medium))
-                            .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(MenuInlineActionButtonStyle(isDestructive: !didCloseAllConnections, isConfirmed: didCloseAllConnections))
-                        .accessibilityIdentifier("menu-close-all-connections-button")
-                    }
+                        ),
+                        isDisabled: tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine,
+                        identifier: "menu-allow-lan-toggle"
+                    )
+                    compactToggleTile(
+                        symbol: "waveform.path.ecg.rectangle",
+                        tint: .purple,
+                        title: AppLocalization.string("MITM Inspection"),
+                        isOn: Binding(
+                            get: { tunnel.mitmConfiguration.isEnabled },
+                            set: { enabled in
+                                tunnel.setMITMEnabled(enabled)
+                            }
+                        ),
+                        isDisabled: tunnel.isTransitioning || tunnel.isSwitchingNetworkEngine,
+                        identifier: "menu-mitm-toggle"
+                    )
                 }
-                .padding(.horizontal, AetherVisual.s2)
+                .padding(.horizontal, AetherVisual.s1)
                 .padding(.vertical, AetherVisual.s1)
+                if tunnel.activeProfile?.subscription != nil || tunnel.isConnected {
+                    rowDivider
+                    HStack(spacing: AetherVisual.s2) {
+                        if let activeID = tunnel.activeProfileID, tunnel.activeProfile?.subscription != nil {
+                            Button {
+                                Task { await tunnel.refreshSubscription(id: activeID) }
+                            } label: {
+                                Label(AppLocalization.string("Refresh Subscription"), systemImage: "arrow.clockwise")
+                                    .font(.caption.weight(.medium))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(MenuInlineActionButtonStyle(isDestructive: false))
+                            .disabled(!tunnel.canRefreshSubscription(id: activeID))
+                            .accessibilityIdentifier("menu-refresh-subscription-button")
+                        }
+                        if tunnel.isConnected {
+                            Button {
+                                requestCloseAll = true
+                            } label: {
+                                Label(AppLocalization.string("Close All"), systemImage: "xmark.circle")
+                                    .font(.caption.weight(.medium))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(MenuInlineActionButtonStyle(isDestructive: true))
+                            .confirmClosingConnections($requestCloseAll, tunnel: tunnel)
+                            .accessibilityIdentifier("menu-close-all-connections-button")
+                        }
+                    }
+                    .padding(.horizontal, AetherVisual.s2)
+                    .padding(.vertical, AetherVisual.s1)
+                }
             }
             if let proxyMessage = tunnel.localProxySettingsMessage {
                 Text(verbatim: proxyMessage)
@@ -4173,6 +4159,8 @@ private struct SettingsView: View {
         }
     }
 
+    @AppStorage("confirmClosingAllConnections") private var confirmClosingAllConnections = true
+
     private var networkSettings: some View {
         Form {
             if !tunnel.hasAcceptedPrivacyDisclosure {
@@ -4299,6 +4287,7 @@ private struct SettingsView: View {
             }
 
             Section {
+                Toggle(AppLocalization.string("Confirm before closing all connections"), isOn: $confirmClosingAllConnections)
                 Toggle(
                     AppLocalization.string("Close connections when switching nodes"),
                     isOn: Binding(

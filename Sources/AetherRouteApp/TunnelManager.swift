@@ -376,8 +376,10 @@ final class TrafficStatisticsModel: ObservableObject {
 /// sample from invalidating the complete navigation, icon and panel tree.
 @MainActor
 final class NetworkTelemetryViewModel: ObservableObject {
+    private(set) var snapshotRevision: UInt64 = 0
     @Published var snapshot: NetworkTelemetrySnapshot = .empty {
         didSet {
+            snapshotRevision &+= 1
             invalidateConnectionCaches()
         }
     }

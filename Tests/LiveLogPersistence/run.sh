@@ -37,6 +37,7 @@ swiftc -swift-version 6 -warnings-as-errors -emit-library -emit-module \
 swiftc -swift-version 6 -warnings-as-errors -parse-as-library \
   -I "$TEST_TEMP" -L "$TEST_TEMP" -lAetherRouteKit \
   -Xlinker -rpath -Xlinker "$TEST_TEMP" \
+  "$ROOT/Sources/AetherRouteApp/LiveLogCursor.swift" \
   "$ROOT/Sources/AetherRouteApp/LiveLogStore.swift" \
   "$ROOT/Sources/AetherRouteApp/ExtensionDiagnosticLogCache.swift" \
   "$ROOT/Tests/LiveLogPersistence/main.swift" \

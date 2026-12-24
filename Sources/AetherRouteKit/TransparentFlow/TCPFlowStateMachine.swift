@@ -120,6 +120,7 @@ public actor TCPFlowStateMachine {
 
     private var lifecycle: FlowLifecycle = .idle
     private var lastTransferAt = ContinuousClock.now
+    private var firstResponseMilliseconds: Int?
     private var startedAt = ProcessInfo.processInfo.systemUptime
     private var terminationTrigger = "cancel"
     private var firstEOF = "none"
@@ -318,8 +319,11 @@ public actor TCPFlowStateMachine {
         case let .failure(error):
             fail(error, stage: .bridgeRead)
         case .success(.endOfStream):
-            // An immediate end-of-stream here means the core closed the flow
-            // without ever reaching the upstream node.
+            // The bridge closed without a payload. This alone cannot tell
+            // us whether the upstream was reached or rejected the request.
+            if bridgeReadBytes == 0 {
+                DiagnosticFlowOpenObserver.shared.record(.tcpEmptyServerEOF)
+            }
             Self.pumpLog.verbose("stage=bridgeRead outcome=endOfStream")
             if firstEOF == "none" { firstEOF = "bridgeRead" }
             bridgeInputEnded = true
@@ -333,6 +337,9 @@ public actor TCPFlowStateMachine {
                 return
             }
             lastTransferAt = .now
+            if bridgeReadBytes == 0 {
+                firstResponseMilliseconds = Int(max(0, ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
+            }
             bridgeReadBytes += UInt64(data.count)
             issueFlowWrite(data)
         }
@@ -675,9 +682,12 @@ public actor TCPFlowStateMachine {
             return
         }
         let ageMilliseconds = Int(max(0, ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
+        let phase = firstResponseMilliseconds != nil ? "receivedResponse"
+            : (bridgeInputEnded ? "upstreamEOFBeforeResponse" : "awaitingResponse")
         let summary = "stage=tcpTermination session=\(sessionID.uuidString) "
             + "trigger=\(terminationTrigger) outcome=\(outcome) error=\(errorClass) "
             + "ageMs=\(ageMilliseconds) firstEOF=\(firstEOF) "
+            + "phase=\(phase) firstResponseMs=\(firstResponseMilliseconds.map(String.init) ?? "none") "
             + "flowReadBytes=\(flowReadBytes) bridgeWrittenBytes=\(bridgeWrittenBytes) "
             + "bridgeReadBytes=\(bridgeReadBytes) flowWrittenBytes=\(flowWrittenBytes) "
             + "pendingBridgeWriteBytes=\(pendingBridgeWriteBytes) pendingFlowWriteBytes=\(pendingFlowWriteBytes)"

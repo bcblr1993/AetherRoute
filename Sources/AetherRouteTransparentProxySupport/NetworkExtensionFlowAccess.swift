@@ -125,6 +125,17 @@ final class NetworkExtensionTCPFlowAccess:
     private let flow: any NativeTCPFlowPrimitive
     private let executor: NetworkExtensionFlowExecutor
     private let drainGate = NativeFlowDrainGate()
+    // A terminal callback may arrive while a write is queued ahead of
+    // its completion handler. Publish only terminal errors here. Clean EOF
+    // leaves the reverse direction writable until finishWriting().
+    private let terminalLock = NSLock()
+    private var terminalObserved = false
+
+    private func observeTerminal(_ error: (any Error)?) {
+        guard let error, Self.isTerminalFlowError(error) else { return }
+        terminalLock.withLock { terminalObserved = true }
+    }
+
     // All flow close flags below are strictly confined to `executor`'s serial queue.
     private var isWriteClosed = false
     private var isReadClosed = false
@@ -177,6 +188,7 @@ final class NetworkExtensionTCPFlowAccess:
             let once = NativeOperationOnce()
             flow.readData { data, error in
                 once.run { [self] in
+                    observeTerminal(error)
                     executor.execute { [self] in
                         if let error {
                             let code = (error as NSError).code
@@ -228,7 +240,8 @@ final class NetworkExtensionTCPFlowAccess:
                 completion(.failure(.cancelled))
                 return
             }
-            if isWriteClosed {
+            if isWriteClosed || terminalLock.withLock({ terminalObserved }) {
+                DiagnosticFlowOpenObserver.shared.record(.tcpWriteSuppressed)
                 completion(.failure(.closed))
                 completeOperation()
                 return
@@ -239,6 +252,7 @@ final class NetworkExtensionTCPFlowAccess:
             let once = NativeOperationOnce()
             flow.write(data) { error in
                 once.run { [self] in
+                    observeTerminal(error)
                     executor.execute { [self] in
                         if let error {
                             // A client that closed its socket before the reply

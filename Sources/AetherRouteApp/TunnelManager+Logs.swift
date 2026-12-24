@@ -135,58 +135,61 @@ extension TunnelManager {
     /// when disconnected), the network extension's, merged in time order.
     /// Nothing leaves this Mac.
     func loadDiagnosticLogLines() async -> [DiagnosticLogLine] {
-        let maximumBytes = Int(Self.logViewerKilobytesPerProcess) * 1_024
-        let appLines = await Task.detached(priority: .userInitiated) {
-            DiagnosticLogLine.parse(
-                DiagnosticLogCenter.current.recentLog(maximumBytes: maximumBytes),
-                process: "app"
-            )
+        await liveLogBatch(after: LiveLogCursor()).lines
+    }
+
+    func liveLogBatch(after cursor: LiveLogCursor) async -> LiveLogBatch {
+        let full = Self.logViewerKilobytesPerProcess
+        let limit = Int(full) * 1024
+        async let appRead = Task.detached(priority: .utility) {
+            let log = DiagnosticLogCenter.current
+            if cursor.marker(for: "app") != nil {
+                let small = log.recentLog(maximumBytes: 8192)
+                if cursor.canResume(small, process: "app") { return small }
+            }
+            return log.recentLog(maximumBytes: limit)
         }.value
 
-        var extensionLines: [DiagnosticLogLine] = []
-        var loadedLiveExtensionLog = false
+        var source: LiveLogBatch.Source = .appOnly
+        var process = networkEngineMode == .transparent ? "transparent-proxy" : "tunnel"
+        var text = ""
         if state == .connected, !isUIReviewMode {
             let connectionID = providerConnectionID
             let client = ProxySelectionProviderClient { [weak self] data in
-                guard let self else {
-                    throw TunnelManagerError.providerSessionUnavailable
-                }
+                guard let self else { throw TunnelManagerError.providerSessionUnavailable }
                 return try await self.sendProviderMessage(data, for: connectionID)
             }
-            if let text = try? await client.recentLog(
-                maximumKilobytes: Self.logViewerKilobytesPerProcess
-            ) {
-                let process: String = switch networkEngineMode {
-        case .transparent: "transparent-proxy"
-        case .tun: "tunnel"
-        }
-                if !text.isEmpty {
-                    storeCachedExtensionDiagnosticLog(process: process, text: text)
-                }
-                let firstID = appLines.count
-                extensionLines = await Task.detached(priority: .userInitiated) {
-                    DiagnosticLogLine.parse(text, process: process, firstID: firstID)
-                }.value
-                loadedLiveExtensionLog = !extensionLines.isEmpty
+            if cursor.marker(for: process) != nil,
+               let small = try? await client.recentLog(maximumKilobytes: 8),
+               cursor.canResume(small, process: process) {
+                text = small
+            } else {
+                text = (try? await client.recentLog(maximumKilobytes: full)) ?? ""
             }
+            if providerConnectionID != connectionID { text = "" }
+            if !text.isEmpty { source = .live }
         }
-        if !loadedLiveExtensionLog, !isUIReviewMode {
+        if text.isEmpty, !isUIReviewMode {
             let cached = cachedExtensionDiagnosticLog
-                ?? Self.loadCachedExtensionDiagnosticLogFromDisk(maximumBytes: maximumBytes)
+                ?? Self.loadCachedExtensionDiagnosticLogFromDisk(maximumBytes: limit)
             if let cached, !cached.text.isEmpty {
-                let firstID = appLines.count
-                extensionLines = await Task.detached(priority: .userInitiated) {
-                    DiagnosticLogLine.parse(
-                        cached.text,
-                        process: cached.process,
-                        firstID: firstID
-                    )
-                }.value
+                source = .cached
+                process = cached.process
+                text = cached.text
             }
         }
-        let parts = [appLines, extensionLines]
-        return await Task.detached(priority: .userInitiated) {
-            DiagnosticLogLine.merged(parts)
+        let app = await appRead
+        let result = await Task.detached(priority: .utility) { [source, process, text] in
+            var next = cursor
+            let appDelta = next.consume(app, process: "app")
+            let extDelta = next.consume(text, process: process)
+            let appLines = DiagnosticLogLine.parse(appDelta, process: "app")
+            let extLines = DiagnosticLogLine.parse(extDelta, process: process, firstID: appLines.count)
+            return LiveLogBatch(lines: DiagnosticLogLine.merged([appLines, extLines]), cursor: next, source: source)
         }.value
+        if source == .live, !Task.isCancelled, let snapshot = result.cursor.snapshot(for: process) {
+            storeCachedExtensionDiagnosticLog(process: process, text: snapshot)
+        }
+        return result
     }
 }

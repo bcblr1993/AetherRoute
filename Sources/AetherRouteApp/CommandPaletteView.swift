@@ -199,7 +199,7 @@ struct CommandPaletteView: View {
                 subtitle: AppLocalization.string("Active session"),
                 symbol: "xmark.circle",
                 isEnabled: true,
-                perform: { Task { _ = await tunnel.closeConnections(.all) } }
+                perform: { NotificationCenter.default.post(name: .requestCloseAllConnections, object: nil) }
             ))
         }
         items.append(CommandPaletteItem(

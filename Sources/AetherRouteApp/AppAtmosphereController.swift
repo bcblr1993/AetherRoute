@@ -644,12 +644,13 @@ struct AetherInstrumentPalette: Equatable, Sendable {
         let uploadRGB = isDark
             ? AetherSRGB(r: 245.0 / 255.0, g: 158.0 / 255.0, b: 11.0 / 255.0)
             : AetherSRGB(r: 217.0 / 255.0, g: 119.0 / 255.0, b: 6.0 / 255.0)
+        // Keep status colors stable even on green and amber backgrounds.
         let cautionRGB = isDark
-            ? AetherSRGB(r: 245.0 / 255.0, g: 158.0 / 255.0, b: 11.0 / 255.0)
-            : AetherSRGB(r: 217.0 / 255.0, g: 119.0 / 255.0, b: 6.0 / 255.0)
+            ? AetherSRGB(r: 251.0 / 255.0, g: 191.0 / 255.0, b: 36.0 / 255.0)
+            : AetherSRGB(r: 180.0 / 255.0, g: 83.0 / 255.0, b: 9.0 / 255.0)
         let defaultHealthyRGB = isDark
-            ? AetherSRGB(r: 52.0 / 255.0, g: 211.0 / 255.0, b: 153.0 / 255.0)
-            : AetherSRGB(r: 5.0 / 255.0, g: 150.0 / 255.0, b: 105.0 / 255.0)
+            ? AetherSRGB(r: 74.0 / 255.0, g: 222.0 / 255.0, b: 128.0 / 255.0)
+            : AetherSRGB(r: 11.0 / 255.0, g: 128.0 / 255.0, b: 61.0 / 255.0)
 
         let style = colorStudy.style
         guard style.isSpectrumTheme && style != .silverNoir else {
@@ -688,7 +689,6 @@ struct AetherInstrumentPalette: Equatable, Sendable {
 
         let secondaryRGB: AetherSRGB
         let tertiaryRGB: AetherSRGB
-        let healthyRGB: AetherSRGB
 
         switch style {
         case .cashmereSand, .velvetBordeaux, .amberDusk, .champagneSlate, .venetianClay:
@@ -699,34 +699,21 @@ struct AetherInstrumentPalette: Equatable, Sendable {
             tertiaryRGB = isDark
                 ? AetherSRGB(r: 129.0 / 255.0, g: 140.0 / 255.0, b: 248.0 / 255.0)
                 : AetherSRGB(r: 99.0 / 255.0, g: 102.0 / 255.0, b: 241.0 / 255.0)
-            healthyRGB = defaultHealthyRGB
-        case .nordicFjord:
-            // Cool blue study -> Warm Amber contrast + Coral-Rose third accent.
+        case .nordicFjord, .obsidianPine, .kyotoMatcha:
+            // Cool studies -> Warm Amber contrast + Coral-Rose third accent.
             secondaryRGB = uploadRGB
             tertiaryRGB = isDark
                 ? AetherSRGB(r: 251.0 / 255.0, g: 113.0 / 255.0, b: 133.0 / 255.0)
                 : AetherSRGB(r: 225.0 / 255.0, g: 29.0 / 255.0, b: 72.0 / 255.0)
-            healthyRGB = defaultHealthyRGB
-        case .obsidianPine, .kyotoMatcha:
-            // Green-tinted cool studies -> Warm Amber contrast + Coral third + bright Mint healthy.
-            secondaryRGB = uploadRGB
-            tertiaryRGB = isDark
-                ? AetherSRGB(r: 251.0 / 255.0, g: 113.0 / 255.0, b: 133.0 / 255.0)
-                : AetherSRGB(r: 225.0 / 255.0, g: 29.0 / 255.0, b: 72.0 / 255.0)
-            healthyRGB = isDark
-                ? AetherSRGB(r: 74.0 / 255.0, g: 222.0 / 255.0, b: 128.0 / 255.0)
-                : AetherSRGB(r: 16.0 / 255.0, g: 185.0 / 255.0, b: 129.0 / 255.0)
         case .smokedIris:
             // Violet study -> Cool Mint-Teal contrast + Warm Amber third accent.
             secondaryRGB = isDark
                 ? AetherSRGB(r: 45.0 / 255.0, g: 212.0 / 255.0, b: 191.0 / 255.0)
                 : AetherSRGB(r: 13.0 / 255.0, g: 148.0 / 255.0, b: 136.0 / 255.0)
             tertiaryRGB = uploadRGB
-            healthyRGB = defaultHealthyRGB
         case .classic, .silverNoir:
             secondaryRGB = downloadRGB
             tertiaryRGB = defaultHealthyRGB
-            healthyRGB = defaultHealthyRGB
         }
 
         return Self(
@@ -735,7 +722,7 @@ struct AetherInstrumentPalette: Equatable, Sendable {
             primaryRGB: primaryRGB,
             secondaryRGB: secondaryRGB,
             tertiaryRGB: tertiaryRGB,
-            healthyRGB: healthyRGB,
+            healthyRGB: defaultHealthyRGB,
             cautionRGB: cautionRGB
         )
     }

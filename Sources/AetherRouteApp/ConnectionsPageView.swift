@@ -134,7 +134,7 @@ private final class ConnectionsRowsModel: ObservableObject {
     }
 
     private struct InputsKey: Equatable {
-        let snapshot: NetworkTelemetrySnapshot?
+        let snapshotRevision: UInt64?
         let displayedConnections: [ConnectionTelemetry]
         let filter: ConnectionOutletFilter
         let sort: ConnectionSort
@@ -157,13 +157,13 @@ private final class ConnectionsRowsModel: ObservableObject {
             sortAscending: Bool
         ) {
             let usesLive = drafts.pausedConnections == nil && !drafts.showsRecentlyClosed
-            self.snapshot = usesLive ? telemetry.snapshot : nil
+            self.snapshotRevision = usesLive ? telemetry.snapshotRevision : nil
             if let paused = drafts.pausedConnections {
                 self.displayedConnections = paused
             } else if drafts.showsRecentlyClosed {
                 self.displayedConnections = telemetry.recentlyClosed.connections
             } else {
-                self.displayedConnections = telemetry.snapshot.connections
+                self.displayedConnections = [] // Revision identifies live rows without retaining a second snapshot.
             }
             self.filter = drafts.filter
             self.sort = drafts.sort
@@ -789,18 +789,7 @@ private struct ConnectionsBodyView: View {
             onRequestCloseAll: { showingCloseAllConfirmation = true },
             onRequestDisconnect: { showingDisconnectConfirmation = true }
         )
-        .confirmationDialog(
-            AppLocalization.string("Close All Active Connections"),
-            isPresented: $showingCloseAllConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button(AppLocalization.string("Close All Connections"), role: .destructive) {
-                close(.all)
-            }
-            Button(AppLocalization.string("Cancel"), role: .cancel) {}
-        } message: {
-            Text(AppLocalization.string("Active apps may immediately open new connections following the current rules."))
-        }
+        .confirmClosingConnections($showingCloseAllConfirmation, tunnel: tunnel)
         .confirmationDialog(
             AppLocalization.string("Disconnect Tunnel"),
             isPresented: $showingDisconnectConfirmation,
@@ -1062,7 +1051,7 @@ private struct ConnectionsListSection: View {
             searchDebounceTask?.cancel()
             searchDebounceTask = nil
         }
-        .onChange(of: telemetry.snapshot) { _, _ in
+        .onChange(of: telemetry.snapshotRevision) { _, _ in
             guard drafts.pausedConnections == nil && !drafts.showsRecentlyClosed else { return }
             refreshRows()
         }

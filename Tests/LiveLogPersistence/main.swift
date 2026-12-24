@@ -9,8 +9,8 @@ enum AppLocalization {
 final class TunnelManager {
     var loadHandler: () async -> [DiagnosticLogLine] = { [] }
 
-    func loadDiagnosticLogLines() async -> [DiagnosticLogLine] {
-        await loadHandler()
+    func liveLogBatch(after cursor: LiveLogCursor) async -> LiveLogBatch {
+        LiveLogBatch(lines: await loadHandler(), cursor: cursor, source: .live)
     }
 }
 
@@ -27,6 +27,18 @@ struct LiveLogPersistenceTests {
 
     @MainActor
     static func main() async {
+        expect(LogSummary.text("stage=aggregate flows=10 sessionsFailed=2") == "Flows 10 · Failed 2", "aggregate summary")
+        expect(LogSummary.text("stage=connectionReadiness success") == "Connection ready", "ready summary")
+        expect(LogSummary.text("stage=connectionReadiness failed") != "Connection ready", "failed readiness")
+        expect(LogSummary.text("unrecognized") == "unrecognized", "unknown events retain detail")
+        var cursor = LiveLogCursor()
+        let prefix = String(repeating: "a", count: 550) + "\n"
+        expect(cursor.consume(prefix, process: "app") == prefix, "initial snapshot")
+        expect(cursor.consume(prefix, process: "app").isEmpty, "unchanged")
+        expect(cursor.consume(String(prefix.suffix(520)) + "new\n", process: "app") == "new\n", "incremental overlap")
+        expect(cursor.consume(prefix, process: "tunnel") == prefix, "independent sources")
+        expect(!cursor.canResume("rotated\n", process: "app"), "missed marker needs full read")
+        expect(cursor.consume("rotated\n", process: "app") == "rotated\n", "rotation")
         // 1. LiveLogStore pauses polling when window is hidden/occluded and resumes when visible
         do {
             let tunnel = TunnelManager()
@@ -87,18 +99,38 @@ struct LiveLogPersistenceTests {
             expect(store.entries.count == LiveLogRingBuffer.defaultCapacity, "Expected ring buffer capacity \(LiveLogRingBuffer.defaultCapacity), got \(store.entries.count)")
             expect(store.filteredEntries.count == store.entries.count, "Unfiltered entries should match total entries")
 
+            let originalID = store.entries.last?.id
+            await store.refreshNow()
+            expect(store.entries.last?.id == originalID, "Unchanged 4100-line snapshot must not churn IDs or replay")
+            let snapshot = batch
+            tunnel.loadHandler = { [snapshot[4099]] }
+            await store.refreshNow()
+            tunnel.loadHandler = { snapshot }
+            await store.refreshNow()
+            expect(store.entries.last?.id == originalID, "Overlapping cache after delta must not replay")
             store.selectedLevel = .error
+            expect(store.isFiltering, "Copy must wait for current filter")
+            await store.waitForFilter()
+            expect(!store.isFiltering, "Filter complete")
             expect(store.filteredEntries.allSatisfy { $0.level == .error }, "Level filter should only include errors")
             expect(!store.filteredEntries.isEmpty, "Expected non-empty error filter results")
 
             store.selectedModule = "transparent-proxy/dns"
+            await store.waitForFilter()
             expect(store.filteredEntries.allSatisfy { $0.module == "transparent-proxy/dns" && $0.level == .error }, "Module+level filter mismatch")
 
             store.searchText = "event-409"
+            await store.waitForFilter()
             expect(store.filteredEntries.allSatisfy { $0.message.contains("event-409") }, "Search filter mismatch")
 
+            store.searchText = "no-match"
+            store.searchText = "event-409"
+            await store.waitForFilter()
+            expect(!store.filteredEntries.isEmpty, "A cancelled search cannot replace latest results")
             store.clear()
             expect(store.entries.isEmpty && store.filteredEntries.isEmpty, "Clear should empty both entries and filteredEntries")
+            await store.refreshNow()
+            expect(store.entries.isEmpty, "Cleared snapshot must not replay")
             store.deactivate()
         }
 

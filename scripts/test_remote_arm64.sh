@@ -128,12 +128,7 @@ do
   fi
 done
 
-mkdir -p "$STAGED_ROOT/Core"
-rsync -a --exclude '/Engine/target/' "$ROOT/Core/" "$STAGED_ROOT/Core/"
-if [ -d "$ROOT/.git/modules/Core/Engine" ]; then
-  mkdir -p "$STAGED_ROOT/.git/modules/Core"
-  rsync -a "$ROOT/.git/modules/Core/Engine" "$STAGED_ROOT/.git/modules/Core/"
-fi
+stage_remote_core "$ROOT/Core" "$STAGED_ROOT/Core"
 
 local_commit=$(git -C "$ROOT" rev-parse HEAD)
 git -C "$STAGED_ROOT" init -q

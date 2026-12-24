@@ -1075,6 +1075,8 @@ final class TCPFlowStateMachineTests: XCTestCase, @unchecked Sendable {
         await fulfillment(of: [flushed], timeout: 5)
         let text = sink.tail(maximumBytes: 8192)
         XCTAssertTrue(text.contains("trigger=halfCloseTimeout outcome=cancelled"), "Got: \(text)")
+        XCTAssertTrue(text.contains("emptyServerEOF=1"), "Classify upstream EOF separately")
+        XCTAssertTrue(text.contains("phase=upstreamEOFBeforeResponse"))
         XCTAssertTrue(text.contains("halfCloseReclaimed=0"), "Got: \(text)")
     }
 }

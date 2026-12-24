@@ -108,6 +108,7 @@ run_sparkle_suite() {
     -framework AetherRouteKit -framework Sparkle \
     "$ROOT/Sources/AetherRouteApp/ProxyLatencyStore.swift" \
     "$ROOT/Sources/AetherRouteApp/RuleHitCountStore.swift" \
+    "$ROOT/Sources/AetherRouteApp/LiveLogCursor.swift" \
     "$ROOT/Sources/AetherRouteApp/ExtensionDiagnosticLogCache.swift" \
     "$ROOT"/Sources/AetherRouteApp/TunnelManager*.swift \
     "$ROOT/Sources/AetherRouteApp/ExternalControllerCoordinator.swift" \

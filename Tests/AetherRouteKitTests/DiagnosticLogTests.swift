@@ -249,7 +249,7 @@ final class DiagnosticLogTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(snapshot.isEmpty)
         XCTAssertEqual(
             snapshot.summary,
-            "flows=0 bypass=0 tcpOpen=0/0 udpOpen=0/0 up=0 down=0 admissionRejected=0 sessionsFailed=0 tcpBenignReset=2 udpBenignReset=3 halfCloseReclaimed=4"
+            "flows=0 bypass=0 tcpOpen=0/0 udpOpen=0/0 up=0 down=0 admissionRejected=0 sessionsFailed=0 tcpBenignReset=2 udpBenignReset=3 halfCloseReclaimed=4 emptyServerEOF=0 writesSuppressed=0"
         )
     }
 

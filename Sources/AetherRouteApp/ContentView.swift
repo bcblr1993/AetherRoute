@@ -235,6 +235,7 @@ struct ContentView: View {
     @Environment(\.aetherColorStudy) private var colorStudy
     @State private var selectedSection: AppSection? = .overview
     @State private var isCommandPalettePresented = false
+    @State private var requestCloseAll = false
     @State private var pageDrafts = PageSessionDraftStore()
     @AppStorage(SparkleUpdaterController.dismissedUpdateVersionKey)
     private var dismissedUpdateVersion: String = ""
@@ -380,6 +381,10 @@ struct ContentView: View {
             }
         }
         .animation(AetherVisual.animation(AetherVisual.panelSpring, reduceMotion: reduceMotion), value: isCommandPalettePresented)
+        .confirmClosingConnections($requestCloseAll, tunnel: tunnel)
+        .onReceive(NotificationCenter.default.publisher(for: .requestCloseAllConnections)) { _ in
+            requestCloseAll = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: .aetherRouteToggleCommandPalette)) { _ in
             guard tunnel.hasAcceptedPrivacyDisclosure, !tunnel.isNetworkSetupRequired else { return }
             isCommandPalettePresented.toggle()
@@ -1264,6 +1269,7 @@ private struct OverviewView: View {
     let openProfiles: () -> Void
     @State private var activeSheet: OverviewSheet?
     @State private var subscriptionURL = ""
+    @AppStorage("overviewNetworkDetails") private var showsNetworkDetails = false
     @State private var overviewWindowDemand: TunnelManager.TelemetryDemand = .none
 
     var body: some View {
@@ -1280,17 +1286,15 @@ private struct OverviewView: View {
                     openNetworkSetup: { activeSheet = .networkSetup }
                 )
                 if !needsOnboarding {
+                    controlsSection
+
                     if showsTraffic {
                         TrafficHeroReadoutsBar(
                             isConnected: tunnel.isConnected,
-                            isRealtime: overviewWindowDemand == .realtime,
-                            isBackground: overviewWindowDemand == .background,
                             telemetry: tunnel.telemetryViewModel
                         )
                         .transition(.opacity)
                     }
-
-                    controlsSection
 
                     if showsTraffic {
                         AetherInstrumentHairline()
@@ -1308,43 +1312,58 @@ private struct OverviewView: View {
 
                     AetherInstrumentHairline()
 
-                    AetherOverviewInstrumentMatrixView(
-                        egressStore: tunnel.egressProbeStore,
-                        telemetry: tunnel.telemetryViewModel,
-                        openProxies: {
-                            NotificationCenter.default.post(
-                                name: .aetherRouteNavigateToSection,
-                                object: AppSection.proxies.rawValue
-                            )
-                        },
-                        openConnections: {
-                            NotificationCenter.default.post(
-                                name: .aetherRouteNavigateToSection,
-                                object: AppSection.connections.rawValue
-                            )
-                        },
-                        openRules: {
-                            NotificationCenter.default.post(
-                                name: .aetherRouteNavigateToSection,
-                                object: AppSection.rules.rawValue
-                            )
-                        },
-                        expandEgress: {
-                            NotificationCenter.default.post(
-                                name: .aetherRouteExpandOverviewEgress,
-                                object: nil
-                            )
+                    Button {
+                        showsNetworkDetails.toggle()
+                    } label: {
+                        HStack {
+                            Label(AppLocalization.string("Network details"), systemImage: "chart.bar")
+                            Spacer()
+                            Image(systemName: showsNetworkDetails ? "chevron.up" : "chevron.down")
                         }
-                    )
-                    AetherInstrumentHairline()
+                        .font(.headline)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("overview-network-details")
+                    if showsNetworkDetails {
+                        AetherOverviewInstrumentMatrixView(
+                            egressStore: tunnel.egressProbeStore,
+                            telemetry: tunnel.telemetryViewModel,
+                            openProxies: {
+                                NotificationCenter.default.post(
+                                    name: .aetherRouteNavigateToSection,
+                                    object: AppSection.proxies.rawValue
+                                )
+                            },
+                            openConnections: {
+                                NotificationCenter.default.post(
+                                    name: .aetherRouteNavigateToSection,
+                                    object: AppSection.connections.rawValue
+                                )
+                            },
+                            openRules: {
+                                NotificationCenter.default.post(
+                                    name: .aetherRouteNavigateToSection,
+                                    object: AppSection.rules.rawValue
+                                )
+                            },
+                            expandEgress: {
+                                NotificationCenter.default.post(
+                                    name: .aetherRouteExpandOverviewEgress,
+                                    object: nil
+                                )
+                            }
+                        )
+                        AetherInstrumentHairline()
 
-                    OverviewEgressRow()
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                        .transition(.opacity)
+                        OverviewEgressRow()
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .transition(.opacity)
 
-                    AetherInstrumentHairline()
+                        AetherInstrumentHairline()
 
-                    OverviewQuickDiagnosticsCard(telemetry: tunnel.telemetryViewModel)
+                        OverviewQuickDiagnosticsCard(telemetry: tunnel.telemetryViewModel)
+                    }
                 }
             }
             .aetherPageContent(.wide)
@@ -4229,12 +4248,10 @@ private struct LiveTrafficHeaderPeakObserver: View {
     }
 }
 
-/// Full-width Fanito-style mirrored dual hero throughput readouts + peak gauges above the mode control bar.
+/// Mirrored throughput readouts below the connection controls.
 private struct TrafficHeroReadoutsBar: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let isConnected: Bool
-    let isRealtime: Bool
-    let isBackground: Bool
     let telemetry: NetworkTelemetryViewModel
 
     private var usesStackedLayout: Bool {
@@ -4280,12 +4297,6 @@ private struct TrafficHeroReadoutsBar: View {
                             isHero: true
                         )
                     }
-                    AetherLiveThroughputGaugeLeaf(
-                        isDownload: true,
-                        isConnected: isConnected,
-                        isLive: isRealtime || isBackground,
-                        model: telemetry
-                    )
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -4306,12 +4317,6 @@ private struct TrafficHeroReadoutsBar: View {
                             isActive: isConnected
                         )
                     }
-                    AetherLiveThroughputGaugeLeaf(
-                        isDownload: false,
-                        isConnected: isConnected,
-                        isLive: isRealtime || isBackground,
-                        model: telemetry
-                    )
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -4513,12 +4518,6 @@ private struct LiveTrafficHistoryGraphFrozen: View {
                         .foregroundStyle(AetherVisual.secondaryText)
                 }
             }
-            AetherSynchronizedPulseBars(
-                samples: history.samples,
-                windowEnd: anchor,
-                barCount: 56,
-                barHeight: AetherVisual.s3
-            )
             HStack {
                 Text(AppLocalization.string("30 s ago"))
                 Spacer(minLength: AetherVisual.s2)
@@ -4576,12 +4575,6 @@ private struct LiveTrafficHistoryGraphActive: View {
                 }
                 .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: visibleCount < 2)
             }
-            AetherLivePulseBarsLeaf(
-                model: model,
-                isConnected: true,
-                barCount: 56,
-                barHeight: AetherVisual.s3
-            )
             HStack {
                 Text(AppLocalization.string("30 s ago"))
                 Spacer(minLength: AetherVisual.s2)

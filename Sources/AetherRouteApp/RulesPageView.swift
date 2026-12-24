@@ -120,23 +120,18 @@ struct RuleDistributionBar: View {
     var body: some View {
         Canvas { context, size in
             let total = CGFloat(max(totalCount, 1))
-            let gap = AetherVisual.sMicro
             let counts: [(Int, Color)] = [
                 (proxyCount, .indigo),
                 (directCount, .green),
                 (rejectCount, .red),
             ].filter { $0.0 > 0 }
             var x: CGFloat = 0
-            for (index, item) in counts.enumerated() {
-                let isLast = index == counts.count - 1
-                let rawWidth = size.width * CGFloat(item.0) / total
-                let segWidth = isLast
-                    ? max(0, size.width - x)
-                    : min(max(rawWidth - gap, 4), max(0, size.width - x))
+            for item in counts {
+                let segWidth = min(size.width * CGFloat(item.0) / total, max(0, size.width - x))
                 guard segWidth > 0 else { continue }
                 let rect = CGRect(x: x, y: 0, width: segWidth, height: size.height)
                 context.fill(Path(rect), with: .color(item.1))
-                x += segWidth + gap
+                x += segWidth
             }
         }
         .frame(height: AetherVisual.statusDotSize)
@@ -1546,6 +1541,11 @@ struct RulesView: View {
         let useFullRules = isProfileFiltered
             || showsAllProfileRules
             || (highlightedRuleID.map { $0 >= summary.rules.count } ?? false)
+        let trimmed = debouncedSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if selectedAction == .all, selectedProfileKindFilter == .all, trimmed.isEmpty {
+            cachedDisplayedProfileRules = useFullRules ? summary.allRules : summary.rules
+            return
+        }
         let indexed: [IndexedProfileRule]
         if useFullRules {
             if cachedIndexedFullSummary != summary {
@@ -1561,11 +1561,6 @@ struct RulesView: View {
             indexed = cachedIndexedPreviewRules
         }
 
-        let trimmed = debouncedSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if selectedAction == .all, selectedProfileKindFilter == .all, trimmed.isEmpty {
-            cachedDisplayedProfileRules = indexed.map(\.rule)
-            return
-        }
         let query = trimmed.lowercased()
         cachedDisplayedProfileRules = indexed.compactMap { entry in
             guard selectedAction.accepts(entry.rule.target) else { return nil }

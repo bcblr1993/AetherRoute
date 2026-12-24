@@ -43,11 +43,33 @@ final class LiveLogStore: ObservableObject {
     @Published private(set) var lastUpdatedAt: Date?
 
     private var ring = LiveLogRingBuffer(capacity: LiveLogRingBuffer.defaultCapacity)
-    private var seenKeys: Set<String> = []
-    private let maxSeenKeys = 4_000
-    private var seenRing: [String?]
-    private var seenHead: Int = 0
-    private var seenCount: Int = 0
+    private var cursor = LiveLogCursor()
+    private var revision: UInt64 = 0
+    @Published private(set) var source: LiveLogBatch.Source = .appOnly
+    @Published var timeWindow: Int = 0 { didSet { recomputeFilteredEntries() } }
+    @Published private(set) var warningCount = 0
+    @Published private(set) var errorCount = 0
+    // A full tail can return again after several small deltas or a cache fallback.
+    // Retain two bounded generations, independent of the visible 2,000 rows.
+    private struct RecentLines: Sendable {
+        private var prior = Set<String>()
+        private var current = Set<String>()
+        private var bytes = 0
+
+        mutating func insert(_ key: String) -> Bool {
+            guard !prior.contains(key), !current.contains(key) else { return false }
+            if bytes >= 1_048_576 || current.count >= 16_384 {
+                prior = current
+                current = []
+                bytes = 0
+            }
+            bytes += key.utf8.count
+            current.insert(key)
+            return true
+        }
+    }
+
+    private var recentLines = RecentLines()
     private var pollTask: Task<Void, Never>?
     private weak var tunnel: TunnelManager?
     private var isActive = false
@@ -61,32 +83,46 @@ final class LiveLogStore: ObservableObject {
     ) {
         self.settleDelay = settleDelay
         self.pollInterval = pollInterval
-        self.seenRing = Array(repeating: nil, count: maxSeenKeys)
+    }
+
+    @Published private(set) var isFiltering = false
+    private var filterTask: Task<Void, Never>?
+
+    func waitForFilter() async {
+        await filterTask?.value
     }
 
     private func recomputeFilteredEntries() {
-        let trimmedQuery = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedModule = selectedModule.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard selectedLevel != nil || !trimmedModule.isEmpty || !trimmedQuery.isEmpty else {
+        filterTask?.cancel()
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let module = selectedModule.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard timeWindow > 0 || selectedLevel != nil || !module.isEmpty || !query.isEmpty else {
             filteredEntries = entries
+            isFiltering = false
+            filterTask = nil
             return
         }
-        filteredEntries = entries.filter { entry in
-            if let selectedLevel, entry.level != selectedLevel {
-                return false
+        isFiltering = true
+        let since: Date? = timeWindow > 0 ? Date.now.addingTimeInterval(-Double(timeWindow)) : nil
+        let work = Task.detached(priority: .userInitiated) { [entries, selectedLevel] in
+            entries.filter { entry in
+                guard !Task.isCancelled else { return false }
+                if let since, entry.timestamp < since { return false }
+                if let selectedLevel, entry.level != selectedLevel { return false }
+                if !module.isEmpty, entry.module.caseInsensitiveCompare(module) != .orderedSame { return false }
+                return query.isEmpty || entry.message.localizedCaseInsensitiveContains(query)
+                    || entry.module.localizedCaseInsensitiveContains(query)
             }
-            if !trimmedModule.isEmpty,
-               entry.module.caseInsensitiveCompare(trimmedModule) != .orderedSame {
-                return false
+        }
+        filterTask = Task { [weak self] in
+            let matches = await withTaskCancellationHandler {
+                await work.value
+            } onCancel: {
+                work.cancel()
             }
-            if !trimmedQuery.isEmpty {
-                let matchesMessage = entry.message.localizedCaseInsensitiveContains(trimmedQuery)
-                let matchesModule = entry.module.localizedCaseInsensitiveContains(trimmedQuery)
-                if !matchesMessage && !matchesModule {
-                    return false
-                }
-            }
-            return true
+            guard !Task.isCancelled else { return }
+            self?.filteredEntries = matches
+            self?.isFiltering = false
         }
     }
 
@@ -128,75 +164,81 @@ final class LiveLogStore: ObservableObject {
         pollTask?.cancel()
         pollTask = nil
         ring.clear()
-        seenKeys.removeAll(keepingCapacity: false)
-        seenRing = Array(repeating: nil, count: maxSeenKeys)
-        seenHead = 0
-        seenCount = 0
+        revision &+= 1
+        filterTask?.cancel()
+        isFiltering = false
+        cursor = LiveLogCursor()
+        recentLines = RecentLines()
+        warningCount = 0
+        errorCount = 0
+        source = .appOnly
         entries.removeAll(keepingCapacity: false)
         filteredEntries.removeAll(keepingCapacity: false)
         availableModules.removeAll(keepingCapacity: false)
     }
 
-    private func recordSeenKey(_ key: String) -> Bool {
-        guard seenKeys.insert(key).inserted else {
-            return false
-        }
-        if seenCount == maxSeenKeys {
-            if let evicted = seenRing[seenHead] {
-                seenKeys.remove(evicted)
-            }
-            seenRing[seenHead] = key
-            seenHead = (seenHead + 1) % maxSeenKeys
-        } else {
-            let tailIndex = (seenHead + seenCount) % maxSeenKeys
-            seenRing[tailIndex] = key
-            seenCount += 1
-        }
-        return true
-    }
-
     func refreshNow() async {
-        guard let tunnel, !Task.isCancelled else { return }
-        let diagnosticLines = await tunnel.loadDiagnosticLogLines()
-        guard !Task.isCancelled else { return }
-        var addedAny = false
-        for line in diagnosticLines {
-            let dedupKey = "\(line.timestamp)|\(line.process)|\(line.category)|\(line.message)"
-            if !recordSeenKey(dedupKey) {
-                continue
-            }
-
-            let rawText = line.timestamp.isEmpty
-                ? line.message
-                : "\(line.timestamp) \(line.message)"
-            let module = line.category.isEmpty ? line.process : "\(line.process)/\(line.category)"
-            if let parsed = LiveLogParser.parseLine(rawText, defaultModule: module) {
-                ring.append(
-                    timestamp: parsed.timestamp,
-                    level: Self.severity(for: line, fallback: parsed.level),
-                    module: module,
-                    message: parsed.message
-                )
-                addedAny = true
-            }
+        guard let tunnel, !Task.isCancelled, !isPaused else { return }
+        let token = revision
+        let batch = await tunnel.liveLogBatch(after: cursor)
+        guard token == revision, !Task.isCancelled, !isPaused else { return }
+        if source != batch.source { source = batch.source }
+        guard !batch.lines.isEmpty else {
+            cursor = batch.cursor
+            if timeWindow > 0 { recomputeFilteredEntries() }
+            return
         }
-        if addedAny {
-            entries = ring.snapshot()
-            recomputeFilteredEntries()
-            availableModules = ring.distinctModules()
-            lastUpdatedAt = .now
-        }
+        let previous = recentLines
+        let result = await Task.detached(priority: .utility) { [ring] in
+            var next = ring
+            var keys = previous
+            var added = false
+            for line in batch.lines {
+                let key = line.process + "|" + line.rawText
+                guard keys.insert(key) else { continue }
+                let raw = line.timestamp.isEmpty ? line.message : line.timestamp + " " + line.message
+                let module = line.category.isEmpty ? line.process : line.process + "/" + line.category
+                if let parsed = LiveLogParser.parseLine(raw, defaultModule: module) {
+                    next.append(timestamp: parsed.timestamp, level: Self.severity(for: line, fallback: parsed.level),
+                                module: module, message: parsed.message)
+                    added = true
+                }
+            }
+            let rows = added ? next.snapshot() : []
+            return (next, keys, rows, added ? next.distinctModules() : [],
+                    rows.lazy.filter { $0.level == .warn }.count, rows.lazy.filter { $0.level == .error }.count)
+        }.value
+        guard token == revision, !Task.isCancelled, !isPaused else { return }
+        revision &+= 1
+        cursor = batch.cursor
+        recentLines = result.1
+        guard !result.2.isEmpty else { return }
+        ring = result.0
+        entries = result.2
+        availableModules = result.3
+        warningCount = result.4
+        errorCount = result.5
+        recomputeFilteredEntries()
+        lastUpdatedAt = .now
     }
 
     func clear() {
+        revision &+= 1
+        filterTask?.cancel()
+        isFiltering = false
         ring.clear()
         entries = []
         filteredEntries = []
         availableModules = []
+        selectedModule = ""
+        warningCount = 0
+        errorCount = 0
         lastUpdatedAt = .now
     }
 
     func exportFilteredLogs() async {
+        await waitForFilter()
+        guard !isFiltering else { return }
         exportErrorMessage = nil
         let content = LiveLogRingBuffer.exportText(entries: filteredEntries)
         let panel = NSSavePanel()
@@ -213,7 +255,7 @@ final class LiveLogStore: ObservableObject {
         }
     }
 
-    private static func severity(
+    private nonisolated static func severity(
         for line: DiagnosticLogLine,
         fallback: LiveLogSeverity
     ) -> LiveLogSeverity {

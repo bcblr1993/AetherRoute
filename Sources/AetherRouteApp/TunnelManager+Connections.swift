@@ -23,8 +23,12 @@ extension TunnelManager {
     /// that owned the connections reconnect on their own.
     @discardableResult
     func closeConnections(_ request: ConnectionCloseRequest) async -> Bool {
-        guard state == .connected else { return false }
-        if isUIReviewMode { return true }
+        await closeConnectionCount(request) != nil
+    }
+
+    func closeConnectionCount(_ request: ConnectionCloseRequest) async -> UInt32? {
+        guard state == .connected else { return nil }
+        if isUIReviewMode { return UInt32(clamping: telemetry.connections.count) }
         let connectionID = providerConnectionID
         let client = ProxySelectionProviderClient { [weak self] data in
             guard let self else {
@@ -38,12 +42,12 @@ extension TunnelManager {
                 "stage=closeConnections closed=\(closed, privacy: .public)"
             )
             await refreshTelemetry()
-            return true
+            return closed
         } catch {
             Self.runtimeLogger.error(
-                "stage=closeConnections failed error=\(String(describing: error), privacy: .public)"
+                "stage=closeConnections failed error=\(String(describing: error), privacy: .private)"
             )
-            return false
+            return nil
         }
     }
 

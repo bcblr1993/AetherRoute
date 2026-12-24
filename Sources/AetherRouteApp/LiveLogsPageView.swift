@@ -5,6 +5,9 @@ import SwiftUI
 struct LiveLogsPageView: View {
     let tunnel: TunnelManager
     @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
+    @AppStorage("showRawLiveLogs") private var raw = false
+    @AppStorage("wrapLiveLogs") private var wrap = true
+    @State private var jumpToLatest = false
     @StateObject private var store = LiveLogStore()
 
     private static let timeFormatter: DateFormatter = {
@@ -19,6 +22,32 @@ struct LiveLogsPageView: View {
                 streamActions
             }
             toolbarHeader
+            AetherFlowLayout(spacing: AetherVisual.s3) {
+                AetherSegmentedPicker(
+                    selection: $raw,
+                    options: [
+                        .init(value: false, title: AppLocalization.string("Summary")),
+                        .init(value: true, title: AppLocalization.string("Raw logs"))
+                    ],
+                    accessibilityLabel: AppLocalization.string("Log format"),
+                    accessibilityIdentifier: "log-format",
+                    equalSegmentWidths: false
+                )
+                Picker(AppLocalization.string("Time range"), selection: $store.timeWindow) {
+                    Text(AppLocalization.string("All times")).tag(0)
+                    Text(AppLocalization.string("Last 5 minutes")).tag(300)
+                    Text(AppLocalization.string("Last hour")).tag(3600)
+                }
+                .labelsHidden()
+                .fixedSize()
+                Toggle(AppLocalization.string("Wrap lines"), isOn: $wrap)
+                    .toggleStyle(.checkbox)
+                Button(AppLocalization.string("Latest"), systemImage: "arrow.down.to.line") {
+                    jumpToLatest.toggle()
+                }
+                .disabled(store.isFiltering || store.filteredEntries.isEmpty)
+            }
+            .controlSize(.small)
             if let exportError = store.exportErrorMessage {
                 AetherInlineMessage(text: exportError, kind: .failure, isCompact: true)
             }
@@ -76,7 +105,7 @@ struct LiveLogsPageView: View {
         )
         .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .fixedSize()
-        .disabled(store.filteredEntries.isEmpty)
+        .disabled(store.isFiltering || store.filteredEntries.isEmpty)
 
         Button {
             Task { await store.exportFilteredLogs() }
@@ -85,7 +114,7 @@ struct LiveLogsPageView: View {
         }
         .buttonStyle(.aetherGlassCapsule(tier: .compact))
         .fixedSize()
-        .disabled(store.filteredEntries.isEmpty)
+        .disabled(store.isFiltering || store.filteredEntries.isEmpty)
         .accessibilityIdentifier("live-logs-export-button")
 
         Button(role: .destructive) {
@@ -108,7 +137,7 @@ struct LiveLogsPageView: View {
                 AetherFlowLayout(spacing: AetherVisual.glassMinimumSpacing) {
                     levelFilterChip(title: AppLocalization.string("All"), level: nil)
                     ForEach(LiveLogSeverity.allCases, id: \.self) { level in
-                        levelFilterChip(title: level.rawValue, level: level)
+                        levelFilterChip(title: severityTitle(level), level: level)
                     }
                 }
             }
@@ -169,6 +198,14 @@ struct LiveLogsPageView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
+    private func severityTitle(_ level: LiveLogSeverity) -> String {
+        switch level {
+        case .error: "ERROR \(store.errorCount)"
+        case .warn: "WARN \(store.warningCount)"
+        default: level.rawValue
+        }
+    }
+
     private var logStreamPanel: some View {
         let displayed = store.filteredEntries
         return Group {
@@ -190,7 +227,7 @@ struct LiveLogsPageView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollViewReader { proxy in
-                    ScrollView([.vertical, .horizontal]) {
+                    ScrollView(wrap ? .vertical : [.vertical, .horizontal]) {
                         LazyVStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                             ForEach(displayed) { entry in
                                 logRow(entry)
@@ -200,9 +237,14 @@ struct LiveLogsPageView: View {
                         .padding(AetherVisual.s4)
                     }
                     .scrollIndicators(.automatic)
-                    .onChange(of: displayed.last?.id) { _, lastID in
-                        guard store.autoScroll, !store.isPaused, let lastID else { return }
-                        proxy.scrollTo(lastID, anchor: .bottom)
+                    .task(id: store.autoScroll && !store.isPaused ? displayed.last?.id : nil) {
+                        guard store.autoScroll, !store.isPaused, let lastID = displayed.last?.id else { return }
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        proxy.scrollTo(lastID, anchor: .bottomLeading)
+                    }
+                    .onChange(of: jumpToLatest) { _, _ in
+                        if let id = displayed.last?.id { proxy.scrollTo(id, anchor: .bottomLeading) }
                     }
                 }
             }
@@ -225,17 +267,18 @@ struct LiveLogsPageView: View {
                 .frame(minWidth: 44, alignment: .leading)
                 .fixedSize()
 
-            Text(verbatim: "[\(entry.module)]")
-                .font(.system(.caption2, design: .monospaced))
-                .foregroundStyle(AetherVisual.secondaryText)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-
-            Text(verbatim: entry.message)
-                .font(.system(.caption, design: .monospaced))
+            if raw {
+                Text(verbatim: "[\(entry.module)]")
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            Text(verbatim: raw ? entry.message : LogSummary.text(entry.message))
+                .font(.system(.caption, design: raw ? .monospaced : .default))
                 .foregroundStyle(.primary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+                .lineLimit(wrap ? nil : 1)
+                .fixedSize(horizontal: !wrap, vertical: wrap)
                 .textSelection(.enabled)
         }
         .padding(.vertical, AetherVisual.sMicro)
@@ -270,6 +313,10 @@ struct LiveLogsPageView: View {
                 Text(AppLocalization.string("Stream Paused"))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(AetherReadableTint(color: .orange))
+            } else if store.source != .live {
+                Text(store.source == .cached ? AppLocalization.string("Cached engine logs") : AppLocalization.string("App logs only"))
+                    .font(.caption)
+                    .foregroundStyle(AetherVisual.secondaryText)
             } else {
                 Text(AppLocalization.string("Live Streaming"))
                     .font(.caption.weight(.medium))

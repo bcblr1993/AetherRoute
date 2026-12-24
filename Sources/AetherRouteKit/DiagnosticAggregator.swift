@@ -19,6 +19,8 @@ public struct DiagnosticAggregateSnapshot: Sendable, Equatable {
     public var tcpOpenBenignReset = 0
     public var udpOpenBenignReset = 0
     public var tcpHalfCloseReclaimed = 0
+    public var tcpEmptyServerEOF = 0
+    public var tcpWriteSuppressed = 0
 
     public var isEmpty: Bool { self == DiagnosticAggregateSnapshot() }
 
@@ -30,7 +32,7 @@ public struct DiagnosticAggregateSnapshot: Sendable, Equatable {
         up=\(bytesToUpstream) down=\(bytesToClient) \
         admissionRejected=\(admissionRejected) sessionsFailed=\(sessionsFailed) \
         tcpBenignReset=\(tcpOpenBenignReset) udpBenignReset=\(udpOpenBenignReset) \
-        halfCloseReclaimed=\(tcpHalfCloseReclaimed)
+        halfCloseReclaimed=\(tcpHalfCloseReclaimed) emptyServerEOF=\(tcpEmptyServerEOF) writesSuppressed=\(tcpWriteSuppressed)
         """
     }
 }
@@ -49,6 +51,8 @@ public enum DiagnosticCounter: Sendable {
     case admissionRejected
     case sessionFailed
     case tcpHalfCloseReclaimed
+    case tcpEmptyServerEOF
+    case tcpWriteSuppressed
 }
 
 /// Thread-safe counters plus a periodic emitter.
@@ -90,6 +94,8 @@ public final class DiagnosticAggregator: @unchecked Sendable {
         case let .bytesClient(bytes): snapshot.bytesToClient += bytes
         case .admissionRejected: snapshot.admissionRejected += count
         case .sessionFailed: snapshot.sessionsFailed += count
+        case .tcpEmptyServerEOF: snapshot.tcpEmptyServerEOF += count
+        case .tcpWriteSuppressed: snapshot.tcpWriteSuppressed += count
         case .tcpHalfCloseReclaimed: snapshot.tcpHalfCloseReclaimed += count
         }
     }

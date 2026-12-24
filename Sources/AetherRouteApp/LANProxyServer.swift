@@ -2276,6 +2276,15 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         }
     }
 
+    nonisolated static func makeOutboundTCPParameters() -> NWParameters {
+        let parameters = NWParameters.tcp
+        // Never inherit macOS System Proxy settings on outbound relay sockets,
+        // or transparent-mode local HTTP/SOCKS5 listeners silently chain
+        // through another active proxy client (or loop back into themselves).
+        parameters.preferNoProxies = true
+        return parameters
+    }
+
     private func dialVerifiedHosts(
         _ hosts: [NWEndpoint.Host],
         index: Int,
@@ -2288,7 +2297,7 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         }
 
         let endpoint = NWEndpoint.hostPort(host: hosts[index], port: port)
-        let remote = NWConnection(to: endpoint, using: .tcp)
+        let remote = NWConnection(to: endpoint, using: Self.makeOutboundTCPParameters())
 
         os_unfair_lock_lock(&lock)
         if isCancelledInternal {

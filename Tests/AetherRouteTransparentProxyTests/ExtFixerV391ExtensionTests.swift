@@ -5,6 +5,28 @@ import XCTest
 @testable import AetherRouteTransparentProxySupport
 
 final class ExtFixerV391ExtensionTests: XCTestCase, @unchecked Sendable {
+    func testQueuedWriteIsRejectedWhenResetCallbackArrivesBeforeSubmission() {
+        let primitive = FakeNativeTCPFlowPrimitive()
+        let executor = NetworkExtensionFlowExecutor(label: "test.queued-write")
+        let access = NetworkExtensionTCPFlowAccess(primitive: primitive, executor: executor)
+        let read = expectation(description: "read reset")
+        access.readData { _ in read.fulfill() }
+        XCTAssertTrue(primitive.waitForReadCount(1, timeout: 2))
+        let resume = DispatchSemaphore(value: 0)
+        executor.execute { _ = resume.wait(timeout: .now() + 3) }
+        let write = expectation(description: "write short-circuited")
+        access.writeData(Data(repeating: 1, count: 24)) { result in
+            if case .failure(.closed) = result {} else { XCTFail("Expected closed") }
+            write.fulfill()
+        }
+        primitive.completeNextRead(data: nil, error: NEAppProxyFlowError(.peerReset))
+        resume.signal()
+        wait(for: [read], timeout: 2)
+        XCTAssertEqual(primitive.writeCallCount, 0)
+        if primitive.writeCallCount > 0 { primitive.completeNextWrite(error: NEAppProxyFlowError(.notConnected)) }
+        wait(for: [write], timeout: 2)
+    }
+
     // MARK: - Item 6: NetworkExtensionTCPFlowAccess synchronized write-close & half-close semantics
 
     func testTCPFlowAccessReadPeerResetSuppressesSubsequentNativeWrites() {

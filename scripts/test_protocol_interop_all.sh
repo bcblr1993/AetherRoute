@@ -63,15 +63,21 @@ case $PROFILE in
 esac
 
 echo "Building clash-lib interop tests ($PROFILE)"
-TEST_BIN=$(
-  cd "$CORE_ROOT"
+if ! (
+  cd "$CORE_ROOT" || exit 1
   CARGO_TARGET_DIR="$TARGET_DIR" cargo test --locked -p clash-lib $PROFILE_FLAG \
     --no-default-features --features "$FEATURES" --no-run \
-    --message-format=json 2>"$OUTPUT/build.log" \
-    | jq -r 'select(.profile.test == true and .target.name == "clash_lib")
-      | .executable' \
-    | tail -n 1
-)
+    --message-format=json >"$OUTPUT/build.json" 2>"$OUTPUT/build.log"
+); then
+  jq -r 'select(.reason == "compiler-message") | .message.rendered // empty' \
+    "$OUTPUT/build.json" >>"$OUTPUT/build.log" || true
+  tail -n 40 "$OUTPUT/build.log" >&2
+  echo "Cargo failed to build all interop test targets" >&2
+  exit 1
+fi
+TEST_BIN=$(jq -r 'select(.profile.test == true and .target.name == "clash_lib")
+  | .executable' "$OUTPUT/build.json" | tail -n 1)
+rm -f "$OUTPUT/build.json"
 if [ -z "$TEST_BIN" ] || [ ! -x "$TEST_BIN" ]; then
   tail -n 40 "$OUTPUT/build.log" >&2
   echo "clash-lib interop test binary did not build" >&2

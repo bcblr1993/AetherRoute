@@ -1798,6 +1798,13 @@ struct AtmosphereTests {
         }
         let sampledStyles: [AppAtmosphereStyle] = [.classic, .velvetBordeaux, .nordicFjord, .smokedIris]
         for scheme: ColorScheme in [.light, .dark] {
+            let reference = AetherInstrumentPalette.resolve(colorStudy: .init(style: .classic, position: 0.78), colorScheme: scheme)
+            for style in AppAtmosphereStyle.allCases {
+                let palette = AetherInstrumentPalette.resolve(colorStudy: .init(style: style, position: 0.78), colorScheme: scheme)
+                precondition(palette.healthyRGB == reference.healthyRGB && palette.cautionRGB == reference.cautionRGB &&
+                    palette.downloadRGB == reference.downloadRGB && palette.uploadRGB == reference.uploadRGB,
+                    "Semantic instrument colors must stay consistent across themes")
+            }
             for style in sampledStyles {
                 let p = AetherInstrumentPalette.resolve(
                     colorStudy: AetherColorStudySnapshot(style: style, position: 0.78),
