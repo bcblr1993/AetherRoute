@@ -622,7 +622,7 @@ struct AetherOverviewInstrumentMatrixView: View {
         } ?? (tunnel.activeProfileSummary?.proxies.map(\.name) ?? []))
         let report = tunnel.isConnected && !egressStore.isProbing ? tunnel.latestEgressReportForCurrentNode() : nil
         let exitCode = report?.identity?.countryCode?.uppercased()
-            ?? (tunnel.isConnected ? "EXIT" : "—")
+            ?? "—"
         let purityText = report?.identity.map { "\($0.purity.score)/100" } ?? "—"
 
         LazyVGrid(
@@ -708,11 +708,18 @@ struct AetherOverviewInstrumentMatrixView: View {
                         .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.primary)
                 }
-                AetherOpticalEgressLens(
-                    sourceLabel: ":\(tunnel.localProxySettings.httpPort)",
-                    targetLabel: exitCode,
-                    isConnected: tunnel.isConnected
-                )
+                if tunnel.isConnected && report == nil {
+                    Text(egressStore.isProbing ? AppLocalization.string("Checking…") : AppLocalization.string("Not checked yet"))
+                        .font(.caption2)
+                        .foregroundStyle(AetherVisual.tertiaryText)
+                        .frame(height: AetherVisual.rowTileSize)
+                } else {
+                    AetherOpticalEgressLens(
+                        sourceLabel: ":\(tunnel.localProxySettings.httpPort)",
+                        targetLabel: exitCode,
+                        isConnected: tunnel.isConnected
+                    )
+                }
             }
             .padding(.horizontal, AetherVisual.s2)
             .padding(.vertical, AetherVisual.sCompact)
@@ -863,7 +870,7 @@ struct AetherMenuInstrumentMatrixView: View {
             tunnel.proxySelections[group.name]?.members ?? group.members
         } ?? (tunnel.activeProfileSummary?.proxies.map(\.name) ?? []))
         let report = tunnel.isConnected && !egressStore.isProbing ? tunnel.latestEgressReportForCurrentNode() : nil
-        let exitCode = report?.identity?.countryCode?.uppercased() ?? "EXIT"
+        let exitCode = report?.identity?.countryCode?.uppercased() ?? "—"
         let purityScore = report?.identity.map { "\($0.purity.score)%" } ?? "—"
 
         VStack(alignment: .leading, spacing: AetherVisual.s2) {
@@ -932,11 +939,18 @@ struct AetherMenuInstrumentMatrixView: View {
                             .font(.caption2.weight(.semibold).monospacedDigit())
                             .foregroundStyle(.primary)
                     }
-                    AetherOpticalEgressLens(
-                        sourceLabel: "Mac",
-                        targetLabel: exitCode,
-                        isConnected: tunnel.isConnected
-                    )
+                    if tunnel.isConnected && report == nil {
+                        Text(egressStore.isProbing ? AppLocalization.string("Checking…") : AppLocalization.string("Not checked yet"))
+                            .font(.caption2)
+                            .foregroundStyle(AetherVisual.tertiaryText)
+                            .frame(height: AetherVisual.rowTileSize)
+                    } else {
+                        AetherOpticalEgressLens(
+                            sourceLabel: "Mac",
+                            targetLabel: exitCode,
+                            isConnected: tunnel.isConnected
+                        )
+                    }
                 }
             }
 

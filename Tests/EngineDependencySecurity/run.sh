@@ -17,9 +17,13 @@ sys.argv=[sys.argv[1],sys.argv[2]]
 runpy.run_path(sys.argv[0],run_name="__main__")
 '''
 def entry(name,version):return '\n[[package]]\nname = "'+name+'"\nversion = "'+version+'"\n'
-base=entry('hickory-resolver','0.26.3')+entry('russh','0.64.1')
+base=entry('hickory-resolver','0.26.3')+entry('russh','0.65.1')
 cases=[('actual-lock',(root/'Core/Engine/Cargo.lock').read_text(),True),
        ('optional-agent-absent',base,True),
+       ('old-ssh-client',base+entry('russh','0.64.1'),False),
+       ('old-zip',base+entry('zip','9.0.4'),False),
+       ('old-agent',base+entry('pageant','0.2.3'),False),
+       ('patched',base+entry('pageant','0.2.5')+entry('zip','9.0.5'),True),
        ('unsafe-resolver',base+entry('hickory-resolver','0.26.1'),False),
        ('unsafe-ssh',entry('hickory-resolver','0.26.3')+entry('russh','0.62.5'),False),
        ('unsafe-agent',base+entry('pageant','0.2.0'),False),

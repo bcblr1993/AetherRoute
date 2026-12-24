@@ -1469,23 +1469,11 @@ private struct MenuBarContent: View {
             let engineTitle = tunnel.effectiveConnectedEngineMode.shortTitle
             if isMenuVisible {
                 TimelineView(.periodic(from: since, by: 60)) { context in
-                    Text(
-                        AppLocalization.format(
-                            "%@ · Connected for %@",
-                            engineTitle,
-                            AppLocalization.duration(context.date.timeIntervalSince(since))
-                        )
-                    )
+                    Text(verbatim: engineTitle + " · " + AppLocalization.duration(context.date.timeIntervalSince(since)))
                     .monospacedDigit()
                 }
             } else {
-                Text(
-                    AppLocalization.format(
-                        "%@ · Connected for %@",
-                        engineTitle,
-                        AppLocalization.duration(Date.now.timeIntervalSince(since))
-                    )
-                )
+                Text(verbatim: engineTitle + " · " + AppLocalization.duration(Date.now.timeIntervalSince(since)))
                 .monospacedDigit()
             }
         } else {

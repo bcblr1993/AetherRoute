@@ -22,6 +22,14 @@ class Controls(unittest.TestCase):
         view = (app / "CloseAllConfirmation.swift").read_text()
         self.assertTrue("max(tunnel.telemetry.totalActiveConnections, tunnel.telemetry.connections.count)" in view)
 
+    def test_compact_duration_and_no_placeholder_exit(self):
+        subtitle = menu.split("private var headerSubtitle: some View")[1].split("private var isTransitioningSubtitleState")[0]
+        self.assertNotIn("Connected for", subtitle)
+        self.assertIn("AppLocalization.duration", subtitle)
+        instrument = (app / "AetherInstrumentGraphics.swift").read_text()
+        self.assertNotIn('"EXIT"', instrument)
+        self.assertIn('AppLocalization.string("Not checked yet")', instrument)
+
     def test_close(self):
         for text in (menu, overview, (app / "ConnectionsPageView.swift").read_text()):
             self.assertTrue(".confirmClosingConnections(" in text)
