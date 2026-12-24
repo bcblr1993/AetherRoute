@@ -4,6 +4,27 @@ All notable changes to AetherRoute are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.0.2] - 2026-12-24
+
+### 问题修复
+- **透明代理 / TUN 节点域名 DNS 劫持与握手失败修复（Issue #7）（`Core/Engine` `2242f2a`：`clash-lib/src/app/dns/resolver/enhanced.rs`、`clash-ffi/src/lib.rs`、`clash-ffi/src/flow_ffi.rs`）**：
+  - `prefer_fallback_for_proxy_server_dns` 仅在 `dns.enable && !dns.respect_rules && dns.proxy_server_nameserver.is_none()` 时提升无 `proxy` 标记的直连加密 `fallback`（DoT/DoH/DoQ/DoH3），不再将明文境外 `fallback`（如 `1.1.1.1` / `8.8.8.8`）强行劫持为 `proxy-server-nameserver`；
+  - `EnhancedResolver::ip_exchange` 在 `proxy_resolver` 返回 `Err` 或空 IP 记录时回退到 `&self.main`，在 `fallback-filter` 触发的 `fallback` 失败或返回空记录时保留非空 `main` 响应；全部改动按 TDD 先红后绿（旧代码确认复现 `no record for hostname: proxy.test` 与 `seen_connect == ""`，修复后通过 `clash-lib` 与 `clash-ffi` 双特性集全量测试）。
+- **开启代理后测速超时与高抖动修复（[DomesticRoutingOptimizer.swift](Sources/AetherRouteKit/DomesticRoutingOptimizer.swift)、[DomesticRoutingOptimizerTests.swift](Tests/AetherRouteKitTests/DomesticRoutingOptimizerTests.swift)）**：
+  - `optimizeDNSSection` 与 `defaultDNSBlock` 在用户配置未显式指定 `proxy-server-nameserver` 时自动补充 `proxy-server-nameserver: [223.5.5.5, 119.29.29.29]`（完整保留用户显式配置）；新增 `testOptimizeDNSInjectsDomesticProxyServerNameserverWhenAbsentAndPreservesExplicit` 先红后绿通过。
+- **透明代理本地代理端口防串连修复（[LANProxyServer.swift](Sources/AetherRouteApp/LANProxyServer.swift)、[Tests/AllowLAN/main.swift](Tests/AllowLAN/main.swift)）**：
+  - 新增 `LANProxySession.makeOutboundTCPParameters()`（设置 `preferNoProxies = true`）并应用于 `dialVerifiedHosts`，避免透明代理模式下 `7890/7891` 出站误串联宿主机已有的其他系统代理；新增 Case 11 `testOutboundTCPParametersPreferNoProxies` 先红后绿通过。
+- **网站与 Homebrew 基线同步（[index.html](Services/WebDistribution/public/index.html)、[aetherroute.rb](Distribution/Homebrew/aetherroute.rb)）**：同步上一版本 `v4.0.1` 留下的 `appcast.xml` 与 `index.html` / Cask 版本号差异，并更新至 `v4.0.2`。
+
+### 验收
+- 核心引擎 `Core/Engine` 提交更新为 `2242f2a9c2e34b6e874699a9b245ac5f9751a1ab`（`release/2.0`），重建双核心静态库并同步 `Config/ProtocolCoreEvidence.json` 与 `Config/Licenses/ThirdPartyLicenses.json`（458 组件）。
+- `./scripts/test_fast_lane.sh` **15/15 PASS**（1042s，含 `engine-unit` 708/708、`engine-capabilities`、`differential-e2e` 与默认指纹 12 协议互通）；默认与 Chrome 双指纹 12 协议互通（`outputs/interop-4.0.2-chrome`）均 **12/12 PASS**（`matrix`：68 case passes / 34 certificate rejections，二进制 SHA-256 `9d54b803d2eba5d98ede339f3f1a3d1b6c2373d42966ddcb317a555501516f09`）；Chrome 指纹真实站点测试 `real_site_tests` **2/2 PASS**（`6.07s`）；`vm:macos27` 协议实验室 43 节点实网对照（`outputs/protocol-lab-diff-4.0.2/report.md`）我方 **43/43 全部可用**（`both_ok=42`、`mihomo_fail=1`（`mieru-udp`）、`both_fail=0`、`ours_fail=0`、`ours_missing=0`）。
+- `macos27` 六维“引擎 × 路由”矩阵共 210 项检查（**160 通过、0 失败、50 跳过**；透明代理 5 大专项各 3 轮全过），远程 arm64 完整源码门禁（`outputs/test-evidence/remote-arm64-20261224T030615Z-fast`）通过。公证候选 DMG 在 TUN 与透明代理下均通过 50 秒空闲复用与 2 MiB 大请求上传（TUN `4.30s`、透明代理 `4.88s`）；三轮共 6 次网卡断连/切换自动恢复耗时依次为 **TUN `2/1/4/1/2/2` 秒、透明代理 `3/0/2/2/2/2` 秒**（均远低于 15 秒上限）。未使用外部物理真机。
+- UI 卡顿与内存预算门禁（两档各 300 秒，`outputs/acceptance-4.0.2-2026122401/ui-perf/result.txt`）全部在预算内：日常档（`showcase`，`n=413`）切页 `p50 / p95 / max` 为 **`117.8 / 166.6 / 194.9 ms`**（预算 `<= 180 / 300 ms`），内存中位数 / 峰值 / 尾端增长为 **`92 / 114 / +2 MB`**；大数据档（`large`，`n=420`）切页 `p50 / p95 / max` 为 **`116.4 / 163.8 / 197.8 ms`**，内存中位数 / 峰值 / 尾端增长为 **`90 / 112 / +4 MB`**。
+
+### 发布
+- 正式 DMG（`AetherRoute-4.0.2-build-2026122401-arm64.dmg`，`39047569` 字节）已完成 Developer ID 签名、Apple 官方公证与票据装订，SHA-256 为 `7c420fb5f049d9d3675a6316dd54cde16c843baf187637521ef56721fc38e4c5`；已生成并校验 Sparkle Ed25519 更新签名（见 [验收记录](Docs/ReleaseExceptions/4.0.2.md)）。
+
 ## [4.0.1] - 2026-12-22
 
 ### 体验优化

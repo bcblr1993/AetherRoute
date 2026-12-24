@@ -846,7 +846,10 @@ public enum DomesticRoutingOptimizer {
             output.append(contentsOf: block.lines)
         }
         appendUniqueBlockList("default-nameserver", items: existingDefaultNameservers, to: &output)
-        appendUniqueBlockList("proxy-server-nameserver", items: existingProxyServerNameservers, to: &output)
+        let proxyServerNameservers = existingProxyServerNameservers.isEmpty
+            ? domesticNameservers
+            : existingProxyServerNameservers
+        appendUniqueBlockList("proxy-server-nameserver", items: proxyServerNameservers, to: &output)
 
         return output
     }
@@ -939,6 +942,7 @@ public enum DomesticRoutingOptimizer {
         output.append("    geoip-code: CN")
         output.append("    ipcidr:")
         output.append("      - 240.0.0.0/4")
+        appendUniqueBlockList("proxy-server-nameserver", items: domesticNameservers, to: &output)
         return output
     }
 

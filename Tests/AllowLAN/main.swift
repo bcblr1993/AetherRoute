@@ -44,6 +44,9 @@ struct AllowLANTestMain {
         // Case 10: outboundTransport UDP ASSOCIATE refusal (0x07) & DNS-rebinding pre-validation
         await testOutboundTransportUDPRefusalAndDomainSSRFValidation()
 
+        // Case 11: outbound TCP parameters disable inherited macOS system proxies
+        testOutboundTCPParametersPreferNoProxies()
+
         print("Allow LAN model tests passed; production socket tests run separately.")
     }
 
@@ -943,6 +946,15 @@ struct AllowLANTestMain {
             controller.stop()
             controller.outboundTransport = nil
         }
+    }
+
+    private static func testOutboundTCPParametersPreferNoProxies() {
+        print("  -> Testing outbound TCP parameters preferNoProxies...")
+        let parameters = LANProxySession.makeOutboundTCPParameters()
+        assert(
+            parameters.preferNoProxies,
+            "LANProxySession outbound TCP NWParameters must set preferNoProxies = true so it never chains through an active macOS System Proxy"
+        )
     }
 
 }
