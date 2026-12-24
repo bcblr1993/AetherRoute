@@ -1,11 +1,11 @@
 {
   "artifacts": {
-    "flowCoreSHA256": "afca147dd7261d82e19f9fc69ee4bd6129ecd453bd44c061c5b4ecbcaf50f8ad",
+    "flowCoreSHA256": "6d269d9d63467c9aa7fc516977cdd9b3ed9b777afcfc4617a4b6670aee0c8a59",
     "headerSHA256": "9e603d0f294679352ad9798f4db63f7bfead9f699c23f3cfd686fea178dab514",
-    "interopTestBinarySHA256": "4e42829bbd1e8835a3f403f10f3e530cc676de834866eadb7a58841370427f2d",
-    "packetFlowCoreSHA256": "135f6ac7339c459ea7c21d365b5cfe81b897c418fcec45cece127b52b81011d5"
+    "interopTestBinarySHA256": "dd614bbc85a1a6b6d54193a17861818c45d8e519bf1fefd5edabe3308bc04f3a",
+    "packetFlowCoreSHA256": "59ef0ef378a03e334c9fbd47a8c96252bcd018e77179d979b8906c1f0e7d191e"
   },
-  "coreCommit": "bff7889b860ecd9940c22f044feb9fc0c4b0343b",
+  "coreCommit": "072db15fb7d2606a63d949af51d4e8ef6119c88c",
   "coreFeatures": [
     "aether-tuic",
     "shadowquic",
@@ -81,7 +81,7 @@
     "ffiManifestSHA256": "4806bf2f52377b82cf9d034ad4eb9da6d09ccddc6b73795a48478dedffeaac98",
     "ffiSourceSHA256": "d7d2bc6b29dbbfe0bc0f0c7ec8ab988129d42415dc7582ca21a90fe1b1a4d5d3",
     "flowFFISourceSHA256": "9f3a08425cdaba1015cf0c229a841af2ef17a68be86cc4c690ab43f0d4eafe08",
-    "interopTestsSHA256": "ee12f6c2863d29b22821f30bbccd5ecd98d0f371494083beb673fd5b7eb40d3a",
+    "interopTestsSHA256": "5634d27b8dbd0afe72507689e2bffed01b08af2827a576b58c60dd685b278925",
     "outboundManagerSHA256": "82255eb84178ca96bbefef227fe5e4f26c866a668237536e6524b04aeeea4ec9",
     "proxyManagerSHA256": "b9a97f7e0400f690897ae5323deeab9073526443f1653f73cf5ead427dbee839",
     "selectorSourceSHA256": "165b8e1e7a0b492a45b96f9e204e8aa1122a110e10042abde2a63b3c0cb9dbcb"

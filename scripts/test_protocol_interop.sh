@@ -72,7 +72,7 @@ start_server() {
   "$SING_BOX_BIN" run -c "$WORK_DIR/server.json" >"$WORK_DIR/server.log" 2>&1 &
   SERVER_PID=$!
   attempt=0
-  while ! nc -z 127.0.0.1 59000 2>/dev/null; do
+  while ! nc -z 127.0.0.1 49000 2>/dev/null; do
     attempt=$((attempt + 1))
     if [ "$attempt" -ge 50 ]; then
       cat "$WORK_DIR/server.log" >&2
@@ -82,15 +82,15 @@ start_server() {
   done
 
   RUST_LOG=error "$SHADOW_TLS_BIN" --v3 server \
-    --listen 127.0.0.1:59021 \
-    --server 127.0.0.1:59002 \
+    --listen 127.0.0.1:49021 \
+    --server 127.0.0.1:49002 \
     --tls www.feishu.cn:443 \
     --password shadowtls-password \
     >"$WORK_DIR/shadow-tls.log" 2>&1 &
   SHADOW_TLS_PID=$!
   attempt=0
-  while ! lsof -nP -a -p "$SHADOW_TLS_PID" -iTCP:59021 -sTCP:LISTEN \
-    2>/dev/null | grep -F "127.0.0.1:59021" >/dev/null; do
+  while ! lsof -nP -a -p "$SHADOW_TLS_PID" -iTCP:49021 -sTCP:LISTEN \
+    2>/dev/null | grep -F "127.0.0.1:49021" >/dev/null; do
     attempt=$((attempt + 1))
     if ! kill -0 "$SHADOW_TLS_PID" 2>/dev/null || [ "$attempt" -ge 50 ]; then
       cat "$WORK_DIR/shadow-tls.log" >&2
@@ -98,8 +98,8 @@ start_server() {
     fi
     sleep 0.1
   done
-  binding=$(lsof -nP -a -p "$SHADOW_TLS_PID" -iTCP:59021 -sTCP:LISTEN)
-  if echo "$binding" | grep -Eq '\*:59021|0\.0\.0\.0:59021|\[::\]:59021'; then
+  binding=$(lsof -nP -a -p "$SHADOW_TLS_PID" -iTCP:49021 -sTCP:LISTEN)
+  if echo "$binding" | grep -Eq '\*:49021|0\.0\.0\.0:49021|\[::\]:49021'; then
     echo "ShadowTLS opened a non-loopback listener" >&2
     echo "$binding" >&2
     return 1

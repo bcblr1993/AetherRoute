@@ -18,11 +18,11 @@ require_line 'EXPECTED_SHADOW_TLS_SHA256=${SHADOW_TLS_SHA256:-a7c39d70cfc5868f65
 require_line 'verify_sha256 "$EXPECTED_SHADOW_TLS_SHA256" "$SHADOW_TLS_BIN"'
 require_line '"$SHADOW_TLS_BIN" --version | grep -F "shadow-tls 0.2.25" >/dev/null'
 require_line 'RUST_LOG=error "$SHADOW_TLS_BIN" --v3 server \'
-require_line '    --listen 127.0.0.1:59021 \'
-require_line '    --server 127.0.0.1:59002 \'
+require_line '    --listen 127.0.0.1:49021 \'
+require_line '    --server 127.0.0.1:49002 \'
 require_line '    --tls www.feishu.cn:443 \'
-require_line 'lsof -nP -a -p "$SHADOW_TLS_PID" -iTCP:59021 -sTCP:LISTEN'
-require_line "grep -Eq '\\*:59021|0\\.0\\.0\\.0:59021|\\[::\\]:59021'"
+require_line 'lsof -nP -a -p "$SHADOW_TLS_PID" -iTCP:49021 -sTCP:LISTEN'
+require_line "grep -Eq '\\*:49021|0\\.0\\.0\\.0:49021|\\[::\\]:49021'"
 require_line 'kill "$SHADOW_TLS_PID"'
 
 # The fetch script downloads exactly what the prebuilt runners pin.
@@ -39,8 +39,8 @@ fetch_pin() {
   printf '%s\n' "$value"
 }
 require_pin() {
-  grep -F "$2" "$1" >/dev/null || {
-    echo "$(basename "$1") does not pin $2 like fetch_interop_tools.sh" >&2
+  grep -F -- "$2" "$1" >/dev/null || {
+    echo "$(basename "$1") is missing required value $2" >&2
     exit 1
   }
 }
@@ -65,6 +65,31 @@ require_pin "$RUN_ALL" "mihomo-darwin-arm64-v$(fetch_pin MIHOMO_VERSION).gz"
 require_pin "$RUNNER" "$(fetch_pin SING_BOX_SHA256)"
 require_pin "$RUNNER" "$(fetch_pin SHADOW_TLS_SHA256)"
 
+
+# Keep the entire sing-box matrix outside macOS's default ephemeral range.
+python3 - "$ROOT" <<'PYTEST'
+from pathlib import Path
+import re, sys
+root = Path(sys.argv[1])
+server = (root / "Tests/Interop/sing-box-server.json.template").read_text()
+ports = set(map(int, re.findall(r'"listen_port":\s*(\d+)', server)))
+assert len(ports) == 30 and max(ports) < 49152, "matrix listeners must avoid ephemeral ports"
+client = (root / "Core/Engine/clash-lib/src/proxy/interop_tests.rs").read_text()
+cases = client.split("fn protocol_cases()", 1)[1].split("///", 1)[0]
+assert set(map(int, re.findall(r"^    port: (\d+)", cases, re.M))) == ports | {49021}
+for name in ("Tests/Interop/run-prebuilt-matrix.sh", "scripts/test_protocol_interop.sh"):
+    runner = (root / name).read_text()
+    for port in (49000, 49002, 49021):
+        assert str(port) in runner, (name, port)
+preflight = (root / "scripts/test_protocol_interop_all.sh").read_text()
+for protocol in ("TCP", "UDP"):
+    ranges = re.search(r"-i" + protocol + r":([0-9,-]+)", preflight).group(1)
+    checked = set()
+    for item in ranges.split(","):
+        bounds = list(map(int, item.split("-")))
+        checked.update(range(bounds[0], bounds[-1] + 1))
+    assert ports | {49021} <= checked, "preflight misses a matrix port"
+PYTEST
 
 # Cargo can emit the unit binary before a different test target fails.
 # Exercise the actual build block with that ordering. The stale executable

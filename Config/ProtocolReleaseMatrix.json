@@ -49,6 +49,7 @@
       ],
       "interopTests": [],
       "runners": [
+        "scripts/test_protocol_interop_all.sh",
         "Tests/Interop/run-prebuilt-matrix.sh"
       ],
       "uncoveredCatalogClaims": []
