@@ -185,6 +185,7 @@ test -n "$ARCHIVE" && test -n "$BUILD_LOG" || {
 }
 
 APP="$ARCHIVE/Products/Applications/AetherRoute.app"
+python3 "$ROOT/scripts/verify_no_embedded_keys.py" "$APP"
 HOST_BUNDLE=$(jq -r \
   '.profiles[] | select(.role == "direct-host") | .bundleID' \
   "$SIGNING_CONFIG")

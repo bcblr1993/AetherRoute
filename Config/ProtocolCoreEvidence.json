@@ -1,11 +1,11 @@
 {
   "artifacts": {
-    "flowCoreSHA256": "6d269d9d63467c9aa7fc516977cdd9b3ed9b777afcfc4617a4b6670aee0c8a59",
+    "flowCoreSHA256": "dc4b4b65e1b364e4e362f8a4ace2255a0b8a0692b31320a4e49c7397a57373f0",
     "headerSHA256": "9e603d0f294679352ad9798f4db63f7bfead9f699c23f3cfd686fea178dab514",
-    "interopTestBinarySHA256": "dd614bbc85a1a6b6d54193a17861818c45d8e519bf1fefd5edabe3308bc04f3a",
-    "packetFlowCoreSHA256": "59ef0ef378a03e334c9fbd47a8c96252bcd018e77179d979b8906c1f0e7d191e"
+    "interopTestBinarySHA256": "022d25e2639160a158aeb998992a2afa8fb150e97cdd1fc65699ec9561fc621a",
+    "packetFlowCoreSHA256": "8ca94dfdeba8904a77e7ddb96986a3b50a41889d67d57183ab3956385b7d5e39"
   },
-  "coreCommit": "072db15fb7d2606a63d949af51d4e8ef6119c88c",
+  "coreCommit": "299cab219f5fccd0dbc400ccd16c129a58cdc0a0",
   "coreFeatures": [
     "aether-tuic",
     "shadowquic",

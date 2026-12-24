@@ -112,6 +112,7 @@ test "$APP_CHANNEL" = stable || {
   exit 1
 }
 
+python3 "$ROOT/scripts/verify_no_embedded_keys.py" "$APP"
 FORBIDDEN_BUNDLE_FILES=$(find "$APP" -type f \( -iname '*.aetherroute' -o -iname '*.yaml' -o -iname '*.yml' -o -iname '*.conf' \) ! -path '*/Metadata.appintents/*.ssu.yaml' 2>/dev/null || true)
 if [ -n "$FORBIDDEN_BUNDLE_FILES" ]; then
   echo "FATAL: Forbidden profile or configuration file bundled inside AetherRoute.app:" >&2

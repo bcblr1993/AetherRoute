@@ -363,6 +363,7 @@ if ! xcodebuild \
 fi
 
 app="$archive/Products/Applications/AetherRoute.app"
+python3 "$ROOT/scripts/verify_no_embedded_keys.py" "$app"
 actual_product_id=$(plutil -extract CFBundleIdentifier raw -o - \
   "$app/Contents/Info.plist")
 test "$actual_product_id" = "$distribution_product_id" || {
