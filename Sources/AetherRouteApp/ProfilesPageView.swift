@@ -97,28 +97,30 @@ struct ProfilesView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
-                pageHeader
+            if pageActive {
+                VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
+                    pageHeader
 
-                if let message = tunnel.profileMessage, !tunnel.isImportingProfile {
-                    profileMessageBanner(message: message, isError: tunnel.profileMessageIsError)
-                        .transition(AetherVisual.insertion)
-                }
+                    if let message = tunnel.profileMessage, !tunnel.isImportingProfile {
+                        profileMessageBanner(message: message, isError: tunnel.profileMessageIsError)
+                            .transition(AetherVisual.insertion)
+                    }
 
-                if tunnel.isImportingProfile {
-                    importProgressCard
-                }
+                    if tunnel.isImportingProfile {
+                        importProgressCard
+                    }
 
-                if tunnel.profiles.isEmpty {
-                    emptyOnboardingSection
-                    supportedFormatsCard
-                } else {
-                    profileLibraryCard
-                    externalProvidersCard
+                    if tunnel.profiles.isEmpty {
+                        emptyOnboardingSection
+                        supportedFormatsCard
+                    } else {
+                        profileLibraryCard
+                        externalProvidersCard
+                    }
                 }
+                .aetherPageContent(.wide)
+                .aetherAnimation(AetherVisual.gentleSpring, value: tunnel.profileMessage)
             }
-            .aetherPageContent(.wide)
-            .aetherAnimation(AetherVisual.gentleSpring, value: tunnel.profileMessage)
         }
         .scrollIndicators(.hidden)
         .onChange(of: tunnel.profiles.count) { _, newCount in

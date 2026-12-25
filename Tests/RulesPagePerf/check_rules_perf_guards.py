@@ -40,19 +40,22 @@ check('return "\\(rule.kind),\\(criteria)"' not in badge_body,
 check("Equatable" in badge_body,
       "RuleHitCountBadge must isolate formatted badge/date rendering behind an Equatable leaf view")
 
-# 4. RulesPageView must retain outer sections & profileRulesBlock across pageActive switches
-#    (gating only RouteTesterCard for PageRetention AX cleanup) without nesting LazyVStack inside LazyVStack.
+# 4. RulesPageView must unmount the glass panel tree when !pageActive (flat resident
+#    memory while keeping @State rule caches on RulesView), keep middle cards lazy,
+#    keep profileRulesBlock outside the middle LazyVStack (no nested LazyVStack and
+#    XCUITest landmarks visible before scrolling), and defer hit-count UI observation
+#    activation through sectionTransitionCoalescer.
 rules_body = rules_page.split("struct RulesView: View")[1].split("private func section<Content: View>")[0]
 lazy_start = rules_body.find("LazyVStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1)")
 check(lazy_start != -1, "RulesView must contain the middle LazyVStack")
-check("if selectedSection == .all || selectedSection == .routeTester {\n                        if pageActive {" in rules_body,
-      "RulesView must gate RouteTesterCard on pageActive so rule-test-field leaves AX tree when inactive")
-check("Color.clear\n                                .frame(height: routeTesterHeight)" in rules_body,
-      "RulesView must preserve RouteTesterCard height placeholder while inactive to avoid page relayout on switch")
+check("if pageActive {" in rules_body,
+      "RulesView must gate its heavy panel tree on pageActive so resident CALayer memory stays bounded")
 if lazy_start != -1:
     lazy_block = rules_body[lazy_start:].split("if selectedSection == .all || selectedSection == .profileRules")[0]
     check("profileRulesBlock(" not in lazy_block,
           "RulesView must not nest profileRulesBlock (which has its own LazyVStack) inside the middle LazyVStack")
+check('sectionTransitionCoalescer.deferAction(key: "rules.hitCountObserve")' in rules_body,
+      "RulesView must defer RuleHitCountStore.shared.setUIObserving(true) through sectionTransitionCoalescer")
 check("let activeProfileID: UUID?" in rules_page.split("private struct ProfileRulesSummarySignature")[1].split("private struct IndexedProfileRule")[0],
       "ProfileRulesSummarySignature must include activeProfileID")
 

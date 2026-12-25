@@ -13,41 +13,43 @@ struct LiveLogsPageView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AetherVisual.s3) {
-            AetherPageHeader(.logs) {
-                streamActions
-            }
-            toolbarHeader
-            AetherFlowLayout(spacing: AetherVisual.s3) {
-                PageSegmentPicker(
-                    selection: $raw,
-                    options: [
-                        .init(value: false, title: AppLocalization.string("Summary")),
-                        .init(value: true, title: AppLocalization.string("Raw logs"))
-                    ],
-                    accessibilityLabel: AppLocalization.string("Log format"),
-                    accessibilityIdentifier: "log-format",
-                    equalSegmentWidths: false
-                )
-                Picker(AppLocalization.string("Time range"), selection: $store.timeWindow) {
-                    Text(AppLocalization.string("All times")).tag(0)
-                    Text(AppLocalization.string("Last 5 minutes")).tag(300)
-                    Text(AppLocalization.string("Last hour")).tag(3600)
+            if pageActive {
+                AetherPageHeader(.logs) {
+                    streamActions
                 }
-                .labelsHidden()
-                .fixedSize()
-                Toggle(AppLocalization.string("Wrap lines"), isOn: $wrap)
-                    .toggleStyle(.checkbox)
-                Button(AppLocalization.string("Latest"), systemImage: "arrow.down.to.line") {
-                    jumpToLatest.toggle()
+                toolbarHeader
+                AetherFlowLayout(spacing: AetherVisual.s3) {
+                    PageSegmentPicker(
+                        selection: $raw,
+                        options: [
+                            .init(value: false, title: AppLocalization.string("Summary")),
+                            .init(value: true, title: AppLocalization.string("Raw logs"))
+                        ],
+                        accessibilityLabel: AppLocalization.string("Log format"),
+                        accessibilityIdentifier: "log-format",
+                        equalSegmentWidths: false
+                    )
+                    Picker(AppLocalization.string("Time range"), selection: $store.timeWindow) {
+                        Text(AppLocalization.string("All times")).tag(0)
+                        Text(AppLocalization.string("Last 5 minutes")).tag(300)
+                        Text(AppLocalization.string("Last hour")).tag(3600)
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    Toggle(AppLocalization.string("Wrap lines"), isOn: $wrap)
+                        .toggleStyle(.checkbox)
+                    Button(AppLocalization.string("Latest"), systemImage: "arrow.down.to.line") {
+                        jumpToLatest.toggle()
+                    }
+                    .disabled(store.isFiltering || store.filteredEntries.isEmpty)
                 }
-                .disabled(store.isFiltering || store.filteredEntries.isEmpty)
+                .controlSize(.small)
+                if let exportError = store.exportErrorMessage {
+                    AetherInlineMessage(text: exportError, kind: .failure, isCompact: true)
+                }
+                logStreamPanel
+                footerBar
             }
-            .controlSize(.small)
-            if let exportError = store.exportErrorMessage {
-                AetherInlineMessage(text: exportError, kind: .failure, isCompact: true)
-            }
-            logStreamPanel
-            footerBar
         }
         .padding(.horizontal, AetherVisual.pageHorizontalPadding)
         .padding(.top, AetherVisual.pageTopPadding)

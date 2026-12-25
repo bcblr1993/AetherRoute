@@ -1316,60 +1316,62 @@ private struct OverviewView: View {
         let _ = locale
         ScrollView {
             VStack(spacing: AetherVisual.sectionSpacing) {
-                if needsOnboarding {
-                    AetherPageHeader(.overview)
-                    onboardingCard
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                if pageActive {
+                    if needsOnboarding {
+                        AetherPageHeader(.overview)
+                        onboardingCard
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                    ConnectionHero(
+                        isActive: pageActive,
+                        openProfiles: openProfiles,
+                        openNetworkSetup: { activeSheet = .networkSetup }
+                    )
                 }
-                ConnectionHero(
-                    isActive: pageActive,
-                    openProfiles: openProfiles,
-                    openNetworkSetup: { activeSheet = .networkSetup }
-                )
                 if !needsOnboarding {
                     controlsSection
 
-                    if showsTraffic {
-                        TrafficHeroReadoutsBar(
-                            isConnected: tunnel.isConnected,
-                            isActive: pageActive,
-                            telemetry: tunnel.telemetryViewModel
-                        )
-                        .transition(.opacity)
-                    }
+                    if pageActive {
+                        if showsTraffic {
+                            TrafficHeroReadoutsBar(
+                                isConnected: tunnel.isConnected,
+                                isActive: pageActive,
+                                telemetry: tunnel.telemetryViewModel
+                            )
+                            .transition(.opacity)
+                        }
 
-                    if showsTraffic {
+                        if showsTraffic {
+                            AetherInstrumentHairline()
+
+                            TrafficCard(
+                                isConnected: tunnel.isConnected,
+                                isActive: pageActive,
+                                isRealtime: pageActive && overviewWindowDemand == .realtime,
+                                isBackground: pageActive && overviewWindowDemand == .background,
+                                subscriptionUsage: tunnel.effectiveActiveSubscriptionUsage,
+                                telemetry: tunnel.telemetryViewModel,
+                                openStatistics: { activeSheet = .trafficStatistics }
+                            )
+                            .transition(.opacity)
+                        }
+
                         AetherInstrumentHairline()
 
-                        TrafficCard(
-                            isConnected: tunnel.isConnected,
-                            isActive: pageActive,
-                            isRealtime: pageActive && overviewWindowDemand == .realtime,
-                            isBackground: pageActive && overviewWindowDemand == .background,
-                            subscriptionUsage: tunnel.effectiveActiveSubscriptionUsage,
-                            telemetry: tunnel.telemetryViewModel,
-                            openStatistics: { activeSheet = .trafficStatistics }
-                        )
-                        .transition(.opacity)
-                    }
-
-                    AetherInstrumentHairline()
-
-                    Button {
-                        showsNetworkDetails.toggle()
-                    } label: {
-                        HStack {
-                            Label(AppLocalization.string("Network details"), systemImage: "chart.bar")
-                            Spacer()
-                            Image(systemName: showsNetworkDetails ? "chevron.up" : "chevron.down")
+                        Button {
+                            showsNetworkDetails.toggle()
+                        } label: {
+                            HStack {
+                                Label(AppLocalization.string("Network details"), systemImage: "chart.bar")
+                                Spacer()
+                                Image(systemName: showsNetworkDetails ? "chevron.up" : "chevron.down")
+                            }
+                            .font(.headline)
+                            .contentShape(Rectangle())
                         }
-                        .font(.headline)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("overview-network-details")
-                    if showsNetworkDetails {
-                        if pageActive {
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("overview-network-details")
+                        if showsNetworkDetails {
                             AetherOverviewInstrumentMatrixView(
                                 egressStore: tunnel.egressProbeStore,
                                 telemetry: tunnel.telemetryViewModel,

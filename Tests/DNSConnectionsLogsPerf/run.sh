@@ -51,11 +51,15 @@ recent_card = dns.split("private struct RecentDNSQueriesCard", 1)[1].split("priv
 if "if pageActive" not in recent_card or "RecentDNSRefresh(telemetry: telemetry)" not in recent_card:
     errors.append("DNSPageView RecentDNSQueriesCard must mount RecentDNSRefresh only while pageActive")
 
-# 2. Connections: preserve top chrome height while hidden, coalesce/defer table updates, precompute distinctRules, O(distinct) outletCounts
+# 2. Connections: preserve top chrome height while hidden, coalesce/defer table updates, skip clean refreshes, precompute distinctRules, O(distinct) outletCounts
 if "topChromeHeight" not in conns:
     errors.append("ConnectionsPageView must preserve top chrome height when !pageActive to prevent NSTableView frame jumps")
 if "scheduleRefreshRows" not in conns:
     errors.append("ConnectionsPageView must coalesce/defer ConnectionsListSection row refreshes out of synchronous SwiftUI/NSTableView passes")
+if "rowsModel.needsRefresh(" not in conns:
+    errors.append("ConnectionsPageView must skip scheduling refreshes when snapshot/filter inputs are unchanged")
+if 'sectionTransitionCoalescer.deferAction(key: "connections.refresh")' not in conns:
+    errors.append("ConnectionsPageView must defer dirty row refreshes through sectionTransitionCoalescer during section switches")
 strip_section = conns.split("private func connectionsSecondaryFilterStrip(", 1)[1].split("private func transportChip(", 1)[0]
 if "Set(allConnections.lazy.map" in strip_section:
     errors.append("ConnectionsPageView connectionsSecondaryFilterStrip must not rescan 2,000 connections per render")

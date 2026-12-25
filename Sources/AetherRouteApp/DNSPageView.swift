@@ -50,72 +50,74 @@ private struct DNSContentView: View {
             if let summary = tunnel.activeProfileSummary {
                 ScrollViewReader { scrollProxy in
                     ScrollView {
-                        // Retain the outer VStack across page switches (avoiding full-page
-                        // teardown/rebuild jank) while keeping below-the-fold cards lazy and
-                        // pausing hidden telemetry/NWPathMonitor work when !pageActive.
-                        VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
-                            AetherPageHeader(.dns)
-                            if tailscale.isRunning {
-                                TailscaleCoexistenceNote(presence: tailscale)
-                            }
-                            if usesAutomaticTUNDNS(summary.dns) {
+                        // Unmount the glass panel tree when hidden to keep resident
+                        // CALayer backing memory bounded, while keeping below-the-fold
+                        // cards lazy and state caches on the outer DNSContentView wrapper.
+                        if pageActive {
+                            VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
+                                AetherPageHeader(.dns)
+                                if tailscale.isRunning {
+                                    TailscaleCoexistenceNote(presence: tailscale)
+                                }
+                                if usesAutomaticTUNDNS(summary.dns) {
 #if AETHERROUTE_INDEPENDENT
-                                automaticTUNDNSCard(summary.dns)
-                                tunAdjustmentsSection(summary.dns)
+                                    automaticTUNDNSCard(summary.dns)
+                                    tunAdjustmentsSection(summary.dns)
 #endif
-                            } else if summary.dns.isPresent {
-                                configuredContent(summary.dns)
-                            } else {
-                                systemResolverContent
-                            }
-                            dnsLookupSection(summary: summary, scrollProxy: scrollProxy)
-                                .id("dns-lookup-section")
+                                } else if summary.dns.isPresent {
+                                    configuredContent(summary.dns)
+                                } else {
+                                    systemResolverContent
+                                }
+                                dnsLookupSection(summary: summary, scrollProxy: scrollProxy)
+                                    .id("dns-lookup-section")
 
-                            LazyVStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
-                                RecentDNSQueriesCard(
-                                    viewModel: tunnel.dnsQueriesViewModel,
-                                    telemetry: tunnel.telemetryViewModel,
-                                    selectedFilter: $drafts.recentQueryFilter,
-                                    onSelectDomain: { domain in
-                                        drafts.lookupQuery = domain
-                                        withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
-                                            scrollProxy.scrollTo("dns-lookup-section", anchor: .top)
+                                LazyVStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
+                                    RecentDNSQueriesCard(
+                                        viewModel: tunnel.dnsQueriesViewModel,
+                                        telemetry: tunnel.telemetryViewModel,
+                                        selectedFilter: $drafts.recentQueryFilter,
+                                        onSelectDomain: { domain in
+                                            drafts.lookupQuery = domain
+                                            withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
+                                                scrollProxy.scrollTo("dns-lookup-section", anchor: .top)
+                                            }
+                                            runDNSLookup(summary: summary)
+                                        },
+                                        onAddCustomHost: { domain, ip in
+                                            prepareCustomHost(domain: domain, ip: ip, scrollProxy: scrollProxy)
+                                        },
+                                        onTestInSimulator: { host, ip in
+                                            triggerRouteSimulator(host: host, ip: ip, scrollProxy: scrollProxy)
                                         }
-                                        runDNSLookup(summary: summary)
-                                    },
-                                    onAddCustomHost: { domain, ip in
-                                        prepareCustomHost(domain: domain, ip: ip, scrollProxy: scrollProxy)
-                                    },
-                                    onTestInSimulator: { host, ip in
-                                        triggerRouteSimulator(host: host, ip: ip, scrollProxy: scrollProxy)
-                                    }
-                                )
-                                .environmentObject(tunnel)
-                                RouteSimulatorSection(
-                                    drafts: drafts,
-                                    externalTrigger: simulatorTrigger,
-                                    onAddCustomHost: { domain, ip in
-                                        prepareCustomHost(domain: domain, ip: ip, scrollProxy: scrollProxy)
-                                    },
-                                    onResolveInLookup: { domain in
-                                        drafts.lookupQuery = domain
-                                        withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
-                                            scrollProxy.scrollTo("dns-lookup-section", anchor: .top)
+                                    )
+                                    .environmentObject(tunnel)
+                                    RouteSimulatorSection(
+                                        drafts: drafts,
+                                        externalTrigger: simulatorTrigger,
+                                        onAddCustomHost: { domain, ip in
+                                            prepareCustomHost(domain: domain, ip: ip, scrollProxy: scrollProxy)
+                                        },
+                                        onResolveInLookup: { domain in
+                                            drafts.lookupQuery = domain
+                                            withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
+                                                scrollProxy.scrollTo("dns-lookup-section", anchor: .top)
+                                            }
+                                            runDNSLookup(summary: summary)
                                         }
-                                        runDNSLookup(summary: summary)
-                                    }
-                                )
-                                .id("route-simulator-section")
-                                networkDiagnosticSection(summary: summary)
-                                ipv6LeakCheckSection(summary: summary)
-                                customHostsSection
-                                    .id("dns-custom-hosts-section")
+                                    )
+                                    .id("route-simulator-section")
+                                    networkDiagnosticSection(summary: summary)
+                                    ipv6LeakCheckSection(summary: summary)
+                                    customHostsSection
+                                        .id("dns-custom-hosts-section")
+                                }
                             }
+                            .aetherPageContent(.wide)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityLabel(AppLocalization.string("DNS configuration details"))
+                            .accessibilityIdentifier("dns-page-content")
                         }
-                        .aetherPageContent(.wide)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityLabel(AppLocalization.string("DNS configuration details"))
-                        .accessibilityIdentifier("dns-page-content")
                     }
                     .scrollIndicators(.hidden)
                     .onChange(of: simulatorTrigger) { _, newTrigger in
@@ -3028,7 +3030,9 @@ private struct RecentDNSRefresh: ViewModifier {
         content.task(id: key) {
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
-            tunnel.syncRecentDNSQueriesFromTelemetry()
+            tunnel.sectionTransitionCoalescer.deferAction(key: "dns.recentRefresh") {
+                tunnel.syncRecentDNSQueriesFromTelemetry()
+            }
             await tunnel.refreshKernelDNSQueries()
         }
     }

@@ -494,6 +494,7 @@ private struct ApplicationRulesTelemetryObserver: ViewModifier {
     }
 
     @Environment(\.aetherPageActive) private var pageActive
+    @EnvironmentObject private var tunnel: TunnelManager
     @ObservedObject var telemetry: NetworkTelemetryViewModel
     let customRulesCount: Int
     let onRefresh: ([ConnectionTelemetry]) -> Void
@@ -501,10 +502,14 @@ private struct ApplicationRulesTelemetryObserver: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task(id: pageActive ? RefreshTrigger(revision: telemetry.snapshotRevision, customRulesCount: customRulesCount) : nil) {
-                // Yield out of the synchronous page-switch layout frame before scanning connections.
+                // Defer scanning 2,000 connections until after any active
+                // page-switch layout/commit settles on the main run loop.
                 await Task.yield()
                 guard !Task.isCancelled, pageActive else { return }
-                onRefresh(telemetry.snapshot.connections)
+                tunnel.sectionTransitionCoalescer.deferAction(key: "rules.recentApps") {
+                    guard pageActive else { return }
+                    onRefresh(telemetry.snapshot.connections)
+                }
             }
     }
 }

@@ -208,6 +208,20 @@ private final class ConnectionsRowsModel: ObservableObject {
         self.frozenCache = initialCache
     }
 
+    func needsRefresh(
+        telemetry: NetworkTelemetryViewModel,
+        drafts: ConnectionsPageDraftState,
+        searchText: String,
+        sortAscending: Bool
+    ) -> Bool {
+        InputsKey(
+            telemetry: telemetry,
+            drafts: drafts,
+            searchText: searchText,
+            sortAscending: sortAscending
+        ) != lastInputs
+    }
+
     func refresh(
         telemetry: NetworkTelemetryViewModel,
         drafts: ConnectionsPageDraftState,
@@ -1050,10 +1064,36 @@ private struct ConnectionsListSection: View {
         scheduleRefreshRows()
     }
 
-    /// Coalesces and defers `Table` data + selection mutations onto a fresh main
-    /// run-loop turn so `NSTableView` never receives reentrant mutations during
-    /// an active SwiftUI update, layout, display, or delegate selection pass.
+    /// Coalesces and defers `Table` data + selection mutations out of active
+    /// SwiftUI/AppKit passes so `NSTableView` never receives reentrant updates.
+    /// During a sidebar section switch, defers through `sectionTransitionCoalescer`
+    /// (runs after `beforeWaiting` settles) so switching pages stays single-pass;
+    /// skips scheduling altogether when snapshot/filter inputs are unchanged.
     private func scheduleRefreshRows() {
+        guard rowsModel.needsRefresh(
+            telemetry: telemetry,
+            drafts: drafts,
+            searchText: debouncedSearchText,
+            sortAscending: sortAscending
+        ) else {
+            return
+        }
+        if tunnel.sectionTransitionCoalescer.isTransitionInFlight {
+            pendingRefreshWorkItem?.cancel()
+            pendingRefreshWorkItem = nil
+            isRefreshScheduled = false
+            tunnel.sectionTransitionCoalescer.deferAction(key: "connections.refresh") {
+                guard pageActive else { return }
+                rowsModel.refresh(
+                    telemetry: telemetry,
+                    drafts: drafts,
+                    searchText: debouncedSearchText,
+                    sortAscending: sortAscending
+                )
+                reconcileSelection(in: rowsModel.data.rows)
+            }
+            return
+        }
         guard !isRefreshScheduled else { return }
         isRefreshScheduled = true
         pendingRefreshWorkItem?.cancel()
