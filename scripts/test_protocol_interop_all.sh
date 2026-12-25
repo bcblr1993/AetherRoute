@@ -42,9 +42,10 @@ for command in cargo jq lsof shasum; do
 done
 
 # Every server binds a fixed loopback port; a leftover process would make a
-# gate test the wrong server or fail for an unrelated reason.
-busy=$(lsof -nP -iTCP:49000-49019,49021-49023,49051-49052,49110-49115,59020,59024-59042 -sTCP:LISTEN 2>/dev/null | tail -n +2 || true)
-busy_udp=$(lsof -nP -iUDP:49000-49019,49021-49023,49051-49052,49110-49115,59020,59024-59042 2>/dev/null | tail -n +2 || true)
+# gate test the wrong server or fail for an unrelated reason. Ignore unrelated
+# non-loopback interface ephemeral sockets (e.g. link-local IPv6 fe80::).
+busy=$(lsof -nP -iTCP:49000-49019,49021-49023,49051-49052,49110-49115,59020,59024-59042 -sTCP:LISTEN 2>/dev/null | tail -n +2 | grep -E '(127\.0\.0\.1|\*|0\.0\.0\.0|\[::1\]|\[::\]):' || true)
+busy_udp=$(lsof -nP -iUDP:49000-49019,49021-49023,49051-49052,49110-49115,59020,59024-59042 2>/dev/null | tail -n +2 | grep -E '(127\.0\.0\.1|\*|0\.0\.0\.0|\[::1\]|\[::\]):' || true)
 if [ -n "$busy$busy_udp" ]; then
   echo "interop ports 49000-49019,49021-49023,49051-49052,49110-49115,59020,59024-59042 are in use:" >&2
   printf '%s\n%s\n' "$busy" "$busy_udp" >&2
