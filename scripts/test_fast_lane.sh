@@ -42,6 +42,10 @@ step proxy-latency sh "$ROOT/Tests/ProxyLatencyMeasurement/run.sh"
 step network-snapshot sh "$ROOT/scripts/test_network_state_snapshot.sh"
 step large-upload-gate env PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/test_large_upload_gate.py"
 step recovery-subscription-compat sh "$ROOT/scripts/test_recovery_and_subscription_compat_gate.sh"
+step shell-telemetry-coalescing sh "$ROOT/Tests/ShellTelemetryCoalescing/run.sh"
+step dns-connections-logs-perf sh "$ROOT/Tests/DNSConnectionsLogsPerf/run.sh"
+step rule-hit-count sh "$ROOT/Tests/RuleHitCount/run.sh"
+step rules-page-perf-guards env PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/Tests/RulesPagePerf/check_rules_perf_guards.py"
 step differential-unit env PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/test_subscription_differential.py"
 # Cargo rebuilds only what changed, so building every time costs seconds and
 # keeps the differential end-to-end run on the engine as it is now.
