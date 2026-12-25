@@ -17,6 +17,32 @@ struct ConnectionTableItem: Identifiable {
         let sourceAppIdentifier: String
         let sourceAppPath: String
         let occurrence: Int
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.startedAtUnixMilliseconds == rhs.startedAtUnixMilliseconds
+                && lhs.destinationPort == rhs.destinationPort
+                && lhs.occurrence == rhs.occurrence
+                && lhs.transport == rhs.transport
+                && lhs.destination == rhs.destination
+                && lhs.rule == rhs.rule
+                && lhs.rulePayload == rhs.rulePayload
+                && lhs.proxyChain == rhs.proxyChain
+                && lhs.sourceAppIdentifier == rhs.sourceAppIdentifier
+                && lhs.sourceAppPath == rhs.sourceAppPath
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(startedAtUnixMilliseconds)
+            hasher.combine(destinationPort)
+            hasher.combine(occurrence)
+            hasher.combine(transport)
+            hasher.combine(destination)
+            hasher.combine(rule)
+            hasher.combine(rulePayload)
+            hasher.combine(proxyChain)
+            hasher.combine(sourceAppIdentifier)
+            hasher.combine(sourceAppPath)
+        }
     }
 
     let id: ID
@@ -62,7 +88,9 @@ struct ConnectionTableItem: Identifiable {
         guard !connections.isEmpty else { return [] }
         var occurrences: [ID: Int] = [:]
         occurrences.reserveCapacity(connections.count)
-        return connections.map { connection in
+        var items: [Self] = []
+        items.reserveCapacity(connections.count)
+        for connection in connections {
             let key = ID(
                 transport: connection.transport.rawValue,
                 destination: connection.destination,
@@ -77,8 +105,11 @@ struct ConnectionTableItem: Identifiable {
             )
             let occurrence = occurrences[key, default: 0]
             occurrences[key] = occurrence + 1
-            return Self(
-                id: ID(
+            let resolvedID: ID
+            if occurrence == 0 {
+                resolvedID = key
+            } else {
+                resolvedID = ID(
                     transport: key.transport,
                     destination: key.destination,
                     destinationPort: key.destinationPort,
@@ -89,10 +120,11 @@ struct ConnectionTableItem: Identifiable {
                     sourceAppIdentifier: key.sourceAppIdentifier,
                     sourceAppPath: key.sourceAppPath,
                     occurrence: occurrence
-                ),
-                connection: connection
-            )
+                )
+            }
+            items.append(Self(id: resolvedID, connection: connection))
         }
+        return items
     }
 }
 
@@ -288,8 +320,7 @@ struct ConnectionLiveRateTracker: Sendable {
     private static let minimumElapsedSeconds: TimeInterval = 0.2
     private static let maximumElapsedSeconds: TimeInterval = 180.0
 
-    private struct TrackedTotal {
-        let disambiguator: FlowDisambiguator
+    private struct TrackedTotal: Sendable {
         let upload: UInt64
         let download: UInt64
     }
@@ -304,15 +335,37 @@ struct ConnectionLiveRateTracker: Sendable {
         let proxyChain: String
         let sourceAppIdentifier: String
 
-        init(_ connection: ConnectionTelemetry) {
-            self.transport = connection.transport.rawValue
-            self.destination = connection.destination
-            self.destinationPort = connection.destinationPort
-            self.startedAtUnixMilliseconds = connection.startedAtUnixMilliseconds
-            self.rule = connection.rule
-            self.rulePayload = connection.rulePayload
-            self.proxyChain = connection.proxyChain
-            self.sourceAppIdentifier = connection.sourceAppIdentifier
+        init(_ id: ConnectionTableItem.ID) {
+            self.transport = id.transport
+            self.destination = id.destination
+            self.destinationPort = id.destinationPort
+            self.startedAtUnixMilliseconds = id.startedAtUnixMilliseconds
+            self.rule = id.rule
+            self.rulePayload = id.rulePayload
+            self.proxyChain = id.proxyChain
+            self.sourceAppIdentifier = id.sourceAppIdentifier
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.startedAtUnixMilliseconds == rhs.startedAtUnixMilliseconds
+                && lhs.destinationPort == rhs.destinationPort
+                && lhs.transport == rhs.transport
+                && lhs.destination == rhs.destination
+                && lhs.rule == rhs.rule
+                && lhs.rulePayload == rhs.rulePayload
+                && lhs.proxyChain == rhs.proxyChain
+                && lhs.sourceAppIdentifier == rhs.sourceAppIdentifier
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(startedAtUnixMilliseconds)
+            hasher.combine(destinationPort)
+            hasher.combine(transport)
+            hasher.combine(destination)
+            hasher.combine(rule)
+            hasher.combine(rulePayload)
+            hasher.combine(proxyChain)
+            hasher.combine(sourceAppIdentifier)
         }
     }
 
@@ -334,7 +387,6 @@ struct ConnectionLiveRateTracker: Sendable {
         nextTotals.reserveCapacity(items.count)
         for item in items {
             nextTotals[item.id] = TrackedTotal(
-                disambiguator: FlowDisambiguator(item.connection),
                 upload: item.connection.uploadTotal,
                 download: item.connection.downloadTotal
             )
@@ -364,43 +416,61 @@ struct ConnectionLiveRateTracker: Sendable {
             return [:]
         }
 
+        let invElapsed = 1.0 / elapsed
         var rates: [ConnectionTableItem.ID: ConnectionTransferRates] = [:]
         rates.reserveCapacity(items.count)
-        var consumedPreviousIDs = Set<ConnectionTableItem.ID>()
-        consumedPreviousIDs.reserveCapacity(items.count)
+        var unmatchedItems: [ConnectionTableItem] = []
 
+        // Pass 1: O(1) exact-ID matching. ConnectionTableItem.ID contains every
+        // field of FlowDisambiguator, so an exact ID hit guarantees identity
+        // without allocating or comparing FlowDisambiguator structs.
         for item in items {
-            let currentDisambiguator = FlowDisambiguator(item.connection)
             if let prev = previousTotals[item.id],
-               !consumedPreviousIDs.contains(item.id),
-               prev.disambiguator == currentDisambiguator,
                item.connection.uploadTotal >= prev.upload,
                item.connection.downloadTotal >= prev.download {
-                consumedPreviousIDs.insert(item.id)
                 let upDelta = item.connection.uploadTotal - prev.upload
                 let downDelta = item.connection.downloadTotal - prev.download
                 rates[item.id] = ConnectionTransferRates(
-                    uploadBytesPerSecond: UInt64((Double(upDelta) / elapsed).rounded()),
-                    downloadBytesPerSecond: UInt64((Double(downDelta) / elapsed).rounded())
+                    uploadBytesPerSecond: UInt64((Double(upDelta) * invElapsed).rounded()),
+                    downloadBytesPerSecond: UInt64((Double(downDelta) * invElapsed).rounded())
                 )
+            } else {
+                unmatchedItems.append(item)
             }
         }
 
-        for item in items where rates[item.id] == nil {
-            let currentDisambiguator = FlowDisambiguator(item.connection)
-            if let fallback = previousTotals.first(where: { prevID, prev in
-                !consumedPreviousIDs.contains(prevID)
-                    && prev.disambiguator == currentDisambiguator
-                    && item.connection.uploadTotal >= prev.upload
-                    && item.connection.downloadTotal >= prev.download
-            }) {
-                consumedPreviousIDs.insert(fallback.key)
-                let upDelta = item.connection.uploadTotal - fallback.value.upload
-                let downDelta = item.connection.downloadTotal - fallback.value.download
-                rates[item.id] = ConnectionTransferRates(
-                    uploadBytesPerSecond: UInt64((Double(upDelta) / elapsed).rounded()),
-                    downloadBytesPerSecond: UInt64((Double(downDelta) / elapsed).rounded())
-                )
+        // Pass 2: O(N) bucketed disambiguation only when there are BOTH unmatched
+        // current flows AND unconsumed previous flows (e.g., occurrence shifted
+        // after a concurrent duplicate peer closed).
+        if !unmatchedItems.isEmpty && rates.count < previousTotals.count {
+            var fallbackBuckets: [FlowDisambiguator: [TrackedTotal]] = [:]
+            fallbackBuckets.reserveCapacity(previousTotals.count - rates.count)
+            for (prevID, prevTotal) in previousTotals where rates[prevID] == nil {
+                fallbackBuckets[FlowDisambiguator(prevID), default: []].append(prevTotal)
+            }
+
+            if !fallbackBuckets.isEmpty {
+                for item in unmatchedItems {
+                    let key = FlowDisambiguator(item.id)
+                    guard var bucket = fallbackBuckets[key], !bucket.isEmpty else { continue }
+                    if let matchIndex = bucket.firstIndex(where: {
+                        item.connection.uploadTotal >= $0.upload
+                            && item.connection.downloadTotal >= $0.download
+                    }) {
+                        let matched = bucket.remove(at: matchIndex)
+                        if bucket.isEmpty {
+                            fallbackBuckets.removeValue(forKey: key)
+                        } else {
+                            fallbackBuckets[key] = bucket
+                        }
+                        let upDelta = item.connection.uploadTotal - matched.upload
+                        let downDelta = item.connection.downloadTotal - matched.download
+                        rates[item.id] = ConnectionTransferRates(
+                            uploadBytesPerSecond: UInt64((Double(upDelta) * invElapsed).rounded()),
+                            downloadBytesPerSecond: UInt64((Double(downDelta) * invElapsed).rounded())
+                        )
+                    }
+                }
             }
         }
 
@@ -438,6 +508,30 @@ struct ConnectionTruncationGuard: Sendable {
             self.sourceAppIdentifier = connection.sourceAppIdentifier
             self.sourceAppPath = connection.sourceAppPath
         }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.startedAtUnixMilliseconds == rhs.startedAtUnixMilliseconds
+                && lhs.destinationPort == rhs.destinationPort
+                && lhs.transport == rhs.transport
+                && lhs.destination == rhs.destination
+                && lhs.rule == rhs.rule
+                && lhs.rulePayload == rhs.rulePayload
+                && lhs.proxyChain == rhs.proxyChain
+                && lhs.sourceAppIdentifier == rhs.sourceAppIdentifier
+                && lhs.sourceAppPath == rhs.sourceAppPath
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(startedAtUnixMilliseconds)
+            hasher.combine(destinationPort)
+            hasher.combine(transport)
+            hasher.combine(destination)
+            hasher.combine(rule)
+            hasher.combine(rulePayload)
+            hasher.combine(proxyChain)
+            hasher.combine(sourceAppIdentifier)
+            hasher.combine(sourceAppPath)
+        }
     }
 
     private var previousActive: [ConnectionTelemetry] = []
@@ -457,13 +551,19 @@ struct ConnectionTruncationGuard: Sendable {
     ) {
         var remainingActiveCounts: [IdentityKey: Int] = [:]
         remainingActiveCounts.reserveCapacity(active.count)
+        var cutoffBytes: UInt64 = isTruncated && !active.isEmpty ? UInt64.max : 0
         for connection in active {
             remainingActiveCounts[IdentityKey(connection), default: 0] += 1
+            if isTruncated {
+                let total = connection.uploadTotal &+ connection.downloadTotal
+                if total < cutoffBytes {
+                    cutoffBytes = total
+                }
+            }
         }
-
-        let cutoffBytes: UInt64 = isTruncated
-            ? (active.map { $0.uploadTotal &+ $0.downloadTotal }.min() ?? 0)
-            : 0
+        if cutoffBytes == UInt64.max {
+            cutoffBytes = 0
+        }
 
         var newlyClosed: [ConnectionTelemetry] = []
         var carriedRankedOut: [ConnectionTelemetry] = []
@@ -481,7 +581,7 @@ struct ConnectionTruncationGuard: Sendable {
             }
         }
 
-        previousActive = active + carriedRankedOut
+        previousActive = carriedRankedOut.isEmpty ? active : (active + carriedRankedOut)
 
         guard !newlyClosed.isEmpty else { return }
         let chunkSize = max(1, NetworkTelemetryCodec.maximumConnections)

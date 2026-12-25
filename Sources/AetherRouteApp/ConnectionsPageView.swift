@@ -126,6 +126,7 @@ private final class ConnectionsRowsModel: ObservableObject {
         let rows: [ConnectionTableItem]
         let appRows: [ConnectionAppRow]
         let leaderboardEntries: [ConnectionTrafficEntry]
+        let distinctRules: [String]
         let outletCounts: [ConnectionOutletFilter: Int]
         let allCount: Int
         let snapshotBreakdownCount: Int
@@ -310,12 +311,19 @@ private final class ConnectionsRowsModel: ObservableObject {
             )
         }()
 
+        var seenRules = Set<String>()
+        for connection in displayedConnections where !connection.rule.isEmpty {
+            seenRules.insert(connection.rule)
+        }
+        let distinctRules = Array(seenRules.sorted().prefix(25))
+
         return SnapshotData(
             displayedConnections: displayedConnections,
             isDisplayedEmpty: displayedConnections.isEmpty,
             rows: rows,
             appRows: computedAppRows,
             leaderboardEntries: leaderboardEntries,
+            distinctRules: distinctRules,
             outletCounts: outletCounts,
             allCount: allCount,
             snapshotBreakdownCount: breakdownCount,
@@ -578,6 +586,7 @@ private struct ConnectionsBodyView: View {
     @State private var inspectedConnection: ConnectionTableItem?
     @State private var sortAscending = false
     @State private var isHTTPWorkbenchPresented = false
+    @State private var topChromeHeight: CGFloat = 114
 
     private var displayedConnections: [ConnectionTelemetry] {
         if let pausedConnections = drafts.pausedConnections {
@@ -592,18 +601,34 @@ private struct ConnectionsBodyView: View {
         VStack(spacing: 0) {
             // Tables use the full width, so the header and bars carry the
             // page margins themselves instead of `aetherPageContent`.
+            // Reserve the measured chrome height while hidden so the retained
+            // NSTableView never resizes by ~114pt on every page switch.
             if pageActive {
-                AetherPageHeader(.connections) {
-                    connectionActions
-                }
-                    .padding(.horizontal, AetherVisual.pageHorizontalPadding)
-                    .padding(.top, AetherVisual.pageTopPadding)
-                    .padding(.bottom, AetherVisual.s3)
+                VStack(spacing: 0) {
+                    AetherPageHeader(.connections) {
+                        connectionActions
+                    }
+                        .padding(.horizontal, AetherVisual.pageHorizontalPadding)
+                        .padding(.top, AetherVisual.pageTopPadding)
+                        .padding(.bottom, AetherVisual.s3)
 
-                SessionBar(telemetry: telemetry)
-                    .environmentObject(tunnel)
-                    .padding(.horizontal, AetherVisual.pageHorizontalPadding)
-                    .padding(.bottom, AetherVisual.s2)
+                    SessionBar(telemetry: telemetry)
+                        .environmentObject(tunnel)
+                        .padding(.horizontal, AetherVisual.pageHorizontalPadding)
+                        .padding(.bottom, AetherVisual.s2)
+                }
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { newHeight in
+                    if newHeight > 1, abs(topChromeHeight - newHeight) >= 1 {
+                        topChromeHeight = newHeight
+                    }
+                }
+            } else {
+                Color.clear
+                    .frame(height: topChromeHeight)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
 
             if let closeConnectionsError {
@@ -990,6 +1015,8 @@ private struct ConnectionsListSection: View {
     @State private var debouncedSearchText: String
     @State private var searchDebounceTask: Task<Void, Never>?
     @State private var lastSelectedItem: ConnectionTableItem?
+    @State private var pendingRefreshWorkItem: DispatchWorkItem?
+    @State private var isRefreshScheduled = false
 
     init(
         telemetry: NetworkTelemetryViewModel,
@@ -1020,13 +1047,47 @@ private struct ConnectionsListSection: View {
 
     private func refreshRows() {
         guard pageActive else { return }
-        rowsModel.refresh(
-            telemetry: telemetry,
-            drafts: drafts,
-            searchText: debouncedSearchText,
-            sortAscending: sortAscending
-        )
-        reconcileSelection(in: rowsModel.data.rows)
+        scheduleRefreshRows()
+    }
+
+    /// Coalesces and defers `Table` data + selection mutations onto a fresh main
+    /// run-loop turn so `NSTableView` never receives reentrant mutations during
+    /// an active SwiftUI update, layout, display, or delegate selection pass.
+    private func scheduleRefreshRows() {
+        guard !isRefreshScheduled else { return }
+        isRefreshScheduled = true
+        pendingRefreshWorkItem?.cancel()
+        let work = DispatchWorkItem {
+            isRefreshScheduled = false
+            pendingRefreshWorkItem = nil
+            guard pageActive else { return }
+            rowsModel.refresh(
+                telemetry: telemetry,
+                drafts: drafts,
+                searchText: debouncedSearchText,
+                sortAscending: sortAscending
+            )
+            reconcileSelection(in: rowsModel.data.rows)
+        }
+        pendingRefreshWorkItem = work
+        DispatchQueue.main.async(execute: work)
+    }
+
+    private func cancelScheduledRefresh() {
+        pendingRefreshWorkItem?.cancel()
+        pendingRefreshWorkItem = nil
+        isRefreshScheduled = false
+    }
+
+    private func syncSingleSelectionDeferred(_ ids: Set<ConnectionTableItem.ID>) {
+        let nextSingle = ids.count == 1 ? ids.first : nil
+        guard drafts.selectedConnectionID != nextSingle else { return }
+        DispatchQueue.main.async {
+            let latestSingle = drafts.selectedConnectionIDs.count == 1 ? drafts.selectedConnectionIDs.first : nil
+            if drafts.selectedConnectionID != latestSingle {
+                drafts.selectedConnectionID = latestSingle
+            }
+        }
     }
 
     private func reconcileSelection(in rows: [ConnectionTableItem]) {
@@ -1041,7 +1102,9 @@ private struct ConnectionsListSection: View {
         if let previous = lastSelectedItem,
            let matched = ConnectionTableItem.disambiguatedMatch(for: previous, in: rows) {
             lastSelectedItem = matched
-            drafts.selectedConnectionID = matched.id
+            if drafts.selectedConnectionID != matched.id {
+                drafts.selectedConnectionID = matched.id
+            }
         } else {
             lastSelectedItem = nil
         }
@@ -1071,8 +1134,10 @@ private struct ConnectionsListSection: View {
         }
         .onChange(of: pageActive, initial: true) { _, active in
             if active { refreshRows() }
+            else { cancelScheduledRefresh() }
         }
         .onDisappear {
+            cancelScheduledRefresh()
             searchDebounceTask?.cancel()
             searchDebounceTask = nil
         }
@@ -1236,7 +1301,7 @@ private struct ConnectionsListSection: View {
                 dimensionFilterBar(dimensionFilter)
             }
 
-            connectionsSecondaryFilterStrip(rows: rows, allConnections: derived.displayedConnections)
+            connectionsSecondaryFilterStrip(rows: rows, distinctRules: derived.distinctRules)
 
             if rows.isEmpty {
                 ContentUnavailableView {
@@ -1377,10 +1442,7 @@ private struct ConnectionsListSection: View {
         .accessibilityIdentifier("connections-table")
         .scrollIndicators(.hidden, axes: .horizontal)
         .onChange(of: drafts.selectedConnectionIDs) { _, ids in
-            let nextSingle = ids.count == 1 ? ids.first : nil
-            if drafts.selectedConnectionID != nextSingle {
-                drafts.selectedConnectionID = nextSingle
-            }
+            syncSingleSelectionDeferred(ids)
         }
         .onKeyPress(.return) {
             guard inspectedConnection == nil, let selected = selectedRow(in: rows) else {
@@ -1471,9 +1533,8 @@ private struct ConnectionsListSection: View {
     @ViewBuilder
     private func connectionsSecondaryFilterStrip(
         rows: [ConnectionTableItem],
-        allConnections: [ConnectionTelemetry]
+        distinctRules: [String]
     ) -> some View {
-        let distinctRules = Set(allConnections.lazy.map(\.rule).filter { !$0.isEmpty }).sorted()
         AetherWrapPairLayout(horizontalGap: AetherVisual.s2, verticalGap: AetherVisual.s2, trailingWhenStacked: true) {
             AetherFlowLayout(spacing: AetherVisual.s2) {
                 transportChip(title: AppLocalization.string("All"), value: nil)
@@ -1489,7 +1550,7 @@ private struct ConnectionsListSection: View {
                             drafts.ruleFilter = nil
                         }
                         Divider()
-                        ForEach(distinctRules.prefix(25), id: \.self) { rule in
+                        ForEach(distinctRules, id: \.self) { rule in
                             Button(rule) {
                                 drafts.ruleFilter = rule
                             }
@@ -1710,10 +1771,7 @@ private struct ConnectionsListSection: View {
         .accessibilityIdentifier("connections-app-table")
         .scrollIndicators(.hidden, axes: .horizontal)
         .onChange(of: drafts.selectedConnectionIDs) { _, ids in
-            let nextSingle = ids.count == 1 ? ids.first : nil
-            if drafts.selectedConnectionID != nextSingle {
-                drafts.selectedConnectionID = nextSingle
-            }
+            syncSingleSelectionDeferred(ids)
         }
         .onKeyPress(.return) {
             guard inspectedConnection == nil, let selected = selectedAppRow(in: apps) else {
@@ -1835,10 +1893,7 @@ private struct ConnectionsListSection: View {
         .accessibilityIdentifier("connections-leaderboard-table")
         .scrollIndicators(.hidden, axes: .horizontal)
         .onChange(of: drafts.selectedConnectionIDs) { _, ids in
-            let nextSingle = ids.count == 1 ? ids.first : nil
-            if drafts.selectedConnectionID != nextSingle {
-                drafts.selectedConnectionID = nextSingle
-            }
+            syncSingleSelectionDeferred(ids)
         }
         .onKeyPress(.return) {
             guard inspectedConnection == nil, let selected = selectedLeaderboardEntry(in: entries) else {
@@ -2365,7 +2420,7 @@ struct ConnectionAppRow: Identifiable {
     private(set) var liveUploadBytesPerSecond: UInt64 = 0
     private(set) var liveDownloadBytesPerSecond: UInt64 = 0
     private(set) var latestStartedAtUnixMilliseconds: UInt64 = 0
-    private var outlets: [String] = []
+    private var outletCounts: [String: Int] = [:]
 
     init(app: SourceAppPresentation) {
         self.app = app
@@ -2379,9 +2434,7 @@ struct ConnectionAppRow: Identifiable {
 
     /// The distinct outlets, most used first ("Tokyo, DIRECT").
     var outletSummary: String {
-        var counts: [String: Int] = [:]
-        for outlet in outlets { counts[outlet, default: 0] += 1 }
-        return counts.sorted { $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key) }
+        outletCounts.sorted { $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key) }
             .map(\.key)
             .joined(separator: ", ")
     }
@@ -2395,7 +2448,8 @@ struct ConnectionAppRow: Identifiable {
             liveDownloadBytesPerSecond &+= rates.downloadBytesPerSecond
         }
         latestStartedAtUnixMilliseconds = max(latestStartedAtUnixMilliseconds, connection.startedAtUnixMilliseconds)
-        outlets.append(ConnectionOutlet(proxyChain: connection.proxyChain).localizedTitle)
+        let title = ConnectionOutlet(proxyChain: connection.proxyChain).localizedTitle
+        outletCounts[title, default: 0] += 1
     }
 }
 

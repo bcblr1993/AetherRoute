@@ -12,6 +12,10 @@ final class DNSRecentQueriesViewModel: ObservableObject {
     @Published private(set) var lastCacheClearIsError = false
     @Published private(set) var isClearingCache = false
 
+    private var lastSyncedSnapshotRevision: UInt64?
+    private var lastSyncedRuntimePolicy: DNSRuntimePolicy?
+    private var hasTrackedDNSConnections = false
+
     @discardableResult
     func recordLookupReport(
         _ report: DNSLookupReport,
@@ -24,14 +28,113 @@ final class DNSRecentQueriesViewModel: ObservableObject {
 
     func ingestConnections(
         _ connections: [ConnectionTelemetry],
-        runtimePolicy: DNSRuntimePolicy?
+        runtimePolicy: DNSRuntimePolicy?,
+        snapshotRevision: UInt64? = nil
     ) {
-        guard !connections.isEmpty else { return }
+        if let snapshotRevision,
+           lastSyncedSnapshotRevision == snapshotRevision,
+           lastSyncedRuntimePolicy == runtimePolicy {
+            return
+        }
+        lastSyncedSnapshotRevision = snapshotRevision
+        lastSyncedRuntimePolicy = runtimePolicy
+
+        guard !connections.isEmpty else {
+            guard hasTrackedDNSConnections else { return }
+            hasTrackedDNSConnections = false
+            var updated = store
+            updated.ingestConnections(connections, runtimePolicy: runtimePolicy)
+            if updated != store {
+                store = updated
+            }
+            return
+        }
+
+        let hasCandidate = Self.hasAnyDNSCandidate(in: connections)
+        if !hasCandidate && !hasTrackedDNSConnections {
+            return
+        }
+        hasTrackedDNSConnections = hasCandidate
+
         var updated = store
         updated.ingestConnections(connections, runtimePolicy: runtimePolicy)
         if updated != store {
             store = updated
         }
+    }
+
+    /// Zero-allocation single-pass pre-scan matching `DNSRecentQueryStore.mayContainDNSRecord`
+    /// so snapshots with 2,000 ordinary flows skip `DNSRecentQueryStore` copying
+    /// and 2,000-bucket `Set<String>` allocation altogether.
+    private static func hasAnyDNSCandidate(in connections: [ConnectionTelemetry]) -> Bool {
+        for connection in connections {
+            if connection.dnsDurationMilliseconds != nil {
+                return true
+            }
+            if destinationMayContainDNS(connection.destination) {
+                return true
+            }
+            if !connection.rulePayload.isEmpty && containsFakeIPPrefix(connection.rulePayload) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func destinationMayContainDNS(_ text: String) -> Bool {
+        if let fast = text.utf8.withContiguousStorageIfAvailable({ buf -> Bool in
+            let n = buf.count
+            var i = 0
+            while i < n {
+                let b = buf[i]
+                if b == 0x25 || b >= 0x80 {
+                    return true
+                }
+                // Match strict Fake-IPv4 prefix "198.18." or "198.19." (198.18.0.0/15)
+                // so ordinary hostnames like "host198.example" never false-positive.
+                if b == 0x31 && i &+ 6 < n
+                    && buf[i &+ 1] == 0x39
+                    && buf[i &+ 2] == 0x38
+                    && buf[i &+ 3] == 0x2E
+                    && buf[i &+ 4] == 0x31
+                    && (buf[i &+ 5] == 0x38 || buf[i &+ 5] == 0x39)
+                    && buf[i &+ 6] == 0x2E {
+                    return true
+                }
+                i &+= 1
+            }
+            return false
+        }) {
+            return fast
+        }
+        return text.utf8.contains { $0 == 0x25 || $0 >= 0x80 }
+            || text.contains("198.18.")
+            || text.contains("198.19.")
+    }
+
+    private static func containsFakeIPPrefix(_ text: String) -> Bool {
+        if let fast = text.utf8.withContiguousStorageIfAvailable({ buf -> Bool in
+            let n = buf.count
+            guard n >= 7 else { return false }
+            let limit = n - 6
+            var i = 0
+            while i < limit {
+                if buf[i] == 0x31
+                    && buf[i &+ 1] == 0x39
+                    && buf[i &+ 2] == 0x38
+                    && buf[i &+ 3] == 0x2E
+                    && buf[i &+ 4] == 0x31
+                    && (buf[i &+ 5] == 0x38 || buf[i &+ 5] == 0x39)
+                    && buf[i &+ 6] == 0x2E {
+                    return true
+                }
+                i &+= 1
+            }
+            return false
+        }) {
+            return fast
+        }
+        return text.contains("198.18.") || text.contains("198.19.")
     }
 
     func ingestKernelEvents(_ events: [KernelDNSQueryEvent]) {
@@ -56,6 +159,9 @@ final class DNSRecentQueriesViewModel: ObservableObject {
         isError: Bool = false,
         suppressingConnections: [ConnectionTelemetry] = []
     ) {
+        lastSyncedSnapshotRevision = nil
+        lastSyncedRuntimePolicy = nil
+        hasTrackedDNSConnections = Self.hasAnyDNSCandidate(in: suppressingConnections)
         store.clear(suppressingActiveConnections: suppressingConnections)
         lastCacheClearStatus = statusMessage
         lastCacheClearIsError = isError
@@ -95,10 +201,12 @@ extension TunnelManager {
     /// and Fake-IP reverse lookup index without observing high-frequency telemetry
     /// at the DNS page root.
     func syncRecentDNSQueriesFromTelemetry() {
+        let revision = telemetryViewModel.snapshotRevision
         let connections = telemetryViewModel.snapshot.connections
         dnsQueriesViewModel.ingestConnections(
             connections,
-            runtimePolicy: dnsRuntimePolicy
+            runtimePolicy: dnsRuntimePolicy,
+            snapshotRevision: revision
         )
     }
 

@@ -11,51 +11,43 @@ struct LiveLogsPageView: View {
     @State private var jumpToLatest = false
     @StateObject private var store = LiveLogStore()
 
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss.SSS"
-        return formatter
-    }()
-
     var body: some View {
         VStack(alignment: .leading, spacing: AetherVisual.s3) {
-            if pageActive {
-                AetherPageHeader(.logs) {
-                    streamActions
-                }
-                toolbarHeader
-                AetherFlowLayout(spacing: AetherVisual.s3) {
-                    PageSegmentPicker(
-                        selection: $raw,
-                        options: [
-                            .init(value: false, title: AppLocalization.string("Summary")),
-                            .init(value: true, title: AppLocalization.string("Raw logs"))
-                        ],
-                        accessibilityLabel: AppLocalization.string("Log format"),
-                        accessibilityIdentifier: "log-format",
-                        equalSegmentWidths: false
-                    )
-                    Picker(AppLocalization.string("Time range"), selection: $store.timeWindow) {
-                        Text(AppLocalization.string("All times")).tag(0)
-                        Text(AppLocalization.string("Last 5 minutes")).tag(300)
-                        Text(AppLocalization.string("Last hour")).tag(3600)
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-                    Toggle(AppLocalization.string("Wrap lines"), isOn: $wrap)
-                        .toggleStyle(.checkbox)
-                    Button(AppLocalization.string("Latest"), systemImage: "arrow.down.to.line") {
-                        jumpToLatest.toggle()
-                    }
-                    .disabled(store.isFiltering || store.filteredEntries.isEmpty)
-                }
-                .controlSize(.small)
-                if let exportError = store.exportErrorMessage {
-                    AetherInlineMessage(text: exportError, kind: .failure, isCompact: true)
-                }
-                logStreamPanel
-                footerBar
+            AetherPageHeader(.logs) {
+                streamActions
             }
+            toolbarHeader
+            AetherFlowLayout(spacing: AetherVisual.s3) {
+                PageSegmentPicker(
+                    selection: $raw,
+                    options: [
+                        .init(value: false, title: AppLocalization.string("Summary")),
+                        .init(value: true, title: AppLocalization.string("Raw logs"))
+                    ],
+                    accessibilityLabel: AppLocalization.string("Log format"),
+                    accessibilityIdentifier: "log-format",
+                    equalSegmentWidths: false
+                )
+                Picker(AppLocalization.string("Time range"), selection: $store.timeWindow) {
+                    Text(AppLocalization.string("All times")).tag(0)
+                    Text(AppLocalization.string("Last 5 minutes")).tag(300)
+                    Text(AppLocalization.string("Last hour")).tag(3600)
+                }
+                .labelsHidden()
+                .fixedSize()
+                Toggle(AppLocalization.string("Wrap lines"), isOn: $wrap)
+                    .toggleStyle(.checkbox)
+                Button(AppLocalization.string("Latest"), systemImage: "arrow.down.to.line") {
+                    jumpToLatest.toggle()
+                }
+                .disabled(store.isFiltering || store.filteredEntries.isEmpty)
+            }
+            .controlSize(.small)
+            if let exportError = store.exportErrorMessage {
+                AetherInlineMessage(text: exportError, kind: .failure, isCompact: true)
+            }
+            logStreamPanel
+            footerBar
         }
         .padding(.horizontal, AetherVisual.pageHorizontalPadding)
         .padding(.top, AetherVisual.pageTopPadding)
@@ -157,11 +149,23 @@ struct LiveLogsPageView: View {
                     .frame(maxWidth: 180)
                 }
 
-                AetherSearchField(
-                    text: $store.searchText,
-                    prompt: AppLocalization.string("Search module or keyword"),
-                    accessibilityIdentifier: "live-logs-search"
-                )
+                // Only mount the native search field while active so inactive logs
+                // stay out of the accessibility/key-view tree without tearing down
+                // the retained log stream panel on every switch.
+                Group {
+                    if pageActive {
+                        AetherSearchField(
+                            text: $store.searchText,
+                            prompt: AppLocalization.string("Search module or keyword"),
+                            accessibilityIdentifier: "live-logs-search"
+                        )
+                    } else {
+                        Color.clear
+                            .frame(height: AetherVisual.controlHeightCompact)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .frame(
                     minWidth: AetherVisual.searchFieldMinWidth,
                     idealWidth: AetherVisual.searchFieldWidth,
@@ -239,12 +243,19 @@ struct LiveLogsPageView: View {
                         }
                         .padding(AetherVisual.s4)
                     }
+                    .defaultScrollAnchor(.bottom)
                     .scrollIndicators(.automatic)
-                    .task(id: store.autoScroll && !store.isPaused ? displayed.last?.id : nil) {
-                        guard store.autoScroll, !store.isPaused, let lastID = displayed.last?.id else { return }
-                        await Task.yield()
-                        guard !Task.isCancelled else { return }
-                        proxy.scrollTo(lastID, anchor: .bottomLeading)
+                    .onChange(of: displayed.last?.id) { oldID, newID in
+                        // Initial mount is already bottom-anchored via .defaultScrollAnchor(.bottom),
+                        // avoiding a 2,000-row LazyVStack measurement pass on every page switch.
+                        guard oldID != nil,
+                              let lastID = newID,
+                              lastID != oldID,
+                              store.autoScroll,
+                              !store.isPaused else { return }
+                        DispatchQueue.main.async {
+                            proxy.scrollTo(lastID, anchor: .bottomLeading)
+                        }
                     }
                     .onChange(of: jumpToLatest) { _, _ in
                         if let id = displayed.last?.id { proxy.scrollTo(id, anchor: .bottomLeading) }
@@ -258,7 +269,7 @@ struct LiveLogsPageView: View {
 
     private func logRow(_ entry: LiveLogEntry) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s2) {
-            Text(verbatim: Self.timeFormatter.string(from: entry.timestamp))
+            Text(verbatim: store.formattedTimestamp(for: entry))
                 .font(.system(.caption2, design: .monospaced).monospacedDigit())
                 .foregroundStyle(AetherVisual.tertiaryText)
                 .lineLimit(1)
@@ -277,7 +288,7 @@ struct LiveLogsPageView: View {
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
-            Text(verbatim: raw ? entry.message : LogSummary.text(entry.message))
+            Text(verbatim: raw ? entry.message : store.summaryText(for: entry))
                 .font(.system(.caption, design: raw ? .monospaced : .default))
                 .foregroundStyle(.primary)
                 .lineLimit(wrap ? nil : 1)

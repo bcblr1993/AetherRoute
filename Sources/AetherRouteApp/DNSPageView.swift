@@ -40,31 +40,38 @@ private struct DNSContentView: View {
     @State private var ipv6CheckTask: Task<Void, Never>?
     @State private var ipv6LeakReport: IPv6LeakCheckReport?
 
+    private static let tailscaleMonitorQueue = DispatchQueue(
+        label: "com.aetherroute.dns.tailscale-path-monitor",
+        qos: .utility
+    )
+
     var body: some View {
         Group {
             if let summary = tunnel.activeProfileSummary {
                 ScrollViewReader { scrollProxy in
                     ScrollView {
-                        // Plain VStack (matching RulesPageView 1.7.1) to prevent LazyVStack
-                        // width/constraint invalidation loops inside NavigationSplitView.
-                        if pageActive {
-                            VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
-                                AetherPageHeader(.dns)
-                                if tailscale.isRunning {
-                                    TailscaleCoexistenceNote(presence: tailscale)
-                                }
-                                if usesAutomaticTUNDNS(summary.dns) {
+                        // Retain the outer VStack across page switches (avoiding full-page
+                        // teardown/rebuild jank) while keeping below-the-fold cards lazy and
+                        // pausing hidden telemetry/NWPathMonitor work when !pageActive.
+                        VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
+                            AetherPageHeader(.dns)
+                            if tailscale.isRunning {
+                                TailscaleCoexistenceNote(presence: tailscale)
+                            }
+                            if usesAutomaticTUNDNS(summary.dns) {
 #if AETHERROUTE_INDEPENDENT
-                                    automaticTUNDNSCard(summary.dns)
-                                    tunAdjustmentsSection(summary.dns)
+                                automaticTUNDNSCard(summary.dns)
+                                tunAdjustmentsSection(summary.dns)
 #endif
-                                } else if summary.dns.isPresent {
-                                    configuredContent(summary.dns)
-                                } else {
-                                    systemResolverContent
-                                }
-                                dnsLookupSection(summary: summary, scrollProxy: scrollProxy)
-                                    .id("dns-lookup-section")
+                            } else if summary.dns.isPresent {
+                                configuredContent(summary.dns)
+                            } else {
+                                systemResolverContent
+                            }
+                            dnsLookupSection(summary: summary, scrollProxy: scrollProxy)
+                                .id("dns-lookup-section")
+
+                            LazyVStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
                                 RecentDNSQueriesCard(
                                     viewModel: tunnel.dnsQueriesViewModel,
                                     telemetry: tunnel.telemetryViewModel,
@@ -104,13 +111,19 @@ private struct DNSContentView: View {
                                 customHostsSection
                                     .id("dns-custom-hosts-section")
                             }
-                            .aetherPageContent(.wide)
-                            .accessibilityElement(children: .contain)
-                            .accessibilityLabel(AppLocalization.string("DNS configuration details"))
-                            .accessibilityIdentifier("dns-page-content")
                         }
+                        .aetherPageContent(.wide)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(AppLocalization.string("DNS configuration details"))
+                        .accessibilityIdentifier("dns-page-content")
                     }
                     .scrollIndicators(.hidden)
+                    .onChange(of: simulatorTrigger) { _, newTrigger in
+                        guard newTrigger != nil else { return }
+                        withAnimation(AetherVisual.animation(AetherVisual.panelSpring)) {
+                            scrollProxy.scrollTo("route-simulator-section", anchor: .top)
+                        }
+                    }
                 }
             } else {
                 ScrollView {
@@ -171,8 +184,11 @@ private struct DNSContentView: View {
             return
         }
         tailscaleMonitorTask?.cancel()
+        let monitorQueue = Self.tailscaleMonitorQueue
         tailscaleMonitorTask = Task {
-            await Task.yield()
+            // Settle past the page-switch layout & commit window so rapid tab
+            // switches never thrash NWPathMonitor / getifaddrs on the main path.
+            try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
             let initial = await Task.detached(priority: .utility) {
                 TailscalePresence.current()
@@ -189,12 +205,7 @@ private struct DNSContentView: View {
                 continuation.onTermination = { _ in
                     monitor.cancel()
                 }
-                monitor.start(
-                    queue: DispatchQueue(
-                        label: "com.aetherroute.dns.tailscale-path-monitor",
-                        qos: .utility
-                    )
-                )
+                monitor.start(queue: monitorQueue)
             }
             for await _ in stream {
                 guard !Task.isCancelled else { break }
@@ -3015,6 +3026,7 @@ private struct RecentDNSRefresh: ViewModifier {
     func body(content: Content) -> some View {
         let key = Key(profileID: tunnel.activeProfileID, connected: tunnel.isConnected, revision: telemetry.snapshotRevision)
         content.task(id: key) {
+            try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
             tunnel.syncRecentDNSQueriesFromTelemetry()
             await tunnel.refreshKernelDNSQueries()
@@ -3025,6 +3037,7 @@ private struct RecentDNSRefresh: ViewModifier {
 private struct RecentDNSQueriesCard: View {
     private static let listMaxHeight: CGFloat = 260
 
+    @Environment(\.aetherPageActive) private var pageActive
     @EnvironmentObject private var tunnel: TunnelManager
     @ObservedObject var viewModel: DNSRecentQueriesViewModel
     let telemetry: NetworkTelemetryViewModel
@@ -3039,13 +3052,34 @@ private struct RecentDNSQueriesCard: View {
         viewModel.store.entries(matching: selectedFilter)
     }
 
+    private var filterCounts: [DNSRecentQueryFilter: Int] {
+        var fakeIP = 0
+        var direct = 0
+        var rejectedOrFailed = 0
+        for record in viewModel.store.entries {
+            switch record.kind {
+            case .fakeIP: fakeIP += 1
+            case .direct: direct += 1
+            case .rejected, .failed: rejectedOrFailed += 1
+            }
+        }
+        return [
+            .all: viewModel.store.count,
+            .fakeIP: fakeIP,
+            .direct: direct,
+            .rejectedOrFailed: rejectedOrFailed,
+        ]
+    }
+
     var body: some View {
+        let countsByFilter = filterCounts
+        let entries = filteredEntries
         FeatureSection(title: AppLocalization.string("Recent DNS Queries")) {
             VStack(alignment: .leading, spacing: AetherVisual.s3) {
                 AetherWrapPairLayout {
                     AetherFlowLayout(spacing: AetherVisual.s2) {
                         ForEach(DNSRecentQueryFilter.allCases, id: \.self) { filter in
-                            filterPill(for: filter)
+                            filterPill(for: filter, count: countsByFilter[filter, default: 0])
                         }
                     }
                     Text(verbatim: "\(viewModel.store.count) / \(DNSRecentQueryStore.maxEntries)")
@@ -3058,7 +3092,7 @@ private struct RecentDNSQueriesCard: View {
                     DNSQuickActionFeedbackBanner(feedback: actionFeedback)
                 }
 
-                if filteredEntries.isEmpty {
+                if entries.isEmpty {
                     HStack(spacing: AetherVisual.s2) {
                         Image(systemName: "magnifyingglass.circle")
                             .foregroundStyle(AetherVisual.secondaryText)
@@ -3083,7 +3117,7 @@ private struct RecentDNSQueriesCard: View {
                         // Plain VStack inside a bounded ScrollView so DNSView's plain VStack
                         // never triggers AppKit LazyVStack layout invalidation loops.
                         VStack(alignment: .leading, spacing: AetherVisual.s1) {
-                            ForEach(filteredEntries) { record in
+                            ForEach(entries) { record in
                                 queryRow(record)
                             }
                         }
@@ -3095,14 +3129,20 @@ private struct RecentDNSQueriesCard: View {
         .padding(AetherVisual.cardPadding)
         .aetherPanel()
     }
-    .modifier(RecentDNSRefresh(telemetry: telemetry))
+    .background {
+        if pageActive {
+            Color.clear
+                .modifier(RecentDNSRefresh(telemetry: telemetry))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("dns-recent-queries-card")
     }
 
-    private func filterPill(for filter: DNSRecentQueryFilter) -> some View {
+    private func filterPill(for filter: DNSRecentQueryFilter, count: Int) -> some View {
         let isSelected = selectedFilter == filter
-        let count = viewModel.store.count(matching: filter)
         return Button {
             selectedFilter = filter
         } label: {
