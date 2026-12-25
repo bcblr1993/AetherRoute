@@ -19,8 +19,19 @@ require("ConnectionsPageView", "guard pageActive else { return }", "if active { 
 require("ProxiesPageView", "if !active { stopLatencyTasks() }", "guard pageActive else { return }")
 require("ProfilesPageView", "pageActive ? externalProvidersReloadKey : nil")
 require("ContentView", "pageActive ? exitRefreshTaskID : nil")
-require("ContentView", "accessibilityEnabled || voiceOver || switchControl", "NSApp.isFullKeyboardAccessEnabled",
-        ".focusEffectDisabled(!nativeControls && !keyboardNavigation)")
+require("ContentView", "accessibilityEnabled || voiceOver || switchControl", "NSApp.isFullKeyboardAccessEnabled")
 require("AetherRouteVisualSystem", ".onChange(of: focused)", ".accessibilityAction { edit() }")
-require("AetherSegmentedPicker", ".accessibilityAddTraits(selected ? .isSelected : [])")
+for name in ("RulesPageView", "DNSPageView", "LiveLogsPageView"):
+    require(name, "PageSegmentPicker(")
+require("AetherSegmentedPicker", ".accessibilityAddTraits(selected ? .isSelected : [])", "if !deferred {", "AetherSegmentedPicker(")
+require("ContentView", ".focusEffectDisabled(!nativeControls && !keyboardNavigation)")
+require("AetherRouteApp", "NotificationCenter.default.post(name: .pageKeyboardNavigation")
+
+connections = (root / "ConnectionsPageView.swift").read_text().split("private struct ConnectionsListSection: View {")[1].split("private struct SessionBar: View")[0]
+if "@ObservedObject var telemetry" in connections:
+    raise SystemExit("Hidden connection table still observes each telemetry tick")
+require("ConnectionsPageView", ".modifier(ConnectionRowsObserver(", "paused: !pageActive || drafts.pausedConnections != nil",
+        ".onChange(of: telemetry.snapshotRevision)", ".onChange(of: telemetry.recentlyClosed.connections)")
+require("RulesPageView", "LazyVStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1)")
+require("AetherRouteApp", "window.addTitlebarAccessoryViewController(", "toolbar.isVisible = false", "toggle-page-sidebar")
 print("Retained page identity and hidden work guards passed")

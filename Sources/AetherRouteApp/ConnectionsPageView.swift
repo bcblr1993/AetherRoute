@@ -955,10 +955,29 @@ private struct ConnectionsMoreMenuButton: View {
     }
 }
 
+/// Keep per-second observation out of the table's own view graph. Only a
+/// completed snapshot or a change to the displayed history can refresh rows.
+private struct ConnectionRowsObserver: ViewModifier {
+    @ObservedObject var telemetry: NetworkTelemetryViewModel
+    let paused: Bool
+    let history: Bool
+    let refresh: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: telemetry.snapshotRevision) { _, _ in
+                if !paused && !history { refresh() }
+            }
+            .onChange(of: telemetry.recentlyClosed.connections) { _, _ in
+                if !paused && history { refresh() }
+            }
+    }
+}
+
 private struct ConnectionsListSection: View {
     @Environment(\.aetherPageActive) private var pageActive
     @EnvironmentObject private var tunnel: TunnelManager
-    @ObservedObject var telemetry: NetworkTelemetryViewModel
+    let telemetry: NetworkTelemetryViewModel
     @ObservedObject var drafts: ConnectionsPageDraftState
     let sortAscending: Bool
     @Binding var inspectedConnection: ConnectionTableItem?
@@ -1057,14 +1076,12 @@ private struct ConnectionsListSection: View {
             searchDebounceTask?.cancel()
             searchDebounceTask = nil
         }
-        .onChange(of: telemetry.snapshotRevision) { _, _ in
-            guard drafts.pausedConnections == nil && !drafts.showsRecentlyClosed else { return }
-            refreshRows()
-        }
-        .onChange(of: telemetry.recentlyClosed.connections) { _, _ in
-            guard drafts.showsRecentlyClosed && drafts.pausedConnections == nil else { return }
-            refreshRows()
-        }
+        .modifier(ConnectionRowsObserver(
+            telemetry: telemetry,
+            paused: !pageActive || drafts.pausedConnections != nil,
+            history: drafts.showsRecentlyClosed,
+            refresh: refreshRows
+        ))
         .onChange(of: drafts.filter) { _, _ in refreshRows() }
         .onChange(of: drafts.sort) { _, _ in refreshRows() }
         .onChange(of: sortAscending) { _, _ in refreshRows() }

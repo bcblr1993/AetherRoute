@@ -374,6 +374,42 @@ final class WindowChromeView: NSView {
         }
     }
 
+    // On macOS 27 a visible NSToolbar retains a dependency context per
+    // column on every NSTableView update. Keep the native split view and
+    // move its only toolbar action into the title bar.
+    private final class SidebarAccessory: NSTitlebarAccessoryViewController {}
+
+    @objc private func togglePageSidebar() {
+        NotificationCenter.default.post(name: .togglePageSidebar, object: nil)
+    }
+
+    private func installSidebarToggle(in window: NSWindow, toolbar: NSToolbar) {
+        if toolbar.isVisible { toolbar.isVisible = false }
+        let label = AppLocalization.string("Toggle Sidebar")
+        if let existing = window.titlebarAccessoryViewControllers.first(where: { $0 is SidebarAccessory }),
+           let button = existing.view as? NSButton {
+            button.target = self
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
+            return
+        }
+        guard let image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: label) else {
+            toolbar.isVisible = true
+            return
+        }
+        let accessory = SidebarAccessory()
+        accessory.layoutAttribute = .left
+        let button = NSButton(image: image, target: self, action: #selector(togglePageSidebar))
+        button.bezelStyle = .accessoryBarAction
+        button.isBordered = false
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+        button.setAccessibilityIdentifier("toggle-page-sidebar")
+        button.frame = NSRect(x: 0, y: 0, width: AetherVisual.controlHeightCompact, height: AetherVisual.controlHeightInline)
+        accessory.view = button
+        window.addTitlebarAccessoryViewController(accessory)
+    }
+
     private func applyWindowChrome() {
         guard let window = observedWindow ?? window else { return }
         if AppWindowTransparencyController.shared.effectiveTransparency <= 0.001 {
@@ -394,6 +430,9 @@ final class WindowChromeView: NSView {
             )
         }
         AppWindowTransparencyController.shared.syncSidebarBackdrop(in: window)
+        if #available(macOS 27, *), isMainWindow, usesNativeToolbar, let toolbar = window.toolbar {
+            installSidebarToggle(in: window, toolbar: toolbar)
+        }
         // SwiftUI owns the title and toolbar of a window that uses them.
         guard !usesNativeToolbar else { return }
         if window.title != expectedTitle {

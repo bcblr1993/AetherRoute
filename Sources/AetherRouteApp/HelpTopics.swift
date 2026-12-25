@@ -202,7 +202,7 @@ struct AetherHelpButton: View {
             Image(systemName: "questionmark.circle")
                 .foregroundStyle(AetherVisual.secondaryText)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.plain)
         .help(topic.title)
         .accessibilityLabel(AppLocalization.format("Help: %@", topic.title))
         .accessibilityIdentifier("help-\(topic.rawValue)")

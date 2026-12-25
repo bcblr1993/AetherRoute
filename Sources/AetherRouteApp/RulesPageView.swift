@@ -326,81 +326,87 @@ struct RulesView: View {
                             .transition(.opacity)
                         }
 
-                        if selectedSection == .all || selectedSection == .appAndCustom {
-                            ScenarioRulePresetsSection()
-                                .transition(.opacity)
+                        // Only the middle cards are lazy. Keep the outer width proposal
+                        // stable and the ordered rule list addressable by scrollTo.
+                        if selectedSection == .all || selectedSection == .appAndCustom || selectedSection == .providers {
+                            LazyVStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1) {
+                                if selectedSection == .all || selectedSection == .appAndCustom {
+                                    ScenarioRulePresetsSection()
+                                        .transition(.opacity)
 
-                            ApplicationRulesSection()
-                                .transition(.opacity)
+                                    ApplicationRulesSection()
+                                        .transition(.opacity)
 
-                            customRulesSection(
-                                onTestRequest: { request in
-                                    scrollToRouteTester(using: scrollProxy, request: request)
+                                    customRulesSection(
+                                        onTestRequest: { request in
+                                            scrollToRouteTester(using: scrollProxy, request: request)
+                                        }
+                                    )
+                                    .transition(.opacity)
                                 }
-                            )
-                            .transition(.opacity)
-                        }
 
-                        if selectedSection == .all || selectedSection == .providers {
-                            customRuleProvidersSection()
-                                .transition(.opacity)
+                                if selectedSection == .all || selectedSection == .providers {
+                                    customRuleProvidersSection()
+                                        .transition(.opacity)
 
-                            if let summary, !summary.ruleProviders.isEmpty {
-                                section(title: AppLocalization.string("Rule providers"), note: nil) {
-                                    VStack(spacing: 0) {
-                                        ForEach(summary.ruleProviders) { provider in
-                                            ProviderRow(provider: provider, tint: AppSection.rules.tileColor)
-                                            if provider.id != summary.ruleProviders.last?.id {
-                                                Divider().padding(.leading, AetherVisual.rowDividerInset)
+                                    if let summary, !summary.ruleProviders.isEmpty {
+                                        section(title: AppLocalization.string("Rule providers"), note: nil) {
+                                            VStack(spacing: 0) {
+                                                ForEach(summary.ruleProviders) { provider in
+                                                    ProviderRow(provider: provider, tint: AppSection.rules.tileColor)
+                                                    if provider.id != summary.ruleProviders.last?.id {
+                                                        Divider().padding(.leading, AetherVisual.rowDividerInset)
+                                                    }
+                                                }
+                                            }
+                                            .aetherPanel()
+                                        }
+                                        .transition(.opacity)
+                                    }
+
+                                    if let routingMessage = tunnel.routingResourceMessage {
+                                        Group {
+                                            if tunnel.routingResourceMessageIsError {
+                                                AetherInlineMessage(text: routingMessage, kind: .failure, isCompact: true)
+                                            } else {
+                                                Label(routingMessage, systemImage: "checkmark.circle.fill")
+                                                    .font(.caption)
+                                                    .foregroundStyle(AetherReadableTint(color: .green))
+                                                    .fixedSize(horizontal: false, vertical: true)
                                             }
                                         }
+                                        .padding(.horizontal, AetherVisual.s1)
+                                        .transition(.opacity)
                                     }
-                                    .aetherPanel()
-                                }
-                                .transition(.opacity)
-                            }
 
-                            if let routingMessage = tunnel.routingResourceMessage {
-                                Group {
-                                    if tunnel.routingResourceMessageIsError {
-                                        AetherInlineMessage(text: routingMessage, kind: .failure, isCompact: true)
-                                    } else {
-                                        Label(routingMessage, systemImage: "checkmark.circle.fill")
-                                            .font(.caption)
-                                            .foregroundStyle(AetherReadableTint(color: .green))
-                                            .fixedSize(horizontal: false, vertical: true)
+                                    if !tunnel.requiredRoutingResources.isEmpty {
+                                        RoutingResourcesCard(
+                                            importResource: { kind in
+                                                routingResourceImportKind = kind
+                                                isResourceImporterPresented = true
+                                            }
+                                        )
+                                        .environmentObject(tunnel)
+                                        .transition(.opacity)
+                                    }
+
+                                    RoutingResourceMirrorSettingsCard(
+                                        importResource: { kind in
+                                            routingResourceImportKind = kind
+                                            isResourceImporterPresented = true
+                                        }
+                                    )
+                                    .environmentObject(tunnel)
+                                    .transition(.opacity)
+
+                                    if let summary {
+                                        TruncationNotice(
+                                            visibleCount: summary.ruleProviders.count,
+                                            totalCount: summary.ruleProviderCount
+                                        )
+                                        .transition(.opacity)
                                     }
                                 }
-                                .padding(.horizontal, AetherVisual.s1)
-                                .transition(.opacity)
-                            }
-
-                            if !tunnel.requiredRoutingResources.isEmpty {
-                                RoutingResourcesCard(
-                                    importResource: { kind in
-                                        routingResourceImportKind = kind
-                                        isResourceImporterPresented = true
-                                    }
-                                )
-                                .environmentObject(tunnel)
-                                .transition(.opacity)
-                            }
-
-                            RoutingResourceMirrorSettingsCard(
-                                importResource: { kind in
-                                    routingResourceImportKind = kind
-                                    isResourceImporterPresented = true
-                                }
-                            )
-                            .environmentObject(tunnel)
-                            .transition(.opacity)
-
-                            if let summary {
-                                TruncationNotice(
-                                    visibleCount: summary.ruleProviders.count,
-                                    totalCount: summary.ruleProviderCount
-                                )
-                                .transition(.opacity)
                             }
                         }
 

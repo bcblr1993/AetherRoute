@@ -82,3 +82,18 @@ waitFor("Inactive logs must leave the accessibility tree") {
     find("rule-test-field", in: target) != nil && find("live-logs-search", in: target) == nil
 }
 print("PASS: Tab, typing, Escape, keyboard navigation and hidden pages")
+
+func toggleSidebar() {
+    guard let toggle = find("toggle-page-sidebar", in: target),
+          AXUIElementPerformAction(toggle, "AXPress" as CFString) == .success else {
+        fail("Sidebar toggle unavailable")
+    }
+}
+if #available(macOS 27, *) {
+    waitFor("Sidebar not found") { find("primary-navigation-rules", in: target) != nil }
+    toggleSidebar()
+    waitFor("Sidebar did not collapse") { find("primary-navigation-rules", in: target) == nil }
+    toggleSidebar()
+    waitFor("Sidebar did not return") { find("primary-navigation-rules", in: target) != nil }
+    print("PASS: sidebar hidden and restored")
+}

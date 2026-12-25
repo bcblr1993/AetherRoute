@@ -78,6 +78,7 @@ enum AppSection: String, CaseIterable, Identifiable {
 
 extension Notification.Name {
     static let aetherRouteNavigateToSettings = Notification.Name("com.aetherroute.desktop.navigate-to-settings")
+    static let togglePageSidebar = Notification.Name("AetherRoute.togglePageSidebar")
     static let pageKeyboardNavigation = Notification.Name("AetherRoute.pageKeyboardNavigation")
     static let aetherRouteNavigateToSection = Notification.Name(
         "com.aetherroute.desktop.navigate-to-section"
@@ -246,6 +247,7 @@ struct ContentView: View {
     @Environment(\.accessibilityEnabled) private var accessibilityEnabled
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
     @State private var keyboardNavigation = false
     @State private var visitedSections: Set<AppSection> = [.overview]
     @State private var selectedSection: AppSection? = .overview
@@ -524,7 +526,7 @@ struct ContentView: View {
 #endif
 
     private var applicationContent: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(AppLocalization.string("Primary navigation"))
@@ -542,6 +544,9 @@ struct ContentView: View {
             detail
         }
         .navigationSplitViewStyle(.balanced)
+        .onReceive(NotificationCenter.default.publisher(for: .togglePageSidebar)) { _ in
+            columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+        }
         // The toolbar holds only the sidebar button; without its own
         // background the pages run to the top edge and the button floats
         // in glass above them, instead of an empty bar across the window.
