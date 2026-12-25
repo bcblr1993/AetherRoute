@@ -635,7 +635,13 @@ private struct ConnectionsBodyView: View {
                     proxy.size.height
                 } action: { newHeight in
                     if newHeight > 1, abs(topChromeHeight - newHeight) >= 1 {
-                        topChromeHeight = newHeight
+                        // Defer layout-measured height updates off the active layout
+                        // pass so sibling NSTableView never receives a reentrant resize.
+                        DispatchQueue.main.async {
+                            if newHeight > 1, abs(topChromeHeight - newHeight) >= 1 {
+                                topChromeHeight = newHeight
+                            }
+                        }
                     }
                 }
             } else {
@@ -1119,6 +1125,48 @@ private struct ConnectionsListSection: View {
         isRefreshScheduled = false
     }
 
+    private var deferredTableSelectionBinding: Binding<Set<ConnectionTableItem.ID>> {
+        Binding(
+            get: { drafts.selectedConnectionIDs },
+            set: { newValue in
+                guard drafts.selectedConnectionIDs != newValue else { return }
+                DispatchQueue.main.async {
+                    if drafts.selectedConnectionIDs != newValue {
+                        drafts.selectedConnectionIDs = newValue
+                    }
+                }
+            }
+        )
+    }
+
+    private var deferredAppSelectionBinding: Binding<String?> {
+        Binding(
+            get: { drafts.selectedAppKey },
+            set: { newValue in
+                guard drafts.selectedAppKey != newValue else { return }
+                DispatchQueue.main.async {
+                    if drafts.selectedAppKey != newValue {
+                        drafts.selectedAppKey = newValue
+                    }
+                }
+            }
+        )
+    }
+
+    private var deferredDimensionSelectionBinding: Binding<String?> {
+        Binding(
+            get: { drafts.selectedDimensionKey },
+            set: { newValue in
+                guard drafts.selectedDimensionKey != newValue else { return }
+                DispatchQueue.main.async {
+                    if drafts.selectedDimensionKey != newValue {
+                        drafts.selectedDimensionKey = newValue
+                    }
+                }
+            }
+        )
+    }
+
     private func syncSingleSelectionDeferred(_ ids: Set<ConnectionTableItem.ID>) {
         let nextSingle = ids.count == 1 ? ids.first : nil
         guard drafts.selectedConnectionID != nextSingle else { return }
@@ -1309,7 +1357,11 @@ private struct ConnectionsListSection: View {
                 proxy.size.width
             } action: { newWidth in
                 if abs(filterBarWidth - newWidth) >= 1 {
-                    filterBarWidth = newWidth
+                    DispatchQueue.main.async {
+                        if abs(filterBarWidth - newWidth) >= 1 {
+                            filterBarWidth = newWidth
+                        }
+                    }
                 }
             }
 
@@ -1429,7 +1481,7 @@ private struct ConnectionsListSection: View {
     // (verify_ui_design_tokens.sh) for abbreviated Chinese durations.
     private func connectionTable(_ rows: [ConnectionTableItem]) -> some View {
         let showsLiveRates = drafts.pausedConnections == nil && !drafts.showsRecentlyClosed
-        return Table(rows, selection: $drafts.selectedConnectionIDs) {
+        return Table(rows, selection: deferredTableSelectionBinding) {
             TableColumn(AppLocalization.string("App")) { row in
                 let app = SourceAppDirectory.shared.presentation(for: row.connection)
                 ConnectionAppCell(app: app)
@@ -1745,7 +1797,7 @@ private struct ConnectionsListSection: View {
     /// One row per app: how many connections it has open and their traffic.
     /// Double-click (or the context menu) lists that app's connections.
     private func appTable(_ apps: [ConnectionAppRow]) -> some View {
-        Table(apps, selection: $drafts.selectedAppKey) {
+        Table(apps, selection: deferredAppSelectionBinding) {
             TableColumn(AppLocalization.string("App")) { row in
                 ConnectionAppCell(app: row.app)
                     .contextMenu { appContextMenu(row.app, allowsLiveClose: tunnel.isConnected && !drafts.showsRecentlyClosed) }
@@ -1868,7 +1920,7 @@ private struct ConnectionsListSection: View {
         let primaryColumnTitle = dimension == .host
             ? AppLocalization.string("Destination")
             : AppLocalization.string("Outlet")
-        return Table(entries, selection: $drafts.selectedDimensionKey) {
+        return Table(entries, selection: deferredDimensionSelectionBinding) {
             TableColumn(primaryColumnTitle) { entry in
                 VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                     Text(verbatim: entry.displayName)

@@ -292,6 +292,7 @@ struct RulesView: View {
     @State private var routingResourceImportKind: RoutingResourceKind?
     @State private var isResourceImporterPresented = false
     @State private var locateRuleTask: Task<Void, Never>?
+    @State private var isProfileRulesMounted = false
 
     private var isRuleMutationBusy: Bool {
         tunnel.isTransitioning || tunnel.isUpdatingCustomRules
@@ -453,7 +454,8 @@ struct RulesView: View {
                             }
                         }
 
-                        if selectedSection == .all || selectedSection == .profileRules {
+                        if selectedSection == .profileRules
+                            || (selectedSection == .all && (isProfileRulesMounted || highlightedRuleID != nil)) {
                             profileRulesBlock(
                                 summary: summary,
                                 displayedRules: displayedRules,
@@ -550,16 +552,26 @@ struct RulesView: View {
         }
         .onChange(of: pageActive, initial: true) { _, active in
             if active {
+                tunnel.sectionTransitionCoalescer.deferAction(key: "rules.mountProfileRules") {
+                    guard pageActive else { return }
+                    if !isProfileRulesMounted {
+                        isProfileRulesMounted = true
+                    }
+                }
                 tunnel.sectionTransitionCoalescer.deferAction(key: "rules.hitCountObserve") {
                     guard pageActive else { return }
                     RuleHitCountStore.shared.setUIObserving(true)
                 }
             } else {
+                if isProfileRulesMounted {
+                    isProfileRulesMounted = false
+                }
                 RuleHitCountStore.shared.setUIObserving(false)
             }
             if !active { finishRuleEditing() }
         }
         .onDisappear {
+            isProfileRulesMounted = false
             RuleHitCountStore.shared.setUIObserving(false)
             finishRuleEditing()
         }

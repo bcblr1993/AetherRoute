@@ -60,6 +60,8 @@ if "rowsModel.needsRefresh(" not in conns:
     errors.append("ConnectionsPageView must skip scheduling refreshes when snapshot/filter inputs are unchanged")
 if 'sectionTransitionCoalescer.deferAction(key: "connections.refresh")' not in conns:
     errors.append("ConnectionsPageView must defer dirty row refreshes through sectionTransitionCoalescer during section switches")
+if "deferredTableSelectionBinding" not in conns or "Table(rows, selection: $drafts.selectedConnectionIDs)" in conns:
+    errors.append("ConnectionsPageView must use deferredTableSelectionBinding so NSTableView delegate selection callbacks never synchronously re-enter ObservableObject updates")
 strip_section = conns.split("private func connectionsSecondaryFilterStrip(", 1)[1].split("private func transportChip(", 1)[0]
 if "Set(allConnections.lazy.map" in strip_section:
     errors.append("ConnectionsPageView connectionsSecondaryFilterStrip must not rescan 2,000 connections per render")

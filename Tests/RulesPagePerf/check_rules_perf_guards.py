@@ -51,11 +51,13 @@ check(lazy_start != -1, "RulesView must contain the middle LazyVStack")
 check("if pageActive {" in rules_body,
       "RulesView must gate its heavy panel tree on pageActive so resident CALayer memory stays bounded")
 if lazy_start != -1:
-    lazy_block = rules_body[lazy_start:].split("if selectedSection == .all || selectedSection == .profileRules")[0]
+    lazy_block = rules_body[lazy_start:].split("if selectedSection == .profileRules")[0]
     check("profileRulesBlock(" not in lazy_block,
           "RulesView must not nest profileRulesBlock (which has its own LazyVStack) inside the middle LazyVStack")
 check('sectionTransitionCoalescer.deferAction(key: "rules.hitCountObserve")' in rules_body,
       "RulesView must defer RuleHitCountStore.shared.setUIObserving(true) through sectionTransitionCoalescer")
+check('sectionTransitionCoalescer.deferAction(key: "rules.mountProfileRules")' in rules_body,
+      "RulesView must defer below-the-fold profileRulesBlock mount through sectionTransitionCoalescer on switch")
 check("let activeProfileID: UUID?" in rules_page.split("private struct ProfileRulesSummarySignature")[1].split("private struct IndexedProfileRule")[0],
       "ProfileRulesSummarySignature must include activeProfileID")
 
