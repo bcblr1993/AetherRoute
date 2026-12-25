@@ -114,6 +114,30 @@ final class Phase2UXAndHotReloadTests: XCTestCase {
         XCTAssertNil(tracker.stat(forRule: "MATCH"))
     }
 
+    func testRuleHitCountTrackerPreservesActiveFlowsWithoutCascadeEviction() {
+        var tracker = RuleHitCountTracker(maxTrackedConnectionIDs: 128)
+        let permanent: [(id: String, rule: String)] = (0..<100).map {
+            (id: "live-\($0)", rule: "DOMAIN-SUFFIX,live\($0).example")
+        }
+        for tick in 1...250 {
+            var batch = permanent
+            batch.append((id: "ephemeral-\(tick)", rule: "MATCH"))
+            tracker.record(connections: batch)
+        }
+        XCTAssertEqual(tracker.stat(forRule: "DOMAIN-SUFFIX,live0.example")?.hitCount, 1)
+        XCTAssertEqual(tracker.stat(forRule: "DOMAIN-SUFFIX,live99.example")?.hitCount, 1)
+        XCTAssertEqual(tracker.stat(forRule: "MATCH")?.hitCount, 250)
+        XCTAssertLessThanOrEqual(tracker.trackedConnectionCount, 192)
+    }
+
+    func testRuleHitCountTrackerNormalizeRuleKeyFastPathMatchesLegacySemantics() {
+        XCTAssertEqual(RuleHitCountTracker.normalizeRuleKey("  domain-suffix , Example.COM , Proxy "), "DOMAIN-SUFFIX,example.com")
+        XCTAssertEqual(RuleHitCountTracker.normalizeRuleKey(" match "), "MATCH")
+        XCTAssertEqual(RuleHitCountTracker.normalizeRuleKey(kind: "Domain-Suffix", payload: "Example.COM"), "DOMAIN-SUFFIX,example.com")
+        XCTAssertEqual(RuleHitCountTracker.normalizeRuleKey(kind: "MATCH", payload: ""), "MATCH")
+        XCTAssertEqual(RuleHitCountTracker.normalizeRuleKey(kind: "MATCH", payload: nil), "MATCH")
+    }
+
     func testConnectionsExporterFormatsRFC4180CSVAndJSON() throws {
         let rows = [
             ConnectionExportRow(

@@ -478,29 +478,75 @@ private struct ApplicationRuleRow: View {
     }
 }
 
-/// Isolated leaf menu observing `NetworkTelemetryViewModel` so high-frequency
-/// connection updates only refresh the "Connected now" menu items without
-/// redrawing `ApplicationRulesSection` or the enclosing `RulesView`.
+private struct ApplicationRuleRecentApp: Equatable, Identifiable {
+    let groupingKey: String
+    let displayName: String
+    let identifier: String?
+    let path: String?
+
+    var id: String { groupingKey }
+}
+
+private struct ApplicationRulesTelemetryObserver: ViewModifier {
+    private struct RefreshTrigger: Equatable {
+        let revision: UInt64
+        let customRulesCount: Int
+    }
+
+    @Environment(\.aetherPageActive) private var pageActive
+    @ObservedObject var telemetry: NetworkTelemetryViewModel
+    let customRulesCount: Int
+    let onRefresh: ([ConnectionTelemetry]) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: pageActive ? RefreshTrigger(revision: telemetry.snapshotRevision, customRulesCount: customRulesCount) : nil) {
+                // Yield out of the synchronous page-switch layout frame before scanning connections.
+                await Task.yield()
+                guard !Task.isCancelled, pageActive else { return }
+                onRefresh(telemetry.snapshot.connections)
+            }
+    }
+}
+
+/// Isolated leaf menu that defers recent-app scanning out of `body` and only
+/// updates its `Menu` items when the resolved connected-app list actually changes,
+/// avoiding 2,000-connection scans on every page switch and telemetry tick.
 private struct ApplicationRulesAddMenu: View {
     @EnvironmentObject private var tunnel: TunnelManager
-    @ObservedObject var telemetry: NetworkTelemetryViewModel
+    let telemetry: NetworkTelemetryViewModel
     let isBusy: Bool
     let onAddApp: (String?, String?, String, String?) -> Void
     let onChooseApp: () -> Void
     let onPickRunningCLIProcess: () -> Void
     let onChooseBinaryExecutable: () -> Void
 
-    private var recentApps: [(app: SourceAppPresentation, identifier: String?, path: String?)] {
+    @State private var recentApps: [ApplicationRuleRecentApp] = []
+
+    private func computeRecentApps(from connections: [ConnectionTelemetry]) -> [ApplicationRuleRecentApp] {
+        guard !connections.isEmpty else { return [] }
         let directory = SourceAppDirectory.shared
+        var existingPaths: Set<String> = []
+        var existingBundleIDs: Set<String> = []
+        for rule in tunnel.customRules {
+            guard let match = rule.applicationMatch else { continue }
+            if let path = match.bundlePath {
+                existingPaths.insert(path)
+            }
+            if let bundleID = match.bundleIdentifier {
+                existingBundleIDs.insert(bundleID)
+            }
+        }
         struct AppAggregate {
-            let presentation: SourceAppPresentation
+            let groupingKey: String
+            let displayName: String
             let identifier: String?
             let path: String?
             var totalBytes: UInt64
             var latestStartedAt: UInt64
         }
         var byKey: [String: AppAggregate] = [:]
-        for connection in telemetry.snapshot.connections {
+        for connection in connections {
             guard !connection.sourceAppIdentifier.isEmpty || !connection.sourceAppPath.isEmpty else {
                 continue
             }
@@ -512,21 +558,27 @@ private struct ApplicationRulesAddMenu: View {
                 byKey[app.groupingKey] = existing
                 continue
             }
-            guard let subject = directory.ruleSubject(for: app),
-                  tunnel.applicationRule(
-                      bundleIdentifier: subject.bundleIdentifier,
-                      bundlePath: subject.bundlePath
-                  ) == nil else {
+            guard let subject = directory.ruleSubject(for: app) else {
+                continue
+            }
+            if let bundlePath = subject.bundlePath, existingPaths.contains(bundlePath) {
+                continue
+            }
+            if subject.bundlePath == nil,
+               let bundleID = subject.bundleIdentifier,
+               existingBundleIDs.contains(bundleID) {
                 continue
             }
             byKey[app.groupingKey] = AppAggregate(
-                presentation: app,
+                groupingKey: app.groupingKey,
+                displayName: app.displayName,
                 identifier: subject.bundleIdentifier,
                 path: subject.bundlePath,
                 totalBytes: bytes,
                 latestStartedAt: connection.startedAtUnixMilliseconds
             )
         }
+        guard !byKey.isEmpty else { return [] }
         return byKey.values
             .sorted { lhs, rhs in
                 if lhs.totalBytes != rhs.totalBytes {
@@ -535,24 +587,30 @@ private struct ApplicationRulesAddMenu: View {
                 if lhs.latestStartedAt != rhs.latestStartedAt {
                     return lhs.latestStartedAt > rhs.latestStartedAt
                 }
-                return lhs.presentation.displayName.localizedStandardCompare(rhs.presentation.displayName) == .orderedAscending
+                return lhs.displayName.localizedStandardCompare(rhs.displayName) == .orderedAscending
             }
             .prefix(20)
-            .map { ($0.presentation, $0.identifier, $0.path) }
+            .map {
+                ApplicationRuleRecentApp(
+                    groupingKey: $0.groupingKey,
+                    displayName: $0.displayName,
+                    identifier: $0.identifier,
+                    path: $0.path
+                )
+            }
     }
 
     var body: some View {
         Menu {
-            let apps = recentApps
-            if !apps.isEmpty {
+            if !recentApps.isEmpty {
                 Section(AppLocalization.string("Connected now")) {
-                    ForEach(apps, id: \.app.groupingKey) { item in
-                        Button(item.app.displayName) {
+                    ForEach(recentApps) { item in
+                        Button(item.displayName) {
                             let executableBasename = item.path.flatMap {
                                 Bundle(path: $0)?.executableURL?.lastPathComponent
                                     .trimmingCharacters(in: .whitespacesAndNewlines)
                             }
-                            onAddApp(item.identifier, item.path, item.app.displayName, executableBasename)
+                            onAddApp(item.identifier, item.path, item.displayName, executableBasename)
                         }
                     }
                 }
@@ -579,6 +637,17 @@ private struct ApplicationRulesAddMenu: View {
         .disabled(isBusy)
         .accessibilityLabel(AppLocalization.string("Add App"))
         .accessibilityIdentifier("add-application-rule")
+        .modifier(
+            ApplicationRulesTelemetryObserver(
+                telemetry: telemetry,
+                customRulesCount: tunnel.customRules.count
+            ) { connections in
+                let next = computeRecentApps(from: connections)
+                if next != recentApps {
+                    recentApps = next
+                }
+            }
+        )
     }
 }
 

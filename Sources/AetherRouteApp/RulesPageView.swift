@@ -43,12 +43,16 @@ enum RuleActionFilter: String, CaseIterable, Identifiable {
 
     func accepts(_ target: String) -> Bool {
         if self == .all { return true }
-        let upper = target.uppercased()
+        let isDirect = target.caseInsensitiveCompare("DIRECT") == .orderedSame
+        let isReject = !isDirect && (
+            target.caseInsensitiveCompare("REJECT") == .orderedSame
+                || target.caseInsensitiveCompare("REJECT-DROP") == .orderedSame
+        )
         switch self {
         case .all: return true
-        case .direct: return upper == "DIRECT"
-        case .reject: return upper == "REJECT" || upper == "REJECT-DROP"
-        case .proxy: return upper != "DIRECT" && upper != "REJECT" && upper != "REJECT-DROP"
+        case .direct: return isDirect
+        case .reject: return isReject
+        case .proxy: return !isDirect && !isReject
         }
     }
 }
@@ -76,33 +80,37 @@ enum RuleKindFilter: String, CaseIterable, Identifiable {
 
     func accepts(kind rawKind: String) -> Bool {
         if self == .all { return true }
-        let upper = rawKind.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        switch self {
-        case .all:
-            return true
-        case .domain:
-            return upper == "DOMAIN"
-                || upper == "DOMAIN-SUFFIX"
-                || upper == "DOMAIN-KEYWORD"
-                || upper == "DOMAIN-WILDCARD"
-                || upper == "DOMAIN-REGEX"
-        case .geoSite:
-            return upper == "GEOSITE"
-        case .ipCIDR:
-            return upper == "IP-CIDR"
-                || upper == "IP-CIDR6"
-                || upper == "SRC-IP-CIDR"
-                || upper == "GEOIP"
-                || upper == "IP-ASN"
-        case .process:
-            return upper == "PROCESS-NAME"
-                || upper == "PROCESS-PATH"
-                || upper == "PROCESS-NAME-REGEX"
-                || upper == "PROCESS-PATH-REGEX"
-                || upper == "AETHER-APP"
-        case .ruleSet:
-            return upper == "RULE-SET"
-                || upper == "SUB-RULE"
+        return Self.classify(kind: rawKind) == self
+    }
+
+    static func classify(kind rawKind: String) -> RuleKindFilter {
+        let trimmed = rawKind.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed {
+        case "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-WILDCARD", "DOMAIN-REGEX":
+            return .domain
+        case "GEOSITE":
+            return .geoSite
+        case "IP-CIDR", "IP-CIDR6", "SRC-IP-CIDR", "GEOIP", "IP-ASN":
+            return .ipCIDR
+        case "PROCESS-NAME", "PROCESS-PATH", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX", "AETHER-APP":
+            return .process
+        case "RULE-SET", "SUB-RULE":
+            return .ruleSet
+        default:
+            switch trimmed.uppercased() {
+            case "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-WILDCARD", "DOMAIN-REGEX":
+                return .domain
+            case "GEOSITE":
+                return .geoSite
+            case "IP-CIDR", "IP-CIDR6", "SRC-IP-CIDR", "GEOIP", "IP-ASN":
+                return .ipCIDR
+            case "PROCESS-NAME", "PROCESS-PATH", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX", "AETHER-APP":
+                return .process
+            case "RULE-SET", "SUB-RULE":
+                return .ruleSet
+            default:
+                return .all
+            }
         }
     }
 }
@@ -167,6 +175,53 @@ private struct RouteTestRequest: Equatable {
     var processPath: String? = nil
 }
 
+private struct ProfileRulesSummarySignature: Equatable {
+    let generation: UInt64
+    let ruleCount: Int
+    let directRuleCount: Int
+    let proxyRuleCount: Int
+    let rejectRuleCount: Int
+    let displayedCount: Int
+    let allRulesCount: Int
+    let firstRuleID: Int?
+    let firstRuleTarget: String?
+    let lastDisplayedRuleID: Int?
+    let lastDisplayedRuleTarget: String?
+    let lastAllRuleID: Int?
+    let lastAllRuleTarget: String?
+
+    init(summary: ProfileConfigurationSummary?, generation: UInt64) {
+        self.generation = generation
+        guard let summary else {
+            self.ruleCount = -1
+            self.directRuleCount = 0
+            self.proxyRuleCount = 0
+            self.rejectRuleCount = 0
+            self.displayedCount = 0
+            self.allRulesCount = 0
+            self.firstRuleID = nil
+            self.firstRuleTarget = nil
+            self.lastDisplayedRuleID = nil
+            self.lastDisplayedRuleTarget = nil
+            self.lastAllRuleID = nil
+            self.lastAllRuleTarget = nil
+            return
+        }
+        self.ruleCount = summary.ruleCount
+        self.directRuleCount = summary.directRuleCount
+        self.proxyRuleCount = summary.proxyRuleCount
+        self.rejectRuleCount = summary.rejectRuleCount
+        self.displayedCount = summary.rules.count
+        self.allRulesCount = summary.allRules.count
+        self.firstRuleID = summary.rules.first?.id
+        self.firstRuleTarget = summary.rules.first?.target
+        self.lastDisplayedRuleID = summary.rules.last?.id
+        self.lastDisplayedRuleTarget = summary.rules.last?.target
+        self.lastAllRuleID = summary.allRules.last?.id
+        self.lastAllRuleTarget = summary.allRules.last?.target
+    }
+}
+
 private struct IndexedProfileRule: Equatable {
     let rule: RuleConfigurationSummary
     let kindFilter: RuleKindFilter
@@ -174,18 +229,9 @@ private struct IndexedProfileRule: Equatable {
 
     init(rule: RuleConfigurationSummary) {
         self.rule = rule
-        self.kindFilter = Self.classifyKind(rule.kind)
+        self.kindFilter = RuleKindFilter.classify(kind: rule.kind)
         let criteriaLower = rule.criteria?.lowercased() ?? ""
         self.searchableText = "\(rule.kind.lowercased())\n\(criteriaLower)\n\(rule.target.lowercased())\n\(rule.order)"
-    }
-
-    private static func classifyKind(_ rawKind: String) -> RuleKindFilter {
-        for candidate in RuleKindFilter.allCases where candidate != .all {
-            if candidate.accepts(kind: rawKind) {
-                return candidate
-            }
-        }
-        return .all
     }
 }
 
@@ -224,9 +270,9 @@ struct RulesView: View {
     @State private var selectedCustomKindFilter: RuleKindFilter = .all
     // Cached pre-lowercased & filtered profile rules (recomputed only on input changes)
     @State private var cachedIndexedFullRules: [IndexedProfileRule] = []
-    @State private var cachedIndexedFullSummary: ProfileConfigurationSummary?
+    @State private var cachedIndexedFullSignature: ProfileRulesSummarySignature?
     @State private var cachedIndexedPreviewRules: [IndexedProfileRule] = []
-    @State private var cachedIndexedPreviewSummary: ProfileConfigurationSummary?
+    @State private var cachedIndexedPreviewSignature: ProfileRulesSummarySignature?
     @State private var cachedDisplayedProfileRules: [RuleConfigurationSummary] = []
     // Debounced drag-and-drop & arrow reordering for custom rules
     @State private var pendingDestinationOrder: [CustomRule]?
@@ -263,56 +309,61 @@ struct RulesView: View {
             || selectedCustomKindFilter != .all
     }
 
+    private var activeSummarySignature: ProfileRulesSummarySignature {
+        ProfileRulesSummarySignature(
+            summary: tunnel.activeProfileSummary,
+            generation: tunnel.activeProfileSummaryGeneration
+        )
+    }
+
     var body: some View {
         let summary = tunnel.activeProfileSummary
         let showsProfileRules = summary != nil && (selectedSection == .all || selectedSection == .profileRules)
         let displayedRules = showsProfileRules ? cachedDisplayedProfileRules : []
+        let defersProfileRulesLazily = selectedSection == .all && highlightedRuleID == nil
 
         ScrollViewReader { scrollProxy in
             ScrollView {
-                // A plain stack (1.7.1). As a LazyVStack the page took
-                // a width wider than its column, slid under the
-                // sidebar, and kept re-laying out until AppKit ended
-                // the loop by crashing the app ("more Update
-                // Constraints in Window passes than there are views").
-                // It holds a dozen sections; the rule list below
-                // stays lazy inside the same scroll view.
-                if pageActive {
-                    VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1) {
-                        AetherPageHeader(.rules) {
-                            blockQUICButton
-                            Button {
-                                activeSheet = .addOrEditRule(nil)
-                            } label: {
-                                Label(AppLocalization.string("Add Rule"), systemImage: "plus")
-                                    .labelStyle(.titleAndIcon)
-                            }
-                            .buttonStyle(.aetherGlassProminent(tier: .compact))
-                            .disabled(isRuleMutationBusy)
-                            .accessibilityIdentifier("add-custom-rule")
+                // A plain outer stack (1.7.1) keeps the column width proposal
+                // stable; header chrome stays mounted across page switches while
+                // interactive controls and lower sections mount only when active
+                // and stay lazy inside the same scroll view.
+                VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1) {
+                    AetherPageHeader(.rules) {
+                        blockQUICButton
+                        Button {
+                            activeSheet = .addOrEditRule(nil)
+                        } label: {
+                            Label(AppLocalization.string("Add Rule"), systemImage: "plus")
+                                .labelStyle(.titleAndIcon)
                         }
+                        .buttonStyle(.aetherGlassProminent(tier: .compact))
+                        .disabled(isRuleMutationBusy)
+                        .accessibilityIdentifier("add-custom-rule")
+                    }
 
-                        if let summary {
-                            // Only the rules: the nodes have their own page.
-                            ProfileCompatibilityNotice(report: ProfileCompatibilityReport(
-                                unsupportedProxies: [],
-                                unsupportedRules: summary.compatibility.unsupportedRules,
-                                limitedOptions: []
-                            ))
-                        }
+                    if let summary {
+                        // Only the rules: the nodes have their own page.
+                        ProfileCompatibilityNotice(report: ProfileCompatibilityReport(
+                            unsupportedProxies: [],
+                            unsupportedRules: summary.compatibility.unsupportedRules,
+                            limitedOptions: []
+                        ))
+                    }
 
-                        if tunnel.effectiveRoutingMode == .direct || tunnel.effectiveRoutingMode == .global {
-                            AetherInlineMessage(
-                                text: tunnel.effectiveRoutingMode == .direct
-                                    ? AppLocalization.string("Direct mode is active. Routing rules are bypassed until you switch back to Rule mode.")
-                                    : AppLocalization.string("Global mode is active. Proxy traffic skips routing rules until you switch back to Rule mode."),
-                                kind: .warning,
-                                systemImage: "arrow.triangle.branch"
-                            )
-                        }
+                    if tunnel.effectiveRoutingMode == .direct || tunnel.effectiveRoutingMode == .global {
+                        AetherInlineMessage(
+                            text: tunnel.effectiveRoutingMode == .direct
+                                ? AppLocalization.string("Direct mode is active. Routing rules are bypassed until you switch back to Rule mode.")
+                                : AppLocalization.string("Global mode is active. Proxy traffic skips routing rules until you switch back to Rule mode."),
+                            kind: .warning,
+                            systemImage: "arrow.triangle.branch"
+                        )
+                    }
 
-                        rulesSectionFilterControl
+                    rulesSectionFilterControl
 
+                    if pageActive {
                         if selectedSection == .all || selectedSection == .routeTester {
                             RouteTesterCard(
                                 summary: summary,
@@ -323,31 +374,28 @@ struct RulesView: View {
                                 }
                             )
                             .environmentObject(tunnel)
-                            .transition(.opacity)
                         }
 
-                        // Only the middle cards are lazy. Keep the outer width proposal
-                        // stable and the ordered rule list addressable by scrollTo.
+                        // Keep the outer width proposal stable while deferring middle
+                        // cards and below-the-fold profile rules lazily in default .all
+                        // mode; locateRule sets highlightedRuleID to mount immediately
+                        // for scrollTo.
                         if selectedSection == .all || selectedSection == .appAndCustom || selectedSection == .providers {
                             LazyVStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1) {
                                 if selectedSection == .all || selectedSection == .appAndCustom {
                                     ScenarioRulePresetsSection()
-                                        .transition(.opacity)
 
                                     ApplicationRulesSection()
-                                        .transition(.opacity)
 
                                     customRulesSection(
                                         onTestRequest: { request in
                                             scrollToRouteTester(using: scrollProxy, request: request)
                                         }
                                     )
-                                    .transition(.opacity)
                                 }
 
                                 if selectedSection == .all || selectedSection == .providers {
                                     customRuleProvidersSection()
-                                        .transition(.opacity)
 
                                     if let summary, !summary.ruleProviders.isEmpty {
                                         section(title: AppLocalization.string("Rule providers"), note: nil) {
@@ -361,7 +409,6 @@ struct RulesView: View {
                                             }
                                             .aetherPanel()
                                         }
-                                        .transition(.opacity)
                                     }
 
                                     if let routingMessage = tunnel.routingResourceMessage {
@@ -376,7 +423,6 @@ struct RulesView: View {
                                             }
                                         }
                                         .padding(.horizontal, AetherVisual.s1)
-                                        .transition(.opacity)
                                     }
 
                                     if !tunnel.requiredRoutingResources.isEmpty {
@@ -387,7 +433,6 @@ struct RulesView: View {
                                             }
                                         )
                                         .environmentObject(tunnel)
-                                        .transition(.opacity)
                                     }
 
                                     RoutingResourceMirrorSettingsCard(
@@ -397,63 +442,49 @@ struct RulesView: View {
                                         }
                                     )
                                     .environmentObject(tunnel)
-                                    .transition(.opacity)
 
                                     if let summary {
                                         TruncationNotice(
                                             visibleCount: summary.ruleProviders.count,
                                             totalCount: summary.ruleProviderCount
                                         )
-                                        .transition(.opacity)
                                     }
                                 }
-                            }
-                        }
 
-                        if selectedSection == .all || selectedSection == .profileRules {
-                            if let summary {
-                                profileRulesSection(
-                                    summary: summary,
-                                    displayedRules: displayedRules,
-                                    onTestDestination: { destination in
-                                        scrollToRouteTester(using: scrollProxy, query: destination)
-                                    }
-                                )
-                                .transition(.opacity)
-
-                                if !isProfileFiltered {
-                                    TruncationNotice(
-                                        visibleCount: displayedRules.count,
-                                        totalCount: summary.ruleCount
+                                if defersProfileRulesLazily {
+                                    profileRulesBlock(
+                                        summary: summary,
+                                        displayedRules: displayedRules,
+                                        scrollProxy: scrollProxy
                                     )
-                                    .transition(.opacity)
                                 }
-                            } else {
-                                FeatureEmptyState(
-                                    symbol: "list.bullet.rectangle.portrait",
-                                    title: AppLocalization.string("No rule set loaded"),
-                                    detail: AppLocalization.string("Import a validated profile to inspect profile routing order and targets.")
-                                )
-                                .transition(.opacity)
                             }
                         }
-                    }
-                    .aetherPageContent(.wide)
-                    .onGeometryChange(for: Bool.self) { proxy in
-                        proxy.size.width > 0 && proxy.size.width < 600
-                    } action: { isCompact in
-                        if usesCompactSectionFilter != isCompact {
-                            usesCompactSectionFilter = isCompact
+
+                        if (selectedSection == .all && !defersProfileRulesLazily) || selectedSection == .profileRules {
+                            profileRulesBlock(
+                                summary: summary,
+                                displayedRules: displayedRules,
+                                scrollProxy: scrollProxy
+                            )
                         }
                     }
-                    .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: selectedSection)
-                    .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: tunnel.customRuleMessage)
-                    .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: tunnel.ruleProviderMessage)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel(AppLocalization.string("Routing rules content"))
                 }
+                .aetherPageContent(.wide)
+                .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: selectedSection)
+                .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: tunnel.customRuleMessage)
+                .animation(AetherVisual.animation(AetherVisual.gentleSpring, reduceMotion: reduceMotion), value: tunnel.ruleProviderMessage)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(AppLocalization.string("Routing rules content"))
             }
             .scrollIndicators(.hidden)
+            .onGeometryChange(for: Bool.self) { proxy in
+                proxy.size.width > 0 && proxy.size.width < 600
+            } action: { isCompact in
+                if usesCompactSectionFilter != isCompact {
+                    usesCompactSectionFilter = isCompact
+                }
+            }
             .onAppear {
                 rebuildDisplayedProfileRules()
                 if let summary {
@@ -473,12 +504,12 @@ struct RulesView: View {
                 selectedAction = .all
                 selectedProfileKindFilter = .all
                 cachedIndexedFullRules = []
-                cachedIndexedFullSummary = nil
+                cachedIndexedFullSignature = nil
                 cachedIndexedPreviewRules = []
-                cachedIndexedPreviewSummary = nil
+                cachedIndexedPreviewSignature = nil
                 rebuildDisplayedProfileRules()
             }
-            .onChange(of: tunnel.activeProfileSummary) { _, _ in
+            .onChange(of: activeSummarySignature) { _, _ in
                 rebuildDisplayedProfileRules()
             }
             .onChange(of: tunnel.customRules) { _, _ in
@@ -525,10 +556,14 @@ struct RulesView: View {
                 debouncedCustomSearchText = current
             }
         }
-        .onChange(of: pageActive) { _, active in
+        .onChange(of: pageActive, initial: true) { _, active in
+            RuleHitCountStore.shared.setUIObserving(active)
             if !active { finishRuleEditing() }
         }
-        .onDisappear { finishRuleEditing() }
+        .onDisappear {
+            RuleHitCountStore.shared.setUIObserving(false)
+            finishRuleEditing()
+        }
         .accessibilityIdentifier("rules-page")
 #if DEBUG
         .task {
@@ -1043,8 +1078,9 @@ struct RulesView: View {
     private static let blockQUICSignature = CustomRule.blockQUICPreset().toClashRuleString().uppercased()
 
     private var existingBlockQUICRule: CustomRule? {
+        guard !tunnel.customRules.isEmpty else { return nil }
         return tunnel.customRules.first {
-            $0.toClashRuleString().uppercased() == Self.blockQUICSignature
+            $0.kind == .and && $0.toClashRuleString().uppercased() == Self.blockQUICSignature
         }
     }
 
@@ -1271,6 +1307,36 @@ struct RulesView: View {
         return [.direct] + groups + [.reject]
     }
 
+    @ViewBuilder
+    private func profileRulesBlock(
+        summary: ProfileConfigurationSummary?,
+        displayedRules: [RuleConfigurationSummary],
+        scrollProxy: ScrollViewProxy
+    ) -> some View {
+        if let summary {
+            profileRulesSection(
+                summary: summary,
+                displayedRules: displayedRules,
+                onTestDestination: { destination in
+                    scrollToRouteTester(using: scrollProxy, query: destination)
+                }
+            )
+
+            if !isProfileFiltered {
+                TruncationNotice(
+                    visibleCount: displayedRules.count,
+                    totalCount: summary.ruleCount
+                )
+            }
+        } else {
+            FeatureEmptyState(
+                symbol: "list.bullet.rectangle.portrait",
+                title: AppLocalization.string("No rule set loaded"),
+                detail: AppLocalization.string("Import a validated profile to inspect profile routing order and targets.")
+            )
+        }
+    }
+
     private func profileRulesSection(
         summary: ProfileConfigurationSummary,
         displayedRules: [RuleConfigurationSummary],
@@ -1282,12 +1348,14 @@ struct RulesView: View {
         let totalCount = summary.ruleCount
         let overrideTargets = ruleOverrideTargets(summary: summary)
         let hasActiveProfileFilter = isProfileFiltered
-        let destinationRuleTargets: [String: CustomRuleTarget] = Dictionary(
-            tunnel.customRules
-                .filter(\.isEnabled)
-                .map { ("\($0.kind.rawValue)|\($0.value.lowercased())", $0.target) },
-            uniquingKeysWith: { first, _ in first }
-        )
+        let destinationRuleTargets: [String: CustomRuleTarget] = tunnel.customRules.isEmpty
+            ? [:]
+            : Dictionary(
+                tunnel.customRules
+                    .filter(\.isEnabled)
+                    .map { ("\($0.kind.rawValue)|\($0.value.lowercased())", $0.target) },
+                uniquingKeysWith: { first, _ in first }
+            )
         return section(
             title: AppLocalization.string("Profile rules"),
             note: AppLocalization.string("Matched top to bottom; the first match wins")
@@ -1560,32 +1628,51 @@ struct RulesView: View {
             cachedDisplayedProfileRules = useFullRules ? summary.allRules : summary.rules
             return
         }
+        if trimmed.isEmpty {
+            let sourceRules = useFullRules ? summary.allRules : summary.rules
+            var filtered: [RuleConfigurationSummary] = []
+            filtered.reserveCapacity(min(sourceRules.count, 512))
+            for rule in sourceRules {
+                guard selectedAction.accepts(rule.target) else { continue }
+                if selectedProfileKindFilter != .all,
+                   RuleKindFilter.classify(kind: rule.kind) != selectedProfileKindFilter {
+                    continue
+                }
+                filtered.append(rule)
+            }
+            cachedDisplayedProfileRules = filtered
+            return
+        }
+
+        let signature = activeSummarySignature
         let indexed: [IndexedProfileRule]
         if useFullRules {
-            if cachedIndexedFullSummary != summary {
+            if cachedIndexedFullSignature != signature {
                 cachedIndexedFullRules = summary.allRules.map(IndexedProfileRule.init(rule:))
-                cachedIndexedFullSummary = summary
+                cachedIndexedFullSignature = signature
             }
             indexed = cachedIndexedFullRules
         } else {
-            if cachedIndexedPreviewSummary != summary {
+            if cachedIndexedPreviewSignature != signature {
                 cachedIndexedPreviewRules = summary.rules.map(IndexedProfileRule.init(rule:))
-                cachedIndexedPreviewSummary = summary
+                cachedIndexedPreviewSignature = signature
             }
             indexed = cachedIndexedPreviewRules
         }
 
         let query = trimmed.lowercased()
-        cachedDisplayedProfileRules = indexed.compactMap { entry in
-            guard selectedAction.accepts(entry.rule.target) else { return nil }
+        var matched: [RuleConfigurationSummary] = []
+        matched.reserveCapacity(min(indexed.count, 256))
+        for entry in indexed {
+            guard selectedAction.accepts(entry.rule.target) else { continue }
             if selectedProfileKindFilter != .all, entry.kindFilter != selectedProfileKindFilter {
-                return nil
+                continue
             }
-            if !query.isEmpty, !entry.searchableText.contains(query) {
-                return nil
+            if entry.searchableText.contains(query) {
+                matched.append(entry.rule)
             }
-            return entry.rule
         }
+        cachedDisplayedProfileRules = matched
     }
 }
 
@@ -2197,17 +2284,23 @@ struct RuleTargetLabel: View {
 
 private struct RuleHitCountBadge: View {
     @ObservedObject private var store = RuleHitCountStore.shared
-    let rule: RuleConfigurationSummary
+    let normalizedKey: String
 
-    private var lookupKey: String {
-        if let criteria = rule.criteria, !criteria.isEmpty {
-            return "\(rule.kind),\(criteria)"
-        }
-        return rule.kind
+    init(rule: RuleConfigurationSummary) {
+        self.normalizedKey = RuleHitCountStore.normalizedKey(kind: rule.kind, criteria: rule.criteria)
     }
 
     var body: some View {
-        if let stat = store.stat(forRule: lookupKey), stat.hitCount > 0 {
+        RuleHitCountBadgeLabel(stat: store.stat(normalizedKey: normalizedKey))
+            .equatable()
+    }
+}
+
+private struct RuleHitCountBadgeLabel: View, Equatable {
+    let stat: RuleHitStat?
+
+    var body: some View {
+        if let stat, stat.hitCount > 0 {
             Text(verbatim: "\(stat.hitCount)")
                 .font(.caption2.monospacedDigit().weight(.medium))
                 .foregroundStyle(AetherReadableTint(color: .purple))

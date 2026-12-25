@@ -36,10 +36,6 @@ struct ScenarioRulePresetsSection: View {
 
     var body: some View {
         let presetStates = tunnel.scenarioRulePresetStates
-        let statesByID = Dictionary(
-            presetStates.map { ($0.id, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
         let availableGroups = tunnel.availableScenarioRulePresetGroups
         let primaryGroupName = availableGroups.first { group in
             let upper = group.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -78,7 +74,7 @@ struct ScenarioRulePresetsSection: View {
             VStack(spacing: 0) {
                 let definitions = ScenarioRulePresetDefinition.all
                 ForEach(definitions) { definition in
-                    let state = statesByID[definition.id]
+                    let state = presetStates.first(where: { $0.id == definition.id })
                         ?? ScenarioRulePresetState(id: definition.id, isEnabled: false, target: definition.id.defaultTarget)
                     ScenarioRulePresetRow(
                         definition: definition,

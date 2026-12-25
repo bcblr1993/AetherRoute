@@ -177,12 +177,16 @@ public struct RuleHitStat: Codable, Equatable, Sendable {
 /// from live telemetry snapshots without double-counting long-lived connections.
 public struct RuleHitCountTracker: Sendable {
     public let maxTrackedConnectionIDs: Int
-    private var seenConnectionIDs: Set<String> = []
-    private var seenOrder: [String] = []
+    private var seenConnectionEpochs: [String: UInt64] = [:]
+    private var currentEpoch: UInt64 = 0
     private var statsByNormalizedRule: [String: RuleHitStat] = [:]
 
     public init(maxTrackedConnectionIDs: Int = 8_192) {
         self.maxTrackedConnectionIDs = max(64, maxTrackedConnectionIDs)
+    }
+
+    public var trackedConnectionCount: Int {
+        seenConnectionEpochs.count
     }
 
     @discardableResult
@@ -190,16 +194,15 @@ public struct RuleHitCountTracker: Sendable {
         connections: [(id: String, rule: String)],
         at timestamp: Date = .now
     ) -> Bool {
+        guard !connections.isEmpty else { return false }
+        currentEpoch &+= 1
+        let epoch = currentEpoch
         var didChange = false
+
         for conn in connections {
-            guard !conn.id.isEmpty, !seenConnectionIDs.contains(conn.id) else {
+            guard !conn.id.isEmpty else { continue }
+            if seenConnectionEpochs.updateValue(epoch, forKey: conn.id) != nil {
                 continue
-            }
-            seenConnectionIDs.insert(conn.id)
-            seenOrder.append(conn.id)
-            if seenOrder.count > maxTrackedConnectionIDs {
-                let evicted = seenOrder.removeFirst()
-                seenConnectionIDs.remove(evicted)
             }
             let key = Self.normalizeRuleKey(conn.rule)
             guard !key.isEmpty else { continue }
@@ -212,7 +215,37 @@ public struct RuleHitCountTracker: Sendable {
             }
             didChange = true
         }
+
+        let effectiveCap = max(maxTrackedConnectionIDs, connections.count)
+        let pruneThreshold = effectiveCap + max(64, effectiveCap / 4)
+        if seenConnectionEpochs.count > pruneThreshold {
+            pruneInactiveConnections(currentEpoch: epoch, targetCount: effectiveCap)
+        }
         return didChange
+    }
+
+    private mutating func pruneInactiveConnections(currentEpoch: UInt64, targetCount: Int) {
+        let excess = seenConnectionEpochs.count - targetCount
+        guard excess > 0 else { return }
+
+        // Only evict closed connections (epoch < currentEpoch), oldest first,
+        // so active flows present in the latest snapshot are never cascade-evicted.
+        var closed: [(key: String, epoch: UInt64)] = []
+        closed.reserveCapacity(seenConnectionEpochs.count)
+        for (key, epoch) in seenConnectionEpochs where epoch < currentEpoch {
+            closed.append((key, epoch))
+        }
+        guard !closed.isEmpty else { return }
+        if closed.count <= excess {
+            for entry in closed {
+                seenConnectionEpochs.removeValue(forKey: entry.key)
+            }
+            return
+        }
+        closed.sort { $0.epoch < $1.epoch }
+        for entry in closed.prefix(excess) {
+            seenConnectionEpochs.removeValue(forKey: entry.key)
+        }
     }
 
     public func stat(forRule rule: String) -> RuleHitStat? {
@@ -224,23 +257,119 @@ public struct RuleHitCountTracker: Sendable {
     }
 
     public mutating func reset() {
-        seenConnectionIDs.removeAll()
-        seenOrder.removeAll()
+        seenConnectionEpochs.removeAll()
+        currentEpoch = 0
         statsByNormalizedRule.removeAll()
     }
 
     public static func normalizeRuleKey(_ raw: String) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = trimWhitespace(raw[...])
         guard !trimmed.isEmpty else { return "" }
         // Normalize "TYPE,PAYLOAD,TARGET" -> "TYPE,PAYLOAD" or "MATCH"
-        let parts = trimmed.split(separator: ",", omittingEmptySubsequences: false)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-        if parts.count >= 2 {
-            let kind = parts[0].uppercased()
-            let payload = parts[1].lowercased()
-            return payload.isEmpty ? kind : "\(kind),\(payload)"
+        if let firstComma = trimmed.firstIndex(of: ",") {
+            let kindPart = trimWhitespace(trimmed[..<firstComma])
+            let afterFirst = trimmed[trimmed.index(after: firstComma)...]
+            let payloadRaw: Substring
+            if let secondComma = afterFirst.firstIndex(of: ",") {
+                payloadRaw = afterFirst[..<secondComma]
+            } else {
+                payloadRaw = afterFirst
+            }
+            let payloadPart = trimWhitespace(payloadRaw)
+            return formatNormalizedRuleKey(kind: kindPart, payload: payloadPart)
         }
-        return parts[0].uppercased()
+        return uppercaseFast(trimmed)
+    }
+
+    public static func normalizeRuleKey(kind: String, payload: String?) -> String {
+        let kindPart = trimWhitespace(kind[...])
+        guard !kindPart.isEmpty else { return "" }
+        let payloadPart = payload.map { trimWhitespace($0[...]) } ?? ""[...]
+        return formatNormalizedRuleKey(kind: kindPart, payload: payloadPart)
+    }
+
+    private static func formatNormalizedRuleKey(kind: Substring, payload: Substring) -> String {
+        guard !kind.isEmpty else { return "" }
+        let upperKind = uppercaseFast(kind)
+        if payload.isEmpty {
+            return upperKind
+        }
+        let lowerPayload = lowercaseFast(payload)
+        var combined = String()
+        combined.reserveCapacity(upperKind.utf8.count + 1 + lowerPayload.utf8.count)
+        combined.append(upperKind)
+        combined.append(",")
+        combined.append(lowerPayload)
+        return combined
+    }
+
+    private static func trimWhitespace(_ s: Substring) -> Substring {
+        var start = s.startIndex
+        var end = s.endIndex
+        while start < end {
+            let c = s[start]
+            if c == " " || c == "\t" || c == "\n" || c == "\r" {
+                start = s.index(after: start)
+            } else if c.isASCII {
+                break
+            } else {
+                return s.trimmingCharacters(in: .whitespacesAndNewlines)[...]
+            }
+        }
+        while end > start {
+            let prev = s.index(before: end)
+            let c = s[prev]
+            if c == " " || c == "\t" || c == "\n" || c == "\r" {
+                end = prev
+            } else if c.isASCII {
+                break
+            } else {
+                return s[start..<end].trimmingCharacters(in: .whitespacesAndNewlines)[...]
+            }
+        }
+        return s[start..<end]
+    }
+
+    private static func uppercaseFast(_ s: Substring) -> String {
+        var needsTransform = false
+        for byte in s.utf8 {
+            if byte >= 0x80 {
+                return s.uppercased()
+            }
+            if byte >= 97 && byte <= 122 {
+                needsTransform = true
+            }
+        }
+        if !needsTransform {
+            return String(s)
+        }
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(s.utf8.count)
+        for byte in s.utf8 {
+            bytes.append((byte >= 97 && byte <= 122) ? (byte &- 32) : byte)
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    private static func lowercaseFast(_ s: Substring) -> String {
+        var needsTransform = false
+        for byte in s.utf8 {
+            if byte >= 0x80 {
+                return s.lowercased()
+            }
+            if byte >= 65 && byte <= 90 {
+                needsTransform = true
+            }
+        }
+        if !needsTransform {
+            return String(s)
+        }
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(s.utf8.count)
+        for byte in s.utf8 {
+            bytes.append((byte >= 65 && byte <= 90) ? (byte &+ 32) : byte)
+        }
+        return String(decoding: bytes, as: UTF8.self)
     }
 }
 
