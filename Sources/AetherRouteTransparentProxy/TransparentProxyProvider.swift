@@ -91,8 +91,9 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
     private var lastPathSignature: String?
     private let uplinkLock = NSLock()
     private var physicalInterfaces: [NWInterface] = []
-    private var providerStopping = false
-    private var providerSleeping = false
+    private var sleepState = ProviderSleepState()
+    private var providerStopping: Bool { sleepState.isStopping }
+    private var providerSleeping: Bool { sleepState.isSleeping }
     private let startSessionGate = TransparentProxyStartSessionGate()
 
     override init() {
@@ -182,7 +183,9 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                     // cheap next to leaving the user offline until they
                     // reconnect by hand. Without an uplink there is nothing to
                     // rebuild onto; the next path change starts a new run.
-                    if let self, let uplink = self.currentPhysicalUplink() {
+                    if let self,
+                       !self.uplinkLock.withLock({ self.sleepState.suppressesRecovery }),
+                       let uplink = self.currentPhysicalUplink() {
                         if self.rebuildRuntimeForRecovery(reason: "exhausted") {
                             let sig = self.pathSignature(for: uplink)
                             self.resetLedgerLock.withLock {
@@ -217,7 +220,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
         Self.runtimeLog.lifecycle("stage=startProxy requested")
         let initialSignature = sampleCurrentPathSignature()
         let startGeneration = uplinkLock.withLock { () -> UInt64 in
-            providerStopping = false
+            sleepState.markStarted()
             lastPathSignature = initialSignature
             return startSessionGate.beginStart()
         }
@@ -482,16 +485,15 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
     ) {
         Self.runtimeLog.lifecycle("stage=stopProxy requested")
         uplinkLock.withLock {
-            providerStopping = true
-            providerSleeping = false
+            sleepState.markStopping()
             lastPathSignature = nil
             startSessionGate.markStopping()
+            recovery.cancel(reason: "stopProxy")
         }
         resetLedgerLock.withLock {
             resetLedger.invalidate()
         }
         stopPathMonitoring()
-        recovery.cancel(reason: "stopProxy")
         recipeLock.withLock { runtimeRecipe = nil }
         let completion = ProxyStopCompletion(completionHandler)
         runtimeController.stop {
@@ -510,7 +512,8 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
     override func sleep(completionHandler: @escaping () -> Void) {
         Self.runtimeLog.lifecycle("stage=sleep requested")
         uplinkLock.withLock {
-            providerSleeping = true
+            sleepState.markSleeping()
+            recovery.cancel(reason: "sleep")
         }
         let pendingWork = pathStateLock.withLock { () -> DispatchWorkItem? in
             let work = pendingPathChangeWorkItem
@@ -518,18 +521,23 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
             return work
         }
         pendingWork?.cancel()
-        recovery.cancel(reason: "sleep")
         completionHandler()
     }
 
     override func wake() {
         Self.runtimeLog.lifecycle("stage=wake requested")
-        uplinkLock.withLock {
-            providerSleeping = false
+        let transition = uplinkLock.withLock { () -> ProviderSleepState.WakeTransition in
+            let transition = sleepState.markWoken()
+            if transition.shouldTriggerRecovery {
+                // Was a fixed pair of resets at +0s and +1.5s. A laptop reopening onto
+                // Wi-Fi is rarely ready that soon, and nothing re-ran afterwards.
+                recovery.trigger(reason: "wake", supersedes: true)
+            }
+            return transition
         }
-        // Was a fixed pair of resets at +0s and +1.5s. A laptop reopening onto
-        // Wi-Fi is rarely ready that soon, and nothing re-ran afterwards.
-        recovery.trigger(reason: "wake", supersedes: true)
+        if !transition.shouldTriggerRecovery {
+            Self.runtimeLog.lifecycle("stage=wake ignored providerStopping=true")
+        }
     }
 
     /// One recovery attempt, on the coordinator's queue.
@@ -706,7 +714,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
     /// in `.direct`) with a 1.5s timeout so stale proxy/QUIC pools are never
     /// masked by `DIRECT` and a blackholed link fails fast into a core reset.
     private func wakePreResetPathIsHealthy() -> Bool {
-        guard !uplinkLock.withLock({ providerStopping }),
+        guard !uplinkLock.withLock({ sleepState.suppressesRecovery }),
               resetLedgerLock.withLock({ resetLedger.resetSucceeded }) else { return false }
         let routingMode = recipeLock.withLock { runtimeRecipe?.routingMode } ?? .rule
         let healthy = NetworkRecoveryHealthPolicy.isWakePreResetReachable(
@@ -732,7 +740,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
     /// run could report `recovered` while proxied traffic was still dead. Only
     /// a probe through the engine is evidence now.
     private func dataPathIsHealthy() -> Bool {
-        guard !uplinkLock.withLock({ providerStopping }),
+        guard !uplinkLock.withLock({ sleepState.suppressesRecovery }),
               resetLedgerLock.withLock({ resetLedger.resetSucceeded }) else { return false }
         let routingMode = recipeLock.withLock { runtimeRecipe?.routingMode } ?? .rule
         return NetworkRecoveryHealthPolicy.isReachable(
@@ -871,16 +879,18 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
             cachedPathInterfaces: cached
         )
         let signature = PhysicalUplinkDetector.pathSignature(store: store, uplink: uplink)
-        let previous = uplinkLock.withLock { () -> String? in
+        let transition = uplinkLock.withLock { () -> (previous: String, signature: String)? in
+            guard !sleepState.suppressesRecovery else { return nil }
             let prev = lastPathSignature
             lastPathSignature = signature
-            return prev
+            guard let prev, prev != signature else { return nil }
+            recovery.trigger(reason: reason, supersedes: true)
+            return (prev, signature)
         }
-        guard let previous, previous != signature else { return }
+        guard let transition else { return }
         Self.osLogger.info(
-            "stage=physicalUplinkChanged scheduling recovery reason=\(reason, privacy: .public) signature=\(signature, privacy: .public) previous=\(previous, privacy: .public)"
+            "stage=physicalUplinkChanged scheduling recovery reason=\(reason, privacy: .public) signature=\(transition.signature, privacy: .public) previous=\(transition.previous, privacy: .public)"
         )
-        recovery.trigger(reason: reason, supersedes: true)
     }
 
     private static func transportLogLabel(for flow: NEAppProxyFlow) -> String {
@@ -1185,11 +1195,25 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
     }
 
     private func handleResetNetwork() -> ProxySelectionProviderResponse {
-        Self.runtimeLog.lifecycle("stage=appMessage resetNetwork requested")
-        // `NEProvider.wake()` is not guaranteed to arrive, so the host's wake
-        // request has to start the same converging run rather than a single
-        // best-effort reset.
-        recovery.trigger(reason: "appMessage", supersedes: true)
+        let transition = uplinkLock.withLock { () -> ProviderSleepState.WakeTransition in
+            let transition = sleepState.wakeForResetNetwork()
+            if transition.shouldTriggerRecovery {
+                // `NEProvider.wake()` is not guaranteed to arrive, so the host's wake
+                // request has to clear any stale sleep state atomically and start the
+                // same converging run rather than a single best-effort reset.
+                recovery.trigger(reason: "appMessage", supersedes: true)
+            }
+            return transition
+        }
+        guard transition.shouldTriggerRecovery else {
+            Self.runtimeLog.lifecycle("stage=appMessage resetNetwork rejected providerStopping=true")
+            return .failure(.unavailable)
+        }
+        if transition.clearedSleepState {
+            Self.runtimeLog.lifecycle("stage=appMessage resetNetwork requested clearedSleepState=true")
+        } else {
+            Self.runtimeLog.lifecycle("stage=appMessage resetNetwork requested")
+        }
         return .networkReset
     }
 

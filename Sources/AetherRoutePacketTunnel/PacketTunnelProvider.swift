@@ -105,8 +105,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var physicalInterfaces: [NWInterface] = []
     private let resetLedgerLock = NSLock()
     private var resetLedger = UplinkResetLedger()
-    private var providerStopping = false
-    private var providerSleeping = false
+    private var sleepState = ProviderSleepState()
+    private var providerStopping: Bool { sleepState.isStopping }
+    private var providerSleeping: Bool { sleepState.isSleeping }
     private var recoveryRoutingMode: RoutingMode = .rule
     /// Launch-only inputs a live profile reload must carry forward: the
     /// reload payload comes from the app without them, and the root-run
@@ -150,7 +151,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     // (or one final emergency rebuild fails), tear down the
                     // tunnel so routes/DNS are released instead of black-holing.
                     if !self.currentCore().isBridgeRunning,
-                       !self.uplinkLock.withLock({ self.providerStopping }) {
+                       !self.uplinkLock.withLock({ self.sleepState.suppressesRecovery }) {
                         if !self.rebuildCoreForRecovery(reason: "exhausted-\(reason)") {
                             Self.runtimeLogger.error(
                                 "stage=recoveryExhausted cancellingTunnel reason=deadCoreUnrecoverable"
@@ -201,7 +202,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     ) {
         let initialSignature = sampleCurrentPathSignature()
         uplinkLock.withLock {
-            providerStopping = false
+            sleepState.markStarted()
             lastPathSignature = initialSignature
         }
         resetLedgerLock.withLock {
@@ -381,9 +382,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         // Mark stopping FIRST under `uplinkLock` -> `coreLock` so any concurrent
         // core swap either aborts before installing or is captured here and stopped.
         let activeCoreToStop = uplinkLock.withLock { () -> (any CoreBridge)? in
-            providerStopping = true
-            providerSleeping = false
+            sleepState.markStopping()
             lastPathSignature = nil
+            recovery.cancel(reason: "stopTunnel")
             return coreLock.withLock { coreStorage }
         }
         resetLedgerLock.withLock {
@@ -392,7 +393,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         stopPathMonitoring()
         dataPlaneSampler.stop()
         recipeLock.withLock { activeRecipe = nil }
-        recovery.cancel(reason: "stopTunnel")
         // macOS keeps the tunnel's interface, routes and DNS installed until
         // this completion handler returns, so it must not wait on the engine
         // unwinding. `core.stop` signals the engine and returns; the join
@@ -413,7 +413,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         Self.runtimeLogger.info("stage=sleep requested")
         Self.diagnosticLog.lifecycle("stage=sleep requested")
         uplinkLock.withLock {
-            providerSleeping = true
+            sleepState.markSleeping()
+            recovery.cancel(reason: "sleep")
         }
         let pendingWork = pathStateLock.withLock { () -> DispatchWorkItem? in
             let work = pendingPathChangeWorkItem
@@ -421,17 +422,22 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             return work
         }
         pendingWork?.cancel()
-        recovery.cancel(reason: "sleep")
         completionHandler()
     }
 
     override func wake() {
         Self.runtimeLogger.info("stage=wake requested")
         Self.diagnosticLog.lifecycle("stage=wake requested")
-        uplinkLock.withLock {
-            providerSleeping = false
+        let transition = uplinkLock.withLock { () -> ProviderSleepState.WakeTransition in
+            let transition = sleepState.markWoken()
+            if transition.shouldTriggerRecovery {
+                recovery.trigger(reason: "wake", supersedes: true)
+            }
+            return transition
         }
-        recovery.trigger(reason: "wake", supersedes: true)
+        if !transition.shouldTriggerRecovery {
+            Self.runtimeLogger.info("stage=wake ignored providerStopping=true")
+        }
     }
 
     override func handleAppMessage(
@@ -719,16 +725,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             cachedPathInterfaces: cached
         )
         let signature = PhysicalUplinkDetector.pathSignature(store: store, uplink: uplink)
-        let previous = uplinkLock.withLock { () -> String? in
+        let transition = uplinkLock.withLock { () -> (previous: String, signature: String)? in
+            guard !sleepState.suppressesRecovery else { return nil }
             let prev = lastPathSignature
             lastPathSignature = signature
-            return prev
+            guard let prev, prev != signature else { return nil }
+            recovery.trigger(reason: reason, supersedes: true)
+            return (prev, signature)
         }
-        guard let previous, previous != signature else { return }
+        guard let transition else { return }
         Self.runtimeLogger.info(
-            "stage=physicalUplinkChanged scheduling recovery reason=\(reason, privacy: .public) signature=\(signature, privacy: .public) previous=\(previous, privacy: .public)"
+            "stage=physicalUplinkChanged scheduling recovery reason=\(reason, privacy: .public) signature=\(transition.signature, privacy: .public) previous=\(transition.previous, privacy: .public)"
         )
-        recovery.trigger(reason: reason, supersedes: true)
     }
 
     /// Primary physical hardware uplink interface, resolved via SystemConfiguration
@@ -758,7 +766,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         resetLedgerLock.withLock {
             resetLedger.invalidate()
         }
-        recovery.trigger(reason: "engineUnexpectedExit", supersedes: true)
+        uplinkLock.withLock {
+            guard !sleepState.suppressesRecovery else { return }
+            recovery.trigger(reason: "engineUnexpectedExit", supersedes: true)
+        }
     }
 
     @discardableResult
@@ -933,7 +944,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// masked by `DIRECT` and a blackholed link fails fast into a core reset.
     private func wakePreResetPathIsHealthy() -> Bool {
         let activeCore = currentCore()
-        guard !uplinkLock.withLock({ providerStopping }),
+        guard !uplinkLock.withLock({ sleepState.suppressesRecovery }),
               activeCore.isBridgeRunning,
               let uplink = currentPhysicalUplink() else { return false }
         let store = SCDynamicStoreCreate(nil, "AetherRoute wake health signature" as CFString, nil, nil)
@@ -967,7 +978,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// proxy connection — which is exactly the state a sleep invalidates.
     private func dataPathIsHealthy() -> Bool {
         let activeCore = currentCore()
-        guard !uplinkLock.withLock({ providerStopping }),
+        guard !uplinkLock.withLock({ sleepState.suppressesRecovery }),
               activeCore.isBridgeRunning,
               let uplink = currentPhysicalUplink() else { return false }
         let store = SCDynamicStoreCreate(nil, "AetherRoute health signature" as CFString, nil, nil)
@@ -1137,12 +1148,25 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     private func handleResetNetwork() throws -> ProxySelectionProviderResponse {
-        Self.runtimeLogger.info("stage=appMessage resetNetwork requested")
-        // The host asks for this on wake or path change, and `NEProvider.wake()` is not
-        // guaranteed to arrive — on a live host it never did across an entire
-        // session. Route it through the coordinator so the app's single request
-        // still gets the full converging retry loop instead of one attempt.
-        recovery.trigger(reason: "appMessage", supersedes: true)
+        let transition = uplinkLock.withLock { () -> ProviderSleepState.WakeTransition in
+            let transition = sleepState.wakeForResetNetwork()
+            if transition.shouldTriggerRecovery {
+                // The host asks for this on wake or path change, and `NEProvider.wake()` is not
+                // guaranteed to arrive — on a live host it never did across an entire
+                // session. Clear any stale sleep state atomically and route through the
+                // coordinator so the app's single request still gets the full converging
+                // retry loop instead of one attempt.
+                recovery.trigger(reason: "appMessage", supersedes: true)
+            }
+            return transition
+        }
+        guard transition.shouldTriggerRecovery else {
+            Self.runtimeLogger.info("stage=appMessage resetNetwork rejected providerStopping=true")
+            return .failure(.unavailable)
+        }
+        Self.runtimeLogger.info(
+            "stage=appMessage resetNetwork requested clearedSleepState=\(transition.clearedSleepState, privacy: .public)"
+        )
         return .networkReset
     }
 
@@ -1785,8 +1809,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     deinit {
         stopPathMonitoring()
-        if !uplinkLock.withLock({ providerStopping }) {
-            uplinkLock.withLock { providerStopping = true }
+        let shouldStopCore = uplinkLock.withLock { () -> Bool in
+            guard !sleepState.isStopping else { return false }
+            sleepState.markStopping()
+            recovery.cancel(reason: "deinit")
+            return true
+        }
+        if shouldStopCore {
             currentCore().stop {}
         }
     }
