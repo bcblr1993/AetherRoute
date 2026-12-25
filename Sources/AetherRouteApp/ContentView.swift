@@ -862,6 +862,7 @@ struct ContentView: View {
         if let section {
             UIResponsivenessProbe.begin("main.\(section.rawValue)")
         }
+        tunnel.beginSectionTransition()
         visitedSections.insert(section ?? .overview)
         selectedSection = section
     }
@@ -925,7 +926,7 @@ struct ContentView: View {
         }
         .animation(AetherVisual.animation(AetherVisual.toastArriveSpring, reduceMotion: reduceMotion), value: updater.availability.availableVersion)
         .animation(AetherVisual.animation(AetherVisual.toastArriveSpring, reduceMotion: reduceMotion), value: dismissedUpdateVersion)
-        .navigationTitle(section.title)
+        .navigationTitle(Text(verbatim: "AetherRoute"))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(section.subtitle)
         .task(id: section) {
@@ -1315,59 +1316,60 @@ private struct OverviewView: View {
         let _ = locale
         ScrollView {
             VStack(spacing: AetherVisual.sectionSpacing) {
-                if pageActive {
-                    if needsOnboarding {
-                        AetherPageHeader(.overview)
-                        onboardingCard
-                            .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-                    ConnectionHero(
-                        openProfiles: openProfiles,
-                        openNetworkSetup: { activeSheet = .networkSetup }
-                    )
+                if needsOnboarding {
+                    AetherPageHeader(.overview)
+                    onboardingCard
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
+                ConnectionHero(
+                    isActive: pageActive,
+                    openProfiles: openProfiles,
+                    openNetworkSetup: { activeSheet = .networkSetup }
+                )
                 if !needsOnboarding {
                     controlsSection
 
-                    if pageActive {
-                        if showsTraffic {
-                            TrafficHeroReadoutsBar(
-                                isConnected: tunnel.isConnected,
-                                telemetry: tunnel.telemetryViewModel
-                            )
-                            .transition(.opacity)
-                        }
+                    if showsTraffic {
+                        TrafficHeroReadoutsBar(
+                            isConnected: tunnel.isConnected,
+                            isActive: pageActive,
+                            telemetry: tunnel.telemetryViewModel
+                        )
+                        .transition(.opacity)
+                    }
 
-                        if showsTraffic {
-                            AetherInstrumentHairline()
-
-                            TrafficCard(
-                                isConnected: tunnel.isConnected,
-                                isRealtime: overviewWindowDemand == .realtime,
-                                isBackground: overviewWindowDemand == .background,
-                                subscriptionUsage: tunnel.effectiveActiveSubscriptionUsage,
-                                telemetry: tunnel.telemetryViewModel,
-                                openStatistics: { activeSheet = .trafficStatistics }
-                            )
-                            .transition(.opacity)
-                        }
-
+                    if showsTraffic {
                         AetherInstrumentHairline()
 
-                        Button {
-                            showsNetworkDetails.toggle()
-                        } label: {
-                            HStack {
-                                Label(AppLocalization.string("Network details"), systemImage: "chart.bar")
-                                Spacer()
-                                Image(systemName: showsNetworkDetails ? "chevron.up" : "chevron.down")
-                            }
-                            .font(.headline)
-                            .contentShape(Rectangle())
+                        TrafficCard(
+                            isConnected: tunnel.isConnected,
+                            isActive: pageActive,
+                            isRealtime: pageActive && overviewWindowDemand == .realtime,
+                            isBackground: pageActive && overviewWindowDemand == .background,
+                            subscriptionUsage: tunnel.effectiveActiveSubscriptionUsage,
+                            telemetry: tunnel.telemetryViewModel,
+                            openStatistics: { activeSheet = .trafficStatistics }
+                        )
+                        .transition(.opacity)
+                    }
+
+                    AetherInstrumentHairline()
+
+                    Button {
+                        showsNetworkDetails.toggle()
+                    } label: {
+                        HStack {
+                            Label(AppLocalization.string("Network details"), systemImage: "chart.bar")
+                            Spacer()
+                            Image(systemName: showsNetworkDetails ? "chevron.up" : "chevron.down")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("overview-network-details")
-                        if showsNetworkDetails {
+                        .font(.headline)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("overview-network-details")
+                    if showsNetworkDetails {
+                        if pageActive {
                             AetherOverviewInstrumentMatrixView(
                                 egressStore: tunnel.egressProbeStore,
                                 telemetry: tunnel.telemetryViewModel,
@@ -1821,6 +1823,7 @@ private struct ConnectionHero: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
+    let isActive: Bool
     let openProfiles: () -> Void
     let openNetworkSetup: () -> Void
     @State private var isRecheckingApproval = false
@@ -2000,9 +2003,14 @@ private struct ConnectionHero: View {
     private var heroSubtitle: some View {
         if tunnel.isConnected, let since = tunnel.connectedSince {
             let engineTitle = tunnel.effectiveConnectedEngineMode.localizedTitle
-            TimelineView(.periodic(from: since, by: 60)) { context in
-                let duration = AppLocalization.duration(context.date.timeIntervalSince(since))
-                Text(AppLocalization.format("%@ · Connected for %@", engineTitle, duration))
+            if isActive {
+                TimelineView(.periodic(from: since, by: 60)) { context in
+                    let duration = AppLocalization.duration(context.date.timeIntervalSince(since))
+                    Text(AppLocalization.format("%@ · Connected for %@", engineTitle, duration))
+                        .monospacedDigit()
+                }
+            } else {
+                Text(verbatim: engineTitle)
                     .monospacedDigit()
             }
         } else if tunnel.state == .disconnected, tunnel.activeProfile != nil {
@@ -2960,11 +2968,11 @@ enum OverviewExitDrawerPolicy {
         selectedGroupName: String?,
         primaryGroup: ProxyGroupConfigurationSummary?,
         manualGroups: [ProxyGroupConfigurationSummary],
-        globalGroup: ProxyGroupConfigurationSummary?
+        globalGroup: @autoclosure () -> ProxyGroupConfigurationSummary?
     ) -> ProxyGroupConfigurationSummary? {
         switch mode {
         case .global:
-            return globalGroup
+            return globalGroup()
         case .rule, .direct:
             if let selectedGroupName,
                let matched = manualGroups.first(where: { $0.name == selectedGroupName }) {
@@ -2974,7 +2982,7 @@ enum OverviewExitDrawerPolicy {
                manualGroups.contains(where: { $0.name == primaryGroup.name }) {
                 return primaryGroup
             }
-            return manualGroups.first ?? primaryGroup ?? globalGroup
+            return manualGroups.first ?? primaryGroup ?? globalGroup()
         }
     }
 
@@ -3171,9 +3179,6 @@ private struct OverviewExitRow: View {
             guard let primaryGroupName else { return }
             await tunnel.refreshProxySelection(group: primaryGroupName)
         }
-        .onAppear {
-            refreshProxyLookup()
-        }
         .onChange(of: effectiveRoutingMode) { _, _ in
             searchText = ""
         }
@@ -3181,10 +3186,17 @@ private struct OverviewExitRow: View {
             selectedGroupName = nil
             searchText = ""
             pendingMember = nil
-            refreshProxyLookup()
+            cachedSummary = nil
+            cachedProxyLookup = .empty
         }
         .onChange(of: tunnel.activeProfileSummary) { _, _ in
-            refreshProxyLookup()
+            cachedSummary = nil
+            cachedProxyLookup = .empty
+        }
+        .onChange(of: isExpanded) { _, expanded in
+            if expanded {
+                refreshProxyLookup()
+            }
         }
     }
 
@@ -3972,6 +3984,7 @@ private struct LiveTelemetryMetric: View {
     let dot: Color?
     let metric: LiveTelemetryMetricKind
     let isConnected: Bool
+    var isActive: Bool = true
     let telemetry: NetworkTelemetryViewModel
     var isHero: Bool = false
     var trailingAligned: Bool = false
@@ -3987,12 +4000,19 @@ private struct LiveTelemetryMetric: View {
             }
             .font(.caption)
             .foregroundStyle(AetherVisual.secondaryText)
-            LiveTelemetryMetricValue(
-                metric: metric,
-                isConnected: isConnected,
-                telemetry: telemetry,
-                isHero: isHero
-            )
+            if isActive {
+                LiveTelemetryMetricValue(
+                    metric: metric,
+                    isConnected: isConnected,
+                    telemetry: telemetry,
+                    isHero: isHero
+                )
+            } else {
+                Text(verbatim: "—")
+                    .font(isHero ? .title.weight(.bold) : .title3.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(AetherVisual.secondaryText)
+            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -4111,6 +4131,7 @@ private struct LiveMemoryWell: View {
     @Environment(\.colorScheme) private var colorScheme
     let kind: LiveMemoryMetricKind
     let isConnected: Bool
+    var isActive: Bool = true
     let telemetry: NetworkTelemetryViewModel
 
     private var title: String {
@@ -4137,11 +4158,19 @@ private struct LiveMemoryWell: View {
             Text(title)
                 .foregroundStyle(AetherVisual.secondaryText)
                 .lineLimit(1)
-            LiveMemoryWellValue(
-                kind: kind,
-                isConnected: isConnected,
-                model: telemetry
-            )
+            if isActive {
+                LiveMemoryWellValue(
+                    kind: kind,
+                    isConnected: isConnected,
+                    model: telemetry
+                )
+            } else {
+                Text(verbatim: "—")
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                    .foregroundStyle(AetherVisual.secondaryText)
+                    .lineLimit(1)
+            }
         }
         .font(.caption)
         .fixedSize(horizontal: true, vertical: false)
@@ -4297,6 +4326,7 @@ private struct LiveTrafficHeaderPeakObserver: View {
 private struct TrafficHeroReadoutsBar: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let isConnected: Bool
+    var isActive: Bool = true
     let telemetry: NetworkTelemetryViewModel
 
     private var usesStackedLayout: Bool {
@@ -4312,6 +4342,7 @@ private struct TrafficHeroReadoutsBar: View {
                     dot: nil,
                     metric: .download,
                     isConnected: isConnected,
+                    isActive: isActive,
                     telemetry: telemetry,
                     isHero: true
                 )
@@ -4320,6 +4351,7 @@ private struct TrafficHeroReadoutsBar: View {
                     dot: nil,
                     metric: .upload,
                     isConnected: isConnected,
+                    isActive: isActive,
                     telemetry: telemetry,
                     isHero: true
                 )
@@ -4338,6 +4370,7 @@ private struct TrafficHeroReadoutsBar: View {
                             dot: nil,
                             metric: .download,
                             isConnected: isConnected,
+                            isActive: isActive,
                             telemetry: telemetry,
                             isHero: true
                         )
@@ -4352,6 +4385,7 @@ private struct TrafficHeroReadoutsBar: View {
                             dot: nil,
                             metric: .upload,
                             isConnected: isConnected,
+                            isActive: isActive,
                             telemetry: telemetry,
                             isHero: true,
                             trailingAligned: true
@@ -4377,6 +4411,7 @@ private struct TrafficCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
     let isConnected: Bool
+    var isActive: Bool = true
     let isRealtime: Bool
     let isBackground: Bool
     var subscriptionUsage: SubscriptionUsage? = nil
@@ -4415,11 +4450,15 @@ private struct TrafficCard: View {
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .accessibilityAddTraits(.isHeader)
-                    LiveTrafficHeaderPeakObserver(
-                        isConnected: isConnected,
-                        isRealtime: isRealtime,
-                        model: telemetry
-                    )
+                    if isActive {
+                        LiveTrafficHeaderPeakObserver(
+                            isConnected: isConnected,
+                            isRealtime: isRealtime,
+                            model: telemetry
+                        )
+                    } else {
+                        LiveTrafficPeakBadge(peakRateText: nil)
+                    }
                     HStack(spacing: AetherVisual.s2) {
                         HStack(spacing: AetherVisual.s1) {
                             Circle()
@@ -4446,20 +4485,32 @@ private struct TrafficCard: View {
                         Text(AppLocalization.string("Active connections"))
                             .font(.caption)
                             .foregroundStyle(AetherVisual.secondaryText)
-                        LiveTelemetryMetricValue(
-                            metric: .connections,
-                            isConnected: isConnected,
-                            telemetry: telemetry,
-                            isHero: false
-                        )
+                        if isActive {
+                            LiveTelemetryMetricValue(
+                                metric: .connections,
+                                isConnected: isConnected,
+                                telemetry: telemetry,
+                                isHero: false
+                            )
+                        } else {
+                            Text(verbatim: "—")
+                                .font(.title3.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(AetherVisual.secondaryText)
+                        }
                     }
                     .fixedSize(horizontal: true, vertical: false)
                     TrafficStatisticsButton(action: openStatistics)
                 }
             }
             if isConnected {
-                LiveTrafficHistoryGraph(model: telemetry, isRealtime: isRealtime, isBackground: isBackground)
-                    .transition(.opacity)
+                if isActive {
+                    LiveTrafficHistoryGraph(model: telemetry, isRealtime: isRealtime, isBackground: isBackground)
+                        .transition(.opacity)
+                } else {
+                    Color.clear
+                        .frame(height: AetherVisual.trafficChartHeight)
+                }
             } else {
                 VStack(alignment: .leading, spacing: AetherVisual.s1) {
                     Text(AppLocalization.string("Once connected, live download and upload curves appear here."))
@@ -4486,18 +4537,22 @@ private struct TrafficCard: View {
             if usesStackedLayout {
                 VStack(alignment: .leading, spacing: AetherVisual.s1) {
                     memoryWellsInline
-                    LiveMemoryTotalFooter(
-                        isConnected: isConnected,
-                        model: telemetry
-                    )
+                    if isActive {
+                        LiveMemoryTotalFooter(
+                            isConnected: isConnected,
+                            model: telemetry
+                        )
+                    }
                 }
             } else {
                 AetherWrapPairLayout(horizontalGap: AetherVisual.s3, verticalGap: AetherVisual.s1) {
                     memoryWellsInline
-                    LiveMemoryTotalFooter(
-                        isConnected: isConnected,
-                        model: telemetry
-                    )
+                    if isActive {
+                        LiveMemoryTotalFooter(
+                            isConnected: isConnected,
+                            model: telemetry
+                        )
+                    }
                 }
             }
         }
@@ -4508,6 +4563,7 @@ private struct TrafficCard: View {
             LiveMemoryWell(
                 kind: .core,
                 isConnected: isConnected,
+                isActive: isActive,
                 telemetry: telemetry
             )
             Text(verbatim: "·")
@@ -4517,6 +4573,7 @@ private struct TrafficCard: View {
             LiveMemoryWell(
                 kind: .app,
                 isConnected: isConnected,
+                isActive: isActive,
                 telemetry: telemetry
             )
         }
@@ -4999,30 +5056,17 @@ private struct OverviewTrafficAreaChart: View {
 
     private func liveTipBeaconOverlay(points: [VisiblePoint], scaleMax: Double) -> some View {
         GeometryReader { proxy in
-            if proxy.size.width > 0, proxy.size.height > 0 {
-                let downloadTip = OverviewTrafficAreaChart.buildPoints(
-                    from: points,
-                    isDownload: true,
-                    maxVal: scaleMax,
-                    width: proxy.size.width,
-                    height: proxy.size.height
-                ).last
-                let uploadTip = OverviewTrafficAreaChart.buildPoints(
-                    from: points,
-                    isDownload: false,
-                    maxVal: scaleMax,
-                    width: proxy.size.width,
-                    height: proxy.size.height
-                ).last
+            if proxy.size.width > 0, proxy.size.height > 0, let last = points.last {
+                let plotWidth = max(1, proxy.size.width - AetherVisual.trafficRightInset)
+                let usableHeight = max(1, proxy.size.height - 6)
+                let tipX = max(0, min(plotWidth, last.xFraction * plotWidth))
+                let downloadY = proxy.size.height - CGFloat(min(last.download / scaleMax, 1.0)) * usableHeight - 3
+                let uploadY = proxy.size.height - CGFloat(min(last.upload / scaleMax, 1.0)) * usableHeight - 3
                 ZStack(alignment: .topLeading) {
-                    if let uploadTip {
-                        liveTipBeacon(color: txSeriesColor)
-                            .position(x: uploadTip.x, y: uploadTip.y)
-                    }
-                    if let downloadTip {
-                        liveTipBeacon(color: rxSeriesColor)
-                            .position(x: downloadTip.x, y: downloadTip.y)
-                    }
+                    liveTipBeacon(color: txSeriesColor)
+                        .position(x: tipX, y: uploadY)
+                    liveTipBeacon(color: rxSeriesColor)
+                        .position(x: tipX, y: downloadY)
                 }
             }
         }

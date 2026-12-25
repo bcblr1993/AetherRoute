@@ -258,11 +258,13 @@ extension TunnelManager {
                 snapshot: rawSnapshot,
                 at: now
             )
-            publishTelemetry(
+            if let prepared = await telemetryViewModel.prepareOffMainActor(
                 resolvedSnapshot,
                 requestedConnectionLimit: requestedLimit,
                 at: now
-            )
+            ) {
+                publishPreparedTelemetry(prepared)
+            }
         } catch {
             // A transient provider-message failure must not disconnect a healthy
             // tunnel or replace the last truthful sample with fabricated zeros.
@@ -716,14 +718,25 @@ extension TunnelManager {
                 }
                 guard let self, !Task.isCancelled else { return }
                 tick &+= 1
-                self.publishTelemetry(
-                    Self.advancedReviewSnapshot(self.telemetryViewModel.snapshot, tick: tick)
-                )
+                let baseSnapshot = self.telemetryViewModel.snapshot
+                let nextTick = tick
+                let nextSnapshot = await Task.detached(priority: .utility) {
+                    Self.advancedReviewSnapshot(baseSnapshot, tick: nextTick)
+                }.value
+                guard !Task.isCancelled else { return }
+                let now = Date()
+                if let prepared = await self.telemetryViewModel.prepareOffMainActor(
+                    nextSnapshot,
+                    requestedConnectionLimit: TunnelManager.connectionsPageTelemetryLimit,
+                    at: now
+                ) {
+                    self.publishPreparedTelemetry(prepared)
+                }
             }
         }
     }
 
-    private static func advancedReviewSnapshot(
+    nonisolated private static func advancedReviewSnapshot(
         _ snapshot: NetworkTelemetrySnapshot,
         tick: UInt64
     ) -> NetworkTelemetrySnapshot {
@@ -779,6 +792,33 @@ extension TunnelManager {
 #endif
 
 extension TunnelManager {
+    func beginSectionTransition() {
+        sectionTransitionCoalescer.beginTransition()
+    }
+
+    func resolvedAutomaticGroupNames() -> Set<String> {
+        if let cached = cachedAutomaticGroupNames {
+            return cached
+        }
+        let computed = Set(
+            (activeProfileSummary?.proxyGroups ?? [])
+                .lazy
+                .filter { $0.strategy.lowercased() != "select" }
+                .map(\.name)
+        )
+        cachedAutomaticGroupNames = computed
+        return computed
+    }
+
+    /// Hands a precomputed off-main-actor sample to the telemetry view model,
+    /// coalescing delivery until after any active sidebar section transition
+    /// settles on the main run loop.
+    func publishPreparedTelemetry(_ prepared: PreparedTelemetryUpdate) {
+        sectionTransitionCoalescer.deferAction(key: "telemetry.publish") { [weak self] in
+            self?.deliverPreparedTelemetry(prepared)
+        }
+    }
+
     /// Hands a sample to the telemetry view model and refreshes the
     /// automatic-group leaves derived from it.
     func publishTelemetry(
@@ -786,11 +826,26 @@ extension TunnelManager {
         requestedConnectionLimit: UInt16 = TunnelManager.connectionsPageTelemetryLimit,
         at now: Date = .now
     ) {
-        telemetryViewModel.update(
-            snapshot,
-            requestedConnectionLimit: requestedConnectionLimit,
-            at: now
-        )
+        sectionTransitionCoalescer.deferAction(key: "telemetry.publish") { [weak self] in
+            guard let self else { return }
+            self.telemetryViewModel.update(
+                snapshot,
+                requestedConnectionLimit: requestedConnectionLimit,
+                at: now
+            )
+            self.finishTelemetryPublish(snapshot, at: now)
+        }
+    }
+
+    private func deliverPreparedTelemetry(_ prepared: PreparedTelemetryUpdate) {
+        telemetryViewModel.applyPrepared(prepared)
+        finishTelemetryPublish(prepared.snapshot, at: prepared.timestamp)
+    }
+
+    private func finishTelemetryPublish(
+        _ snapshot: NetworkTelemetrySnapshot,
+        at now: Date
+    ) {
         RuleHitCountStore.shared.ingest(connections: snapshot.connections, at: now)
         if !isUIReviewMode {
             dataPlaneTrafficHealthTracker.recordSample(
@@ -805,12 +860,7 @@ extension TunnelManager {
             upload: snapshot.uploadBytesPerSecond,
             download: snapshot.downloadBytesPerSecond
         )
-        let automaticGroups = Set(
-            (activeProfileSummary?.proxyGroups ?? [])
-                .lazy
-                .filter { $0.strategy.lowercased() != "select" }
-                .map(\.name)
-        )
+        let automaticGroups = resolvedAutomaticGroupNames()
         var leaves = automaticGroups.isEmpty
             ? [:]
             : GroupLeafResolver.leaves(

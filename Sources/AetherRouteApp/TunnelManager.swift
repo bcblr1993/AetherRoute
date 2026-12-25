@@ -371,6 +371,98 @@ final class TrafficStatisticsModel: ObservableObject {
     @Published var ledger = TrafficStatisticsLedger()
 }
 
+struct PreparedTelemetryUpdate: Sendable {
+    let generation: UInt64
+    let snapshot: NetworkTelemetrySnapshot
+    let identified: [ConnectionTableItem]
+    let connectionRates: [ConnectionTableItem.ID: ConnectionTransferRates]
+    let outletCounts: ConnectionOutletClassifier.Counts
+    let recentlyClosed: RecentlyClosedConnectionBuffer
+    let requestedConnectionLimit: UInt16
+    let timestamp: Date
+}
+
+/// Computes per-tick connection identification, transfer-rate deltas,
+/// truncation/recently-closed diffs, and outlet counts off `@MainActor`.
+actor TelemetrySnapshotProcessor {
+    private var rateTracker = ConnectionLiveRateTracker()
+    private var truncationGuard = ConnectionTruncationGuard()
+    private var recentlyClosed = RecentlyClosedConnectionBuffer()
+    private var generation: UInt64 = 0
+
+    func reset(generation: UInt64) {
+        guard generation >= self.generation else { return }
+        self.generation = generation
+        rateTracker.reset()
+        truncationGuard.reset()
+        recentlyClosed.reset()
+    }
+
+    func clearRecentlyClosed(active: [ConnectionTelemetry], generation: UInt64) {
+        guard generation >= self.generation else { return }
+        self.generation = generation
+        recentlyClosed.reset()
+        truncationGuard.seed(active: active)
+    }
+
+    func syncFromSynchronousUpdate(
+        snapshot: NetworkTelemetrySnapshot,
+        identified: [ConnectionTableItem],
+        requestedConnectionLimit: UInt16,
+        at now: Date,
+        generation: UInt64
+    ) {
+        guard generation >= self.generation else { return }
+        self.generation = generation
+        _ = rateTracker.update(items: identified, at: now)
+        let effectiveCap = min(
+            Int(requestedConnectionLimit),
+            NetworkTelemetryCodec.maximumConnections
+        )
+        let isTruncated = snapshot.totalActiveConnections > snapshot.connections.count
+            || (effectiveCap > 0 && snapshot.connections.count >= effectiveCap)
+        truncationGuard.record(
+            active: snapshot.connections,
+            isTruncated: isTruncated,
+            into: &recentlyClosed
+        )
+    }
+
+    func prepare(
+        snapshot: NetworkTelemetrySnapshot,
+        requestedConnectionLimit: UInt16,
+        at now: Date,
+        generation: UInt64
+    ) -> PreparedTelemetryUpdate? {
+        guard generation >= self.generation else { return nil }
+        self.generation = generation
+        let identified = ConnectionTableItem.identify(snapshot.connections)
+        let rates = rateTracker.update(items: identified, at: now)
+        let outletCounts = ConnectionOutletClassifier.counts(for: snapshot.connections)
+        let effectiveCap = min(
+            Int(requestedConnectionLimit),
+            NetworkTelemetryCodec.maximumConnections
+        )
+        let isTruncated = snapshot.totalActiveConnections > snapshot.connections.count
+            || (effectiveCap > 0 && snapshot.connections.count >= effectiveCap)
+        truncationGuard.record(
+            active: snapshot.connections,
+            isTruncated: isTruncated,
+            into: &recentlyClosed
+        )
+        return PreparedTelemetryUpdate(
+            generation: generation,
+            snapshot: snapshot,
+            identified: identified,
+            connectionRates: rates,
+            outletCounts: outletCounts,
+            recentlyClosed: recentlyClosed,
+            requestedConnectionLimit: requestedConnectionLimit,
+            timestamp: now
+        )
+    }
+}
+
 /// Publishes high-frequency traffic counters independently from the host
 /// lifecycle model. Keeping this object separate prevents every telemetry
 /// sample from invalidating the complete navigation, icon and panel tree.
@@ -389,6 +481,8 @@ final class NetworkTelemetryViewModel: ObservableObject {
     private(set) var connectionRates: [ConnectionTableItem.ID: ConnectionTransferRates] = [:]
     private var rateTracker = ConnectionLiveRateTracker()
     private var truncationGuard = ConnectionTruncationGuard()
+    private var stateGeneration: UInt64 = 0
+    private let processor = TelemetrySnapshotProcessor()
     private var cachedIdentifiedSnapshotConnections: [ConnectionTableItem]?
     private var cachedTrafficSortedSnapshotConnections: [ConnectionTableItem]?
     private var cachedSpeedSortedSnapshotConnections: [ConnectionTableItem]?
@@ -478,6 +572,40 @@ final class NetworkTelemetryViewModel: ObservableObject {
     }
 #endif
 
+    func prepareOffMainActor(
+        _ snapshot: NetworkTelemetrySnapshot,
+        requestedConnectionLimit: UInt16 = TunnelManager.connectionsPageTelemetryLimit,
+        at now: Date = .now
+    ) async -> PreparedTelemetryUpdate? {
+        let generation = stateGeneration
+        let processor = self.processor
+        return await processor.prepare(
+            snapshot: snapshot,
+            requestedConnectionLimit: requestedConnectionLimit,
+            at: now,
+            generation: generation
+        )
+    }
+
+    func applyPrepared(_ prepared: PreparedTelemetryUpdate) {
+        guard prepared.generation == stateGeneration else { return }
+        let currentAppMemory = Self.measuredAppMemoryBytes()
+        appMemoryBytes = currentAppMemory
+        history.append(
+            download: Double(prepared.snapshot.downloadBytesPerSecond),
+            upload: Double(prepared.snapshot.uploadBytesPerSecond),
+            coreMemoryBytes: prepared.snapshot.memoryBytes,
+            appMemoryBytes: currentAppMemory,
+            at: prepared.timestamp
+        )
+        connectionRates = prepared.connectionRates
+        recentlyClosed = prepared.recentlyClosed
+        // One publication for current values, connection rates, and history.
+        self.snapshot = prepared.snapshot
+        cachedIdentifiedSnapshotConnections = prepared.identified
+        cachedSnapshotOutletCounts = prepared.outletCounts
+    }
+
     func update(
         _ snapshot: NetworkTelemetrySnapshot,
         requestedConnectionLimit: UInt16 = TunnelManager.connectionsPageTelemetryLimit,
@@ -505,12 +633,27 @@ final class NetworkTelemetryViewModel: ObservableObject {
             isTruncated: isTruncated,
             into: &recentlyClosed
         )
+        let generation = stateGeneration
+        let processor = self.processor
+        Task {
+            await processor.syncFromSynchronousUpdate(
+                snapshot: snapshot,
+                identified: identified,
+                requestedConnectionLimit: requestedConnectionLimit,
+                at: now,
+                generation: generation
+            )
+        }
         // One publication for current values, connection rates, and history.
         self.snapshot = snapshot
         cachedIdentifiedSnapshotConnections = identified
     }
 
     func reset() {
+        stateGeneration &+= 1
+        let generation = stateGeneration
+        let processor = self.processor
+        Task { await processor.reset(generation: generation) }
         appMemoryBytes = Self.measuredAppMemoryBytes()
         history = TrafficHistory()
         recentlyClosed.reset()
@@ -521,6 +664,16 @@ final class NetworkTelemetryViewModel: ObservableObject {
     }
 
     func clearRecentlyClosed() {
+        stateGeneration &+= 1
+        let generation = stateGeneration
+        let activeConnections = snapshot.connections
+        let processor = self.processor
+        Task {
+            await processor.clearRecentlyClosed(
+                active: activeConnections,
+                generation: generation
+            )
+        }
         recentlyClosed.reset()
         truncationGuard.seed(active: snapshot.connections)
         objectWillChange.send()
@@ -601,8 +754,15 @@ final class TunnelManager: ObservableObject {
     @Published var profiles: [ManagedProfile] = []
     @Published var activeProfileID: UUID?
     @Published var activeProfile: ActiveProfile?
-    @Published var activeProfileSummary: ProfileConfigurationSummary?
+    @Published var activeProfileSummary: ProfileConfigurationSummary? {
+        didSet {
+            activeProfileSummaryVersion &+= 1
+            cachedAutomaticGroupNames = nil
+        }
+    }
     var activeProfileSummaryGeneration: UInt64 = 0
+    var activeProfileSummaryVersion: UInt64 = 0
+    var cachedAutomaticGroupNames: Set<String>?
     @Published var profileMessage: String?
     @Published var profileMessageIsError = false
     @Published var pendingExternalSubscription:
@@ -819,14 +979,18 @@ final class TunnelManager: ObservableObject {
         }
     }
     let telemetryViewModel = NetworkTelemetryViewModel()
+    let sectionTransitionCoalescer = SectionTransitionCoalescer()
     var telemetry: NetworkTelemetrySnapshot { telemetryViewModel.snapshot }
     var realtimeTelemetrySources: Set<String> = []
     var backgroundTelemetrySources: Set<String> = []
     /// Some surface showing live traffic is frontmost: poll every 1 second.
-    @Published var isRealtimeTelemetryPreferred = false
+    /// Kept non-published because no SwiftUI view reads it; publishing on every
+    /// page switch between live and non-live sections invalidated the entire
+    /// `ContentView` hierarchy.
+    var isRealtimeTelemetryPreferred = false
     /// Some surface showing live traffic is visible but the app is not
     /// frontmost: poll every 10 seconds so the numbers on screen stay true.
-    @Published var isBackgroundTelemetryPreferred = false
+    var isBackgroundTelemetryPreferred = false
 
     struct PendingControlURLRequest: Identifiable, Equatable, Sendable {
         let id = UUID()

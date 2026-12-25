@@ -152,4 +152,38 @@ struct TelemetryPollingScheduleTests {
         }
         #expect(firstHealthAfterFailure == 10)
     }
+
+    @MainActor
+    @Test("section transition coalescer defers mid-switch updates and flushes latest once per key")
+    func sectionTransitionCoalescerDefersAndFlushesLatestPerKey() {
+        var callbacks: [@MainActor () -> Void] = []
+        let coalescer = SectionTransitionCoalescer { completion in
+            callbacks.append(completion)
+        }
+
+        var log: [String] = []
+        coalescer.deferAction(key: "telemetry") { log.append("idle") }
+        #expect(log == ["idle"])
+
+        coalescer.beginTransition()
+        #expect(coalescer.isTransitionInFlight)
+        coalescer.deferAction(key: "telemetry") { log.append("t1") }
+        coalescer.deferAction(key: "table.connections") { log.append("r1") }
+        coalescer.deferAction(key: "telemetry") { log.append("t2") }
+        coalescer.beginTransition()
+        coalescer.deferAction(key: "table.connections") { log.append("r2") }
+
+        #expect(log == ["idle"])
+        #expect(callbacks.count == 2)
+
+        // Stale first settle callback must not end the newer transition.
+        callbacks[0]()
+        #expect(coalescer.isTransitionInFlight)
+        #expect(log == ["idle"])
+
+        // Latest settle callback completes transition and flushes latest per key once.
+        callbacks[1]()
+        #expect(!coalescer.isTransitionInFlight)
+        #expect(log == ["idle", "t2", "r2"])
+    }
 }

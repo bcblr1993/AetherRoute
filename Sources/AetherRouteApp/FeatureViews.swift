@@ -314,7 +314,6 @@ private struct TelemetryDemandModifier: ViewModifier {
         DispatchQueue.main.async {
             guard isPresented else { return }
             guard pageActive else {
-                onDemandChanged?(.none)
                 tunnel.setTelemetryDemand(.none, for: source)
                 return
             }

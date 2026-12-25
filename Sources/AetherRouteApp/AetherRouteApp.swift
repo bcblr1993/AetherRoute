@@ -16,6 +16,7 @@ final class AetherRouteApplicationDelegate: NSObject, NSApplicationDelegate, NSM
     private var terminationSignalSource: (any DispatchSourceSignal)?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        NSWindow.allowsAutomaticWindowTabbing = false
         AppDockVisibilityController.shared.apply()
     }
 
@@ -303,11 +304,25 @@ final class WindowChromeView: NSView {
         stopObservingWindow()
         visibilityCoordinator.stopObserving()
         observedWindow = window
+        if let window {
+            // Prevent AppKit's 5-minute NSPersistentUIManager window-state
+            // snapshots (which allocate ~15–24 MiB of transient dirty backing
+            // buffers) and disable automatic window tabbing / CoreSpotlight
+            // WindowTab indexing on page switches.
+            if window.isRestorable {
+                window.isRestorable = false
+            }
+            if window.tabbingMode != .disallowed {
+                window.tabbingMode = .disallowed
+            }
+        }
         visibilityCoordinator.observe(window)
         scheduleRegisterMainWindowIfNeeded()
-        titleObservation = window?.observe(\.title, options: [.new]) { [weak self] _, _ in
-            Task { @MainActor [weak self] in
-                self?.applyWindowChrome()
+        if !usesNativeToolbar {
+            titleObservation = window?.observe(\.title, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in
+                    self?.applyWindowChrome()
+                }
             }
         }
         NotificationCenter.default.addObserver(
@@ -412,6 +427,12 @@ final class WindowChromeView: NSView {
 
     private func applyWindowChrome() {
         guard let window = observedWindow ?? window else { return }
+        if window.isRestorable {
+            window.isRestorable = false
+        }
+        if window.tabbingMode != .disallowed {
+            window.tabbingMode = .disallowed
+        }
         if AppWindowTransparencyController.shared.effectiveTransparency <= 0.001 {
             let wasOpaque = window.isOpaque
             if !wasOpaque {

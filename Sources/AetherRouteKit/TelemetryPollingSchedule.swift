@@ -116,3 +116,85 @@ public struct TelemetryPollingSchedule: Equatable, Sendable {
         }
     }
 }
+
+/// Coalesces high-frequency telemetry and table/list updates while a primary
+/// sidebar section switch is laying out and committing on the main run loop.
+///
+/// Deferring mutations until the next run-loop turn *after* AppKit finishes its
+/// `beforeWaiting` layout/display/CA commit pass prevents telemetry ticks from
+/// piling onto page switches and prevents reentrant `NSTableView` delegate
+/// updates during visibility transitions.
+@MainActor
+public final class SectionTransitionCoalescer {
+    public typealias SettleScheduler = (@escaping @MainActor () -> Void) -> Void
+
+    public private(set) var isTransitionInFlight = false
+    private var transitionGeneration: UInt64 = 0
+    private var deferredOrder: [String] = []
+    private var deferredActions: [String: @MainActor () -> Void] = [:]
+    private let settleScheduler: SettleScheduler
+
+    public init(settleScheduler: SettleScheduler? = nil) {
+        self.settleScheduler = settleScheduler ?? Self.defaultSettleScheduler
+    }
+
+    /// Marks a navigation transition in flight until the main run loop commits
+    /// layout/display, then flushes coalesced actions on the following turn.
+    public func beginTransition() {
+        transitionGeneration &+= 1
+        let generation = transitionGeneration
+        isTransitionInFlight = true
+        settleScheduler { [weak self] in
+            self?.finishTransition(generation: generation)
+        }
+    }
+
+    /// Runs `action` immediately when idle, or coalesces it by `key` while a
+    /// section transition is in flight so only the latest update runs once
+    /// after layout settles.
+    public func deferAction(key: String, _ action: @escaping @MainActor () -> Void) {
+        guard isTransitionInFlight else {
+            action()
+            return
+        }
+        if deferredActions[key] == nil {
+            deferredOrder.append(key)
+        }
+        deferredActions[key] = action
+    }
+
+    private func finishTransition(generation: UInt64) {
+        guard generation == transitionGeneration else { return }
+        isTransitionInFlight = false
+        guard !deferredOrder.isEmpty else { return }
+        let keys = deferredOrder
+        let actions = deferredActions
+        deferredOrder.removeAll(keepingCapacity: true)
+        deferredActions.removeAll(keepingCapacity: true)
+        for key in keys {
+            actions[key]?()
+        }
+    }
+
+    private static func defaultSettleScheduler(
+        _ completion: @escaping @MainActor () -> Void
+    ) {
+        let observer = CFRunLoopObserverCreateWithHandler(
+            kCFAllocatorDefault,
+            CFRunLoopActivity.beforeWaiting.rawValue,
+            false,
+            CFIndex.max
+        ) { _, _ in
+            // Step onto the next main-queue turn after beforeWaiting so
+            // deferred table/view updates never re-enter an active AppKit
+            // layout or CoreAnimation commit pass.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    completion()
+                }
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+}

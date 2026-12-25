@@ -55,7 +55,8 @@ struct ProfilesView: View {
     private struct ExternalProvidersReloadKey: Equatable {
         let activeProfileID: UUID?
         let updatedAt: Date?
-        let activeYAML: String?
+        let summaryVersion: UInt64
+        let yamlByteCount: Int
     }
 
     @EnvironmentObject private var tunnel: TunnelManager
@@ -72,6 +73,7 @@ struct ProfilesView: View {
     @State private var searchText = ""
     @State private var proxyProviders: [ProxyProviderMetadata] = []
     @State private var ruleProviders: [RuleProviderMetadata] = []
+    @State private var loadedExternalProvidersKey: ExternalProvidersReloadKey?
     @State private var isRefreshingProviders = false
     @State private var pendingArchiveData: Data?
     @State private var archiveDocument = ProfileArchiveDocument()
@@ -88,36 +90,35 @@ struct ProfilesView: View {
         return ExternalProvidersReloadKey(
             activeProfileID: tunnel.activeProfileID,
             updatedAt: activeManaged?.updatedAt,
-            activeYAML: tunnel.activeProfile?.yaml
+            summaryVersion: tunnel.activeProfileSummaryVersion,
+            yamlByteCount: tunnel.activeProfile?.yaml.utf8.count ?? 0
         )
     }
 
     var body: some View {
         ScrollView {
-            if pageActive {
-                VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
-                    pageHeader
+            VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing) {
+                pageHeader
 
-                    if let message = tunnel.profileMessage, !tunnel.isImportingProfile {
-                        profileMessageBanner(message: message, isError: tunnel.profileMessageIsError)
-                            .transition(AetherVisual.insertion)
-                    }
-
-                    if tunnel.isImportingProfile {
-                        importProgressCard
-                    }
-
-                    if tunnel.profiles.isEmpty {
-                        emptyOnboardingSection
-                        supportedFormatsCard
-                    } else {
-                        profileLibraryCard
-                        externalProvidersCard
-                    }
+                if let message = tunnel.profileMessage, !tunnel.isImportingProfile {
+                    profileMessageBanner(message: message, isError: tunnel.profileMessageIsError)
+                        .transition(AetherVisual.insertion)
                 }
-                .aetherPageContent(.wide)
-                .aetherAnimation(AetherVisual.gentleSpring, value: tunnel.profileMessage)
+
+                if tunnel.isImportingProfile {
+                    importProgressCard
+                }
+
+                if tunnel.profiles.isEmpty {
+                    emptyOnboardingSection
+                    supportedFormatsCard
+                } else {
+                    profileLibraryCard
+                    externalProvidersCard
+                }
             }
+            .aetherPageContent(.wide)
+            .aetherAnimation(AetherVisual.gentleSpring, value: tunnel.profileMessage)
         }
         .scrollIndicators(.hidden)
         .onChange(of: tunnel.profiles.count) { _, newCount in
@@ -222,9 +223,21 @@ struct ProfilesView: View {
         }
         .task(id: pageActive ? externalProvidersReloadKey : nil) {
             guard pageActive else { return }
+            let key = externalProvidersReloadKey
+            guard loadedExternalProvidersKey != key else { return }
+            if let summary = tunnel.activeProfileSummary,
+               summary.ruleProviderCount == 0,
+               summary.proxyProviderCount == 0 {
+                if !ruleProviders.isEmpty { ruleProviders = [] }
+                if !proxyProviders.isEmpty { proxyProviders = [] }
+                loadedExternalProvidersKey = key
+                return
+            }
             let loaded = await tunnel.loadAllExternalProviders()
-            ruleProviders = loaded.rules
-            proxyProviders = loaded.proxies
+            guard !Task.isCancelled else { return }
+            if ruleProviders != loaded.rules { ruleProviders = loaded.rules }
+            if proxyProviders != loaded.proxies { proxyProviders = loaded.proxies }
+            loadedExternalProvidersKey = key
         }
         .sheet(
             item: $presentedSheet,
@@ -1419,6 +1432,33 @@ private struct ManagedProfileRow: View {
                 }
                 return
             }
+            // Reuse the active profile's already-parsed summary so visiting
+            // Profiles never re-parses a 10,000-rule YAML into a duplicate AST.
+            if isActive, let summary = tunnel.activeProfileSummary {
+                let reportedAt = managed.profile.subscription?.lastUpdatedAt
+                    ?? managed.profile.subscription?.lastCheckedAt
+                    ?? managed.profile.importedAt
+                let fallbackUsage = SubscriptionUsage.fallback(
+                    from: summary,
+                    reportedAt: reportedAt
+                )
+                ProfileNodeCountCache.store(
+                    count: summary.proxyCount,
+                    usage: fallbackUsage,
+                    compatibility: summary.compatibility,
+                    for: key
+                )
+                if inspectedNodeCount != summary.proxyCount {
+                    inspectedNodeCount = summary.proxyCount
+                }
+                if inspectedFallbackUsage != fallbackUsage {
+                    inspectedFallbackUsage = fallbackUsage
+                }
+                if inspectedCompatibility != summary.compatibility {
+                    inspectedCompatibility = summary.compatibility
+                }
+                return
+            }
             let yaml = managed.profile.yaml
             let reportedAt = managed.profile.subscription?.lastUpdatedAt
                 ?? managed.profile.subscription?.lastCheckedAt
@@ -2383,10 +2423,11 @@ private enum ProfileNodeCountCache {
 struct SubscriptionUsageLine: View {
     private static let barWidth: CGFloat = 140
     private static let barHeight: CGFloat = 6
+    @Environment(\.aetherPageActive) private var pageActive
     let usage: SubscriptionUsage
 
     var body: some View {
-        if usage.expiresAt != nil {
+        if pageActive, usage.expiresAt != nil {
             TimelineView(.everyMinute) { context in
                 content(now: context.date)
             }
@@ -2507,6 +2548,7 @@ private extension ProfilesView {
                 let refreshed = await tunnel.refreshAllExternalProviders()
                 ruleProviders = refreshed.rules
                 proxyProviders = refreshed.proxies
+                loadedExternalProvidersKey = externalProvidersReloadKey
                 isRefreshingProviders = false
             }
         } label: {
