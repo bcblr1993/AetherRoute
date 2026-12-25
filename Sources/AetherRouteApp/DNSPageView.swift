@@ -159,17 +159,6 @@ private struct DNSContentView: View {
                 cancelRunningTasks()
             }
         }
-        .task(id: pageActive ? tunnel.activeProfileID : nil) {
-            guard pageActive else { return }
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            tunnel.syncRecentDNSQueriesFromTelemetry()
-            await tunnel.refreshKernelDNSQueries()
-        }
-        .task(id: pageActive && tunnel.isConnected) {
-            guard pageActive && tunnel.isConnected else { return }
-            await tunnel.refreshKernelDNSQueries()
-        }
         .onDisappear {
             stopTailscalePathMonitor()
             cancelRunningTasks()
@@ -3011,6 +3000,28 @@ enum FakeIPReverseLookupState: Equatable {
     case miss(fakeIP: String)
 }
 
+// Scope live ticks to the task, keeping them out of the query rows and
+// starting one cancellable refresh per committed snapshot.
+private struct RecentDNSRefresh: ViewModifier {
+    @EnvironmentObject private var tunnel: TunnelManager
+    @ObservedObject var telemetry: NetworkTelemetryViewModel
+
+    private struct Key: Equatable {
+        let profileID: UUID?
+        let connected: Bool
+        let revision: UInt64
+    }
+
+    func body(content: Content) -> some View {
+        let key = Key(profileID: tunnel.activeProfileID, connected: tunnel.isConnected, revision: telemetry.snapshotRevision)
+        content.task(id: key) {
+            guard !Task.isCancelled else { return }
+            tunnel.syncRecentDNSQueriesFromTelemetry()
+            await tunnel.refreshKernelDNSQueries()
+        }
+    }
+}
+
 private struct RecentDNSQueriesCard: View {
     private static let listMaxHeight: CGFloat = 260
 
@@ -3084,13 +3095,7 @@ private struct RecentDNSQueriesCard: View {
         .padding(AetherVisual.cardPadding)
         .aetherPanel()
     }
-    .onReceive(telemetry.$snapshot) { newSnapshot in
-        viewModel.ingestConnections(
-            newSnapshot.connections,
-            runtimePolicy: tunnel.dnsRuntimePolicy
-        )
-        Task { await tunnel.refreshKernelDNSQueries() }
-    }
+    .modifier(RecentDNSRefresh(telemetry: telemetry))
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("dns-recent-queries-card")
     }

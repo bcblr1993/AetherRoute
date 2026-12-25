@@ -14,6 +14,20 @@ class Performance(unittest.TestCase):
         self.assertFalse("let snapshot: NetworkTelemetrySnapshot?" in body)
         self.assertTrue("telemetry.snapshotRevision" in body)
 
+    def test_dns_card_is_the_only_snapshot_subscriber(self):
+        page = (app / "DNSPageView.swift").read_text()
+        self.assertNotIn(".onReceive(telemetry.$snapshot)", page)
+        self.assertIn(".modifier(RecentDNSRefresh(telemetry: telemetry))", page)
+        self.assertIn("revision: telemetry.snapshotRevision", page)
+        self.assertEqual(page.count("syncRecentDNSQueriesFromTelemetry()"), 1)
+        self.assertEqual(page.count("await tunnel.refreshKernelDNSQueries()"), 1)
+
+    def test_dns_excludes_ordinary_flows_before_host_normalization(self):
+        source = (app.parent / "AetherRouteKit/DNSRecentQueryStore.swift").read_text()
+        for signature in ("func connectionDedupeKey(", "func ingestConnections("):
+            part = source.split(signature, 1)[1].split("let destination =", 1)[0]
+            self.assertIn("mayContainDNSRecord(connection)", part)
+
     def test_background_log_filter(self):
         body = (app / "LiveLogStore.swift").read_text()
         self.assertTrue("filterTask?.cancel()" in body)

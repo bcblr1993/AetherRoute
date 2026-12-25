@@ -114,7 +114,8 @@ extension TunnelManager {
             }
             return try await self.sendProviderMessage(data, for: connectionID)
         }
-        guard let events = try? await client.dnsQueries(), !events.isEmpty else {
+        guard let events = try? await client.dnsQueries(), !events.isEmpty,
+              !Task.isCancelled, providerConnectionID == connectionID, state == .connected else {
             return
         }
         dnsQueriesViewModel.ingestKernelEvents(events)

@@ -218,6 +218,34 @@ final class DNSRecentQueryAndFakeIPLookupTests: XCTestCase {
         XCTAssertEqual(failed.kind, .failed)
     }
 
+    func testFastScreenPreservesMeasuredAndNormalizedFakeIPs() {
+        func flow(_ destination: String, payload: String = "", measured: Bool = false) -> ConnectionTelemetry {
+            ConnectionTelemetry(
+                transport: .tcp, destination: destination, destinationPort: 443,
+                uploadTotal: 1, downloadTotal: 2, startedAtUnixMilliseconds: 100,
+                rule: "Match", rulePayload: payload, proxyChain: "DIRECT",
+                dnsDurationMilliseconds: measured ? 0 : nil
+            )
+        }
+        let ordinary = flow("service.example", payload: "example")
+        let relevant = [
+            flow("service.example", measured: true),
+            flow("service.example", payload: " 198.19.20.5 "),
+            flow("https://198.18.0.22:443/path"),
+            flow("%31%39%38.18.0.55")
+        ]
+        XCTAssertNil(DNSRecentQueryStore.connectionDedupeKey(for: ordinary))
+        for connection in relevant {
+            XCTAssertNotNil(DNSRecentQueryStore.connectionDedupeKey(for: connection))
+            var store = DNSRecentQueryStore()
+            store.ingestConnections([ordinary, connection])
+            XCTAssertEqual(store.count, 1)
+            store.clear(suppressingActiveConnections: [connection])
+            store.ingestConnections([ordinary, connection])
+            XCTAssertTrue(store.isEmpty)
+        }
+    }
+
     func testIngestConnectionsPopulatesStoreAndDeduplicates() {
         var store = DNSRecentQueryStore()
         let connection = ConnectionTelemetry(

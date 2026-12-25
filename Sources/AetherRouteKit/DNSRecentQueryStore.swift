@@ -383,7 +383,17 @@ public struct DNSRecentQueryStore: Equatable, Sendable {
         return record
     }
 
+    // Most flows have no DNS timing and no Fake-IP. Avoid URLComponents and
+    // inet_pton for that case. Encoded and non-ASCII hosts still need normalizing.
+    private static func mayContainDNSRecord(_ connection: ConnectionTelemetry) -> Bool {
+        if connection.dnsDurationMilliseconds != nil { return true }
+        return connection.destination.utf8.contains { $0 == 0x25 || $0 >= 0x80 }
+            || connection.destination.contains("198.")
+            || connection.rulePayload.contains("198.")
+    }
+
     public static func connectionDedupeKey(for connection: ConnectionTelemetry) -> String? {
+        guard mayContainDNSRecord(connection) else { return nil }
         let destination = DNSLookupInspector.normalizeHost(connection.destination)
             ?? connection.destination.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !destination.isEmpty else { return nil }
@@ -411,6 +421,7 @@ public struct DNSRecentQueryStore: Equatable, Sendable {
         currentActiveKeys.reserveCapacity(connections.count)
 
         for connection in connections {
+            guard Self.mayContainDNSRecord(connection) else { continue }
             let destination = DNSLookupInspector.normalizeHost(connection.destination)
                 ?? connection.destination.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             guard !destination.isEmpty else { continue }
