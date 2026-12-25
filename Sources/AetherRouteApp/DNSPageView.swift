@@ -112,6 +112,7 @@ private struct DNSContentView: View {
                                     customHostsSection
                                         .id("dns-custom-hosts-section")
                                 }
+                                .accessibilityElement(children: .contain)
                             }
                             .aetherPageContent(.wide)
                             .accessibilityElement(children: .contain)

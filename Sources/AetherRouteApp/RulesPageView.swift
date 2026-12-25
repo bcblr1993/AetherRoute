@@ -452,6 +452,7 @@ struct RulesView: View {
                                     }
                                 }
                             }
+                            .accessibilityElement(children: .contain)
                         }
 
                         if selectedSection == .profileRules
