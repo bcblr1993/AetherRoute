@@ -176,6 +176,7 @@ private struct RouteTestRequest: Equatable {
 }
 
 private struct ProfileRulesSummarySignature: Equatable {
+    let activeProfileID: UUID?
     let generation: UInt64
     let ruleCount: Int
     let directRuleCount: Int
@@ -190,7 +191,8 @@ private struct ProfileRulesSummarySignature: Equatable {
     let lastAllRuleID: Int?
     let lastAllRuleTarget: String?
 
-    init(summary: ProfileConfigurationSummary?, generation: UInt64) {
+    init(activeProfileID: UUID?, summary: ProfileConfigurationSummary?, generation: UInt64) {
+        self.activeProfileID = activeProfileID
         self.generation = generation
         guard let summary else {
             self.ruleCount = -1
@@ -290,6 +292,7 @@ struct RulesView: View {
     @State private var routingResourceImportKind: RoutingResourceKind?
     @State private var isResourceImporterPresented = false
     @State private var locateRuleTask: Task<Void, Never>?
+    @State private var routeTesterHeight: CGFloat = 148
 
     private var isRuleMutationBusy: Bool {
         tunnel.isTransitioning || tunnel.isUpdatingCustomRules
@@ -311,6 +314,7 @@ struct RulesView: View {
 
     private var activeSummarySignature: ProfileRulesSummarySignature {
         ProfileRulesSummarySignature(
+            activeProfileID: tunnel.activeProfileID,
             summary: tunnel.activeProfileSummary,
             generation: tunnel.activeProfileSummaryGeneration
         )
@@ -320,14 +324,16 @@ struct RulesView: View {
         let summary = tunnel.activeProfileSummary
         let showsProfileRules = summary != nil && (selectedSection == .all || selectedSection == .profileRules)
         let displayedRules = showsProfileRules ? cachedDisplayedProfileRules : []
-        let defersProfileRulesLazily = selectedSection == .all && highlightedRuleID == nil
 
         ScrollViewReader { scrollProxy in
             ScrollView {
-                // A plain outer stack (1.7.1) keeps the column width proposal
-                // stable; header chrome stays mounted across page switches while
-                // interactive controls and lower sections mount only when active
-                // and stay lazy inside the same scroll view.
+                // Keep the outer stack and sections mounted across pageActive switches
+                // so switching back to Rules never tears down/rebuilds the 500-row
+                // profileRulesSection or middle cards; gate only RouteTesterCard (which
+                // owns `rule-test-field` for PageRetention AX cleanup) with a height
+                // placeholder so lower sections never shift on switch. Hidden live
+                // observers (RuleHitCountStore & ApplicationRulesTelemetryObserver)
+                // remain paused while !pageActive.
                 VStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1) {
                     AetherPageHeader(.rules) {
                         blockQUICButton
@@ -363,8 +369,8 @@ struct RulesView: View {
 
                     rulesSectionFilterControl
 
-                    if pageActive {
-                        if selectedSection == .all || selectedSection == .routeTester {
+                    if selectedSection == .all || selectedSection == .routeTester {
+                        if pageActive {
                             RouteTesterCard(
                                 summary: summary,
                                 externalRequest: externalRouteTestRequest,
@@ -374,100 +380,102 @@ struct RulesView: View {
                                 }
                             )
                             .environmentObject(tunnel)
-                        }
-
-                        // Keep the outer width proposal stable while deferring middle
-                        // cards and below-the-fold profile rules lazily in default .all
-                        // mode; locateRule sets highlightedRuleID to mount immediately
-                        // for scrollTo.
-                        if selectedSection == .all || selectedSection == .appAndCustom || selectedSection == .providers {
-                            LazyVStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1) {
-                                if selectedSection == .all || selectedSection == .appAndCustom {
-                                    ScenarioRulePresetsSection()
-
-                                    ApplicationRulesSection()
-
-                                    customRulesSection(
-                                        onTestRequest: { request in
-                                            scrollToRouteTester(using: scrollProxy, request: request)
-                                        }
-                                    )
+                            .onGeometryChange(for: CGFloat.self) { proxy in
+                                proxy.size.height
+                            } action: { height in
+                                if height > 0, abs(routeTesterHeight - height) > 0.5 {
+                                    routeTesterHeight = height
                                 }
+                            }
+                        } else {
+                            Color.clear
+                                .frame(height: routeTesterHeight)
+                                .accessibilityHidden(true)
+                        }
+                    }
 
-                                if selectedSection == .all || selectedSection == .providers {
-                                    customRuleProvidersSection()
+                    // Only the middle cards are lazy. Keep the outer width proposal
+                    // stable and the ordered rule list directly addressable by scrollTo
+                    // and XCUITests without nesting LazyVStack inside LazyVStack.
+                    if selectedSection == .all || selectedSection == .appAndCustom || selectedSection == .providers {
+                        LazyVStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1) {
+                            if selectedSection == .all || selectedSection == .appAndCustom {
+                                ScenarioRulePresetsSection()
 
-                                    if let summary, !summary.ruleProviders.isEmpty {
-                                        section(title: AppLocalization.string("Rule providers"), note: nil) {
-                                            VStack(spacing: 0) {
-                                                ForEach(summary.ruleProviders) { provider in
-                                                    ProviderRow(provider: provider, tint: AppSection.rules.tileColor)
-                                                    if provider.id != summary.ruleProviders.last?.id {
-                                                        Divider().padding(.leading, AetherVisual.rowDividerInset)
-                                                    }
+                                ApplicationRulesSection()
+
+                                customRulesSection(
+                                    onTestRequest: { request in
+                                        scrollToRouteTester(using: scrollProxy, request: request)
+                                    }
+                                )
+                            }
+
+                            if selectedSection == .all || selectedSection == .providers {
+                                customRuleProvidersSection()
+
+                                if let summary, !summary.ruleProviders.isEmpty {
+                                    section(title: AppLocalization.string("Rule providers"), note: nil) {
+                                        VStack(spacing: 0) {
+                                            ForEach(summary.ruleProviders) { provider in
+                                                ProviderRow(provider: provider, tint: AppSection.rules.tileColor)
+                                                if provider.id != summary.ruleProviders.last?.id {
+                                                    Divider().padding(.leading, AetherVisual.rowDividerInset)
                                                 }
                                             }
-                                            .aetherPanel()
+                                        }
+                                        .aetherPanel()
+                                    }
+                                }
+
+                                if let routingMessage = tunnel.routingResourceMessage {
+                                    Group {
+                                        if tunnel.routingResourceMessageIsError {
+                                            AetherInlineMessage(text: routingMessage, kind: .failure, isCompact: true)
+                                        } else {
+                                            Label(routingMessage, systemImage: "checkmark.circle.fill")
+                                                .font(.caption)
+                                                .foregroundStyle(AetherReadableTint(color: .green))
+                                                .fixedSize(horizontal: false, vertical: true)
                                         }
                                     }
+                                    .padding(.horizontal, AetherVisual.s1)
+                                }
 
-                                    if let routingMessage = tunnel.routingResourceMessage {
-                                        Group {
-                                            if tunnel.routingResourceMessageIsError {
-                                                AetherInlineMessage(text: routingMessage, kind: .failure, isCompact: true)
-                                            } else {
-                                                Label(routingMessage, systemImage: "checkmark.circle.fill")
-                                                    .font(.caption)
-                                                    .foregroundStyle(AetherReadableTint(color: .green))
-                                                    .fixedSize(horizontal: false, vertical: true)
-                                            }
-                                        }
-                                        .padding(.horizontal, AetherVisual.s1)
-                                    }
-
-                                    if !tunnel.requiredRoutingResources.isEmpty {
-                                        RoutingResourcesCard(
-                                            importResource: { kind in
-                                                routingResourceImportKind = kind
-                                                isResourceImporterPresented = true
-                                            }
-                                        )
-                                        .environmentObject(tunnel)
-                                    }
-
-                                    RoutingResourceMirrorSettingsCard(
+                                if !tunnel.requiredRoutingResources.isEmpty {
+                                    RoutingResourcesCard(
                                         importResource: { kind in
                                             routingResourceImportKind = kind
                                             isResourceImporterPresented = true
                                         }
                                     )
                                     .environmentObject(tunnel)
-
-                                    if let summary {
-                                        TruncationNotice(
-                                            visibleCount: summary.ruleProviders.count,
-                                            totalCount: summary.ruleProviderCount
-                                        )
-                                    }
                                 }
 
-                                if defersProfileRulesLazily {
-                                    profileRulesBlock(
-                                        summary: summary,
-                                        displayedRules: displayedRules,
-                                        scrollProxy: scrollProxy
+                                RoutingResourceMirrorSettingsCard(
+                                    importResource: { kind in
+                                        routingResourceImportKind = kind
+                                        isResourceImporterPresented = true
+                                    }
+                                )
+                                .environmentObject(tunnel)
+
+                                if let summary {
+                                    TruncationNotice(
+                                        visibleCount: summary.ruleProviders.count,
+                                        totalCount: summary.ruleProviderCount
                                     )
                                 }
                             }
                         }
+                    }
 
-                        if (selectedSection == .all && !defersProfileRulesLazily) || selectedSection == .profileRules {
-                            profileRulesBlock(
-                                summary: summary,
-                                displayedRules: displayedRules,
-                                scrollProxy: scrollProxy
-                            )
-                        }
+                    if selectedSection == .all || selectedSection == .profileRules {
+                        profileRulesBlock(
+                            summary: summary,
+                            displayedRules: displayedRules,
+                            scrollProxy: scrollProxy
+                        )
                     }
                 }
                 .aetherPageContent(.wide)

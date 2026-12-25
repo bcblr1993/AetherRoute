@@ -40,16 +40,21 @@ check('return "\\(rule.kind),\\(criteria)"' not in badge_body,
 check("Equatable" in badge_body,
       "RuleHitCountBadge must isolate formatted badge/date rendering behind an Equatable leaf view")
 
-# 4. RulesPageView must keep profileRulesSection lazy when viewing All sections (no highlight)
+# 4. RulesPageView must retain outer sections & profileRulesBlock across pageActive switches
+#    (gating only RouteTesterCard for PageRetention AX cleanup) without nesting LazyVStack inside LazyVStack.
 rules_body = rules_page.split("struct RulesView: View")[1].split("private func section<Content: View>")[0]
 lazy_start = rules_body.find("LazyVStack(alignment: .leading, spacing: AetherVisual.sectionSpacing + AetherVisual.s1)")
-check(lazy_start != -1, "RulesView must contain the middle/lower LazyVStack")
+check(lazy_start != -1, "RulesView must contain the middle LazyVStack")
+check("if selectedSection == .all || selectedSection == .routeTester {\n                        if pageActive {" in rules_body,
+      "RulesView must gate RouteTesterCard on pageActive so rule-test-field leaves AX tree when inactive")
+check("Color.clear\n                                .frame(height: routeTesterHeight)" in rules_body,
+      "RulesView must preserve RouteTesterCard height placeholder while inactive to avoid page relayout on switch")
 if lazy_start != -1:
-    lazy_tail = rules_body[lazy_start:]
-    # profileRulesSection must appear inside LazyVStack for the default .all view (when highlightedRuleID == nil)
-    check("profileRulesSection(" in lazy_tail.split("if selectedSection == .profileRules")[0]
-          or "highlightedRuleID == nil" in rules_body,
-          "RulesView must place profileRulesSection inside LazyVStack in default .all mode so 500 RuleRows are not built off-screen on page switch")
+    lazy_block = rules_body[lazy_start:].split("if selectedSection == .all || selectedSection == .profileRules")[0]
+    check("profileRulesBlock(" not in lazy_block,
+          "RulesView must not nest profileRulesBlock (which has its own LazyVStack) inside the middle LazyVStack")
+check("let activeProfileID: UUID?" in rules_page.split("private struct ProfileRulesSummarySignature")[1].split("private struct IndexedProfileRule")[0],
+      "ProfileRulesSummarySignature must include activeProfileID")
 
 # 5. RulesPageView must not attach .onChange(of: tunnel.activeProfileSummary) directly (deep Equatable on 10k rules)
 check(".onChange(of: tunnel.activeProfileSummary)" not in rules_page,
