@@ -1,8 +1,8 @@
 cask "aetherroute" do
   arch arm: "arm64"
 
-  version "4.0.2,2026122401"
-  sha256 "7c420fb5f049d9d3675a6316dd54cde16c843baf187637521ef56721fc38e4c5"
+  version "4.1.0,2026122601"
+  sha256 "6de160c14ac38e9eb331ea01f8e330e569d7f3395ce031c34e0aeda5393de058"
 
   url "https://github.com/bcblr1993/AetherRoute/releases/download/v#{version.csv.first}/AetherRoute-#{version.csv.first}-build-#{version.csv.second}-#{arch}.dmg"
   name "AetherRoute"

@@ -4,6 +4,44 @@ All notable changes to AetherRoute are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.1.0] - 2026-12-26
+
+### 体验优化
+- **全页面切页延迟与长时内存全面重构（[AetherRouteApp.swift](Sources/AetherRouteApp/AetherRouteApp.swift)、[ContentView.swift](Sources/AetherRouteApp/ContentView.swift)、[TelemetryPollingSchedule.swift](Sources/AetherRouteKit/TelemetryPollingSchedule.swift)、[TunnelManager+Telemetry.swift](Sources/AetherRouteApp/TunnelManager+Telemetry.swift)、[ProfilesPageView.swift](Sources/AetherRouteApp/ProfilesPageView.swift)）**：
+  - 复用页面容器并在隐藏态卸载重型玻璃面板树同时保留外层 `@State` 缓存；启动禁用 `NSWindow.allowsAutomaticWindowTabbing`，主窗口禁用 `isRestorable` 与 `tabbingMode` 并固定 `.navigationTitle(Text(verbatim: "AetherRoute"))`，彻底消除 5 分钟周期的 `NSPersistentUIManager` 内存峰值与 CoreSpotlight `[WindowTab]` 索引风暴；
+  - 新增 `SectionTransitionCoalescer` 在切页布局提交期间将高频遥测与页面刷新合并推迟到 `beforeWaiting` 之后的下一 run-loop turn，并通过 `TelemetrySnapshotProcessor` 将 2,000 条活跃连接的识别、速率计算、截断对比与出口统计移出 `@MainActor`；`OverviewTrafficAreaChart` 尾部光点改为 O(1) 计算，`ProfilesView` 去除 `ExternalProvidersReloadKey` 中的完整 YAML 比较并复用已解析的 `activeProfileSummary`；
+  - 精简概览页与菜单栏信息密度，优化英文菜单连接时长与出口空状态文案。
+- **规则页、DNS 页、连接页与实时日志页深度提速（[Phase2UXModels.swift](Sources/AetherRouteKit/Phase2UXModels.swift)、[RuleHitCountStore.swift](Sources/AetherRouteApp/RuleHitCountStore.swift)、[RulesPageView.swift](Sources/AetherRouteApp/RulesPageView.swift)、[ApplicationRulesSection.swift](Sources/AetherRouteApp/ApplicationRulesSection.swift)、[DNSPageView.swift](Sources/AetherRouteApp/DNSPageView.swift)、[TunnelManager+DNSQueries.swift](Sources/AetherRouteApp/TunnelManager+DNSQueries.swift)、[LiveLogStore.swift](Sources/AetherRouteApp/LiveLogStore.swift)、[LiveLogsPageView.swift](Sources/AetherRouteApp/LiveLogsPageView.swift)）**：
+  - `RuleHitCountTracker` / `RuleHitCountStore` 改用按活跃流 epoch 追踪的 O(1) 映射并仅淘汰已关闭连接，彻底消除 2,000 活跃流叠加瞬时流时的 `removeFirst()` O(N²) 级联淘汰与重复计数，并支持可见性门控合并广播与零拆分查表；
+  - `RulesPageView` 用 O(1) `ProfileRulesSummarySignature` 替换万条规则 `.onChange`，空搜索时跳过万条 `searchableText` 索引构建，并通过 `sectionTransitionCoalescer` 延后屏外规则列表挂载、`RuleHitCountStore` 观察激活与「添加应用」菜单 2,000 连接扫描；
+  - `DNSPageView` 将屏下诊断卡片放入 `LazyVStack`（带 `.accessibilityElement(children: .contain)`），复用静态 `tailscaleMonitorQueue` 并以严格的 `198.18.`/`198.19.` 预扫提前排除无 DNS 记录的连接；`LiveLogsPageView` 改用 `.defaultScrollAnchor(.bottom)` 与预格式化时间戳/摘要。
+
+### 问题修复
+- **Mac 休眠唤醒后断网失联根因修复（TUN & 透明代理）（[ProviderSleepState.swift](Sources/AetherRouteKit/ProviderSleepState.swift)、[PacketTunnelProvider.swift](Sources/AetherRoutePacketTunnel/PacketTunnelProvider.swift)、[TransparentProxyProvider.swift](Sources/AetherRouteTransparentProxy/TransparentProxyProvider.swift)、[ProviderSleepStateTests.swift](Tests/AetherRouteKitTests/ProviderSleepStateTests.swift)）**：
+  - 抽取线程安全的 `ProviderSleepState`，确保 `handleResetNetwork()` 在 `uplinkLock` 下原子清除 `isSleeping` 并触发网络恢复（若 `isStopping` 则拒绝返回 `.failure(.unavailable)`），`startTunnel()`/`startProxy()` 重置双标志，且 `sleep()`/`wake()`/`evaluatePhysicalPathChange()`/健康探测与 `.exhausted` 处理器统一尊重 `suppressesRecovery`，彻底解决 macOS 丢弃或延迟 `NEProvider.wake()` 时网络恢复被永久屏蔽的问题（TDD：`ProviderSleepStateTests` 在旧代码上 20 项失败，修复后 6/6 通过）。
+- **连接表委托重入、O(N²) 速率追踪与分栏工具栏观察对象累积修复（[ConnectionsPageView.swift](Sources/AetherRouteApp/ConnectionsPageView.swift)、[ConnectionTableItem.swift](Sources/AetherRouteApp/ConnectionTableItem.swift)）**：
+  - 新增 `ConnectionsRowsModel.needsRefresh(...)` 跳过无变化快照，脏快照经 `sectionTransitionCoalescer` / 异步队列延迟刷新；将 `topChromeHeight` / `filterBarWidth` 几何更新与三张 `Table` 的选区绑定（`deferredTableSelectionBinding` 等）移出同步布局与 AppKit 委托回调；`ConnectionLiveRateTracker` 改为 O(N) 两趟消歧；修复分栏工具栏观察对象累积与连接关闭竞态。
+- **安全加固与核心协议维护（`Core/Engine` `299cab2`、[verify_no_embedded_keys.py](scripts/verify_no_embedded_keys.py)、[test_protocol_interop_all.sh](scripts/test_protocol_interop_all.sh)）**：
+  - 加密 DNS 监听器强制显式配置证书与私钥（移除固定凭据）并在签名打包流程中接入内嵌私钥扫描门禁；关闭 DNS 监听器时等待底层 UDP 套接字释放；升级 SSH 与 ZIP 核心依赖；互通预检端口扫描收窄至回环与通配监听地址，避免无关 link-local IPv6 套接字误阻断。
+- **回归门禁接入（[test.sh](scripts/test.sh)、[test_fast_lane.sh](scripts/test_fast_lane.sh)）**：
+  - 新增并接入 `Tests/ShellTelemetryCoalescing/run.sh`（14 项壳体/遥测/内存守卫与单测）、`Tests/DNSConnectionsLogsPerf/run.sh`、`Tests/RulesPagePerf/check_rules_perf_guards.py` 与扩展后的 `Tests/RuleHitCount/run.sh`（全部新测均按 TDD 先在旧代码上复现失败，修复后全量通过）。
+
+### 验收
+- 核心引擎 `Core/Engine` 提交更新为 `299cab219f5fccd0dbc400ccd16c129a58cdc0a0`（`release/aetherroute-4.1.0`），重建并验证双核心静态库、无内嵌私钥扫描与 `Config/ProtocolCoreEvidence.json` / `Config/Licenses/ThirdPartyLicenses.json`（459 组件）。
+- 引擎与协议全量验证：
+  - `./scripts/test_fast_lane.sh` **19/19 PASS**（659s，含全部 4 项新增 UI 性能/合并门禁、`differential-e2e`、`dns-identity`、`engine-unit`、`engine-capabilities`）；全量 `./scripts/test.sh` **PASS**（32m51s，零警告 Swift 6 编译 + 全部单元/应用/核心/分发测试）；
+  - 默认与 Chrome 双指纹 12 协议互通（`outputs/interop-4.1.0-default`、`outputs/interop-4.1.0-chrome`）均 **12/12 PASS**（`matrix`：68 case passes / 34 certificate rejections，`VLESS encryption xorpub 1rtt Vision` 双轮均通过；测试二进制 SHA-256 `052fb65e2664e4094ccbd5f1e828f0788c3837cee8b6b6769d37cd632dab2f64`）；
+  - Chrome 指纹真实站点测试 `real_site_tests` **2/2 PASS**（`6.03s`，全部 9 个真实站点 + `crypto.cloudflare.com` ECH `X25519MLKEM768`）；
+  - `vm:macos27` 协议实验室 43 节点实网对照（`outputs/protocol-lab-diff-4.1.0/report.md`）**43/43 全部一致可用**（`both_ok=43`、`ours_fail=0`、`ours_missing=0`、`mihomo_fail=0`、`both_fail=0`）。
+- 休眠唤醒专项验证（`macos27`）：锁屏连续性测试 TUN（24 请求/0 重连/PID 不变）与透明代理（23 请求/0 重连/PID 不变）均 **PASS**；300 秒真实 VMM 冻结唤醒恢复测试 **TUN `1s`、透明代理 `3s` 自动恢复**且不掉隧道。
+- `macos27` 六维“引擎 × 路由”矩阵共 210 项检查（**160 通过、0 失败、50 跳过**；透明代理 5 大专项各 3 轮全过；6/6 大上传通过；4/4 空闲复用通过），远程 arm64 完整源码门禁（`outputs/test-evidence/remote-arm64-20261226T024137Z-fast`）**PASS**。公证候选 DMG（`0ff56215...`）在 `vm:macos27` 完成全部六项运行时证据采集并通过绑定校验：TUN 与透明代理均通过 50 秒空闲复用与 2 MiB 上传（TUN `0.96s`、透明代理 `1.01s`）；三轮共 6 次网卡断连/切换自动恢复耗时依次为 **TUN `2/3/2/1/2/1` 秒、透明代理 `3/2/2/2/2/2` 秒**（远低于 15 秒上限）。未使用外部物理真机。
+- UI 卡顿与内存预算门禁前后对比（300 秒日常档 + 300 秒大数据档 + `PageRetention`，`outputs/acceptance-4.1.0-2026122601-20261226-092949/ui-perf/result.txt`）：
+  - **优化前基线**（4.0.2 / 4.1.0 早期 8h soak）：大数据档切页 `p95 / max` 为 `131.7–163.8 / 197.8–390.2 ms`，内存峰值 `112–116.2 MiB`（早期版本 `121 / 169 / +31 MiB`）；
+  - **4.1.0 正式验收（`status=passed`）**：日常档（`showcase`，`n=420`）切页 `p50 / p95 / max` 为 **`78.1 / 112.2 / 182.5 ms`**（预算 `<= 180 / 300 ms`），内存中位数 / 峰值 / 增长 **`91 / 100 / +0 MB`**（预算 `<= 98 / 117 / +8 MB`）；大数据档（`large`，`n=420`）切页 `p50 / p95 / max` 为 **`83.6 / 115.1 / 236.8 ms`**，内存中位数 / 峰值 / 增长 **`89 / 97 / +0 MB`**（峰值较基线下降 **19.2 MiB**，`large/app.log` 零告警）；20 分钟长稳压测（4×5 分钟周期）内存保持 **`90.92 / 101.28 / +1 MiB`**，确认 5 分钟快照峰值已消除；20 张全页面浅深色与小窗视觉巡检全部通过。
+
+### 发布
+- 纯净正式发布 DMG：`AetherRoute-4.1.0-build-2026122601-arm64.dmg`（`39768191` 字节，SHA-256 `6de160c14ac38e9eb331ea01f8e330e569d7f3395ce031c34e0aeda5393de058`，Developer ID 签名、Apple 官方公证与票据装订通过），同步更新 Sparkle `appcast.xml`、网站下载基线与 Homebrew Cask。
+
 ## [4.0.2] - 2026-12-24
 
 ### 问题修复
