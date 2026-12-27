@@ -149,19 +149,19 @@ hdiutil verify "$FINAL_LOCAL_DMG" >/dev/null
 echo "==> Signing DMG with Developer ID"
 attempt=1
 dmg_signed=0
-while [ "$attempt" -le 5 ]; do
+while [ "$attempt" -le 10 ]; do
   if codesign --force --timestamp=http://timestamp.apple.com/ts01 --sign "$IDENTITY" "$FINAL_LOCAL_DMG"; then
     dmg_signed=1
     break
   fi
-  echo "Timestamp busy; retrying codesign ($attempt/5)..." >&2
+  echo "Timestamp busy; retrying codesign ($attempt/10)..." >&2
   attempt=$((attempt + 1))
-  if [ "$attempt" -le 5 ]; then
+  if [ "$attempt" -le 10 ]; then
     sleep 3
   fi
 done
 if [ "$dmg_signed" -ne 1 ]; then
-  echo "FATAL: Failed to sign DMG after 5 attempts: $FINAL_LOCAL_DMG" >&2
+  echo "FATAL: Failed to sign DMG after 10 attempts: $FINAL_LOCAL_DMG" >&2
   exit 1
 fi
 

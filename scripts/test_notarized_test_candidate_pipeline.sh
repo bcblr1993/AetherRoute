@@ -187,7 +187,7 @@ sleep() {{ :; }}
 codesign() {{
   n=$(cat "$task_count_file"); n=$((n+1))
   printf '%s' "$n" > "$task_count_file"
-  if [ "$n" -eq 5 ] && [ '{succeeds}' = True ]; then return 0; fi
+  if [ "$n" -eq 10 ] && [ '{succeeds}' = True ]; then return 0; fi
   echo 'timestamp service is not available' >&2
   return 1
 }}
@@ -196,11 +196,11 @@ codesign() {{
             ['sh', '-c', prelude + function + '\ncodesign_with_timestamp_retry --sign fixture fixture\n'],
             capture_output=True, text=True, check=False,
         )
-        assert counter.read_text() == '5', result.stderr
+        assert counter.read_text() == '10', result.stderr
         assert result.returncode == (0 if succeeds else 1), result.stderr
         if not succeeds:
             assert result.stderr.endswith('timestamp service is not available\n'), result.stderr
-print('Timestamp retry: fifth-attempt recovery and exhausted failure evidence passed.')
+print('Timestamp retry: tenth-attempt recovery and exhausted failure evidence passed.')
 PY
 
 echo "Notarized cross-machine test candidate pipeline static tests passed."

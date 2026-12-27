@@ -3,7 +3,7 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 CORE_SOURCE=${AETHERROUTE_CORE_SOURCE:-"$ROOT/Core/Engine"}
-CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$ROOT/.build/core"}
+CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$ROOT/.build/core-direct"}
 export CARGO_TARGET_DIR
 # Dependencies compile from the Cargo cache, and every panic/assert they carry
 # records its source path. Without a remap for this root the shipped binary

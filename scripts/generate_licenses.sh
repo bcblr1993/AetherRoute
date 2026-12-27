@@ -40,8 +40,12 @@ generate_raw() {
     --output-file "$output"
 }
 
-generate_raw aether-flow-only "$TEMP/transparent-proxy.json"
-generate_raw aether-embedded "$TEMP/packet-tunnel.json"
+generate_raw aether-flow-only "$TEMP/transparent-proxy.json" &
+pid_flow=$!
+generate_raw aether-embedded "$TEMP/packet-tunnel.json" &
+pid_packet=$!
+wait "$pid_flow"
+wait "$pid_packet"
 
 TRANSPARENT_PROXY_HASH=$(shasum -a 256 \
   "$ROOT/Core/Artifacts/macos-arm64/libclashrs.a" | awk '{print $1}')

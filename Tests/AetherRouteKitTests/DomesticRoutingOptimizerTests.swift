@@ -858,4 +858,83 @@ final class DomesticRoutingOptimizerTests: XCTestCase {
         )
         try ProfileImportValidator.validate(data: Data(explicitOptimized.utf8))
     }
+
+    func testOptimizeProfileProtectsDevContainerHostsAndMainstreamChinaWorkApps() throws {
+        let input = """
+        mode: rule
+        proxies:
+          - {name: S1, type: vless, server: node.example.com, port: 443, uuid: 00000000-0000-0000-0000-000000000000}
+        proxy-groups:
+          - {name: G1, type: select, proxies: [S1]}
+        rules:
+          - MATCH,G1
+        """
+
+        let output = DomesticRoutingOptimizer.optimizedProfile(for: input)
+
+        // Rules (DIRECT) for Docker/OrbStack local container hosts and mainstream China work apps
+        let expectedDirectRules = [
+            "DOMAIN,host.docker.internal,DIRECT",
+            "DOMAIN,gateway.docker.internal,DIRECT",
+            "DOMAIN,kubernetes.docker.internal,DIRECT",
+            "DOMAIN-SUFFIX,docker.internal,DIRECT",
+            "DOMAIN-SUFFIX,orb.local,DIRECT",
+            "DOMAIN-SUFFIX,feishu.cn,DIRECT",
+            "DOMAIN-SUFFIX,feishucdn.com,DIRECT",
+            "DOMAIN-SUFFIX,larkoffice.com,DIRECT",
+            "DOMAIN-SUFFIX,dingtalk.com,DIRECT",
+            "DOMAIN-SUFFIX,dingtalkapps.com,DIRECT",
+            "DOMAIN-SUFFIX,wps.cn,DIRECT",
+            "DOMAIN-SUFFIX,wpscdn.cn,DIRECT",
+            "DOMAIN-SUFFIX,kdocs.cn,DIRECT",
+            "DOMAIN-SUFFIX,xiaohongshu.com,DIRECT",
+            "DOMAIN-SUFFIX,xhscdn.com,DIRECT",
+        ]
+        for rule in expectedDirectRules {
+            XCTAssertTrue(output.contains("- \(rule)"), "Missing DIRECT rule: \(rule)")
+        }
+
+        // fake-ip-filter entries preventing TUN Fake-IP hijack of multi-label subdomains & container hosts
+        let expectedFakeIPFilters = [
+            "host.docker.internal",
+            "gateway.docker.internal",
+            "kubernetes.docker.internal",
+            "*.docker.internal",
+            "+.docker.internal",
+            "*.orb.local",
+            "+.orb.local",
+            "+.qq.com",
+            "work.weixin.qq.com",
+            "+.feishu.cn",
+            "+.feishucdn.com",
+            "+.larkoffice.com",
+            "+.dingtalk.com",
+            "+.dingtalkapps.com",
+            "+.wps.cn",
+            "+.wpscdn.cn",
+            "+.kdocs.cn",
+            "+.xiaohongshu.com",
+            "+.xhscdn.com",
+        ]
+        for pattern in expectedFakeIPFilters {
+            XCTAssertTrue(output.contains("- '\(pattern)'") || output.contains("- \(pattern)"), "Missing fake-ip-filter: \(pattern)")
+        }
+
+        // Domestic nameserver-policy mappings
+        let expectedPolicies = [
+            "'+.feishu.cn'",
+            "'+.larkoffice.com'",
+            "'+.dingtalk.com'",
+            "'+.wps.cn'",
+            "'+.kdocs.cn'",
+            "'+.xiaohongshu.com'",
+        ]
+        for policy in expectedPolicies {
+            XCTAssertTrue(output.contains("\(policy):"), "Missing nameserver-policy: \(policy)")
+        }
+
+        // Ensure idempotence and valid YAML
+        XCTAssertEqual(DomesticRoutingOptimizer.optimizedProfile(for: output), output)
+        try ProfileImportValidator.validate(data: Data(output.utf8))
+    }
 }

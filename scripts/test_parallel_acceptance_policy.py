@@ -337,9 +337,9 @@ exit 0
              str(signing), "AetherRoute-Notary", "3.0.2", self.identity["build"], str(out_dir)],
             env=env, capture_output=True, text=True,
         )
-        self.assertNotEqual(result.returncode, 0, "package_release_dmg.sh must fail when codesign exhausts 5 retries")
+        self.assertNotEqual(result.returncode, 0, "package_release_dmg.sh must fail when codesign exhausts 10 retries")
         self.assertTrue(attempts_log.exists())
-        self.assertEqual(len(attempts_log.read_text().splitlines()), 5)
+        self.assertEqual(len(attempts_log.read_text().splitlines()), 10)
         self.assertFalse(notary_sentinel.exists(), "notarytool must not run after codesign fails")
 
     def test_orchestrator_exit_trap_stops_headless_vm_and_kills_process_tree(self):

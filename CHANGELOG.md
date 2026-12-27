@@ -4,6 +4,41 @@ All notable changes to AetherRoute are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.2.0] - 2026-12-27
+
+### 体验优化
+- **开发容器与主流国内办公应用直连及 DNS 兼容增强（[DomesticRoutingOptimizer.swift](Sources/AetherRouteKit/DomesticRoutingOptimizer.swift)、[DomesticRoutingOptimizerTests.swift](Tests/AetherRouteKitTests/DomesticRoutingOptimizerTests.swift)）**：
+  - 针对 `macos27` 实测中 TUN（Fake-IP）模式下 `host.docker.internal` 及多级国内办公子域名被返回 `198.18.x.x` 的问题，新增 Docker/OrbStack 本地容器域名直连与 `fake-ip-filter` 保护（`host.docker.internal`、`gateway.docker.internal`、`kubernetes.docker.internal`、`docker.internal`、`*.docker.internal`、`+.docker.internal`、`orb.local`、`*.orb.local`、`+.orb.local`）；
+  - 补齐飞书/Lark（`feishu.cn`、`feishucdn.com`、`larkoffice.com`）、钉钉（`dingtalk.com`、`dingtalkapps.com`）、企业微信（`work.weixin.qq.com`、`+.qq.com`）、WPS（`wps.cn`、`wpscdn.cn`、`kdocs.cn`）与小红书（`xiaohongshu.com`、`xhscdn.com`）的 `DIRECT` 分流规则、`fake-ip-filter` 与国内 `nameserver-policy` 映射，保持幂等且严格通过 `ProfileImportValidator` 校验。
+- **发布流水线全链路并发提速与构建稳定性升级（[test_protocol_interop_all.sh](scripts/test_protocol_interop_all.sh)、[test.sh](scripts/test.sh)、[build_core.sh](scripts/build_core.sh)、[build_direct_core.sh](scripts/build_direct_core.sh)、[generate_licenses.sh](scripts/generate_licenses.sh)、[package_release_dmg.sh](scripts/package_release_dmg.sh) 等）**：
+  - 12 协议互通门禁升级为 6 条端口隔离通道并发（`AETHER_INTEROP_JOBS`，支持回退串行 `=1`），热缓存耗时由串行 **577s** 降至 **116s**（**5.0× 加速**）；
+  - 分离双核心 Rust 缓存目录（`.build/core-flow` 与 `.build/core-direct`），热重编由 **~208s** 降至 **4s**（**52× 加速**），并同步更新确定性静态库 SHA-256（`ProtocolCoreEvidence.json` / `ThirdPartyLicenses.json`）；
+  - 并行化 `generate_licenses.sh`（双 `cargo-about` **32s**）与 4 阶段 `test.sh` 全量回归，并在候选/升级/产品构建脚本中复用 `DerivedData` 与 `SourcePackages`；将 `codesign` 时间戳重试次数从 5 次提升至 10 次并同步更新对应策略单测，零删减、零弱化任何门禁。
+
+### 问题修复
+- **应用内卸载沙盒残留路径修复（[AppUninstaller.swift](Sources/AetherRouteKit/AppUninstaller.swift)、[AppUninstallPerformer.swift](Sources/AetherRouteApp/AppUninstallPerformer.swift)、[AppUninstallerTests.swift](Tests/AetherRouteKitTests/AppUninstallerTests.swift)）**：
+  - 抽取 `AppUninstaller.containerResidualRelativePaths(bundleID:)`，移除 App Sandbox 内指向无效嵌套目录的 `Library/Containers/<bundleID>` 路径，确保 `cleanHostResiduals()` 仅清理沙盒容器内真实的 5 项残留目录并在进程退出前调用 `UserDefaults.synchronize()` 落盘（TDD：`AppUninstallerTests` 在旧代码上因缺少该方法编译失败，修复后 **11/11 通过**）。
+- **本地代理双重取消与首次启动空配置日志降噪（[LANProxyServer.swift](Sources/AetherRouteApp/LANProxyServer.swift)、[ActiveProfileStore.swift](Sources/AetherRouteKit/ActiveProfileStore.swift)）**：
+  - 在 `LANProxySession` 中追踪 `clientAlreadyCancelled` 并通过 `takeRemoteIfCurrent(_:)` 原子清理已取消/失败的远端 `NWConnection`，消除 `is already cancelled, ignoring cancel` 重复取消噪音（`Tests/AllowLAN/run.sh` **25/25 通过**）；
+  - 将纯净首次安装无配置时的 `stage=loadEncryptedProfile missing` 从 `.error` 降级为 `.info`，避免空状态启动产生误导性错误日志。
+
+### 验收
+- 核心引擎 `Core/Engine` 提交保持 `299cab219f5fccd0dbc400ccd16c129a58cdc0a0`（未变动），因双核心缓存目录拆分同步更新 `Core/Artifacts/macos-arm64/libclashrs.a`（`84916d0e...`）与 `libclashrs-direct.a`（`e4b929ab...`）至 `Config/ProtocolCoreEvidence.json` 与 `Config/Licenses/ThirdPartyLicenses.json`（459 组件），并完整通过无内嵌私钥扫描。
+- 单元测试、互通与全量回归：
+  - 新增与相关回归：`DomesticRoutingOptimizerTests` **21/21 PASS**、`AppUninstallerTests` **11/11 PASS**、`Tests/AllowLAN/run.sh` **25/25 PASS**、`test_network_switch_gate.py`、`Tests/EngineReconnect/run.sh`、`Tests/RuntimeEnvironment/run.sh` 全部 **PASS**；
+  - `./scripts/test_fast_lane.sh`（`AETHER_FAST_LANE_INTEROP=1`）**20/20 PASS**（`1426s`，含一次性冷编译与默认指纹 6 路并发 12 协议互通）；全量 4 阶段并行 `./scripts/test.sh` **PASS**（`1781s`）；
+  - Chrome 指纹 6 路并发 12 协议互通（`outputs/interop-4.2.0-chrome`）**12/12 PASS（116s）**（`matrix`：68 case passes / 34 certificate rejections，测试二进制 SHA-256 `052fb65e2664e4094ccbd5f1e828f0788c3837cee8b6b6769d37cd632dab2f64`）；
+  - Chrome 指纹真实站点测试 `real_site_tests`（`--ignored`）**2/2 PASS**（执行 `4.60s`，总计 `6s`）；
+  - 43 节点实网协议实验室对照沿用同提交同哈希 `v4.1.0` 已通过证据（`outputs/protocol-lab-diff-4.1.0/report.md`，`both_ok=43`；见 [验收记录](Docs/ReleaseExceptions/4.2.0.md)）。
+- `macos27` 六维“引擎 × 路由”矩阵共 210 项检查（**160 通过、0 失败、50 跳过**；六个组合分别为 `26/0/10`、`26/0/10`、`25/0/11`、`28/0/6`、`28/0/6`、`27/0/7`），远程 arm64 完整源码门禁（`outputs/test-evidence/remote-arm64-20261227T093829Z-fast`）**PASS**（`1741s`，较 `v4.1.0` 的 36m 缩短约 7m）。
+- 公证 `stable` 候选 DMG（SHA-256 `a6228b3cc217d568cfd3a4e7ace592a73c95ace53ecbffba0a2441ce397420c1`，App 提交 `c1fd2256-30b1-43f6-83da-ab7ec1ae8bdc`，DMG 提交 `0e269651-f8a7-442d-8c0a-77a957313fda`）在 `vm:macos27` 完成全部六项运行时证据采集并通过绑定校验：TUN 与透明代理均通过 50 秒空闲复用与 2 MiB 上传（TUN `1.41s`、透明代理 `1.32s`）；三轮共 6 次网卡断连/切换自动恢复耗时依次为 **TUN `1/1/1/2/2/3` 秒、透明代理 `2/2/2/2/10/5` 秒**（均低于 15 秒上限）。未使用外部物理真机。
+- UI 卡顿与内存预算门禁（300 秒日常档 + 300 秒大数据档，`outputs/acceptance-4.2.0-2026122701-20261227-165914/ui-perf/result.txt`，`status=passed`）：
+  - 日常档（`showcase`，`n=420`）：切页 `p50 / p95 / max` 为 **`74.6 / 103.2 / 127.2 ms`**（预算 `<= 180 / 300 ms`），内存中位数 / 峰值 / 增长 **`91 / 99 / +0 MB`**（较 `v4.1.0` 最大切页延迟下降 **30%**）；
+  - 大数据档（`large`，`n=420`）：切页 `p50 / p95 / max` 为 **`72.5 / 97.7 / 111.3 ms`**，内存中位数 / 峰值 / 增长 **`88 / 95 / +0 MB`**（较 `v4.1.0` 最大切页延迟下降 **53%**，峰值再降 `2 MB`）。
+
+### 发布
+- 纯净正式发布 DMG：`AetherRoute-4.2.0-build-2026122701-arm64.dmg`（`39200839` 字节，SHA-256 `3c0716bc3594a17e272ab32f79bacc32a0b979312f5e68826ff7f4a371325e13`，Developer ID 签名、Apple 官方公证与票据装订通过），同步更新 Sparkle `appcast.xml`、网站下载基线与 Homebrew Cask。
+
 ## [4.1.0] - 2026-12-26
 
 ### 体验优化

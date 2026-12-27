@@ -18,17 +18,24 @@ if ! xcodebuild -version >/dev/null 2>&1; then
   exit 0
 fi
 
-"$ROOT/scripts/bootstrap.sh" >/dev/null
-mkdir -p "$TEMP/DerivedData"
-if [ -d "$ROOT/build/DerivedData/SourcePackages" ]; then
-  ditto "$ROOT/build/DerivedData/SourcePackages" "$TEMP/DerivedData/SourcePackages"
+if [ "${AETHERROUTE_SKIP_BOOTSTRAP:-0}" != "1" ]; then
+  "$ROOT/scripts/bootstrap.sh" >/dev/null
+fi
+RELEASE_DERIVED_DATA=${AETHERROUTE_RELEASE_DERIVED_DATA_PATH:-"$TEMP/DerivedData"}
+mkdir -p "$RELEASE_DERIVED_DATA"
+if [ ! -d "$RELEASE_DERIVED_DATA/SourcePackages" ]; then
+  if [ -d "$ROOT/build/DerivedData/SourcePackages" ]; then
+    ditto "$ROOT/build/DerivedData/SourcePackages" "$RELEASE_DERIVED_DATA/SourcePackages"
+  elif [ -d "$ROOT/.build/DerivedData/SourcePackages" ]; then
+    ditto "$ROOT/.build/DerivedData/SourcePackages" "$RELEASE_DERIVED_DATA/SourcePackages"
+  fi
 fi
 xcodebuild -quiet \
   -project "$ROOT/AetherRoute.xcodeproj" \
   -scheme AetherRouteUnitTests \
   -configuration Release \
   -destination 'platform=macOS,arch=arm64' \
-  -derivedDataPath "$TEMP/DerivedData" \
+  -derivedDataPath "$RELEASE_DERIVED_DATA" \
   AETHERROUTE_ALLOW_ISOLATED_RELEASE_TEST_BUILD=YES \
   CODE_SIGNING_ALLOWED=YES \
   CODE_SIGNING_REQUIRED=NO \
@@ -40,7 +47,7 @@ xcodebuild -quiet \
   'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) AETHERROUTE_DEVELOPMENT_PREVIEW' \
   build-for-testing
 
-bundle="$TEMP/DerivedData/Build/Products/Release/AetherRouteTests.xctest"
+bundle="$RELEASE_DERIVED_DATA/Build/Products/Release/AetherRouteTests.xctest"
 test -d "$bundle" || {
   echo "Release AetherRouteTests bundle is missing" >&2
   exit 1

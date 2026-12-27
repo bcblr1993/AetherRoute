@@ -97,16 +97,21 @@ build_app() {
   build=$2
   destination=$3
   log=$4
-  mkdir -p "$TEMP_DIR/DerivedData"
-  if [ -d "$ROOT/build/DerivedData/SourcePackages" ]; then
-    ditto "$ROOT/build/DerivedData/SourcePackages" "$TEMP_DIR/DerivedData/SourcePackages"
+  RELEASE_DERIVED_DATA=${AETHERROUTE_RELEASE_DERIVED_DATA_PATH:-"$TEMP_DIR/DerivedData"}
+  mkdir -p "$RELEASE_DERIVED_DATA"
+  if [ ! -d "$RELEASE_DERIVED_DATA/SourcePackages" ]; then
+    if [ -d "$ROOT/build/DerivedData/SourcePackages" ]; then
+      ditto "$ROOT/build/DerivedData/SourcePackages" "$RELEASE_DERIVED_DATA/SourcePackages"
+    elif [ -d "$ROOT/.build/DerivedData/SourcePackages" ]; then
+      ditto "$ROOT/.build/DerivedData/SourcePackages" "$RELEASE_DERIVED_DATA/SourcePackages"
+    fi
   fi
   if ! xcodebuild \
     -project "$ROOT/AetherRoute.xcodeproj" \
     -scheme AetherRoute \
     -configuration Release \
     -destination 'platform=macOS,arch=arm64' \
-    -derivedDataPath "$TEMP_DIR/DerivedData" \
+    -derivedDataPath "$RELEASE_DERIVED_DATA" \
     MARKETING_VERSION="$version" \
     CURRENT_PROJECT_VERSION="$build" \
     AETHERROUTE_RELEASE_CHANNEL=beta \
@@ -124,7 +129,7 @@ build_app() {
     tail -160 "$log" >&2
     return 1
   fi
-  product="$TEMP_DIR/DerivedData/Build/Products/Release/AetherRoute.app"
+  product="$RELEASE_DERIVED_DATA/Build/Products/Release/AetherRoute.app"
   test -d "$product"
   ditto "$product" "$destination"
   "$ROOT/scripts/thin_sparkle_framework.sh" "$destination" -

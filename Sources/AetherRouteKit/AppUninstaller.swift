@@ -87,6 +87,20 @@ public enum AppUninstaller {
         ControlURLSchemeTokenStore.defaultService,
     ]
 
+    /// Relative paths inside the App Sandbox container (`homeDirectoryForCurrentUser`)
+    /// that can be safely removed by the app during full data deletion.
+    /// Does NOT include `Library/Containers/<bundleID>` because inside App Sandbox
+    /// `homeDirectoryForCurrentUser` is already the container's `Data` directory.
+    public static func containerResidualRelativePaths(bundleID: String) -> [String] {
+        [
+            "Library/Application Support/AetherRoute",
+            "Library/Caches/\(bundleID)",
+            "Library/Preferences/\(bundleID).plist",
+            "Library/HTTPStorages/\(bundleID)",
+            "Library/Saved Application State/\(bundleID).savedState",
+        ]
+    }
+
     public static func plan(
         deletingUserData: Bool,
         extensionIdentifiers: [String]

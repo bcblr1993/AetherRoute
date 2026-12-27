@@ -179,7 +179,7 @@ public struct ActiveProfileStore: Sendable {
         do {
             data = try Data(contentsOf: profileURL, options: [.mappedIfSafe])
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            Self.runtimeLogger.error("stage=loadEncryptedProfile missing")
+            Self.runtimeLogger.info("stage=loadEncryptedProfile missing")
             throw ActiveProfileStoreError.noActiveProfile
         } catch {
             Self.runtimeLogger.error(

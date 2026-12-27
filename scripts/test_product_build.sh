@@ -4,10 +4,18 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 TEST_TEMP=$(mktemp -d "${TMPDIR:-/tmp}/aetherroute-product-tests.XXXXXX")
 trap 'find "$TEST_TEMP" -depth -delete 2>/dev/null || true' EXIT HUP INT TERM
 DERIVED_DATA_PATH=${AETHERROUTE_DERIVED_DATA_PATH:-"$TEST_TEMP/DerivedData"}
-"$ROOT/scripts/bootstrap.sh"
+if [ "${AETHERROUTE_SKIP_BOOTSTRAP:-0}" != "1" ]; then
+  "$ROOT/scripts/bootstrap.sh"
+fi
 mkdir -p "$DERIVED_DATA_PATH"
-if [ -d "$ROOT/build/DerivedData/SourcePackages" ] && [ "$DERIVED_DATA_PATH" != "$ROOT/build/DerivedData" ]; then
-  ditto "$ROOT/build/DerivedData/SourcePackages" "$DERIVED_DATA_PATH/SourcePackages"
+if [ ! -d "$DERIVED_DATA_PATH/SourcePackages" ]; then
+  if [ -n "${AETHERROUTE_SOURCE_PACKAGES_SEED:-}" ] && [ -d "$AETHERROUTE_SOURCE_PACKAGES_SEED" ] && [ "$DERIVED_DATA_PATH/SourcePackages" != "$AETHERROUTE_SOURCE_PACKAGES_SEED" ]; then
+    ditto "$AETHERROUTE_SOURCE_PACKAGES_SEED" "$DERIVED_DATA_PATH/SourcePackages"
+  elif [ -d "$ROOT/build/DerivedData/SourcePackages" ] && [ "$DERIVED_DATA_PATH" != "$ROOT/build/DerivedData" ]; then
+    ditto "$ROOT/build/DerivedData/SourcePackages" "$DERIVED_DATA_PATH/SourcePackages"
+  elif [ -d "$ROOT/.build/DerivedData/SourcePackages" ] && [ "$DERIVED_DATA_PATH" != "$ROOT/.build/DerivedData" ]; then
+    ditto "$ROOT/.build/DerivedData/SourcePackages" "$DERIVED_DATA_PATH/SourcePackages"
+  fi
 fi
 
 if ! xcodebuild -version >/dev/null 2>&1; then

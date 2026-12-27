@@ -132,14 +132,9 @@ final class AppUninstallPerformer: UninstallStepPerforming {
         }
         UserDefaults(suiteName: AppConstants.appGroup)?
             .removePersistentDomain(forName: AppConstants.appGroup)
-        let pathsToDelete: [URL] = [
-            home.appendingPathComponent("Library/Containers/\(bundleID)"),
-            home.appendingPathComponent("Library/Application Support/AetherRoute"),
-            home.appendingPathComponent("Library/Caches/\(bundleID)"),
-            home.appendingPathComponent("Library/Preferences/\(bundleID).plist"),
-            home.appendingPathComponent("Library/HTTPStorages/\(bundleID)"),
-            home.appendingPathComponent("Library/Saved Application State/\(bundleID).savedState"),
-        ]
+        let pathsToDelete: [URL] = AppUninstaller
+            .containerResidualRelativePaths(bundleID: bundleID)
+            .map { home.appendingPathComponent($0) }
         for url in pathsToDelete {
             guard fileManager.fileExists(atPath: url.path) else { continue }
             do {
@@ -148,6 +143,8 @@ final class AppUninstallPerformer: UninstallStepPerforming {
                 Self.logger.notice("stage=uninstall cleanResidual failed path=\(url.path, privacy: .public) reason=\(error.localizedDescription, privacy: .public)")
             }
         }
+        UserDefaults.standard.synchronize()
+        UserDefaults(suiteName: AppConstants.appGroup)?.synchronize()
     }
 
     /// Defers physical `.app` bundle removal until `removeAppAndTerminate()` so

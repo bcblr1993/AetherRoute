@@ -190,4 +190,19 @@ final class AppUninstallerTests: XCTestCase {
         XCTAssertEqual(revealed, [appURL])
         XCTAssertEqual(exitCodes, [0])
     }
+
+    func testContainerResidualRelativePathsCoverSandboxLibraryWithoutNestedContainersPath() {
+        let paths = AppUninstaller.containerResidualRelativePaths(bundleID: "com.aetherroute.desktop")
+        XCTAssertEqual(paths, [
+            "Library/Application Support/AetherRoute",
+            "Library/Caches/com.aetherroute.desktop",
+            "Library/Preferences/com.aetherroute.desktop.plist",
+            "Library/HTTPStorages/com.aetherroute.desktop",
+            "Library/Saved Application State/com.aetherroute.desktop.savedState",
+        ])
+        XCTAssertFalse(
+            paths.contains { $0.hasPrefix("Library/Containers/") },
+            "Inside App Sandbox homeDirectoryForCurrentUser is already the container Data directory; nested Library/Containers/<id> is dead."
+        )
+    }
 }

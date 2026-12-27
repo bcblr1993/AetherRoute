@@ -166,19 +166,19 @@ bundle_executable_sha256() {
 
 codesign_with_timestamp_retry() {
   attempt=1
-  while test "$attempt" -le 5; do
+  while test "$attempt" -le 10; do
     output=
     if output=$(codesign --force --timestamp=http://timestamp.apple.com/ts01 \
       "$@" 2>&1); then
       test -z "$output" || printf '%s\n' "$output"
       return 0
     fi
-    if test "$attempt" -lt 5 \
+    if test "$attempt" -lt 10 \
       && printf '%s\n' "$output" \
         | grep -Eiq '(timestamp service is not available|A timestamp was expected but was not found|resource temporarily unavailable)'; then
-      echo "Apple timestamp service unavailable; retrying codesign ($attempt/5)" >&2
+      echo "Apple timestamp service unavailable; retrying codesign ($attempt/10)" >&2
       attempt=$((attempt+1))
-      sleep 5
+      sleep 3
       continue
     fi
     printf '%s\n' "$output" >&2
@@ -333,8 +333,12 @@ ARCHIVE=
 BUILD_LOG=
 archive_attempt=1
 mkdir -p "$TEMPORARY/DerivedData"
-if [ -d "$ROOT/build/DerivedData/SourcePackages" ]; then
-  ditto "$ROOT/build/DerivedData/SourcePackages" "$TEMPORARY/DerivedData/SourcePackages"
+if [ ! -d "$TEMPORARY/DerivedData/SourcePackages" ]; then
+  if [ -d "$ROOT/build/DerivedData/SourcePackages" ]; then
+    ditto "$ROOT/build/DerivedData/SourcePackages" "$TEMPORARY/DerivedData/SourcePackages"
+  elif [ -d "$ROOT/.build/DerivedData/SourcePackages" ]; then
+    ditto "$ROOT/.build/DerivedData/SourcePackages" "$TEMPORARY/DerivedData/SourcePackages"
+  fi
 fi
 while test "$archive_attempt" -le 5; do
   candidate_archive="$TEMPORARY/AetherRoute-$archive_attempt.xcarchive"

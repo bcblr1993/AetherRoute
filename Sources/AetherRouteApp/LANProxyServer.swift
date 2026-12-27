@@ -1099,6 +1099,7 @@ final class LANProxySession: Hashable, @unchecked Sendable {
 
     private var lock = os_unfair_lock_s()
     private var isCancelledInternal = false
+    private var clientAlreadyCancelled = false
     private var remoteConnectionInternal: NWConnection?
     private var remoteFlowInternal: (any LANProxyOutboundFlow)?
     private var udpRelayInternal: SOCKS5UDPAssociationRelay?
@@ -1212,7 +1213,10 @@ final class LANProxySession: Hashable, @unchecked Sendable {
             switch state {
             case .ready:
                 self?.readInitialRequest()
-            case .failed, .cancelled:
+            case .failed:
+                self?.handleTerminalConnectionState()
+            case .cancelled:
+                self?.markClientAlreadyCancelled()
                 self?.handleTerminalConnectionState()
             default:
                 break
@@ -1228,6 +1232,7 @@ final class LANProxySession: Hashable, @unchecked Sendable {
             return
         }
         isCancelledInternal = true
+        let shouldCancelClient = !clientAlreadyCancelled
         let client = clientConnection
         let remote = remoteConnectionInternal
         remoteConnectionInternal = nil
@@ -1249,7 +1254,9 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         idleItem?.cancel()
         relayItem?.cancel()
         graceItem?.cancel()
-        client.cancel()
+        if shouldCancelClient {
+            client.cancel()
+        }
         remote?.cancel()
         remoteFlow?.cancel()
         udpRelay?.cancel()
@@ -2327,11 +2334,13 @@ final class LANProxySession: Hashable, @unchecked Sendable {
                 if !relayStarted, index + 1 < hosts.count {
                     self.dialVerifiedHosts(hosts, index: index + 1, port: port, completion: completion)
                 } else {
-                    remote?.cancel()
+                    let currentRemote = self.takeRemoteIfCurrent(remote)
+                    currentRemote?.cancel()
                     self.fireConnectCompletion(completion, result: false)
                     self.handleTerminalConnectionState()
                 }
             case .cancelled:
+                _ = self.takeRemoteIfCurrent(remote)
                 self.fireConnectCompletion(completion, result: false)
                 self.handleTerminalConnectionState()
             default:
@@ -2340,6 +2349,23 @@ final class LANProxySession: Hashable, @unchecked Sendable {
         }
 
         remote.start(queue: queue)
+    }
+
+    private func markClientAlreadyCancelled() {
+        os_unfair_lock_lock(&lock)
+        clientAlreadyCancelled = true
+        os_unfair_lock_unlock(&lock)
+    }
+
+    private func takeRemoteIfCurrent(_ remote: NWConnection?) -> NWConnection? {
+        guard let remote else { return nil }
+        os_unfair_lock_lock(&lock)
+        let isCurrent = remoteConnectionInternal === remote
+        if isCurrent {
+            remoteConnectionInternal = nil
+        }
+        os_unfair_lock_unlock(&lock)
+        return isCurrent ? remote : nil
     }
 
     private func handleTerminalConnectionState() {
