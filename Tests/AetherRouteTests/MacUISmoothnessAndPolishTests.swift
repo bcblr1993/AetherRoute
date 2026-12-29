@@ -3965,9 +3965,9 @@ struct MacUISmoothnessAndPolishTests {
         }
 
         let lightStage = resolveSRGB(AetherVisual.stageCanvasBackground, appearanceName: .aqua)
-        assertApprox(lightStage.r, 239, "stageCanvasBackground light R (#EFEFF4)")
-        assertApprox(lightStage.g, 239, "stageCanvasBackground light G (#EFEFF4)")
-        assertApprox(lightStage.b, 244, "stageCanvasBackground light B (#EFEFF4)")
+        assertApprox(lightStage.r, 245, "stageCanvasBackground light R (#F5F5F7)")
+        assertApprox(lightStage.g, 245, "stageCanvasBackground light G (#F5F5F7)")
+        assertApprox(lightStage.b, 247, "stageCanvasBackground light B (#F5F5F7)")
 
         let darkStage = resolveSRGB(AetherVisual.stageCanvasBackground, appearanceName: .darkAqua)
         precondition(darkStage.r < 0.25 && darkStage.g < 0.25 && darkStage.b < 0.25, "stageCanvasBackground dark must be dark grouped canvas, got \(darkStage)")
@@ -3985,9 +3985,9 @@ struct MacUISmoothnessAndPolishTests {
         )
 
         let lightBlue = resolveSRGB(AetherVisual.liquidAccentBlue, appearanceName: .aqua)
-        assertApprox(lightBlue.r, 50, "liquidAccentBlue light R (#3291FF)")
-        assertApprox(lightBlue.g, 145, "liquidAccentBlue light G (#3291FF)")
-        assertApprox(lightBlue.b, 255, "liquidAccentBlue light B (#3291FF)")
+        assertApprox(lightBlue.r, 0, "liquidAccentBlue light R (#0071E3)")
+        assertApprox(lightBlue.g, 113, "liquidAccentBlue light G (#0071E3)")
+        assertApprox(lightBlue.b, 227, "liquidAccentBlue light B (#0071E3)")
 
         let darkBlue = resolveSRGB(AetherVisual.liquidAccentBlue, appearanceName: .darkAqua)
         assertApprox(darkBlue.r, 10, "liquidAccentBlue dark R (#0A84FF)")
@@ -3995,14 +3995,25 @@ struct MacUISmoothnessAndPolishTests {
         assertApprox(darkBlue.b, 255, "liquidAccentBlue dark B (#0A84FF)")
 
         let lightGreen = resolveSRGB(AetherVisual.liquidConnectedGreen, appearanceName: .aqua)
-        assertApprox(lightGreen.r, 52, "liquidConnectedGreen light R (#34C759)")
-        assertApprox(lightGreen.g, 199, "liquidConnectedGreen light G (#34C759)")
-        assertApprox(lightGreen.b, 89, "liquidConnectedGreen light B (#34C759)")
+        assertApprox(lightGreen.r, 40, "liquidConnectedGreen light R (#28A745)")
+        assertApprox(lightGreen.g, 167, "liquidConnectedGreen light G (#28A745)")
+        assertApprox(lightGreen.b, 69, "liquidConnectedGreen light B (#28A745)")
 
         let darkGreen = resolveSRGB(AetherVisual.liquidConnectedGreen, appearanceName: .darkAqua)
         assertApprox(darkGreen.r, 48, "liquidConnectedGreen dark R (#30D158)")
         assertApprox(darkGreen.g, 209, "liquidConnectedGreen dark G (#30D158)")
         assertApprox(darkGreen.b, 88, "liquidConnectedGreen dark B (#30D158)")
+
+        // Option A Apple Native Pure Minimalist regression guards:
+        let instrumentSrc = try String(contentsOf: rootURL.appendingPathComponent("Sources/AetherRouteApp/AetherInstrumentGraphics.swift"), encoding: .utf8)
+        if let rotorBlock = swiftBraceBlock(in: instrumentSrc, from: "struct AetherInstrumentRotorBadge") {
+            precondition(!rotorBlock.contains("dash:"), "Option A AetherInstrumentRotorBadge must not draw concentric dashed rings")
+        }
+        precondition(
+            visualSys.contains("static let trafficDownloadGlowStroke = Color.clear")
+                && visualSys.contains("static let trafficUploadGlowStroke = Color.clear"),
+            "Option A traffic curves must disable outer glow strokes"
+        )
 
         // 3. Decoupled X/Y liquid spring tokens & modifiers in AetherMotion.swift.
         let _: Animation = AetherVisual.liquidPressSpring
@@ -4384,8 +4395,9 @@ struct MacUISmoothnessAndPolishTests {
         let contentViewV40 = try readRepoFile(rootURL, "Sources/AetherRouteApp/ContentView.swift")
         if let controlsBlock = swiftBraceBlock(in: contentViewV40, from: "private var controlsSection: some View") {
             check(
-                controlsBlock.contains("AetherWrapPairLayout(") && controlsBlock.contains("OverviewLocalProxyFooterRow("),
-                "[V40-OVERVIEW-01] OverviewView.controlsSection Row 2 must wrap Profile/Exit and OverviewLocalProxyFooterRow in AetherWrapPairLayout"
+                (controlsBlock.contains("OverviewBentoTwoColumnLayout(") || controlsBlock.contains("AetherWrapPairLayout("))
+                    && controlsBlock.contains("OverviewLocalProxyFooterRow("),
+                "[V40-OVERVIEW-01] OverviewView.controlsSection Row 2 must wrap Profile/Exit and OverviewLocalProxyFooterRow in responsive OverviewBentoTwoColumnLayout or AetherWrapPairLayout"
             )
         } else {
             v.append("Could not locate OverviewView.controlsSection")
@@ -4898,6 +4910,24 @@ struct MacUISmoothnessAndPolishTests {
             appMainSrc.contains("localProxyCopyMessage\n                    ?? tunnel.localProxySettingsMessage"),
             "[V40-LOCAL-PROXY-COPY-FEEDBACK] Transient localProxyCopyMessage must take display precedence over persistent tunnel.localProxySettingsMessage"
         )
+        if let settingsBlock = swiftBraceBlock(in: appMainSrc, from: "private struct SettingsView: View") {
+            check(
+                settingsBlock.contains("NavigationSplitView(columnVisibility: .constant(.all))")
+                    && settingsBlock.contains(".toolbarBackgroundVisibility(.hidden, for: .windowToolbar)")
+                    && !settingsBlock.contains(".id(\"\\(selectedTab?.rawValue"),
+                "[V42-SETTINGS-CHROME] SettingsView must lock NavigationSplitView columnVisibility to .all, hide windowToolbar background, and keep WindowChromeSynchronizer mounted across tab switches"
+            )
+        }
+        if let chromeViewBlock = swiftBraceBlock(in: appMainSrc, from: "final class WindowChromeView: NSView") {
+            check(
+                chromeViewBlock.contains("observe(\\.toolbar")
+                    && chromeViewBlock.contains("observe(\\.isVisible")
+                    && chromeViewBlock.contains("NSWindow.didBecomeKeyNotification")
+                    && chromeViewBlock.contains(".toggleSidebar")
+                    && chromeViewBlock.contains("canCollapse = false"),
+                "[V42-SETTINGS-CHROME] WindowChromeView must observe toolbar attachment/visibility and didBecomeKey, strip .toggleSidebar, and lock Settings sidebar canCollapse = false"
+            )
+        }
 
         if !v.isEmpty {
             print("MacUISmoothnessAndPolishTests v4.0 full-app audit RED summary (\(v.count) failures):")

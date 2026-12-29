@@ -2426,10 +2426,11 @@ struct SubscriptionUsageLine: View {
     private static let barWidth: CGFloat = 140
     private static let barHeight: CGFloat = 6
     @Environment(\.aetherPageActive) private var pageActive
+    @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
     let usage: SubscriptionUsage
 
     var body: some View {
-        if pageActive, usage.expiresAt != nil {
+        if pageActive && isMainWindowVisible, usage.expiresAt != nil {
             TimelineView(.everyMinute) { context in
                 content(now: context.date)
             }

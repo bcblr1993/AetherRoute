@@ -196,6 +196,10 @@ char *clash_start_packet_flow_with_policy_local_proxy_cache_and_listeners_v3(
     size_t controlled_listener_count,
     int32_t multithread
 );
+int32_t clash_stage_packet_flow_profile_v1(
+    const uint8_t *profile,
+    size_t length
+);
 int32_t clash_shutdown(void);
 void clash_free_string(char *value);
 
@@ -353,6 +357,7 @@ int32_t clash_flow_engine_set_routing_mode_v1(
     clash_flow_engine_t *engine,
     int32_t mode
 );
+int32_t clash_flow_engine_begin_shutdown_v1(clash_flow_engine_t *engine);
 int32_t clash_flow_engine_destroy(clash_flow_engine_t *engine);
 
 /*

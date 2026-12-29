@@ -6,12 +6,12 @@
         <description>Most recent updates for AetherRoute</description>
         <language>en</language>
         <item>
-            <title>Version 4.2.0 (Build 2026122701)</title>
-            <pubDate>Sun, 27 Dec 2026 18:39:15 +0800</pubDate>
-            <sparkle:version>2026122701</sparkle:version>
-            <sparkle:shortVersionString>4.2.0</sparkle:shortVersionString>
+            <title>Version 4.3.0 (Build 2026122901)</title>
+            <pubDate>Tue, 29 Dec 2026 20:07:26 +0800</pubDate>
+            <sparkle:version>2026122901</sparkle:version>
+            <sparkle:shortVersionString>4.3.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/4.2.0/</sparkle:fullReleaseNotesLink>
+            <sparkle:fullReleaseNotesLink xml:lang="en">https://aethernative.com/apps/aetherroute/releases/4.3.0/</sparkle:fullReleaseNotesLink>
             <description xml:lang="en"><![CDATA[
 <style>
   :root {
@@ -113,27 +113,31 @@
 </style>
 
 <div class="release-header">
-  <span class="release-title">AetherRoute 4.2.0 更新要点</span>
-  <span class="release-badge">Build 2026122701 · 正式发布</span>
+  <span class="release-title">AetherRoute 4.3.0 更新要点</span>
+  <span class="release-badge">Build 2026122901 · 正式发布</span>
 </div>
+<div class="section"><span class="section-tag tag-feature">新增功能</span><ul>
+<li><strong>Apple 原生极简视觉体系与 2×2 系统对称控制台</strong>：全面收敛装饰性发光，将概览页顶部重构为十字细线对齐的 2×2 对称控制台（路由模式 | 网络引擎、当前出口 | 本地代理 HTTP/SOCKS 一键拷贝），侧栏品牌图标支持随 11 套色彩研究主题与深浅模式自动联动。</li>
+<li><strong>1 分钟 / 5 分钟丝绸实时流量曲线</strong>：新增双时间窗切换与 5 分钟滚动采样缓存，采用 Apple Blue 丝绸下载曲线、石板灰上传基线与高对比实心悬停读数气泡。</li>
+<li><strong>8 款 AI 与流媒体官方彩色高清矢量图标</strong>：重塑「出口与 AI 可用性」双行舒朗卡片，内置 ChatGPT、Claude、Gemini、GitHub Copilot、Netflix、Disney+、YouTube、TikTok 官方配色矢量图标，并统一采用 <code>ms</code> 单位与延迟梯度语义分色。</li>
+</ul></div>
 <div class="section"><span class="section-tag tag-improve">体验优化</span><ul>
-<li><strong>开发容器与主流国内办公应用兼容增强</strong>：在 TUN（Fake-IP）模式下新增 Docker / OrbStack 本地容器域名（<code>host.docker.internal</code>、<code>gateway.docker.internal</code>、<code>kubernetes.docker.internal</code>、<code>*.docker.internal</code>、<code>*.orb.local</code>）及飞书/Lark、钉钉、企业微信、WPS、小红书等直连规则、<code>fake-ip-filter</code> 与国内 DNS 策略，彻底避免本地容器宿主地址与办公应用子域名被 Fake-IP 劫持。</li>
-<li><strong>界面切页响应与内存占用再创新低</strong>：实测大数据档（500 节点 / 1 万规则 / 2,000 活跃连接）切页 P95 降至 <strong>97.7 ms</strong>、最大延迟降至 <strong>111.3 ms</strong>（较 4.1.0 再降 53%），内存中位数 <strong>88 MB</strong>、峰值 <strong>95 MB</strong> 且零持续增长。</li>
-<li><strong>全链路发布流水线并发提速</strong>：12 协议互通门禁升级 6 路并发（577s → 116s，5× 加速），双核心 Rust 构建缓存分离（热重编 208s → 4s，52× 加速），全量回归与许可证生成并行化并强化签名时间戳重试稳定性。</li>
+<li><strong>网络详情 4 格精简与视觉统一</strong>：移除重复内存条、匿名解锁格与抽象透镜，精简为统一的 4 格核心读数（节点延迟、代理占比双色条、分流规则、内存总计与内核/应用明细），消除顶部状态栏重复文案。</li>
+<li><strong>切页响应与内存占用再创新低</strong>：日常档切页 P95 降至 <strong>86.8 ms</strong>（最大延迟 93.7 ms，较 4.2.0 再降 26%）、内存峰值 <strong>89 MB</strong>（再降 10 MB）；大数据档切页 P95 <strong>86.1 ms</strong>、内存中位数 <strong>83 MB</strong>、峰值 <strong>85 MB</strong> 且零增长。</li>
 </ul></div>
 <div class="section"><span class="section-tag tag-fix">问题修复</span><ul>
-<li><strong>应用内卸载沙盒残留路径修复</strong>：修正沙盒内 <code>cleanHostResiduals()</code> 误用嵌套 <code>Library/Containers/&lt;id&gt;</code> 路径的问题，确保正确清理 5 项沙盒数据残留并在退出前刷新 <code>UserDefaults</code> 落盘。</li>
-<li><strong>本地代理双重取消与首次启动日志降噪</strong>：修复 <code>LANProxySession</code> 对已取消/失败连接重复调用 <code>cancel()</code> 的问题，消除 <code>is already cancelled, ignoring cancel</code> 日志噪音；将纯净首次安装无配置时的 <code>loadEncryptedProfile missing</code> 降级为 <code>info</code>。</li>
+<li><strong>设置窗口偶发悬浮侧栏按钮修复</strong>：锁定设置窗口侧栏不可折叠，消除切换页签时的工具栏观察空窗期，彻底解决偶发 <code>[◫]</code> 侧栏折叠按钮错位与顶部空白问题。</li>
+<li><strong>核心网络栈、FFI 与外部控制器加固</strong>：升级底层 Rust 引擎修复 DHCP 解析 panic 与 netstack 忙等自旋/监听队列逐出问题，新增分阶段配置校验与探测关闭取消机制。</li>
 </ul></div>
 <div class="footer-bar">
   <span>已通过 Apple 官方公证 · Ed25519 签名验证</span>
-  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/4.2.0/" target="_blank">查看网页完整更新日志 ↗</a>
+  <a class="footer-link" href="https://aethernative.com/apps/aetherroute/releases/4.3.0/" target="_blank">查看网页完整更新日志 ↗</a>
 </div>
             ]]></description>
             <enclosure
-                url="https://github.com/bcblr1993/AetherRoute/releases/download/v4.2.0/AetherRoute-4.2.0-build-2026122701-arm64.dmg"
-                sparkle:edSignature="mPX1Q8nv0GmGfo3uONZujtaxu4eSdquQ0dWdqbaii8b28hXnTHhuRcuV4ZTnpX2kdyc2cV+aBiCD38gyK+trBw=="
-                length="39200839"
+                url="https://github.com/bcblr1993/AetherRoute/releases/download/v4.3.0/AetherRoute-4.3.0-build-2026122901-arm64.dmg"
+                sparkle:edSignature="Lx0/IH8Ez6LhX21OycQjGfU4s8C/CQZF9VAI/Lw2cnOdBRLtk9GcGI19Ls7tJNZAcp4hQDMd9ebHr5jvb33ACA=="
+                length="42500452"
                 type="application/octet-stream" />
         </item>
     </channel>

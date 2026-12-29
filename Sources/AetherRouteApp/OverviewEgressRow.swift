@@ -553,7 +553,8 @@ private struct OverviewEgressRowContent: View {
     }
 
     private func ipInsetCard(identity: EgressIdentity?) -> some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s1) {
+        let trayShape = RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+        return VStack(alignment: .leading, spacing: AetherVisual.s1) {
             HStack(spacing: AetherVisual.s1) {
                 Text(AppLocalization.string("Egress IP"))
                     .font(.caption.weight(.medium))
@@ -630,8 +631,12 @@ private struct OverviewEgressRowContent: View {
                     .help(Text(verbatim: locationText))
             }
         }
+        .padding(AetherVisual.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.vertical, AetherVisual.s1)
+        .background(AetherVisual.insetTrayFill, in: trayShape)
+        .overlay {
+            trayShape.strokeBorder(AetherVisual.subtleHairlineStroke, lineWidth: 0.5)
+        }
     }
 
     private func copyEgressIP(_ ip: String) {
@@ -647,7 +652,8 @@ private struct OverviewEgressRowContent: View {
     }
 
     private func asnInsetCard(identity: EgressIdentity?) -> some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s1) {
+        let trayShape = RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+        return VStack(alignment: .leading, spacing: AetherVisual.s1) {
             HStack(spacing: AetherVisual.s1) {
                 Text(AppLocalization.string("ASN & Type"))
                     .font(.caption.weight(.medium))
@@ -675,8 +681,12 @@ private struct OverviewEgressRowContent: View {
                 .truncationMode(.tail)
                 .help(Text(verbatim: orgText))
         }
+        .padding(AetherVisual.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.vertical, AetherVisual.s1)
+        .background(AetherVisual.insetTrayFill, in: trayShape)
+        .overlay {
+            trayShape.strokeBorder(AetherVisual.subtleHairlineStroke, lineWidth: 0.5)
+        }
     }
 
     private func purityInsetCard(identity: EgressIdentity?) -> some View {
@@ -719,8 +729,16 @@ private struct OverviewEgressRowContent: View {
                 .truncationMode(.tail)
                 .help(summaryText)
         }
+        .padding(AetherVisual.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.vertical, AetherVisual.s1)
+        .background(
+            AetherVisual.insetTrayFill,
+            in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                .strokeBorder(AetherVisual.subtleHairlineStroke, lineWidth: 0.5)
+        }
     }
 
     private func serviceGridSection(
@@ -749,35 +767,105 @@ private struct OverviewEgressRowContent: View {
     private func serviceCell(_ item: EgressServiceProbeResult) -> some View {
         let style = availabilityStyle(item.status)
         let isUnknown: Bool = if case .unknown = item.status { true } else { false }
-        return HStack(spacing: AetherVisual.s2) {
-            if isUnknown {
-                Circle()
-                    .strokeBorder(AetherVisual.tertiaryText, lineWidth: 1.25)
-                    .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
-                    .accessibilityHidden(true)
-            } else {
-                Circle()
-                    .fill(style.foreground)
-                    .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
-                    .accessibilityHidden(true)
+        let cellShape = RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+        let readout = serviceReadout(for: item)
+
+        return VStack(alignment: .leading, spacing: AetherVisual.s2) {
+            HStack(spacing: AetherVisual.s2) {
+                EgressServiceBrandIcon(
+                    service: item.service,
+                    isDimmed: isUnknown
+                )
+                Text(verbatim: item.service.displayName)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(isUnknown ? AnyShapeStyle(AetherVisual.secondaryText) : AnyShapeStyle(.primary))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: AetherVisual.s1)
+                if isUnknown {
+                    Circle()
+                        .strokeBorder(AetherVisual.tertiaryText, lineWidth: 1.25)
+                        .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                        .accessibilityHidden(true)
+                } else {
+                    Circle()
+                        .fill(style.foreground)
+                        .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
+                        .accessibilityHidden(true)
+                }
             }
-            Text(verbatim: item.service.displayName)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(isUnknown ? AnyShapeStyle(AetherVisual.secondaryText) : AnyShapeStyle(.primary))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: AetherVisual.s1)
-            Text(serviceSubtitle(for: item))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(isUnknown ? AetherVisual.tertiaryText : AetherVisual.secondaryText)
-                .lineLimit(1)
-                .truncationMode(.tail)
+
+            HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s2) {
+                Text(verbatim: readout.statusLabel)
+                    .font(.caption2)
+                    .foregroundStyle(AetherVisual.tertiaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: AetherVisual.s1)
+                Text(verbatim: readout.metricText)
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(readout.metricStyle)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, AetherVisual.s1)
-        .padding(.trailing, AetherVisual.s2)
+        .padding(.horizontal, AetherVisual.s3)
+        .padding(.vertical, AetherVisual.sRow)
+        .background(AetherVisual.insetTrayFill, in: cellShape)
+        .clipShape(cellShape)
+        .overlay {
+            cellShape.strokeBorder(AetherVisual.subtleHairlineStroke, lineWidth: 0.5)
+        }
         .help(Text(verbatim: "\(item.service.displayName) · \(serviceSubtitle(for: item))"))
         .accessibilityElement(children: .combine)
+    }
+
+    private func serviceReadout(
+        for item: EgressServiceProbeResult
+    ) -> (statusLabel: String, metricText: String, metricStyle: AnyShapeStyle) {
+        switch item.status {
+        case .available(let detail):
+            if let detail {
+                let localized = localizedDetail(detail)
+                if let ms = item.latencyMilliseconds {
+                    return (localized, formattedCompactLatency(ms), latencyStyle(for: ms))
+                }
+                return (AppLocalization.string("Available"), localized, AnyShapeStyle(AetherReadableTint(color: .green)))
+            }
+            if let ms = item.latencyMilliseconds {
+                let label = ms > 1_200
+                    ? AppLocalization.string("Slow")
+                    : AppLocalization.string("Available")
+                return (label, formattedCompactLatency(ms), latencyStyle(for: ms))
+            }
+            return (AppLocalization.string("Available"), AppLocalization.string("Available"), AnyShapeStyle(AetherReadableTint(color: .green)))
+        case .limited(let detail):
+            let text = detail.map(localizedDetail) ?? AppLocalization.string("Limited")
+            return (AppLocalization.string("Limited"), text, AnyShapeStyle(AetherReadableTint(color: .orange)))
+        case .unavailable(let detail):
+            let text = detail.map(localizedDetail) ?? AppLocalization.string("Unavailable")
+            return (AppLocalization.string("Unavailable"), text, AnyShapeStyle(AetherReadableTint(color: .red)))
+        case .unknown:
+            return (AppLocalization.string("Not checked yet"), "—", AnyShapeStyle(AetherVisual.tertiaryText))
+        }
+    }
+
+    private func formattedCompactLatency(_ ms: Int) -> String {
+        let formattedNumber = ms.formatted(.number)
+        return "\(formattedNumber) ms"
+    }
+
+    /// Semantic latency color tiers: <400ms green, 400...1200ms amber, >1200ms red.
+    private func latencyStyle(for ms: Int) -> AnyShapeStyle {
+        if ms < 400 {
+            return AnyShapeStyle(AetherReadableTint(color: .green))
+        }
+        if ms <= 1_200 {
+            return AnyShapeStyle(AetherReadableTint(color: .orange))
+        }
+        return AnyShapeStyle(AetherReadableTint(color: .red))
     }
 
     private func aiRestrictedCallout(identity: EgressIdentity?) -> some View {
@@ -935,5 +1023,281 @@ private struct OverviewEgressRowContent: View {
             )
         }
         return AppLocalization.string("Multiple AI services are unreachable from this exit. Consider routing AI domains to another node in Rules.")
+    }
+}
+
+/// Official-colored geometric vector brand marks for each egress availability
+/// service (ChatGPT, Claude, Gemini, GitHub Copilot, Netflix, Disney+, YouTube,
+/// TikTok), using calibrated Light/Dark tokens from `AetherVisual.EgressBrand`.
+private struct EgressServiceBrandIcon: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let service: EgressServiceKind
+    var isDimmed: Bool = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+        ZStack {
+            shape.fill(tileBackground)
+            glyph
+                .opacity(isDimmed ? 0.42 : 1.0)
+        }
+        .frame(width: AetherVisual.iconTileSize, height: AetherVisual.iconTileSize)
+        .accessibilityHidden(true)
+    }
+
+    private var tileBackground: Color {
+        if isDimmed {
+            return AetherVisual.subtleFill
+        }
+        switch service {
+        case .chatGPT:
+            return AetherVisual.EgressBrand.chatGPTWash(colorScheme)
+        case .claude:
+            return AetherVisual.EgressBrand.claudeWash(colorScheme)
+        case .gemini:
+            return AetherVisual.EgressBrand.geminiWash(colorScheme)
+        case .githubCopilot:
+            return AetherVisual.EgressBrand.copilotWash(colorScheme)
+        case .netflix:
+            return AetherVisual.EgressBrand.netflixWash(colorScheme)
+        case .disneyPlus:
+            return AetherVisual.EgressBrand.disneyWash(colorScheme)
+        case .youtube:
+            return AetherVisual.EgressBrand.youtubeWash(colorScheme)
+        case .tiktok:
+            return AetherVisual.EgressBrand.tiktokWash(colorScheme)
+        }
+    }
+
+    @ViewBuilder
+    private var glyph: some View {
+        switch service {
+        case .chatGPT:
+            // Official OpenAI 6-lobe interwoven hexagonal blossom in #10A37F
+            Canvas { context, size in
+                let tint = AetherVisual.EgressBrand.chatGPTPrimary(colorScheme)
+                let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+                let unit = min(size.width, size.height)
+                let strokeW = unit * 0.068
+                let lobeW = unit * 0.255
+                let lobeH = unit * 0.345
+                let offsetY = -unit * 0.145
+                for i in 0..<6 {
+                    let angle = CGFloat(i) * (.pi / 3.0)
+                    var ctx = context
+                    ctx.translateBy(x: c.x, y: c.y)
+                    ctx.rotate(by: .radians(angle))
+                    let lobeRect = CGRect(
+                        x: -lobeW * 0.5,
+                        y: offsetY - lobeH * 0.5,
+                        width: lobeW,
+                        height: lobeH
+                    )
+                    ctx.stroke(
+                        Path(roundedRect: lobeRect, cornerRadius: lobeW * 0.5),
+                        with: .color(tint),
+                        style: StrokeStyle(lineWidth: strokeW, lineCap: .round, lineJoin: .round)
+                    )
+                }
+            }
+        case .claude:
+            // Official Anthropic Claude 12-ray warm terracotta sunburst (#D97757)
+            Canvas { context, size in
+                let tint = AetherVisual.EgressBrand.claudePrimary(colorScheme)
+                let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+                let unit = min(size.width, size.height)
+                let inner = unit * 0.055
+                let outerLong = unit * 0.345
+                let outerShort = unit * 0.265
+                for i in 0..<12 {
+                    let angle = CGFloat(i) * (.pi / 6.0) - .pi / 12.0
+                    let outer = i.isMultiple(of: 2) ? outerLong : outerShort
+                    var ray = Path()
+                    ray.move(to: CGPoint(x: c.x + cos(angle) * inner, y: c.y + sin(angle) * inner))
+                    ray.addLine(to: CGPoint(x: c.x + cos(angle) * outer, y: c.y + sin(angle) * outer))
+                    context.stroke(
+                        ray,
+                        with: .color(tint),
+                        style: StrokeStyle(
+                            lineWidth: i.isMultiple(of: 2) ? unit * 0.072 : unit * 0.056,
+                            lineCap: .round
+                        )
+                    )
+                }
+            }
+        case .gemini:
+            // Official Google Gemini 4-point concave star with Blue → Violet → Coral gradient
+            Canvas { context, size in
+                let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+                let r = min(size.width, size.height) * 0.35
+                var star = Path()
+                star.move(to: CGPoint(x: c.x, y: c.y - r))
+                star.addQuadCurve(to: CGPoint(x: c.x + r, y: c.y), control: c)
+                star.addQuadCurve(to: CGPoint(x: c.x, y: c.y + r), control: c)
+                star.addQuadCurve(to: CGPoint(x: c.x - r, y: c.y), control: c)
+                star.addQuadCurve(to: CGPoint(x: c.x, y: c.y - r), control: c)
+                star.closeSubpath()
+                let gradient = Gradient(colors: AetherVisual.EgressBrand.geminiGradientColors(colorScheme))
+                context.fill(
+                    star,
+                    with: .linearGradient(
+                        gradient,
+                        startPoint: CGPoint(x: c.x - r * 0.85, y: c.y - r * 0.7),
+                        endPoint: CGPoint(x: c.x + r * 0.85, y: c.y + r * 0.75)
+                    )
+                )
+            }
+        case .githubCopilot:
+            // Official GitHub Copilot helmet dome + violet side pods + goggle visor + blue eyes
+            Canvas { context, size in
+                let w = size.width
+                let h = size.height
+                let frame = AetherVisual.EgressBrand.copilotFrame(colorScheme)
+                let accent = AetherVisual.EgressBrand.copilotAccent(colorScheme)
+                let eyeColor = AetherVisual.EgressBrand.copilotEye(colorScheme)
+
+                // Top helmet crown arch
+                var crown = Path()
+                crown.move(to: CGPoint(x: w * 0.28, y: h * 0.34))
+                crown.addQuadCurve(
+                    to: CGPoint(x: w * 0.72, y: h * 0.34),
+                    control: CGPoint(x: w * 0.50, y: h * 0.16)
+                )
+                context.stroke(crown, with: .color(accent), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
+
+                // Side headset ear pods
+                let leftEar = CGRect(x: w * 0.13, y: h * 0.41, width: w * 0.08, height: h * 0.22)
+                let rightEar = CGRect(x: w * 0.79, y: h * 0.41, width: w * 0.08, height: h * 0.22)
+                context.fill(Path(roundedRect: leftEar, cornerRadius: AetherVisual.instrumentBarRadius), with: .color(accent))
+                context.fill(Path(roundedRect: rightEar, cornerRadius: AetherVisual.instrumentBarRadius), with: .color(accent))
+
+                // Main goggle visor
+                let visor = CGRect(x: w * 0.21, y: h * 0.33, width: w * 0.58, height: h * 0.39)
+                context.stroke(
+                    Path(roundedRect: visor, cornerRadius: h * 0.16),
+                    with: .color(frame),
+                    lineWidth: 1.4
+                )
+
+                // Signature dual Copilot eyes
+                let eyeW = w * 0.095
+                let eyeH = h * 0.175
+                let leftEye = CGRect(x: w * 0.38 - eyeW * 0.5, y: h * 0.525 - eyeH * 0.5, width: eyeW, height: eyeH)
+                let rightEye = CGRect(x: w * 0.62 - eyeW * 0.5, y: h * 0.525 - eyeH * 0.5, width: eyeW, height: eyeH)
+                context.fill(Path(roundedRect: leftEye, cornerRadius: AetherVisual.instrumentBarRadius), with: .color(eyeColor))
+                context.fill(Path(roundedRect: rightEye, cornerRadius: AetherVisual.instrumentBarRadius), with: .color(eyeColor))
+            }
+        case .netflix:
+            // Official two-tone Netflix crimson ribbon N (#B20710 stems + #E50914 diagonal ribbon)
+            Canvas { context, size in
+                let w = size.width
+                let h = size.height
+                let stemColor = AetherVisual.EgressBrand.netflixStem(colorScheme)
+                let ribbonColor = AetherVisual.EgressBrand.netflixRibbon(colorScheme)
+
+                let leftX = w * 0.26
+                let rightX = w * 0.60
+                let barW = w * 0.14
+                let topY = h * 0.20
+                let botY = h * 0.80
+
+                let leftStem = Path(CGRect(x: leftX, y: topY, width: barW, height: botY - topY))
+                let rightStem = Path(CGRect(x: rightX, y: topY, width: barW, height: botY - topY))
+                context.fill(leftStem, with: .color(stemColor))
+                context.fill(rightStem, with: .color(stemColor))
+
+                var ribbon = Path()
+                ribbon.move(to: CGPoint(x: leftX, y: topY))
+                ribbon.addLine(to: CGPoint(x: leftX + barW, y: topY))
+                ribbon.addLine(to: CGPoint(x: rightX + barW, y: botY))
+                ribbon.addLine(to: CGPoint(x: rightX, y: botY))
+                ribbon.closeSubpath()
+                context.fill(ribbon, with: .color(ribbonColor))
+            }
+        case .disneyPlus:
+            // Official Disney+ sweeping Royal-Blue → Aqua arc + crisp + mark
+            Canvas { context, size in
+                let w = size.width
+                let h = size.height
+                let colors = AetherVisual.EgressBrand.disneyGradientColors(colorScheme)
+                let shading = GraphicsContext.Shading.linearGradient(
+                    Gradient(colors: colors),
+                    startPoint: CGPoint(x: w * 0.16, y: h * 0.56),
+                    endPoint: CGPoint(x: w * 0.84, y: h * 0.34)
+                )
+
+                var arc = Path()
+                arc.move(to: CGPoint(x: w * 0.16, y: h * 0.58))
+                arc.addQuadCurve(
+                    to: CGPoint(x: w * 0.80, y: h * 0.42),
+                    control: CGPoint(x: w * 0.46, y: h * 0.14)
+                )
+                context.stroke(arc, with: shading, style: StrokeStyle(lineWidth: 1.75, lineCap: .round))
+
+                var plus = Path()
+                let px = w * 0.65
+                let py = h * 0.65
+                let arm = w * 0.125
+                plus.move(to: CGPoint(x: px - arm, y: py))
+                plus.addLine(to: CGPoint(x: px + arm, y: py))
+                plus.move(to: CGPoint(x: px, y: py - arm))
+                plus.addLine(to: CGPoint(x: px, y: py + arm))
+                context.stroke(plus, with: shading, style: StrokeStyle(lineWidth: 1.75, lineCap: .round))
+            }
+        case .youtube:
+            // Official solid YouTube Red (#FF0000) rounded badge + crisp white play triangle
+            Canvas { context, size in
+                let w = size.width
+                let h = size.height
+                let box = CGRect(x: w * 0.14, y: h * 0.25, width: w * 0.72, height: h * 0.50)
+                context.fill(
+                    Path(roundedRect: box, cornerRadius: h * 0.15),
+                    with: .color(AetherVisual.EgressBrand.youtubeRed(colorScheme))
+                )
+                var tri = Path()
+                tri.move(to: CGPoint(x: w * 0.43, y: h * 0.38))
+                tri.addLine(to: CGPoint(x: w * 0.63, y: h * 0.50))
+                tri.addLine(to: CGPoint(x: w * 0.43, y: h * 0.62))
+                tri.closeSubpath()
+                context.fill(tri, with: .color(AetherVisual.EgressBrand.youtubePlayTriangle()))
+            }
+        case .tiktok:
+            // Official 3-layer RGB chromatic TikTok musical note (#25F4EE + #FE2C55 + core)
+            Canvas { context, size in
+                let w = size.width
+                let h = size.height
+                let shift = min(w, h) * 0.036
+
+                func drawNote(in ctx: GraphicsContext, offsetX: CGFloat, offsetY: CGFloat, color: Color) {
+                    var shifted = ctx
+                    shifted.translateBy(x: offsetX, y: offsetY)
+
+                    // Vertical stem + top-right sweeping flag
+                    var stem = Path()
+                    stem.move(to: CGPoint(x: w * 0.55, y: h * 0.23))
+                    stem.addLine(to: CGPoint(x: w * 0.55, y: h * 0.64))
+                    stem.addArc(
+                        center: CGPoint(x: w * 0.43, y: h * 0.64),
+                        radius: w * 0.12,
+                        startAngle: .degrees(0),
+                        endAngle: .degrees(260),
+                        clockwise: false
+                    )
+                    shifted.stroke(stem, with: .color(color), style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round))
+
+                    var flag = Path()
+                    flag.move(to: CGPoint(x: w * 0.55, y: h * 0.24))
+                    flag.addQuadCurve(
+                        to: CGPoint(x: w * 0.73, y: h * 0.36),
+                        control: CGPoint(x: w * 0.59, y: h * 0.35)
+                    )
+                    shifted.stroke(flag, with: .color(color), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+                }
+
+                drawNote(in: context, offsetX: -shift, offsetY: -shift * 0.85, color: AetherVisual.EgressBrand.tiktokCyan())
+                drawNote(in: context, offsetX: shift, offsetY: shift * 0.85, color: AetherVisual.EgressBrand.tiktokMagenta())
+                drawNote(in: context, offsetX: 0, offsetY: 0, color: AetherVisual.EgressBrand.tiktokCore(colorScheme))
+            }
+        }
     }
 }

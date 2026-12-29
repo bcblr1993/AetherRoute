@@ -292,6 +292,14 @@ typedef struct aetherroute_flow_abi_v11 {
 
 int32_t aetherroute_flow_abi_load_v11(aetherroute_flow_abi_v11_t *output);
 
+typedef struct aetherroute_flow_abi_v12 {
+    uint32_t struct_size;
+    aetherroute_flow_abi_v11_t v11;
+    int32_t (*engine_begin_shutdown_v1)(void *);
+} aetherroute_flow_abi_v12_t;
+
+int32_t aetherroute_flow_abi_load_v12(aetherroute_flow_abi_v12_t *output);
+
 #ifdef __cplusplus
 }
 #endif

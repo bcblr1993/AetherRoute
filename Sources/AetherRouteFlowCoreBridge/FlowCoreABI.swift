@@ -70,6 +70,7 @@ protocol FlowCoreABIBackend: AnyObject, Sendable {
         configuration: FlowCoreEngineConfiguration
     ) -> (status: Int32, handle: FlowCoreABIHandle?)
 
+    func engineBeginShutdown(_ engine: FlowCoreABIHandle) -> Int32
     func engineDestroy(_ engine: FlowCoreABIHandle) -> Int32
 
     func engineSetRoutingMode(
@@ -214,6 +215,10 @@ extension FlowCoreABIBackend {
     ) -> (status: Int32, json: Data?) {
         (FlowCoreABIStatus.internalError, nil)
     }
+
+    func engineBeginShutdown(_: FlowCoreABIHandle) -> Int32 {
+        FlowCoreABIStatus.success
+    }
 }
 
 enum FlowCoreABIStatus {
@@ -235,19 +240,27 @@ enum FlowCoreABIStatus {
 }
 
 final class LiveFlowCoreABIBackend: FlowCoreABIBackend, @unchecked Sendable {
-    private let tableV11: aetherroute_flow_abi_v11_t
+    private let tableV12: aetherroute_flow_abi_v12_t
+    private var tableV11: aetherroute_flow_abi_v11_t { tableV12.v11 }
     private var tableV10: aetherroute_flow_abi_v10_t { tableV11.v10 }
     private var table: aetherroute_flow_abi_v8_t { tableV10.v9.v8 }
 
     init() throws {
-        var loaded = aetherroute_flow_abi_v11_t()
+        var loaded = aetherroute_flow_abi_v12_t()
         loaded.struct_size = UInt32(
-            MemoryLayout<aetherroute_flow_abi_v11_t>.size
+            MemoryLayout<aetherroute_flow_abi_v12_t>.size
         )
-        guard aetherroute_flow_abi_load_v11(&loaded) == 1 else {
+        guard aetherroute_flow_abi_load_v12(&loaded) == 1 else {
             throw FlowCoreEngineError.flowABIUnavailable
         }
-        self.tableV11 = loaded
+        self.tableV12 = loaded
+    }
+
+    func engineBeginShutdown(_ engine: FlowCoreABIHandle) -> Int32 {
+        guard let function = tableV12.engine_begin_shutdown_v1 else {
+            return FlowCoreABIStatus.success
+        }
+        return function(engine.rawValue)
     }
 
     func reloadRules(

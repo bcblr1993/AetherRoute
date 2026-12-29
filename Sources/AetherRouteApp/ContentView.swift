@@ -260,11 +260,13 @@ struct ContentView: View {
 
     private enum RootAlert: Identifiable {
         case controlURL(TunnelManager.PendingControlURLRequest)
+        case externalFileImport(URL)
         case subscriptionLinkError(String)
 
         var id: String {
             switch self {
             case .controlURL(let request): "control:\(request.id.uuidString)"
+            case .externalFileImport(let url): "file:\(url.path)"
             case .subscriptionLinkError(let message): "error:\(message)"
             }
         }
@@ -272,6 +274,7 @@ struct ContentView: View {
         var title: String {
             switch self {
             case .controlURL: AppLocalization.string("Confirm External URL Command")
+            case .externalFileImport: AppLocalization.string("Confirm Profile Import")
             case .subscriptionLinkError: AppLocalization.string("Cannot Open Subscription Link")
             }
         }
@@ -284,13 +287,37 @@ struct ContentView: View {
         if let request = tunnel.pendingControlURLRequest {
             return .controlURL(request)
         }
+        if let fileURL = tunnel.pendingExternalFileImportURL {
+            return .externalFileImport(fileURL)
+        }
         return nil
+    }
+
+    @ViewBuilder
+    private var externalArchiveImportSheet: some View {
+        if let archiveURL = tunnel.pendingExternalArchiveURL {
+            ProfileArchivePasswordSheet(
+                mode: .import,
+                failureMessage: { tunnel.profileMessageIsError ? tunnel.profileMessage : nil }
+            ) { password in
+                let ok = await tunnel.importPortableArchive(
+                    from: archiveURL,
+                    password: password
+                )
+                if ok {
+                    tunnel.cancelPendingExternalArchiveImport()
+                }
+                return ok
+            }
+        }
     }
 
     private func dismissActiveRootAlert() {
         switch activeRootAlert {
         case .controlURL:
             tunnel.cancelPendingControlURLAction()
+        case .externalFileImport:
+            tunnel.cancelPendingExternalFileImport()
         case .subscriptionLinkError:
             tunnel.dismissExternalSubscriptionLinkError()
         case nil:
@@ -380,6 +407,18 @@ struct ContentView: View {
             ExternalSubscriptionConfirmationSheet(request: request)
                 .environmentObject(tunnel)
         }
+        .sheet(
+            isPresented: Binding(
+                get: { tunnel.pendingExternalArchiveURL != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        tunnel.cancelPendingExternalArchiveImport()
+                    }
+                }
+            )
+        ) {
+            externalArchiveImportSheet
+        }
         .overlay(alignment: .top) {
             if isCommandPalettePresented && tunnel.hasAcceptedPrivacyDisclosure && !tunnel.isNetworkSetupRequired {
                 ZStack(alignment: .top) {
@@ -431,6 +470,13 @@ struct ContentView: View {
                 Button(AppLocalization.string("Cancel"), role: .cancel) {
                     tunnel.cancelPendingControlURLAction()
                 }
+            case .externalFileImport:
+                Button(AppLocalization.string("Import")) {
+                    tunnel.confirmPendingExternalFileImport()
+                }
+                Button(AppLocalization.string("Cancel"), role: .cancel) {
+                    tunnel.cancelPendingExternalFileImport()
+                }
             case .subscriptionLinkError:
                 Button(AppLocalization.string("OK"), role: .cancel) {
                     tunnel.dismissExternalSubscriptionLinkError()
@@ -443,6 +489,13 @@ struct ContentView: View {
                     AppLocalization.format(
                         "An external link (%@) requested changing your connection state without an automation token. Allow this action?",
                         pending.url.host ?? "aetherroute"
+                    )
+                )
+            case let .externalFileImport(fileURL):
+                Text(
+                    AppLocalization.format(
+                        "Import \"%@\" into your profile library? Existing active profiles will not be replaced automatically.",
+                        fileURL.lastPathComponent
                     )
                 )
             case let .subscriptionLinkError(message):
@@ -1065,6 +1118,8 @@ enum ReviewPerformanceTour {
 /// connection state is carried by the adjacent `AetherStatusBeacon`.
 struct SidebarBrandBadge: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var menuBarIconController: AppMenuBarIconController
     var size: CGFloat = AetherVisual.sidebarBrandBadgeSize
     @State private var iconChangeNonce = 0
@@ -1091,15 +1146,15 @@ struct SidebarBrandBadge: View {
 
                 ZStack {
                     squircle
-                        .fill(AetherVisual.brandGradient)
+                        .fill(AetherVisual.dynamicPanelFill)
                         .overlay {
                             squircle
-                                .strokeBorder(AetherVisual.medallionInnerRing, lineWidth: 0.75)
+                                .strokeBorder(AetherVisual.subtleHairlineStroke, lineWidth: 0.75)
                         }
                     Image(systemName: option.inAppSymbol(isConnected: true))
                         .font(.system(size: pointSize, weight: symbolWeight))
                         .symbolRenderingMode(.monochrome)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AetherVisual.brandIconColor(for: colorStudy, colorScheme: colorScheme))
                         .offset(
                             x: size * option.opticalOffset.width,
                             y: size * option.opticalOffset.height
@@ -1303,6 +1358,7 @@ private enum OverviewSheet: String, Identifiable {
 
 private struct OverviewView: View {
     @Environment(\.aetherPageActive) private var pageActive
+    @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
     @EnvironmentObject private var tunnel: TunnelManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
@@ -1323,7 +1379,7 @@ private struct OverviewView: View {
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                     ConnectionHero(
-                        isActive: pageActive,
+                        isActive: pageActive && isMainWindowVisible,
                         openProfiles: openProfiles,
                         openNetworkSetup: { activeSheet = .networkSetup }
                     )
@@ -1333,83 +1389,94 @@ private struct OverviewView: View {
 
                     if pageActive {
                         if showsTraffic {
-                            TrafficHeroReadoutsBar(
-                                isConnected: tunnel.isConnected,
-                                isActive: pageActive,
-                                telemetry: tunnel.telemetryViewModel
-                            )
-                            .transition(.opacity)
-                        }
+                            VStack(alignment: .leading, spacing: AetherVisual.s3) {
+                                TrafficHeroReadoutsBar(
+                                    isConnected: tunnel.isConnected,
+                                    isActive: pageActive,
+                                    telemetry: tunnel.telemetryViewModel
+                                )
 
-                        if showsTraffic {
-                            AetherInstrumentHairline()
+                                AetherInstrumentHairline()
 
-                            TrafficCard(
-                                isConnected: tunnel.isConnected,
-                                isActive: pageActive,
-                                isRealtime: pageActive && overviewWindowDemand == .realtime,
-                                isBackground: pageActive && overviewWindowDemand == .background,
-                                subscriptionUsage: tunnel.effectiveActiveSubscriptionUsage,
-                                telemetry: tunnel.telemetryViewModel,
-                                openStatistics: { activeSheet = .trafficStatistics }
-                            )
-                            .transition(.opacity)
-                        }
-
-                        AetherInstrumentHairline()
-
-                        Button {
-                            showsNetworkDetails.toggle()
-                        } label: {
-                            HStack {
-                                Label(AppLocalization.string("Network details"), systemImage: "chart.bar")
-                                Spacer()
-                                Image(systemName: showsNetworkDetails ? "chevron.up" : "chevron.down")
+                                TrafficCard(
+                                    isConnected: tunnel.isConnected,
+                                    isActive: pageActive,
+                                    isRealtime: pageActive && overviewWindowDemand == .realtime,
+                                    isBackground: pageActive && overviewWindowDemand == .background,
+                                    subscriptionUsage: tunnel.effectiveActiveSubscriptionUsage,
+                                    telemetry: tunnel.telemetryViewModel,
+                                    openStatistics: { activeSheet = .trafficStatistics }
+                                )
                             }
-                            .font(.headline)
-                            .contentShape(Rectangle())
+                            .padding(AetherVisual.cardPadding)
+                            .aetherPanel()
+                            .transition(.opacity)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("overview-network-details")
-                        if showsNetworkDetails {
-                            AetherOverviewInstrumentMatrixView(
-                                egressStore: tunnel.egressProbeStore,
-                                telemetry: tunnel.telemetryViewModel,
-                                openProxies: {
-                                    NotificationCenter.default.post(
-                                        name: .aetherRouteNavigateToSection,
-                                        object: AppSection.proxies.rawValue
-                                    )
-                                },
-                                openConnections: {
-                                    NotificationCenter.default.post(
-                                        name: .aetherRouteNavigateToSection,
-                                        object: AppSection.connections.rawValue
-                                    )
-                                },
-                                openRules: {
-                                    NotificationCenter.default.post(
-                                        name: .aetherRouteNavigateToSection,
-                                        object: AppSection.rules.rawValue
-                                    )
-                                },
-                                expandEgress: {
-                                    NotificationCenter.default.post(
-                                        name: .aetherRouteExpandOverviewEgress,
-                                        object: nil
-                                    )
+
+                        VStack(alignment: .leading, spacing: AetherVisual.s3) {
+                            Button {
+                                showsNetworkDetails.toggle()
+                            } label: {
+                                HStack(spacing: AetherVisual.s2) {
+                                    Label(AppLocalization.string("Network details"), systemImage: "chart.bar")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Spacer(minLength: AetherVisual.s2)
+                                    Image(systemName: showsNetworkDetails ? "chevron.up" : "chevron.down")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(AetherVisual.secondaryText)
                                 }
-                            )
-                            AetherInstrumentHairline()
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("overview-network-details")
 
-                            OverviewEgressRow()
-                                .frame(maxWidth: .infinity, alignment: .topLeading)
-                                .transition(.opacity)
+                            if showsNetworkDetails {
+                                AetherInstrumentHairline()
 
-                            AetherInstrumentHairline()
+                                AetherOverviewInstrumentMatrixView(
+                                    egressStore: tunnel.egressProbeStore,
+                                    telemetry: tunnel.telemetryViewModel,
+                                    openProxies: {
+                                        NotificationCenter.default.post(
+                                            name: .aetherRouteNavigateToSection,
+                                            object: AppSection.proxies.rawValue
+                                        )
+                                    },
+                                    openConnections: {
+                                        NotificationCenter.default.post(
+                                            name: .aetherRouteNavigateToSection,
+                                            object: AppSection.connections.rawValue
+                                        )
+                                    },
+                                    openRules: {
+                                        NotificationCenter.default.post(
+                                            name: .aetherRouteNavigateToSection,
+                                            object: AppSection.rules.rawValue
+                                        )
+                                    },
+                                    expandEgress: {
+                                        NotificationCenter.default.post(
+                                            name: .aetherRouteExpandOverviewEgress,
+                                            object: nil
+                                        )
+                                    }
+                                )
 
-                            OverviewQuickDiagnosticsCard(telemetry: tunnel.telemetryViewModel)
+                                AetherInstrumentHairline()
+
+                                OverviewEgressRow()
+                                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                                    .transition(.opacity)
+
+                                AetherInstrumentHairline()
+
+                                OverviewQuickDiagnosticsCard(telemetry: tunnel.telemetryViewModel)
+                            }
                         }
+                        .padding(AetherVisual.cardPadding)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .aetherPanel()
                     }
                 }
             }
@@ -1477,11 +1544,11 @@ private struct OverviewView: View {
         )
     }
 
-    /// Single-axis Fanito v4.0 instrument control strip:
-    /// Row 1: Full-width aligned 7pt frosted Routing Mode + Network Engine segmented strip.
-    /// Row 2: Equal-height 7pt frosted Profile switcher + Exit Node switcher + Local Proxy copy chip.
+    /// Plan A · Apple System Settings 2×2 symmetric control deck:
+    /// Row 1: Routing Mode | Network Engine (compact native segmented controls).
+    /// Row 2: Active Exit (Profile / Node) | Local Proxy (HTTP/SOCKS + Copy).
     private var controlsSection: some View {
-        VStack(alignment: .leading, spacing: AetherVisual.s2) {
+        VStack(alignment: .leading, spacing: 0) {
             OverviewModeRows(
                 networkEngineMode: tunnel.networkEngineMode,
                 routingMode: tunnel.effectiveRoutingMode,
@@ -1496,25 +1563,72 @@ private struct OverviewView: View {
                 }
             )
 
-            AetherWrapPairLayout(
-                horizontalGap: AetherVisual.s2,
-                verticalGap: AetherVisual.s2
+            AetherInstrumentHairline()
+
+            OverviewBentoTwoColumnLayout(
+                minWidth: AetherVisual.overviewBentoMinWidth,
+                leadingFraction: 0.50,
+                spacing: 0
             ) {
                 HStack(spacing: AetherVisual.s2) {
-                    ProfileSwitcherMenu(
-                        style: .toolbarPill,
-                        accessibilityIdentifier: "overview-profile-switcher"
-                    )
-                    OverviewExitRow()
+                    HStack(spacing: AetherVisual.sCompact) {
+                        Image(systemName: "globe")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .accessibilityHidden(true)
+                        Text(AppLocalization.string("Active Exit"))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .lineLimit(1)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: AetherVisual.s2)
+                    HStack(spacing: AetherVisual.s1) {
+                        ProfileSwitcherMenu(
+                            style: .toolbarPill,
+                            accessibilityIdentifier: "overview-profile-switcher"
+                        )
+                        Text(verbatim: "/")
+                            .font(.caption)
+                            .foregroundStyle(AetherVisual.tertiaryText)
+                            .accessibilityHidden(true)
+                        OverviewExitRow()
+                    }
                 }
-                OverviewLocalProxyFooterRow(
-                    httpPort: tunnel.localProxySettings.httpPort,
-                    socksPort: tunnel.localProxySettings.socksPort
-                )
+                .padding(.horizontal, AetherVisual.s4)
+                .padding(.vertical, AetherVisual.s3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: AetherVisual.s2) {
+                    HStack(spacing: AetherVisual.sCompact) {
+                        Image(systemName: "terminal")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .accessibilityHidden(true)
+                        Text(AppLocalization.string("Local Proxy"))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .lineLimit(1)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: AetherVisual.s2)
+                    OverviewLocalProxyFooterRow(
+                        httpPort: tunnel.localProxySettings.httpPort,
+                        socksPort: tunnel.localProxySettings.socksPort
+                    )
+                }
+                .padding(.horizontal, AetherVisual.s4)
+                .padding(.vertical, AetherVisual.s3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(AetherVisual.subtleHairlineStroke)
+                        .frame(width: 0.5)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
             if let message = tunnel.networkEngineMessage, tunnel.networkEngineMessageIsError {
+                AetherInstrumentHairline()
                 HStack(spacing: AetherVisual.s2) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption.weight(.semibold))
@@ -1543,12 +1657,18 @@ private struct OverviewView: View {
                 .padding(.horizontal, AetherVisual.s3)
                 .padding(.vertical, AetherVisual.s2)
                 .aetherCallout(tint: .orange)
+                .padding(.horizontal, AetherVisual.s4)
+                .padding(.vertical, AetherVisual.s3)
             }
             if let message = tunnel.routingModeMessage {
+                AetherInstrumentHairline()
                 routingModeFeedbackRow(message)
+                    .padding(.horizontal, AetherVisual.s4)
+                    .padding(.vertical, AetherVisual.s3)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .aetherPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("overview-controls-panel")
         .transition(.opacity)
@@ -2008,7 +2128,7 @@ private struct ConnectionHero: View {
             if isActive {
                 TimelineView(.periodic(from: since, by: 60)) { context in
                     let duration = AppLocalization.duration(context.date.timeIntervalSince(since))
-                    Text(AppLocalization.format("%@ · Connected for %@", engineTitle, duration))
+                    Text(verbatim: "\(engineTitle) · \(duration)")
                         .monospacedDigit()
                 }
             } else {
@@ -2201,7 +2321,7 @@ private struct HeroRouteCheckCapsule: View {
         guard case let .responded(ms) = resolved.status, ms > 0 else {
             return nil
         }
-        return AppLocalization.format("%lld ms", Int64(ms))
+        return "\(ms) ms"
     }
 
     private func symbol(_ quality: ConnectionQuality?) -> String {
@@ -2242,7 +2362,7 @@ private struct HeroRouteCheckCapsule: View {
         }
         return switch quality {
         case .verified:
-            isHovered ? AetherVisual.actionConfirmFill : AetherVisual.tintWash(AetherVisual.liquidConnectedGreen)
+            isHovered ? AetherVisual.tintWash(AetherVisual.liquidConnectedGreen) : AetherVisual.panelFill
         case .degraded:
             isHovered ? AetherVisual.tintFill(.orange) : AetherVisual.tintWash(.orange)
         case .verifying, nil, .unknown:
@@ -2256,7 +2376,7 @@ private struct HeroRouteCheckCapsule: View {
         }
         return switch quality {
         case .verified:
-            isHovered ? AetherVisual.actionConfirmStroke : AetherVisual.actionConfirmStroke.opacity(0.65)
+            isHovered ? AetherVisual.actionConfirmStroke : AetherVisual.subtleHairlineStroke
         case .degraded: AetherVisual.tintBorder(.orange)
         case .verifying, nil, .unknown: AetherVisual.subtleHairlineStroke
         }
@@ -2632,17 +2752,23 @@ private struct OverviewLocalProxyFooterRow: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: AetherVisual.instrumentChipRadius, style: .continuous)
-        return HStack(spacing: AetherVisual.s2) {
-            Image(systemName: "terminal")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(AetherVisual.secondaryText)
-                .accessibilityHidden(true)
+        HStack(spacing: AetherVisual.s2) {
             Text(verbatim: endpointLabel)
-                .font(.caption.monospaced().monospacedDigit())
-                .foregroundStyle(AetherVisual.secondaryText)
+                .font(.caption.weight(.medium).monospaced().monospacedDigit())
+                .foregroundStyle(.primary)
                 .lineLimit(1)
                 .accessibilityIdentifier("overview-local-proxy-address")
+            Text(verbatim: "SOCKS :\(socksPort)")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(AetherVisual.tertiaryText)
+                .padding(.horizontal, AetherVisual.sCompact)
+                .padding(.vertical, AetherVisual.sMicro)
+                .background(
+                    AetherVisual.subtleFill,
+                    in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                )
+                .lineLimit(1)
+                .fixedSize()
             AetherCopyButton(
                 title: Text(AppLocalization.string("Copy")),
                 copiedTitle: Text(AppLocalization.string("Copied"))
@@ -2655,13 +2781,7 @@ private struct OverviewLocalProxyFooterRow: View {
             .fixedSize()
             .accessibilityIdentifier("overview-copy-local-proxy")
         }
-        .padding(.leading, AetherVisual.sRow)
-        .padding(.trailing, AetherVisual.s1)
         .frame(minHeight: AetherVisual.controlHeightCompact)
-        .background(AetherVisual.instrumentChipTrack, in: shape)
-        .overlay {
-            shape.strokeBorder(AetherVisual.subtleHairlineStroke, lineWidth: 0.5)
-        }
         .help(Text(verbatim: tooltipText))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("overview-local-proxy-row")
@@ -3020,6 +3140,7 @@ enum OverviewExitDrawerPolicy {
 /// switched right from Overview without leaving the page.
 private struct OverviewExitRow: View {
     @Environment(\.aetherPageActive) private var pageActive
+    @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
     @EnvironmentObject private var tunnel: TunnelManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
@@ -3091,15 +3212,11 @@ private struct OverviewExitRow: View {
                 isExpanded.toggle()
             }
         } label: {
-            HStack(spacing: AetherVisual.s2) {
-                Image(systemName: "globe")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .accessibilityHidden(true)
+            HStack(spacing: AetherVisual.sCompact) {
                 if let outlet {
                     if outlet.isDirectMode {
                         Text(verbatim: outlet.resolvedNode)
-                            .font(.callout.weight(.medium))
+                            .font(.callout.weight(.semibold))
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -3108,7 +3225,7 @@ private struct OverviewExitRow: View {
                         let node = outlet.resolvedNode
                         AetherRegionCode(name: node, reservesSlot: false)
                         Text(verbatim: node)
-                            .font(.callout.weight(.medium))
+                            .font(.callout.weight(.semibold))
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -3134,7 +3251,7 @@ private struct OverviewExitRow: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(isExpanded ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.tertiaryText))
             }
-            .padding(.horizontal, AetherVisual.sRow)
+            .padding(.horizontal, AetherVisual.s2)
             .frame(minHeight: AetherVisual.controlHeightCompact)
             .background(
                 isExpanded ? AetherVisual.instrumentChipSelected : AetherVisual.instrumentChipTrack,
@@ -3568,7 +3685,18 @@ private struct OverviewExitRow: View {
             let _ = latencyStore.proxyLatencyRequests.contains(groupName)
             let _ = latencyStore.memberLatencyRequests
             let resolved = tunnel.resolvedOutletLatencyStatus(groupName: groupName, selectedMember: member)
-            if resolved.status != .untested || tunnel.isConnected {
+            if case let .responded(ms) = resolved.status {
+                Text(verbatim: "\(ms) ms")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(
+                        ms < 400
+                            ? AnyShapeStyle(AetherReadableTint(color: .green))
+                            : (ms <= 1200
+                                ? AnyShapeStyle(AetherReadableTint(color: .orange))
+                                : AnyShapeStyle(AetherReadableTint(color: .red)))
+                    )
+                    .aetherNumericValue(resolved.status)
+            } else if resolved.status != .untested || tunnel.isConnected {
                 ProxyLatencyText(status: resolved.status)
             }
         }
@@ -3643,16 +3771,52 @@ private struct OverviewModeRows: View, @MainActor Equatable {
     var body: some View {
         OverviewBentoTwoColumnLayout(
             minWidth: AetherVisual.overviewBentoMinWidth,
-            leadingFraction: 0.58,
-            spacing: AetherVisual.s3
+            leadingFraction: 0.50,
+            spacing: 0
         ) {
-            routingPicker
-                .help(Text(verbatim: HelpTopic.routingMode.body))
+            HStack(spacing: AetherVisual.s2) {
+                cellHeader(symbol: "arrow.triangle.branch", title: AppLocalization.string("Routing mode"))
+                Spacer(minLength: AetherVisual.s2)
+                routingPicker
+                    .fixedSize()
+                    .help(Text(verbatim: HelpTopic.routingMode.body))
+            }
+            .padding(.horizontal, AetherVisual.s4)
+            .padding(.vertical, AetherVisual.s3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
 #if AETHERROUTE_INDEPENDENT
-            enginePicker
-                .help(Text(verbatim: HelpTopic.networkEngine.body))
+            HStack(spacing: AetherVisual.s2) {
+                cellHeader(symbol: "cpu", title: AppLocalization.string("Network engine"))
+                Spacer(minLength: AetherVisual.s2)
+                enginePicker
+                    .fixedSize()
+                    .help(Text(verbatim: HelpTopic.networkEngine.body))
+            }
+            .padding(.horizontal, AetherVisual.s4)
+            .padding(.vertical, AetherVisual.s3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(AetherVisual.subtleHairlineStroke)
+                    .frame(width: 0.5)
+            }
 #endif
         }
+    }
+
+    private func cellHeader(symbol: String, title: String) -> some View {
+        HStack(spacing: AetherVisual.sCompact) {
+            Image(systemName: symbol)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(AetherVisual.secondaryText)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(AetherVisual.secondaryText)
+                .lineLimit(1)
+        }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var routingPicker: some View {
@@ -3662,7 +3826,7 @@ private struct OverviewModeRows: View, @MainActor Equatable {
                 set: { mode in selectRoutingMode(mode) }
             ),
             isEnabled: canChangeRoutingMode,
-            fillsWidth: true
+            fillsWidth: false
         )
     }
 
@@ -3675,7 +3839,7 @@ private struct OverviewModeRows: View, @MainActor Equatable {
             ),
             isEnabled: canChangeNetworkEngine,
             usesShortTitles: true,
-            fillsWidth: true
+            fillsWidth: false
         )
     }
 #endif
@@ -4120,195 +4284,49 @@ private struct LiveTelemetryMetricValue: View {
     }
 }
 
-private enum LiveMemoryMetricKind {
-    case core
-    case app
-}
+private enum OverviewTrafficWindow: String, CaseIterable, Identifiable {
+    case oneMinute = "1m"
+    case fiveMinutes = "5m"
 
-/// One inline memory metric (Core or App) with its static label and leaf
-/// One inline memory metric (Core or App) with its static label and leaf
-/// observed current footprint, keeping 30-second peak details in its tooltip.
-private struct LiveMemoryWell: View {
-    @Environment(\.aetherColorStudy) private var colorStudy
-    @Environment(\.colorScheme) private var colorScheme
-    let kind: LiveMemoryMetricKind
-    let isConnected: Bool
-    var isActive: Bool = true
-    let telemetry: NetworkTelemetryViewModel
+    var id: Self { self }
 
-    private var title: String {
-        switch kind {
-        case .core: AppLocalization.string("Core")
-        case .app: AppLocalization.string("App")
+    var duration: TimeInterval {
+        switch self {
+        case .oneMinute: 60
+        case .fiveMinutes: 5 * 60
         }
     }
 
-    private var tint: Color {
-        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
-        switch kind {
-        case .core: return palette.memoryCore
-        case .app: return palette.memoryApp
+    var shortLabel: String {
+        switch self {
+        case .oneMinute: AppLocalization.string("1m")
+        case .fiveMinutes: AppLocalization.string("5m")
         }
     }
 
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s1) {
-            Circle()
-                .fill(tint)
-                .frame(width: AetherVisual.statusDotSize, height: AetherVisual.statusDotSize)
-                .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 3 }
-            Text(title)
-                .foregroundStyle(AetherVisual.secondaryText)
-                .lineLimit(1)
-            if isActive {
-                LiveMemoryWellValue(
-                    kind: kind,
-                    isConnected: isConnected,
-                    model: telemetry
-                )
-            } else {
-                Text(verbatim: "—")
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
-                    .foregroundStyle(AetherVisual.secondaryText)
-                    .lineLimit(1)
-            }
+    var axisStartLabel: String {
+        switch self {
+        case .oneMinute: AppLocalization.string("1 min ago")
+        case .fiveMinutes: AppLocalization.string("5 min ago")
         }
-        .font(.caption)
-        .fixedSize(horizontal: true, vertical: false)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(kind == .core ? "overview-core-memory" : "overview-app-memory")
-    }
-}
-
-private struct LiveMemoryWellValue: View {
-    let kind: LiveMemoryMetricKind
-    let isConnected: Bool
-    @ObservedObject var model: NetworkTelemetryViewModel
-
-    var body: some View {
-        Text(primaryText)
-            .fontWeight(.semibold)
-            .monospacedDigit()
-            .foregroundStyle(isAvailable ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
-            .lineLimit(1)
-            .aetherLiveValue()
-            .help(Text(verbatim: tooltipText))
-    }
-
-    private var isAvailable: Bool {
-        switch kind {
-        case .core: isConnected && model.snapshot.memoryBytes > 0
-        case .app: model.appMemoryBytes > 0
-        }
-    }
-
-    private var primaryText: String {
-        switch kind {
-        case .core:
-            guard isConnected, model.snapshot.memoryBytes > 0 else { return "—" }
-            return formattedBytes(model.snapshot.memoryBytes)
-        case .app:
-            guard model.appMemoryBytes > 0 else { return "—" }
-            return formattedBytes(model.appMemoryBytes)
-        }
-    }
-
-    private var tooltipText: String {
-        let samples = model.history.samples
-        switch kind {
-        case .core:
-            let label = AppLocalization.string("Core memory")
-            guard isConnected, model.snapshot.memoryBytes > 0 else {
-                return "\(label) · \(AppLocalization.string("Connect to measure"))"
-            }
-            let current = formattedBytes(model.snapshot.memoryBytes)
-            let peak = max(model.snapshot.memoryBytes, TrafficHistory.peakCoreMemory(in: samples))
-            return "\(label): \(current) (\(AppLocalization.format("Peak %@", formattedBytes(peak))))"
-        case .app:
-            let label = AppLocalization.string("App memory")
-            let current = formattedBytes(model.appMemoryBytes)
-            let peak = max(model.appMemoryBytes, TrafficHistory.peakAppMemory(in: samples))
-            return "\(label): \(current) (\(AppLocalization.format("Peak %@", formattedBytes(peak))))"
-        }
-    }
-}
-
-/// Dual-color proportional bar + total physical memory footprint on the
-/// trailing end of the bottom memory status strip.
-private struct LiveMemoryTotalFooter: View {
-    @Environment(\.aetherColorStudy) private var colorStudy
-    @Environment(\.colorScheme) private var colorScheme
-    let isConnected: Bool
-    @ObservedObject var model: NetworkTelemetryViewModel
-
-    private var coreFraction: CGFloat {
-        let core = isConnected ? model.snapshot.memoryBytes : 0
-        let app = model.appMemoryBytes
-        let total = core + app
-        guard total > 0 else { return 0 }
-        return CGFloat(Double(core) / Double(total))
-    }
-
-    var body: some View {
-        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
-        let barWidth: CGFloat = 64
-        let coreWidth = barWidth * min(max(coreFraction, 0), 1)
-        return HStack(spacing: AetherVisual.s2) {
-            HStack(spacing: 0) {
-                if coreWidth > 0 {
-                    Rectangle()
-                        .fill(palette.memoryCore)
-                        .frame(width: coreWidth)
-                }
-                Rectangle()
-                    .fill(palette.memoryApp)
-                    .frame(maxWidth: .infinity)
-            }
-            .frame(width: barWidth, height: 6)
-            .background(AetherVisual.instrumentInkDim)
-            .clipShape(Capsule())
-            .accessibilityHidden(true)
-
-            Text(summaryText)
-                .font(.caption.weight(.medium).monospacedDigit())
-                .foregroundStyle(AetherVisual.secondaryText)
-                .lineLimit(1)
-                .aetherLiveValue()
-        }
-        .fixedSize(horizontal: true, vertical: false)
-        .help(Text(verbatim: tooltipText))
-    }
-
-    private var summaryText: String {
-        if isConnected, model.snapshot.memoryBytes > 0 {
-            let total = model.snapshot.memoryBytes + model.appMemoryBytes
-            return AppLocalization.format("Total %@", formattedBytes(total))
-        }
-        return AppLocalization.format("App %@", formattedBytes(model.appMemoryBytes))
-    }
-
-    private var tooltipText: String {
-        let samples = model.history.samples
-        let appPeak = max(model.appMemoryBytes, TrafficHistory.peakAppMemory(in: samples))
-        if isConnected, model.snapshot.memoryBytes > 0 {
-            let corePeak = max(model.snapshot.memoryBytes, TrafficHistory.peakCoreMemory(in: samples))
-            return "\(AppLocalization.string("Core memory")): \(formattedBytes(model.snapshot.memoryBytes)) (\(AppLocalization.format("Peak %@", formattedBytes(corePeak)))) · \(AppLocalization.string("App memory")): \(formattedBytes(model.appMemoryBytes)) (\(AppLocalization.format("Peak %@", formattedBytes(appPeak))))"
-        }
-        return "\(AppLocalization.string("App memory")): \(formattedBytes(model.appMemoryBytes)) (\(AppLocalization.format("Peak %@", formattedBytes(appPeak))))"
     }
 }
 
 private struct LiveTrafficHeaderPeakObserver: View {
     let isConnected: Bool
     let isRealtime: Bool
+    let windowDuration: TimeInterval
     @ObservedObject var model: NetworkTelemetryViewModel
 
     var body: some View {
         if isConnected {
             let samples = model.history.samples
             let anchor = windowAnchor(for: samples)
-            let stats = LiveTrafficHistoryGraphActive.visibleWindowStats(in: samples, at: anchor)
+            let stats = LiveTrafficHistoryGraphActive.visibleWindowStats(
+                in: samples,
+                at: anchor,
+                windowDuration: windowDuration
+            )
             LiveTrafficPeakBadge(peakRateText: stats.peakRateText)
         }
     }
@@ -4320,6 +4338,9 @@ private struct LiveTrafficHeaderPeakObserver: View {
         let lagged = Date.now.addingTimeInterval(
             -TimeInterval(TunnelStartupTimingPolicy.activeTelemetryPollingIntervalSeconds)
         )
+        if let last = samples.last?.date, lagged.timeIntervalSince(last) > windowDuration * 0.5 {
+            return last
+        }
         return samples.count >= 2 ? max(lagged, samples[1].date) : lagged
     }
 }
@@ -4359,47 +4380,47 @@ private struct TrafficHeroReadoutsBar: View {
                 )
             }
         } else {
-            HStack(alignment: .top, spacing: AetherVisual.s6) {
-                VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
-                    HStack(spacing: AetherVisual.sRow) {
-                        AetherInstrumentRotorBadge(
-                            direction: .down,
-                            size: AetherVisual.cardTileSize,
-                            isActive: isConnected
-                        )
-                        LiveTelemetryMetric(
-                            label: AppLocalization.string("Download"),
-                            dot: nil,
-                            metric: .download,
-                            isConnected: isConnected,
-                            isActive: isActive,
-                            telemetry: telemetry,
-                            isHero: true
-                        )
-                    }
+            HStack(alignment: .center, spacing: AetherVisual.s6) {
+                HStack(spacing: AetherVisual.sRow) {
+                    AetherInstrumentRotorBadge(
+                        direction: .down,
+                        size: AetherVisual.cardTileSize,
+                        isActive: isConnected
+                    )
+                    LiveTelemetryMetric(
+                        label: AppLocalization.string("Download"),
+                        dot: nil,
+                        metric: .download,
+                        isConnected: isConnected,
+                        isActive: isActive,
+                        telemetry: telemetry,
+                        isHero: true
+                    )
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .trailing, spacing: AetherVisual.sCompact) {
-                    HStack(spacing: AetherVisual.sRow) {
-                        LiveTelemetryMetric(
-                            label: AppLocalization.string("Upload"),
-                            dot: nil,
-                            metric: .upload,
-                            isConnected: isConnected,
-                            isActive: isActive,
-                            telemetry: telemetry,
-                            isHero: true,
-                            trailingAligned: true
-                        )
-                        AetherInstrumentRotorBadge(
-                            direction: .up,
-                            size: AetherVisual.cardTileSize,
-                            isActive: isConnected
-                        )
-                    }
+                Rectangle()
+                    .fill(AetherVisual.subtleHairlineStroke)
+                    .frame(width: AetherVisual.atmosphereHairlineWidth, height: AetherVisual.cardTileSize)
+                    .accessibilityHidden(true)
+
+                HStack(spacing: AetherVisual.sRow) {
+                    AetherInstrumentRotorBadge(
+                        direction: .up,
+                        size: AetherVisual.cardTileSize,
+                        isActive: isConnected
+                    )
+                    LiveTelemetryMetric(
+                        label: AppLocalization.string("Upload"),
+                        dot: nil,
+                        metric: .upload,
+                        isConnected: isConnected,
+                        isActive: isActive,
+                        telemetry: telemetry,
+                        isHero: true
+                    )
                 }
-                .frame(maxWidth: .infinity, alignment: .trailing)
+
+                Spacer(minLength: AetherVisual.s2)
             }
             .padding(.vertical, AetherVisual.s1)
         }
@@ -4412,6 +4433,7 @@ private struct TrafficCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
+    @AppStorage("overviewTrafficWindow") private var selectedWindowRaw = OverviewTrafficWindow.oneMinute.rawValue
     let isConnected: Bool
     var isActive: Bool = true
     let isRealtime: Bool
@@ -4419,6 +4441,10 @@ private struct TrafficCard: View {
     var subscriptionUsage: SubscriptionUsage? = nil
     let telemetry: NetworkTelemetryViewModel
     let openStatistics: () -> Void
+
+    private var selectedWindow: OverviewTrafficWindow {
+        OverviewTrafficWindow(rawValue: selectedWindowRaw) ?? .oneMinute
+    }
 
     private var usesStackedLayout: Bool {
         dynamicTypeSize >= .xxxLarge
@@ -4433,7 +4459,6 @@ private struct TrafficCard: View {
                 AetherInstrumentHairline()
                 SubscriptionUsageLine(usage: subscriptionUsage)
             }
-            memoryStatusStrip
         }
         .padding(.vertical, AetherVisual.s1)
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -4456,6 +4481,7 @@ private struct TrafficCard: View {
                         LiveTrafficHeaderPeakObserver(
                             isConnected: isConnected,
                             isRealtime: isRealtime,
+                            windowDuration: selectedWindow.duration,
                             model: telemetry
                         )
                     } else {
@@ -4483,6 +4509,7 @@ private struct TrafficCard: View {
                     .accessibilityHidden(true)
                 }
                 HStack(alignment: .center, spacing: AetherVisual.s3) {
+                    windowRangePicker
                     HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s1) {
                         Text(AppLocalization.string("Active connections"))
                             .font(.caption)
@@ -4507,8 +4534,13 @@ private struct TrafficCard: View {
             }
             if isConnected {
                 if isActive {
-                    LiveTrafficHistoryGraph(model: telemetry, isRealtime: isRealtime, isBackground: isBackground)
-                        .transition(.opacity)
+                    LiveTrafficHistoryGraph(
+                        model: telemetry,
+                        isRealtime: isRealtime,
+                        isBackground: isBackground,
+                        trafficWindow: selectedWindow
+                    )
+                    .transition(.opacity)
                 } else {
                     Color.clear
                         .frame(height: AetherVisual.trafficChartHeight)
@@ -4524,7 +4556,7 @@ private struct TrafficCard: View {
                             RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
                                 .strokeBorder(AetherVisual.subtleHairlineStroke, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
                         }
-                    Text(AppLocalization.string("30 s ago"))
+                    Text(verbatim: selectedWindow.axisStartLabel)
                         .font(.caption)
                         .hidden()
                         .accessibilityHidden(true)
@@ -4534,51 +4566,41 @@ private struct TrafficCard: View {
         }
     }
 
-    private var memoryStatusStrip: some View {
-        Group {
-            if usesStackedLayout {
-                VStack(alignment: .leading, spacing: AetherVisual.s1) {
-                    memoryWellsInline
-                    if isActive {
-                        LiveMemoryTotalFooter(
-                            isConnected: isConnected,
-                            model: telemetry
-                        )
+    private var windowRangePicker: some View {
+        let trackShape = RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+        return HStack(spacing: AetherVisual.sMicro) {
+            ForEach(OverviewTrafficWindow.allCases) { option in
+                let isSelected = option == selectedWindow
+                let chipShape = RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous)
+                Button {
+                    withAnimation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion)) {
+                        selectedWindowRaw = option.rawValue
                     }
+                } label: {
+                    Text(verbatim: option.shortLabel)
+                        .font(.caption2.weight(isSelected ? .semibold : .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(AetherVisual.secondaryText))
+                        .padding(.horizontal, AetherVisual.s2)
+                        .padding(.vertical, AetherVisual.s1)
+                        .background(isSelected ? AetherVisual.instrumentChipSelected : Color.clear, in: chipShape)
+                        .overlay {
+                            if isSelected {
+                                chipShape.strokeBorder(AetherVisual.subtleHairlineStroke, lineWidth: 0.5)
+                            }
+                        }
+                        .contentShape(chipShape)
                 }
-            } else {
-                AetherWrapPairLayout(horizontalGap: AetherVisual.s3, verticalGap: AetherVisual.s1) {
-                    memoryWellsInline
-                    if isActive {
-                        LiveMemoryTotalFooter(
-                            isConnected: isConnected,
-                            model: telemetry
-                        )
-                    }
-                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier("overview-traffic-window-\(option.rawValue)")
             }
         }
-    }
-
-    private var memoryWellsInline: some View {
-        HStack(alignment: .firstTextBaseline, spacing: AetherVisual.s2) {
-            LiveMemoryWell(
-                kind: .core,
-                isConnected: isConnected,
-                isActive: isActive,
-                telemetry: telemetry
-            )
-            Text(verbatim: "·")
-                .font(.caption)
-                .foregroundStyle(AetherVisual.tertiaryText)
-                .accessibilityHidden(true)
-            LiveMemoryWell(
-                kind: .app,
-                isConnected: isConnected,
-                isActive: isActive,
-                telemetry: telemetry
-            )
-        }
+        .padding(AetherVisual.sMicro)
+        .background(AetherVisual.instrumentChipTrack, in: trackShape)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("overview-traffic-window-picker")
     }
 }
 
@@ -4587,32 +4609,42 @@ private struct LiveTrafficHistoryGraph: View {
     let model: NetworkTelemetryViewModel
     let isRealtime: Bool
     let isBackground: Bool
+    let trafficWindow: OverviewTrafficWindow
 
     var body: some View {
         if isRealtime || isBackground {
             LiveTrafficHistoryGraphActive(
                 model: model,
                 isRealtime: isRealtime,
-                isBackground: isBackground
+                isBackground: isBackground,
+                trafficWindow: trafficWindow
             )
         } else {
-            LiveTrafficHistoryGraphFrozen(history: model.history)
+            LiveTrafficHistoryGraphFrozen(
+                history: model.history,
+                trafficWindow: trafficWindow
+            )
         }
     }
 }
 
 private struct LiveTrafficHistoryGraphFrozen: View {
     let history: TrafficHistory
+    let trafficWindow: OverviewTrafficWindow
 
     var body: some View {
         let anchor = history.samples.last?.date ?? .now
-        let stats = LiveTrafficHistoryGraphActive.visibleWindowStats(in: history.samples, at: anchor)
+        let stats = LiveTrafficHistoryGraphActive.visibleWindowStats(
+            in: history.samples,
+            at: anchor,
+            windowDuration: trafficWindow.duration
+        )
         VStack(alignment: .leading, spacing: AetherVisual.s1) {
             ZStack {
                 OverviewTrafficAreaChart(
                     samples: history.samples,
                     windowEnd: anchor,
-                    windowDuration: TrafficHistory.window,
+                    windowDuration: trafficWindow.duration,
                     height: AetherVisual.trafficChartHeight,
                     isLive: false
                 )
@@ -4623,7 +4655,7 @@ private struct LiveTrafficHistoryGraphFrozen: View {
                 }
             }
             HStack {
-                Text(AppLocalization.string("30 s ago"))
+                Text(verbatim: trafficWindow.axisStartLabel)
                 Spacer(minLength: AetherVisual.s2)
                 Text(AppLocalization.string("Now"))
             }
@@ -4638,6 +4670,7 @@ private struct LiveTrafficHistoryGraphActive: View {
     @ObservedObject var model: NetworkTelemetryViewModel
     let isRealtime: Bool
     let isBackground: Bool
+    let trafficWindow: OverviewTrafficWindow
 
     /// About 12 frames a second: silky smooth waveform progression while halving
     /// heap allocations and timer interruptions compared to 24 FPS.
@@ -4653,6 +4686,7 @@ private struct LiveTrafficHistoryGraphActive: View {
         // (1.5.1).
         let samples = model.history.samples
         let lastSample = samples.last?.date
+        let duration = trafficWindow.duration
         VStack(alignment: .leading, spacing: AetherVisual.s1) {
             TimelineView(
                 .animation(
@@ -4660,13 +4694,13 @@ private struct LiveTrafficHistoryGraphActive: View {
                     paused: reduceMotion || !isRealtime || !model.history.hasActiveTraffic
                 )
             ) { context in
-                let now = windowEnd(at: context.date, lastSample: lastSample)
-                let visibleCount = Self.visibleSampleCount(in: samples, at: now)
+                let now = windowEnd(at: context.date, lastSample: lastSample, windowDuration: duration)
+                let visibleCount = Self.visibleSampleCount(in: samples, at: now, windowDuration: duration)
                 ZStack {
                     OverviewTrafficAreaChart(
                         samples: samples,
                         windowEnd: now,
-                        windowDuration: TrafficHistory.window,
+                        windowDuration: duration,
                         height: AetherVisual.trafficChartHeight,
                         isLive: isRealtime
                     )
@@ -4680,7 +4714,7 @@ private struct LiveTrafficHistoryGraphActive: View {
                 .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: visibleCount < 2)
             }
             HStack {
-                Text(AppLocalization.string("30 s ago"))
+                Text(verbatim: trafficWindow.axisStartLabel)
                 Spacer(minLength: AetherVisual.s2)
                 refreshStatus(lastSample: lastSample)
                 Spacer(minLength: AetherVisual.s2)
@@ -4691,25 +4725,27 @@ private struct LiveTrafficHistoryGraphActive: View {
         }
     }
 
-    /// Live: the window slides continuously, one sampling period behind the
-    /// clock, so each new sample enters at the right edge and drifts left
-    /// instead of appearing mid-chart every 1 second. Paused: nothing new
-    /// arrives; anchoring the window at the last sample keeps the final 30
-    /// seconds on screen instead of sliding them off into an empty chart.
-    private func windowEnd(at date: Date, lastSample: Date?) -> Date {
+    private func windowEnd(at date: Date, lastSample: Date?, windowDuration: TimeInterval) -> Date {
         guard isRealtime else { return lastSample ?? date }
         let lagged = date.addingTimeInterval(-Self.entryLag)
+        if let lastSample, lagged.timeIntervalSince(lastSample) > windowDuration * 0.5 {
+            return lastSample
+        }
         if model.history.samples.count >= 2 {
             return max(lagged, model.history.samples[1].date)
         }
         return lagged
     }
 
-    fileprivate static func visibleSampleCount(in samples: [TrafficHistory.Sample], at date: Date) -> Int {
+    fileprivate static func visibleSampleCount(
+        in samples: [TrafficHistory.Sample],
+        at date: Date,
+        windowDuration: TimeInterval = TrafficHistory.window
+    ) -> Int {
         var count = 0
         for sample in samples {
             let age = date.timeIntervalSince(sample.date)
-            if age >= 0 && age <= TrafficHistory.window {
+            if age >= 0 && age <= windowDuration {
                 count += 1
             }
         }
@@ -4718,13 +4754,14 @@ private struct LiveTrafficHistoryGraphActive: View {
 
     fileprivate static func visibleWindowStats(
         in samples: [TrafficHistory.Sample],
-        at date: Date
+        at date: Date,
+        windowDuration: TimeInterval = TrafficHistory.window
     ) -> (visibleCount: Int, peakRateText: String?) {
         var count = 0
         var peak: Double = 0
         for sample in samples {
             let age = date.timeIntervalSince(sample.date)
-            guard age >= 0 && age <= TrafficHistory.window else { continue }
+            guard age >= 0 && age <= windowDuration else { continue }
             count += 1
             let high = max(sample.download, sample.upload)
             if high > peak {
@@ -4941,7 +4978,7 @@ private struct OverviewTrafficAreaChart: View {
                     )
                     .stroke(
                         rxStrokeGradient,
-                        style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+                        style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
                     )
 
                     SeriesPathShape(
@@ -4971,7 +5008,7 @@ private struct OverviewTrafficAreaChart: View {
                     )
                     .stroke(
                         txStrokeGradient,
-                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+                        style: StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round)
                     )
                 }
                 .mask(AetherVisual.trafficEdgeFadeMask)
@@ -5044,7 +5081,6 @@ private struct OverviewTrafficAreaChart: View {
         .onChange(of: isLive) { _, _ in
             syncTipPulse()
         }
-        .animation(AetherVisual.animation(AetherVisual.quickFade, reduceMotion: reduceMotion), value: hoverX != nil)
         .accessibilityHidden(true)
     }
 
@@ -5065,7 +5101,9 @@ private struct OverviewTrafficAreaChart: View {
                 let downloadY = proxy.size.height - CGFloat(min(last.download / scaleMax, 1.0)) * usableHeight - 3
                 let uploadY = proxy.size.height - CGFloat(min(last.upload / scaleMax, 1.0)) * usableHeight - 3
                 ZStack(alignment: .topLeading) {
-                    liveTipBeacon(color: txSeriesColor)
+                    Circle()
+                        .fill(txSeriesColor)
+                        .frame(width: AetherVisual.s1, height: AetherVisual.s1)
                         .position(x: tipX, y: uploadY)
                     liveTipBeacon(color: rxSeriesColor)
                         .position(x: tipX, y: downloadY)
@@ -5121,9 +5159,20 @@ private struct OverviewTrafficAreaChart: View {
     }
 
     private func hoverReadoutPill(_ readout: HoverReadout) -> some View {
-        let timeLabel = readout.ageSeconds <= 0
-            ? AppLocalization.string("Now")
-            : AppLocalization.format("%lld s ago", Int64(readout.ageSeconds))
+        let timeLabel: String = {
+            if readout.ageSeconds <= 0 {
+                return AppLocalization.string("Now")
+            }
+            if readout.ageSeconds < 60 {
+                return AppLocalization.format("%lld s ago", Int64(readout.ageSeconds))
+            }
+            let mins = readout.ageSeconds / 60
+            let secs = readout.ageSeconds % 60
+            if secs == 0 {
+                return AppLocalization.format("%lld min ago", Int64(mins))
+            }
+            return AppLocalization.format("%lldm %llds ago", Int64(mins), Int64(secs))
+        }()
         return VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
             Text(verbatim: timeLabel)
                 .font(.caption2.weight(.medium).monospacedDigit())
@@ -5154,13 +5203,16 @@ private struct OverviewTrafficAreaChart: View {
         }
         .padding(.horizontal, AetherVisual.s2)
         .padding(.vertical, AetherVisual.s1)
-        .background(
-            AetherVisual.dynamicControlGlassFill,
-            in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
-        )
+        .background {
+            let pillShape = RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+            ZStack {
+                pillShape.fill(AetherVisual.panelFill)
+                pillShape.fill(AetherVisual.dynamicControlGlassFill)
+            }
+        }
         .overlay {
             RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
-                .strokeBorder(AetherVisual.glassSpecularStroke, lineWidth: 0.75)
+                .strokeBorder(AetherVisual.cardStroke, lineWidth: 0.75)
         }
     }
 
@@ -5168,8 +5220,8 @@ private struct OverviewTrafficAreaChart: View {
         guard samples.count > 1, windowDuration > 0 else {
             return ([], 1024)
         }
-        var points: [VisiblePoint] = []
-        points.reserveCapacity(samples.count)
+        var rawPoints: [VisiblePoint] = []
+        rawPoints.reserveCapacity(samples.count)
         var peak: Double = 1024
         var needsSort = false
         var lastFraction: CGFloat = -1
@@ -5182,12 +5234,70 @@ private struct OverviewTrafficAreaChart: View {
             lastFraction = fraction
             if sample.download > peak { peak = sample.download }
             if sample.upload > peak { peak = sample.upload }
-            points.append(VisiblePoint(xFraction: fraction, age: age, download: sample.download, upload: sample.upload))
+            rawPoints.append(VisiblePoint(xFraction: fraction, age: age, download: sample.download, upload: sample.upload))
         }
         if needsSort {
-            points.sort { $0.xFraction < $1.xFraction }
+            rawPoints.sort { $0.xFraction < $1.xFraction }
         }
-        return (points, peak * 1.1)
+
+        // Smooth bucket aggregation + gentle 3-point silk filter so 1m / 5m curves
+        // flow organically without high-frequency sawtooth spikes.
+        let maxVisualPoints = windowDuration > 120 ? 72 : 60
+        var series: [VisiblePoint]
+        if rawPoints.count > maxVisualPoints {
+            var reduced: [VisiblePoint] = []
+            reduced.reserveCapacity(maxVisualPoints)
+            let bucketSize = Double(rawPoints.count) / Double(maxVisualPoints)
+            for bucketIndex in 0..<maxVisualPoints {
+                let start = Int(Double(bucketIndex) * bucketSize)
+                let end = min(rawPoints.count, max(start + 1, Int(Double(bucketIndex + 1) * bucketSize)))
+                if bucketIndex == maxVisualPoints - 1, let last = rawPoints.last {
+                    reduced.append(last)
+                    continue
+                }
+                var sumFrac: CGFloat = 0
+                var sumAge: TimeInterval = 0
+                var sumDl: Double = 0
+                var sumUl: Double = 0
+                let count = Double(end - start)
+                for idx in start..<end {
+                    let p = rawPoints[idx]
+                    sumFrac += p.xFraction
+                    sumAge += p.age
+                    sumDl += p.download
+                    sumUl += p.upload
+                }
+                reduced.append(
+                    VisiblePoint(
+                        xFraction: sumFrac / CGFloat(count),
+                        age: sumAge / count,
+                        download: sumDl / count,
+                        upload: sumUl / count
+                    )
+                )
+            }
+            series = reduced
+        } else {
+            series = rawPoints
+        }
+
+        if series.count >= 3 {
+            var smoothed = series
+            for idx in 1..<(series.count - 1) {
+                let prev = series[idx - 1]
+                let curr = series[idx]
+                let next = series[idx + 1]
+                smoothed[idx] = VisiblePoint(
+                    xFraction: curr.xFraction,
+                    age: curr.age,
+                    download: prev.download * 0.22 + curr.download * 0.56 + next.download * 0.22,
+                    upload: prev.upload * 0.22 + curr.upload * 0.56 + next.upload * 0.22
+                )
+            }
+            series = smoothed
+        }
+
+        return (series, peak * 1.15)
     }
 
     private func computeHoverReadout(

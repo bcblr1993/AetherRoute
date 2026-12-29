@@ -2778,6 +2778,9 @@ final class SOCKS5UDPAssociationRelay: @unchecked Sendable {
     private var clientPeerAddress: sockaddr_storage?
     private var clientPeerAddressLength: socklen_t = 0
     private var seenTargets: Set<String> = []
+    private var seenTargetOrder: [String] = []
+    private var clientReadBuffer: [UInt8] = [UInt8](repeating: 0, count: SOCKS5UDPAssociationRelay.maxDatagramBytes)
+    private var upstreamReadBuffer: [UInt8] = [UInt8](repeating: 0, count: SOCKS5UDPAssociationRelay.maxDatagramBytes)
     private var isCancelled = false
 
     deinit {
@@ -2917,16 +2920,16 @@ final class SOCKS5UDPAssociationRelay: @unchecked Sendable {
                 self.upstreamV6FD = -1
             }
             self.seenTargets.removeAll()
+            self.seenTargetOrder.removeAll()
         }
     }
 
     private func drainClientDatagrams() {
         guard !isCancelled else { return }
-        var buffer = [UInt8](repeating: 0, count: Self.maxDatagramBytes)
         while !isCancelled {
             var srcStorage = sockaddr_storage()
             var srcLen = socklen_t(MemoryLayout<sockaddr_storage>.size)
-            let n = buffer.withUnsafeMutableBytes { bufPtr -> ssize_t in
+            let n = clientReadBuffer.withUnsafeMutableBytes { bufPtr -> ssize_t in
                 withUnsafeMutablePointer(to: &srcStorage) { storagePtr in
                     storagePtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { saPtr in
                         Darwin.recvfrom(clientSocketFD, bufPtr.baseAddress, bufPtr.count, 0, saPtr, &srcLen)
@@ -2947,7 +2950,7 @@ final class SOCKS5UDPAssociationRelay: @unchecked Sendable {
             clientPeerAddress = srcStorage
             clientPeerAddressLength = srcLen
 
-            let rawPacket = Data(buffer.prefix(Int(n)))
+            let rawPacket = Data(clientReadBuffer.prefix(Int(n)))
             guard let datagram = SOCKS5UDPDatagram.parse(rawPacket) else {
                 continue
             }
@@ -2971,8 +2974,12 @@ final class SOCKS5UDPAssociationRelay: @unchecked Sendable {
 
         let targetKey = "\(datagram.host.lowercased()):\(datagram.port)"
         if !seenTargets.contains(targetKey) {
-            guard seenTargets.count < Self.maxUpstreamSockets else { return }
+            if seenTargets.count >= Self.maxUpstreamSockets, !seenTargetOrder.isEmpty {
+                let evicted = seenTargetOrder.removeFirst()
+                seenTargets.remove(evicted)
+            }
             seenTargets.insert(targetKey)
+            seenTargetOrder.append(targetKey)
         }
 
         let normalized = LANProxySession.normalizeHostString(datagram.host)
@@ -3123,11 +3130,10 @@ final class SOCKS5UDPAssociationRelay: @unchecked Sendable {
 
     private func drainUpstreamDatagrams(fd: Int32) {
         guard !isCancelled else { return }
-        var buffer = [UInt8](repeating: 0, count: Self.maxDatagramBytes)
         while !isCancelled {
             var srcStorage = sockaddr_storage()
             var srcLen = socklen_t(MemoryLayout<sockaddr_storage>.size)
-            let n = buffer.withUnsafeMutableBytes { bufPtr -> ssize_t in
+            let n = upstreamReadBuffer.withUnsafeMutableBytes { bufPtr -> ssize_t in
                 withUnsafeMutablePointer(to: &srcStorage) { storagePtr in
                     storagePtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { saPtr in
                         Darwin.recvfrom(fd, bufPtr.baseAddress, bufPtr.count, 0, saPtr, &srcLen)
@@ -3147,7 +3153,7 @@ final class SOCKS5UDPAssociationRelay: @unchecked Sendable {
             let responseDatagram = SOCKS5UDPDatagram(
                 host: remoteIP,
                 port: remotePort,
-                payload: Data(buffer.prefix(Int(n)))
+                payload: Data(upstreamReadBuffer.prefix(Int(n)))
             )
             guard let wire = responseDatagram.encode() else { continue }
             var peerCopy = peerStorage

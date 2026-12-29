@@ -1365,6 +1365,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                             Self.runtimeLogger.error(
                                 "stage=handleHotReloadRules setSettingsFailed error=\(String(reflecting: settingsError), privacy: .public)"
                             )
+                            if let previousRecipe = prepared.previousRecipe {
+                                try? self.currentCore().reloadRules(
+                                    configuration: previousRecipe.configuration,
+                                    snapshot: previousRecipe.snapshot,
+                                    reloadOutbounds: reloadOutbounds
+                                )
+                            }
                             self.diagnostics.record(.networkSettingsFailure)
                             completion(.failure(.internalFailure))
                             return

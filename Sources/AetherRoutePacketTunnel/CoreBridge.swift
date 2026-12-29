@@ -1388,6 +1388,7 @@ final class RustCoreBridge: CoreBridge, @unchecked Sendable {
             return (true, context, wasPostStartup)
         }
         guard matched else { return false }
+        clash_uninstall_packet_flow()
         outgoingPacketLock.withLock {
             outgoingBuffer.clear()
         }

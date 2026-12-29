@@ -364,7 +364,7 @@ struct ExternalEcosystemModulesSheet: View {
             allowsMultipleSelection: false
         ) { result in
             if case let .success(urls) = result, let url = urls.first {
-                _ = ecosystem.importModuleFile(from: url)
+                ecosystem.importModuleFileAsync(from: url)
             }
         }
     }

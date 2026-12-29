@@ -601,11 +601,22 @@ final class AppUpdateSessionModel: ObservableObject {
         onToggleAutomaticDownloads?(enabled)
     }
 
+    nonisolated static func validatedExternalUpdateURL(_ url: URL?) -> URL? {
+        guard let url,
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https",
+              let host = url.host,
+              !host.isEmpty else {
+            return nil
+        }
+        return url
+    }
+
     func triggerPrimaryAction() {
         switch phase {
         case .available(let info):
             if info.informationOnly {
-                if let url = info.fullReleaseNotesURL {
+                if let url = Self.validatedExternalUpdateURL(info.fullReleaseNotesURL) {
                     NSWorkspace.shared.open(url)
                 }
                 sendChoice(.dismiss)
@@ -1017,7 +1028,7 @@ private struct AppUpdateWindowView: View {
 
                     Spacer()
 
-                    if let notesURL = info.fullReleaseNotesURL {
+                    if let notesURL = AppUpdateSessionModel.validatedExternalUpdateURL(info.fullReleaseNotesURL) {
                         Button {
                             NSWorkspace.shared.open(notesURL)
                         } label: {

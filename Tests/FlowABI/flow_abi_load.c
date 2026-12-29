@@ -127,5 +127,20 @@ int main(void) {
     }
     aetherroute_flow_abi_v11_t mismatched_v11 = {0};
     mismatched_v11.struct_size = (uint32_t)sizeof(v10);
-    return aetherroute_flow_abi_load_v11(&mismatched_v11) == 0 ? 0 : 26;
+    if (aetherroute_flow_abi_load_v11(&mismatched_v11) != 0) {
+        return 26;
+    }
+
+    aetherroute_flow_abi_v12_t v12 = {0};
+    v12.struct_size = (uint32_t)sizeof(v12);
+    if (aetherroute_flow_abi_load_v12(&v12) != 1) {
+        return 27;
+    }
+    if (v12.v11.dns_queries_json_v1 == NULL
+        || v12.engine_begin_shutdown_v1 == NULL) {
+        return 28;
+    }
+    aetherroute_flow_abi_v12_t mismatched_v12 = {0};
+    mismatched_v12.struct_size = (uint32_t)sizeof(v11);
+    return aetherroute_flow_abi_load_v12(&mismatched_v12) == 0 ? 0 : 29;
 }

@@ -813,4 +813,22 @@ final class ExternalControllerTests: XCTestCase {
         let unencodedSlash = try await request(session: session, method: "GET", url: "\(base)/proxies/HK/01", headers: auth)
         XCTAssertEqual(unencodedSlash.status, 404)
     }
+
+    func testConsumeWebSocketFrameParsesMaskedPingAndSplitFrames() {
+        // Masked Ping (opcode 0x9) with payload "hi" and mask key [0x12, 0x34, 0x56, 0x78]
+        let mask: [UInt8] = [0x12, 0x34, 0x56, 0x78]
+        let rawPayload: [UInt8] = Array("hi".utf8)
+        let maskedPayload = rawPayload.enumerated().map { $0.element ^ mask[$0.offset & 3] }
+        let pingFrame = Data([0x89, 0x82] + mask + maskedPayload)
+
+        // Feed split across two chunks; partial buffer must wait instead of misparsing
+        var buf = Data(pingFrame.prefix(4))
+        XCTAssertNil(ExternalControllerServer.consumeWebSocketFrame(from: &buf))
+        buf.append(pingFrame.dropFirst(4))
+
+        let parsed = ExternalControllerServer.consumeWebSocketFrame(from: &buf)
+        XCTAssertEqual(parsed?.opcode, 0x9)
+        XCTAssertEqual(parsed?.payload, Data("hi".utf8))
+        XCTAssertTrue(buf.isEmpty)
+    }
 }

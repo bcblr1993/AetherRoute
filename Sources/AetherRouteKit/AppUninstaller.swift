@@ -181,8 +181,10 @@ public enum AppUninstaller {
             }
         }
 
-        if spawnDetachedCleanup(pid, appPath) {
-            removed = true
+        if !removed || fileExists(appPath) {
+            if spawnDetachedCleanup(pid, appPath) {
+                removed = true
+            }
         }
 
         if !removed {

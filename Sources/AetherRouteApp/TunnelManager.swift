@@ -476,7 +476,7 @@ final class NetworkTelemetryViewModel: ObservableObject {
         }
     }
     private(set) var appMemoryBytes: UInt64 = NetworkTelemetryViewModel.measuredAppMemoryBytes()
-    private(set) var history = TrafficHistory()
+    private(set) var history = TrafficHistory(retentionWindow: TrafficHistory.extendedRetentionWindow)
     private(set) var recentlyClosed = RecentlyClosedConnectionBuffer()
     private(set) var connectionRates: [ConnectionTableItem.ID: ConnectionTransferRates] = [:]
     private var rateTracker = ConnectionLiveRateTracker()
@@ -554,20 +554,37 @@ final class NetworkTelemetryViewModel: ObservableObject {
     }
 
 #if DEBUG
-    /// Review mode only: a fixed 30-second history, so screenshots show the
-    /// traffic chart and sparklines the same way on every run.
+    /// Review mode only: a realistic 5-minute multi-wave history so 1m / 5m
+    /// Overview windows and 30s Menu Bar sparklines all show smooth organic curves.
     func seedReviewHistory(endingAt end: Date) {
-        for second in stride(from: 29, through: 1, by: -1) {
-            let phase = Double(30 - second)
-            let coreWave = UInt64(max(0, 620_000 * sin(phase * 0.35)))
-            let appWave = UInt64(max(0, 940_000 * cos(phase * 0.28)))
+        func appendPoint(secondsAgo: Int) {
+            let t = Double(300 - secondsAgo)
+            let slowWave = 0.58 + 0.34 * sin(t * 0.042) + 0.22 * cos(t * 0.088 + 0.7)
+            let medWave = 0.22 * sin(t * 0.19 + 0.4) + 0.10 * sin(t * 0.34)
+            let burst1 = exp(-pow((Double(secondsAgo) - 38.0) / 14.0, 2)) * 1.05
+            let burst2 = exp(-pow((Double(secondsAgo) - 165.0) / 26.0, 2)) * 1.45
+            let download = max(240_000, 2_100_000 * (slowWave + medWave + burst1 + burst2))
+            let upload = max(
+                72_000,
+                330_000 * (0.64 + 0.24 * sin(t * 0.055 + 1.2) + 0.14 * cos(t * 0.16) + 0.32 * (burst1 + burst2))
+            )
+            let coreWave = UInt64(max(0, 620_000 * sin(t * 0.08)))
+            let appWave = UInt64(max(0, 940_000 * cos(t * 0.06)))
             history.append(
-                download: 2_400_000 * (0.7 + 0.25 * sin(phase * 0.45) + 0.12 * sin(phase * 1.3)),
-                upload: 384_000 * (0.7 + 0.3 * sin(phase * 0.6 + 1) + 0.1 * sin(phase * 1.7)),
+                download: download,
+                upload: upload,
                 coreMemoryBytes: 11_800_000 + coreWave,
                 appMemoryBytes: 47_800_000 + appWave,
-                at: end.addingTimeInterval(-Double(second))
+                at: end.addingTimeInterval(-Double(secondsAgo))
             )
+        }
+
+        // 2-second cadence from 5m ago down to 62s ago, then 1-second cadence for the latest minute.
+        for second in stride(from: 300, through: 62, by: -2) {
+            appendPoint(secondsAgo: second)
+        }
+        for second in stride(from: 60, through: 1, by: -1) {
+            appendPoint(secondsAgo: second)
         }
     }
 #endif
@@ -655,7 +672,7 @@ final class NetworkTelemetryViewModel: ObservableObject {
         let processor = self.processor
         Task { await processor.reset(generation: generation) }
         appMemoryBytes = Self.measuredAppMemoryBytes()
-        history = TrafficHistory()
+        history = TrafficHistory(retentionWindow: TrafficHistory.extendedRetentionWindow)
         recentlyClosed.reset()
         truncationGuard.reset()
         rateTracker.reset()
@@ -767,6 +784,8 @@ final class TunnelManager: ObservableObject {
     @Published var profileMessageIsError = false
     @Published var pendingExternalSubscription:
         ExternalSubscriptionImportRequest?
+    @Published var pendingExternalFileImportURL: URL?
+    @Published var pendingExternalArchiveURL: URL?
     @Published var externalSubscriptionLinkError: String?
     @Published var bypassPolicy: BypassPolicy = .empty
     @Published var bypassPolicyMessage: String?
@@ -2406,16 +2425,19 @@ final class TunnelManager: ObservableObject {
         isUpdatingRoutingResources = true
         defer { isUpdatingRoutingResources = false }
         let rawProfileYAML = activeProfile.yaml
-        let baseProfileYAML = effectiveProfileYAML(for: activeProfile)
         let requestedBypassPolicy = Self.sanitizeBypassPolicy(bypassPolicy)
         let currentCustomRules = Self.bypassDomainCustomRules(for: requestedBypassPolicy) + customRules
         let remoteRules = await ruleProviderEngine.compileActiveRules()
-        let profileYAML = DomesticRoutingOptimizer.optimizedProfile(
-            for: baseProfileYAML,
-            customRules: currentCustomRules,
-            remoteRules: remoteRules,
-            enableDomesticDirect: isDomesticOptimizationEnabled
-        )
+        let enableDomesticDirect = isDomesticOptimizationEnabled
+        let baseProfileYAML = await effectiveProfileYAMLOffMainActor(for: activeProfile)
+        let profileYAML = await Task.detached(priority: .userInitiated) {
+            DomesticRoutingOptimizer.optimizedProfile(
+                for: baseProfileYAML,
+                customRules: currentCustomRules,
+                remoteRules: remoteRules,
+                enableDomesticDirect: enableDomesticDirect
+            )
+        }.value
 #if AETHERROUTE_QA_AUTOMATION
         if let appGroupDir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppConstants.appGroup)?
             .appendingPathComponent("Library/Application Support/AetherRoute", isDirectory: true) {

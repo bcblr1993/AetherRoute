@@ -4,6 +4,30 @@ All notable changes to AetherRoute are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.3.0] - 2026-12-29
+
+### 新增功能
+- **macOS 原生极简视觉体系全面焕新（[AetherRouteVisualSystem.swift](Sources/AetherRouteApp/AetherRouteVisualSystem.swift)、[ContentView.swift](Sources/AetherRouteApp/ContentView.swift)、[AetherInstrumentGraphics.swift](Sources/AetherRouteApp/AetherInstrumentGraphics.swift)、[OverviewEgressRow.swift](Sources/AetherRouteApp/OverviewEgressRow.swift)、[AppAtmosphereController.swift](Sources/AetherRouteApp/AppAtmosphereController.swift)）**：
+  - **2×2 Apple 系统对称控制台**：将概览页顶部控制区重构为十字细线对齐的 2×2 对称控制台（路由模式 | 网络引擎、当前出口 | 本地代理 HTTP/SOCKS 一键拷贝），窄窗自动响应堆叠；精简顶部 Hero 重复“已连接”与节点名并全页统一 `ms` 延迟单位。
+  - **实时流量丝绸曲线（1 分钟 / 5 分钟）**：新增 `1 分钟` / `5 分钟` 双时间窗切换与 5 分钟滚动采样缓存（[TrafficHistory.swift](Sources/AetherRouteApp/TrafficHistory.swift)），采用 Apple Blue 丝绸下载曲线 + 冷静石板灰上传基线与实心高对比悬停读数气泡。
+  - **侧栏品牌图标主题联动**：采用纯净底托 + 主题色图标联动，随 11 套色彩研究主题与浅色/深色模式自动校准。
+  - **网络详情 4 格精简 & 官方彩色品牌矢量图标**：移除与下方重复的概览内存条、匿名解锁格与抽象透镜，将「网络详情」精简为统一的 4 格（节点延迟、代理占比双色条、分流规则、内存总计与内核/应用拆分）；8 款 AI 与流媒体可用性卡片升级双行舒朗布局、官方彩色高清矢量图标（ChatGPT、Claude、Gemini、GitHub Copilot、Netflix、Disney+、YouTube、TikTok）与延迟语义分色。
+
+### 问题修复
+- **设置窗口偶发侧栏折叠按钮与顶部错位修复（[AetherRouteApp.swift](Sources/AetherRouteApp/AetherRouteApp.swift)、[MacUISmoothnessAndPolishTests.swift](Tests/AetherRouteTests/MacUISmoothnessAndPolishTests.swift)）**：
+  - 根因是 `NavigationSplitView` 在 `Settings` 场景下异步挂载或重显 `NSToolbar` 时，`WindowChromeView` 缺少对 `window.toolbar`、`toolbar.isVisible` 与 `didBecomeKey` 的持续监听，且切换页签时 `.id(...)` 会销毁重建监听视图。现已锁定 `NavigationSplitView(columnVisibility: .constant(.all))`、隐藏工具栏背景、移除 `.id(...)` 重建，并在 AppKit 层持续监听与清理所有 `toggleSidebar` 变体及锁定侧栏 `canCollapse = false`；TDD 回归守卫 `[V42-SETTINGS-CHROME]` 在旧代码上先红后绿。
+- **核心网络栈、FFI 与外部控制器安全稳定性加固（`Core/Engine` `6eece20`、[FlowCoreEngine.swift](Sources/AetherRouteFlowCoreBridge/FlowCoreEngine.swift)、[PacketTunnelProvider.swift](Sources/AetherRoutePacketTunnel/PacketTunnelProvider.swift)、[TransparentProxyProvider.swift](Sources/AetherRouteTransparentProxy/TransparentProxyProvider.swift)、[ExternalControllerServer.swift](Sources/AetherRouteKit/ExternalControllerServer.swift)）**：
+  - 修复 Rust 内核 DHCP 解析 panic、netstack 忙等自旋与监听队列逐出问题，新增分阶段配置校验与探测关闭取消机制；
+  - 完善 FFI 优雅取消接口、外部控制器安全边界、隐私清单（`PrivacyInfo.xcprivacy`）与导入确认本地化文案（`Localizable.xcstrings` 3059 词条全检通过）。
+
+### 验证与性能指标
+- **本地回归与内核协议门禁**：`./scripts/test_fast_lane.sh` **20/20 PASS**（含引擎单测、能力清单一致性、Mihomo 端到端对照与默认指纹 12 协议互通）；Chrome 指纹 12 协议互通 **12/12 PASS**（`matrix`：68 case passes / 34 certificate rejections）；Chrome 真实站点测试 `real_site_tests` **2/2 PASS**；`vm:macos27` 43 节点实网实验室对照我方内核 **43/43 PASS**（`both_ok=42`、`mihomo_fail=1`、`ours_fail=0`、`ours_missing=0`）；全量 `./scripts/test.sh` **PASS**（28 分 48 秒）。
+- **`macos27` 虚拟机 6 维矩阵与远程源码门禁**：6 维引擎 × 路由矩阵 **6/6 全部通过**（`160/0/50`，零失败、零崩溃）；远程 arm64 完整源码门禁 **PASS**。
+- **600 秒 UI 卡顿与内存预算门禁（`vm:macos27`，对比 4.2.0 显著提速降内存）**：
+  - 日常档（`showcase`，`n=420`）：切页 `p50 / p95 / max` 为 **`63.6 / 86.8 / 93.7 ms`**（4.2.0 为 `74.6 / 103.2 / 127.2 ms`，max 降 26%），内存中位数 / 峰值 / 增长 **`85 / 89 / +0 MB`**（4.2.0 为 `91 / 99 / +0 MB`，峰值降 10 MB）；
+  - 大数据档（`large`，`n=420`）：切页 `p50 / p95 / max` 为 **`63.5 / 86.1 / 115.5 ms`**（4.2.0 为 `72.5 / 97.7 / 111.3 ms`，p95 降 12%），内存中位数 / 峰值 / 增长 **`83 / 85 / +0 MB`**（4.2.0 为 `88 / 95 / +0 MB`，峰值降 10 MB）。
+- **公证候选 DMG 6 项运行时证据（`vm:macos27`）**：TUN 与透明代理均通过 50 秒空闲复用与 2 MiB 大请求上传（TUN `3.47s`、透明代理 `4.31s`）；3 轮 6 次网卡断连/切换自动恢复耗时 **TUN `1/0/2/4/2/2` 秒、透明代理 `2/2/2/2/2/2` 秒**（均远低于 15 秒上限）。详见 [Docs/ReleaseExceptions/4.3.0.md](Docs/ReleaseExceptions/4.3.0.md)。
+
 ## [4.2.0] - 2026-12-27
 
 ### 体验优化

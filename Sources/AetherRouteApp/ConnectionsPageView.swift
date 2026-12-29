@@ -2456,15 +2456,23 @@ private struct SessionBar: View {
 
 /// Leaf timer label so elapsed session seconds tick cleanly without re-evaluating `SessionBar`.
 private struct SessionDurationText: View {
+    @Environment(\.aetherMainWindowVisible) private var isMainWindowVisible
     let since: Date
 
     var body: some View {
-        TimelineView(.periodic(from: since, by: 1)) { context in
-            Text(formattedDuration(at: context.date))
+        if isMainWindowVisible {
+            TimelineView(.periodic(from: since, by: 1)) { context in
+                Text(formattedDuration(at: context.date))
+                    .font(.body.monospacedDigit())
+                    .lineLimit(1)
+                    .fixedSize()
+                    .aetherLiveValue()
+            }
+        } else {
+            Text(formattedDuration(at: .now))
                 .font(.body.monospacedDigit())
                 .lineLimit(1)
                 .fixedSize()
-                .aetherLiveValue()
         }
     }
 

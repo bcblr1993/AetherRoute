@@ -13,9 +13,9 @@ final class AppRuntimeEnvironmentController: ObservableObject {
         label: "com.example.aetherroute.runtime-path",
         qos: .utility
     )
-    private var workspaceObservers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var workspaceObservers: [NSObjectProtocol] = []
 #if AETHERROUTE_QA_AUTOMATION
-    private var qaPowerObservers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var qaPowerObservers: [NSObjectProtocol] = []
 #endif
     private var pathMonitor: NWPathMonitor?
     private let uplinkStoreHolder = HostUplinkStoreHolder()
@@ -172,6 +172,16 @@ final class AppRuntimeEnvironmentController: ObservableObject {
 
     deinit {
         pathMonitor?.cancel()
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers {
+            workspaceCenter.removeObserver(observer)
+        }
+#if AETHERROUTE_QA_AUTOMATION
+        let distributedCenter = DistributedNotificationCenter.default()
+        for observer in qaPowerObservers {
+            distributedCenter.removeObserver(observer)
+        }
+#endif
     }
 }
 

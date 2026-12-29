@@ -279,13 +279,24 @@ final class WindowChromeView: NSView {
     private static let automaticSidebarToggleIdentifier =
         "com.apple.SwiftUI.navigationSplitView.toggleSidebar"
 
+    private static func isAutomaticSidebarToggleItem(
+        _ identifier: NSToolbarItem.Identifier
+    ) -> Bool {
+        identifier == .toggleSidebar
+            || identifier.rawValue == automaticSidebarToggleIdentifier
+            || identifier.rawValue.localizedCaseInsensitiveContains("toggleSidebar")
+    }
+
     private var expectedTitle = ""
     private var showsWindowTitle = true
     private var isMainWindow = false
     private var usesNativeToolbar = false
     private var chromeUpdateScheduled = false
     nonisolated(unsafe) private weak var observedWindow: NSWindow?
+    nonisolated(unsafe) private weak var observedToolbar: NSToolbar?
     nonisolated(unsafe) private var titleObservation: NSKeyValueObservation?
+    nonisolated(unsafe) private var toolbarObservation: NSKeyValueObservation?
+    nonisolated(unsafe) private var toolbarVisibilityObservation: NSKeyValueObservation?
     nonisolated(unsafe) private var transparencyCancellable: AnyCancellable?
     nonisolated(unsafe) private var atmosphereCancellable: AnyCancellable?
     private let visibilityCoordinator = WindowVisibilityCoordinator()
@@ -294,7 +305,11 @@ final class WindowChromeView: NSView {
         expectedTitle = title
         showsWindowTitle = showsTitle
         self.isMainWindow = isMainWindow
+        let toolbarModeChanged = self.usesNativeToolbar != usesNativeToolbar
         self.usesNativeToolbar = usesNativeToolbar
+        if toolbarModeChanged || observedToolbar !== (observedWindow ?? window)?.toolbar {
+            syncToolbarObservers(for: (observedWindow ?? window)?.toolbar)
+        }
         scheduleApplyWindowChrome()
         scheduleRegisterMainWindowIfNeeded()
     }
@@ -318,19 +333,27 @@ final class WindowChromeView: NSView {
         }
         visibilityCoordinator.observe(window)
         scheduleRegisterMainWindowIfNeeded()
-        if !usesNativeToolbar {
-            titleObservation = window?.observe(\.title, options: [.new]) { [weak self] _, _ in
+        if !usesNativeToolbar, let window {
+            titleObservation = window.observe(\.title, options: [.new]) { [weak self] _, _ in
                 Task { @MainActor [weak self] in
-                    self?.applyWindowChrome()
+                    self?.scheduleApplyWindowChrome()
                 }
             }
+            toolbarObservation = window.observe(\.toolbar, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.syncToolbarObservers(for: (self.observedWindow ?? self.window)?.toolbar)
+                    self.scheduleApplyWindowChrome()
+                }
+            }
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(windowDidBecomeKey(_:)),
+                name: NSWindow.didBecomeKeyNotification,
+                object: window
+            )
         }
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(toolbarWillAddItem(_:)),
-            name: NSToolbar.willAddItemNotification,
-            object: window?.toolbar
-        )
+        syncToolbarObservers(for: window?.toolbar)
         transparencyCancellable = AppWindowTransparencyController.shared.$transparency
             .map { $0 <= 0.001 }
             .removeDuplicates()
@@ -353,6 +376,40 @@ final class WindowChromeView: NSView {
             self?.applyWindowChrome()
             self?.visibilityCoordinator.recoverIfNeeded()
         }
+    }
+
+    private func syncToolbarObservers(for toolbar: NSToolbar?) {
+        if let previous = observedToolbar {
+            NotificationCenter.default.removeObserver(
+                self,
+                name: NSToolbar.willAddItemNotification,
+                object: previous
+            )
+        }
+        toolbarVisibilityObservation?.invalidate()
+        toolbarVisibilityObservation = nil
+        observedToolbar = toolbar
+        guard let toolbar else { return }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(toolbarWillAddItem(_:)),
+            name: NSToolbar.willAddItemNotification,
+            object: toolbar
+        )
+        if !usesNativeToolbar {
+            toolbarVisibilityObservation = toolbar.observe(\.isVisible, options: [.new]) { [weak self] _, change in
+                guard change.newValue == true else { return }
+                Task { @MainActor [weak self] in
+                    self?.scheduleApplyWindowChrome()
+                }
+            }
+        }
+    }
+
+    @objc
+    private func windowDidBecomeKey(_ notification: Notification) {
+        syncToolbarObservers(for: (observedWindow ?? window)?.toolbar)
+        scheduleApplyWindowChrome()
     }
 
     private func scheduleRegisterMainWindowIfNeeded() {
@@ -381,12 +438,8 @@ final class WindowChromeView: NSView {
     @objc
     private func toolbarWillAddItem(_ notification: Notification) {
         guard let item = notification.userInfo?["item"] as? NSToolbarItem,
-              item.itemIdentifier.rawValue ==
-              Self.automaticSidebarToggleIdentifier else { return }
-        Task { @MainActor [weak self] in
-            await Task.yield()
-            self?.applyWindowChrome()
-        }
+              Self.isAutomaticSidebarToggleItem(item.itemIdentifier) else { return }
+        scheduleApplyWindowChrome()
     }
 
     // On macOS 27 a visible NSToolbar retains a dependency context per
@@ -466,16 +519,36 @@ final class WindowChromeView: NSView {
         if window.titleVisibility != targetVisibility {
             window.titleVisibility = targetVisibility
         }
+        lockSidebarCollapse(in: window.contentViewController)
+        if observedToolbar !== window.toolbar {
+            syncToolbarObservers(for: window.toolbar)
+        }
 
         guard let toolbar = window.toolbar else { return }
         if toolbar.isVisible {
             toolbar.isVisible = false
         }
         while let index = toolbar.items.firstIndex(where: {
-            $0.itemIdentifier.rawValue ==
-                Self.automaticSidebarToggleIdentifier
+            Self.isAutomaticSidebarToggleItem($0.itemIdentifier)
         }) {
             toolbar.removeItem(at: index)
+        }
+    }
+
+    private func lockSidebarCollapse(in controller: NSViewController?) {
+        guard let controller else { return }
+        if let splitController = controller as? NSSplitViewController {
+            for item in splitController.splitViewItems where item.behavior == .sidebar {
+                if item.isCollapsed {
+                    item.isCollapsed = false
+                }
+                if item.canCollapse {
+                    item.canCollapse = false
+                }
+            }
+        }
+        for child in controller.children {
+            lockSidebarCollapse(in: child)
         }
     }
 
@@ -483,10 +556,15 @@ final class WindowChromeView: NSView {
         NotificationCenter.default.removeObserver(self)
         titleObservation?.invalidate()
         titleObservation = nil
+        toolbarObservation?.invalidate()
+        toolbarObservation = nil
+        toolbarVisibilityObservation?.invalidate()
+        toolbarVisibilityObservation = nil
         transparencyCancellable?.cancel()
         transparencyCancellable = nil
         atmosphereCancellable?.cancel()
         atmosphereCancellable = nil
+        observedToolbar = nil
         observedWindow = nil
     }
 
@@ -1168,7 +1246,7 @@ private struct MenuBarContent: View {
     private var mainMiddleContent: some View {
         VStack(alignment: .leading, spacing: AetherVisual.s2) {
             if tunnel.isConnected {
-                VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
+                VStack(alignment: .leading, spacing: AetherVisual.s2) {
                     HStack(alignment: .top, spacing: AetherVisual.s3) {
                         VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
                             HStack(spacing: AetherVisual.s2) {
@@ -1210,6 +1288,8 @@ private struct MenuBarContent: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     }
 
+                    AetherInstrumentHairline()
+
                     VStack(alignment: .leading, spacing: AetherVisual.s1) {
                         HStack(spacing: AetherVisual.s2) {
                             Text(AppLocalization.string("Live traffic"))
@@ -1248,6 +1328,8 @@ private struct MenuBarContent: View {
                         MenuMemoryFooter(telemetry: telemetry, isLive: isMenuVisible)
                     }
                 }
+                .padding(AetherVisual.s3)
+                .menuPopoverCard(cornerRadius: Self.groupRadius)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
@@ -4015,7 +4097,7 @@ private struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: .constant(.all)) {
             List(selection: $selectedTab) {
                 // Same row style as the main window's sidebar: a monochrome
                 // symbol, body text, and the system's own selection highlight.
@@ -4077,6 +4159,7 @@ private struct SettingsView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .toolbar(removing: .sidebarToggle)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(AppLocalization.string("AetherRoute settings"))
         .accessibilityIdentifier("aetherroute-settings-root")
@@ -4117,7 +4200,6 @@ private struct SettingsView: View {
                 title: (selectedTab ?? .general).titleString,
                 showsTitle: false
             )
-            .id("\(selectedTab?.rawValue ?? "general")-\(language.preference.rawValue)")
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
         }

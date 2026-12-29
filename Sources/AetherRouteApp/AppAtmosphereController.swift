@@ -418,11 +418,11 @@ enum AetherColorStudySpectrum {
 
         if style == .classic {
             if isDark {
-                let stage = AetherSRGB(r: 16.0 / 255.0, g: 16.0 / 255.0, b: 19.0 / 255.0)
-                let panel = AetherSRGB(r: 23.0 / 255.0, g: 26.0 / 255.0, b: 33.0 / 255.0)
-                let hover = AetherSRGB(r: 36.0 / 255.0, g: 40.0 / 255.0, b: 49.0 / 255.0)
-                let popover = AetherSRGB(r: 20.0 / 255.0, g: 23.0 / 255.0, b: 30.0 / 255.0)
-                let veil = AetherSRGB(r: 10.0 / 255.0, g: 12.0 / 255.0, b: 16.0 / 255.0)
+                let stage = AetherSRGB(r: 20.0 / 255.0, g: 20.0 / 255.0, b: 22.0 / 255.0)
+                let panel = AetherSRGB(r: 30.0 / 255.0, g: 30.0 / 255.0, b: 34.0 / 255.0)
+                let hover = AetherSRGB(r: 37.0 / 255.0, g: 37.0 / 255.0, b: 42.0 / 255.0)
+                let popover = AetherSRGB(r: 30.0 / 255.0, g: 30.0 / 255.0, b: 34.0 / 255.0)
+                let veil = AetherSRGB(r: 20.0 / 255.0, g: 20.0 / 255.0, b: 22.0 / 255.0)
                 let white = AetherSRGB(r: 1.0, g: 1.0, b: 1.0)
                 let blue = AetherSRGB(r: 10.0 / 255.0, g: 132.0 / 255.0, b: 1.0)
                 return AetherColorStudySample(
@@ -437,22 +437,22 @@ enum AetherColorStudySpectrum {
                     panelHoverRGB: hover,
                     popoverCardRGB: popover,
                     backdropVeilRGB: veil,
-                    chipSelectedRGB: white,
-                    chipSelectedOpacity: 0.19,
+                    chipSelectedRGB: AetherSRGB(r: 44.0 / 255.0, g: 44.0 / 255.0, b: 50.0 / 255.0),
+                    chipSelectedOpacity: 0.96,
                     chipStrokeRGB: white,
-                    chipStrokeOpacity: 0.22,
+                    chipStrokeOpacity: 0.10,
                     prominentAccentRGB: blue,
                     pulsePrimaryRGB: white,
                     pulseSecondaryRGB: AetherSRGB(r: 0.56, g: 0.56, b: 0.58),
                     primaryInkRGB: AetherSRGB(r: 0.96, g: 0.96, b: 0.97)
                 )
             } else {
-                let stage = AetherSRGB(r: 243.0 / 255.0, g: 243.0 / 255.0, b: 246.0 / 255.0)
+                let stage = AetherSRGB(r: 245.0 / 255.0, g: 245.0 / 255.0, b: 247.0 / 255.0)
                 let white = AetherSRGB(r: 1.0, g: 1.0, b: 1.0)
-                let popover = AetherSRGB(r: 248.0 / 255.0, g: 248.0 / 255.0, b: 251.0 / 255.0)
-                let veil = AetherSRGB(r: 246.0 / 255.0, g: 247.0 / 255.0, b: 250.0 / 255.0)
-                let ink = AetherSRGB(r: 22.0 / 255.0, g: 22.0 / 255.0, b: 26.0 / 255.0)
-                let blue = AetherSRGB(r: 50.0 / 255.0, g: 145.0 / 255.0, b: 1.0)
+                let popover = AetherSRGB(r: 1.0, g: 1.0, b: 1.0)
+                let veil = AetherSRGB(r: 245.0 / 255.0, g: 245.0 / 255.0, b: 247.0 / 255.0)
+                let ink = AetherSRGB(r: 17.0 / 255.0, g: 17.0 / 255.0, b: 19.0 / 255.0)
+                let blue = AetherSRGB(r: 0.0 / 255.0, g: 113.0 / 255.0, b: 227.0 / 255.0)
                 return AetherColorStudySample(
                     style: .classic,
                     position: p,
@@ -462,13 +462,13 @@ enum AetherColorStudySpectrum {
                     t1: t1, t2: t2, t3: t3, t4: t4,
                     stageRGB: stage,
                     panelSolidRGB: white,
-                    panelHoverRGB: white,
+                    panelHoverRGB: AetherSRGB(r: 242.0 / 255.0, g: 242.0 / 255.0, b: 245.0 / 255.0),
                     popoverCardRGB: popover,
                     backdropVeilRGB: veil,
                     chipSelectedRGB: white,
                     chipSelectedOpacity: 1.0,
                     chipStrokeRGB: AetherSRGB(r: 0, g: 0, b: 0),
-                    chipStrokeOpacity: 0.075,
+                    chipStrokeOpacity: 0.08,
                     prominentAccentRGB: blue,
                     pulsePrimaryRGB: ink,
                     pulseSecondaryRGB: AetherSRGB(r: 0.45, g: 0.45, b: 0.48),
@@ -639,18 +639,18 @@ struct AetherInstrumentPalette: Equatable, Sendable {
     static func resolve(colorStudy: AetherColorStudySnapshot, colorScheme: ColorScheme) -> Self {
         let isDark = colorScheme == .dark
         let downloadRGB = isDark
-            ? AetherSRGB(r: 56.0 / 255.0, g: 189.0 / 255.0, b: 248.0 / 255.0)
-            : AetherSRGB(r: 2.0 / 255.0, g: 132.0 / 255.0, b: 199.0 / 255.0)
+            ? AetherSRGB(r: 10.0 / 255.0, g: 132.0 / 255.0, b: 1.0)
+            : AetherSRGB(r: 0.0 / 255.0, g: 113.0 / 255.0, b: 227.0 / 255.0)
         let uploadRGB = isDark
-            ? AetherSRGB(r: 245.0 / 255.0, g: 158.0 / 255.0, b: 11.0 / 255.0)
-            : AetherSRGB(r: 217.0 / 255.0, g: 119.0 / 255.0, b: 6.0 / 255.0)
+            ? AetherSRGB(r: 152.0 / 255.0, g: 152.0 / 255.0, b: 159.0 / 255.0)
+            : AetherSRGB(r: 110.0 / 255.0, g: 110.0 / 255.0, b: 115.0 / 255.0)
         // Keep status colors stable even on green and amber backgrounds.
         let cautionRGB = isDark
-            ? AetherSRGB(r: 251.0 / 255.0, g: 191.0 / 255.0, b: 36.0 / 255.0)
-            : AetherSRGB(r: 180.0 / 255.0, g: 83.0 / 255.0, b: 9.0 / 255.0)
+            ? AetherSRGB(r: 255.0 / 255.0, g: 159.0 / 255.0, b: 10.0 / 255.0)
+            : AetherSRGB(r: 201.0 / 255.0, g: 122.0 / 255.0, b: 0.0 / 255.0)
         let defaultHealthyRGB = isDark
-            ? AetherSRGB(r: 74.0 / 255.0, g: 222.0 / 255.0, b: 128.0 / 255.0)
-            : AetherSRGB(r: 11.0 / 255.0, g: 128.0 / 255.0, b: 61.0 / 255.0)
+            ? AetherSRGB(r: 48.0 / 255.0, g: 209.0 / 255.0, b: 88.0 / 255.0)
+            : AetherSRGB(r: 40.0 / 255.0, g: 167.0 / 255.0, b: 69.0 / 255.0)
 
         let style = colorStudy.style
         guard style.isSpectrumTheme && style != .silverNoir else {
@@ -658,9 +658,7 @@ struct AetherInstrumentPalette: Equatable, Sendable {
                 downloadRGB: downloadRGB,
                 uploadRGB: uploadRGB,
                 primaryRGB: downloadRGB,
-                secondaryRGB: isDark
-                    ? AetherSRGB(r: 129.0 / 255.0, g: 140.0 / 255.0, b: 248.0 / 255.0)
-                    : AetherSRGB(r: 99.0 / 255.0, g: 102.0 / 255.0, b: 241.0 / 255.0),
+                secondaryRGB: uploadRGB,
                 tertiaryRGB: defaultHealthyRGB,
                 healthyRGB: defaultHealthyRGB,
                 cautionRGB: cautionRGB
@@ -701,7 +699,7 @@ struct AetherInstrumentPalette: Equatable, Sendable {
                 : AetherSRGB(r: 99.0 / 255.0, g: 102.0 / 255.0, b: 241.0 / 255.0)
         case .nordicFjord, .obsidianPine, .kyotoMatcha:
             // Cool studies -> Warm Amber contrast + Coral-Rose third accent.
-            secondaryRGB = uploadRGB
+            secondaryRGB = cautionRGB
             tertiaryRGB = isDark
                 ? AetherSRGB(r: 251.0 / 255.0, g: 113.0 / 255.0, b: 133.0 / 255.0)
                 : AetherSRGB(r: 225.0 / 255.0, g: 29.0 / 255.0, b: 72.0 / 255.0)
@@ -710,7 +708,7 @@ struct AetherInstrumentPalette: Equatable, Sendable {
             secondaryRGB = isDark
                 ? AetherSRGB(r: 45.0 / 255.0, g: 212.0 / 255.0, b: 191.0 / 255.0)
                 : AetherSRGB(r: 13.0 / 255.0, g: 148.0 / 255.0, b: 136.0 / 255.0)
-            tertiaryRGB = uploadRGB
+            tertiaryRGB = cautionRGB
         case .classic, .silverNoir:
             secondaryRGB = downloadRGB
             tertiaryRGB = defaultHealthyRGB

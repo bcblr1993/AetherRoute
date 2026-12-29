@@ -20,6 +20,14 @@ enum ProcessMemoryFootprint {
 
 struct TrafficHistory {
     static let window: TimeInterval = 30
+    /// Extended retention window (5 minutes) supporting Overview 1m / 5m views.
+    static let extendedRetentionWindow: TimeInterval = 5 * 60
+    let retentionWindow: TimeInterval
+
+    init(retentionWindow: TimeInterval = TrafficHistory.window) {
+        self.retentionWindow = max(Self.window, retentionWindow)
+    }
+
     struct Sample: Equatable {
         let date: Date
         let download: Double
@@ -60,7 +68,7 @@ struct TrafficHistory {
     ) {
         // A wall-clock correction must not leave future samples on the graph.
         if let last = samples.last, date < last.date { samples.removeAll() }
-        samples.removeAll { date.timeIntervalSince($0.date) > Self.window }
+        samples.removeAll { date.timeIntervalSince($0.date) > retentionWindow }
         let sample = Sample(
             date: date,
             download: download,
@@ -78,12 +86,12 @@ struct TrafficHistory {
         }
     }
 
-    func visible(at date: Date) -> [Sample] {
-        samples.filter { (0...Self.window).contains(date.timeIntervalSince($0.date)) }
+    func visible(at date: Date, window: TimeInterval = TrafficHistory.window) -> [Sample] {
+        samples.filter { (0...window).contains(date.timeIntervalSince($0.date)) }
     }
 
-    static func position(of sample: Sample, at date: Date) -> Double {
-        max(0, min(1, 1 - date.timeIntervalSince(sample.date) / window))
+    static func position(of sample: Sample, at date: Date, window: TimeInterval = TrafficHistory.window) -> Double {
+        max(0, min(1, 1 - date.timeIntervalSince(sample.date) / max(window, 1)))
     }
 
     static func peakCoreMemory(in samples: [Sample]) -> UInt64 {

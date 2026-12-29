@@ -1320,31 +1320,91 @@ public final class ExternalControllerServer: @unchecked Sendable {
         }
     }
 
-    private func drainWebSocketInbound(on connection: NWConnection) {
-        connection.receive(minimumIncompleteLength: 2, maximumLength: 8_192) { [weak self] data, _, isComplete, error in
+    private func drainWebSocketInbound(
+        on connection: NWConnection,
+        buffer: Data = Data()
+    ) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 8_192) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             if error != nil || isComplete {
                 connection.cancel()
                 return
             }
-            if let data, data.count >= 2 {
-                let opcode = data[0] & 0x0F
-                if opcode == 0x8 {
-                    // Close frame
+            var accumulated = buffer
+            if let data {
+                // Guard against unbounded framing buffers from misbehaving clients.
+                if accumulated.count + data.count > 65_536 {
+                    connection.cancel()
+                    return
+                }
+                accumulated.append(data)
+            }
+
+            while let parsed = Self.consumeWebSocketFrame(from: &accumulated) {
+                switch parsed.opcode {
+                case 0x8:
                     let closeFrame = Self.encodeWebSocketFrame(opcode: 0x8, payload: Data())
                     connection.send(content: closeFrame, completion: .contentProcessed { _ in
                         connection.cancel()
                     })
                     return
-                }
-                if opcode == 0x9 {
-                    // Ping -> Pong (unmasked server-to-client)
-                    let pongFrame = Self.encodeWebSocketFrame(opcode: 0xA, payload: Data())
+                case 0x9:
+                    // RFC 6455 §5.5.3: Pong must echo the exact Ping application data.
+                    let pongFrame = Self.encodeWebSocketFrame(opcode: 0xA, payload: parsed.payload)
                     connection.send(content: pongFrame, completion: .contentProcessed { _ in })
+                default:
+                    break
                 }
             }
-            self.drainWebSocketInbound(on: connection)
+            self.drainWebSocketInbound(on: connection, buffer: accumulated)
         }
+    }
+
+    public static func consumeWebSocketFrame(from buffer: inout Data) -> (opcode: UInt8, payload: Data)? {
+        guard buffer.count >= 2 else { return nil }
+        let first = buffer[buffer.startIndex]
+        let second = buffer[buffer.index(buffer.startIndex, offsetBy: 1)]
+        let opcode = first & 0x0F
+        let masked = (second & 0x80) != 0
+        var length = UInt64(second & 0x7F)
+        var offset = 2
+        if length == 126 {
+            guard buffer.count >= offset + 2 else { return nil }
+            let hi = UInt64(buffer[buffer.index(buffer.startIndex, offsetBy: offset)])
+            let lo = UInt64(buffer[buffer.index(buffer.startIndex, offsetBy: offset + 1)])
+            length = (hi << 8) | lo
+            offset += 2
+        } else if length == 127 {
+            guard buffer.count >= offset + 8 else { return nil }
+            var extended: UInt64 = 0
+            for i in 0..<8 {
+                extended = (extended << 8) | UInt64(buffer[buffer.index(buffer.startIndex, offsetBy: offset + i)])
+            }
+            length = extended
+            offset += 8
+        }
+        guard length <= 65_536 else {
+            buffer.removeAll()
+            return (opcode: 0x8, payload: Data())
+        }
+        let maskLen = masked ? 4 : 0
+        let totalNeeded = offset + maskLen + Int(length)
+        guard buffer.count >= totalNeeded else { return nil }
+        var maskKey: [UInt8] = []
+        if masked {
+            maskKey = Array(buffer[buffer.index(buffer.startIndex, offsetBy: offset)..<buffer.index(buffer.startIndex, offsetBy: offset + 4)])
+            offset += 4
+        }
+        let payloadStart = buffer.index(buffer.startIndex, offsetBy: offset)
+        let payloadEnd = buffer.index(payloadStart, offsetBy: Int(length))
+        var payload = Data(buffer[payloadStart..<payloadEnd])
+        if masked, maskKey.count == 4 {
+            for i in 0..<payload.count {
+                payload[i] ^= maskKey[i & 3]
+            }
+        }
+        buffer.removeFirst(totalNeeded)
+        return (opcode: opcode, payload: payload)
     }
 
     private func sendWebSocketTextFrame(_ payload: Data, on connection: NWConnection) async throws {

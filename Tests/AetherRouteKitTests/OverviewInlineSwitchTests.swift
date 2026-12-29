@@ -58,8 +58,8 @@ final class OverviewInlineSwitchTests: XCTestCase {
             "controlsSection must stay compact without a section header above Live Traffic"
         )
         XCTAssertTrue(
-            !controlsSection.contains(".aetherPanel()") && controlsSection.contains("overview-controls-panel"),
-            "controlsSection must render directly on the unified v4.0 smoked-slate sheet with identifier overview-controls-panel"
+            controlsSection.contains(".aetherPanel()") && controlsSection.contains("overview-controls-panel"),
+            "controlsSection must render inside an Apple Option A .aetherPanel() card with identifier overview-controls-panel"
         )
         let modesIndex = try XCTUnwrap(controlsSection.range(of: "OverviewModeRows(")?.lowerBound)
         let profileIndex = try XCTUnwrap(controlsSection.range(of: "ProfileSwitcherMenu(")?.lowerBound)

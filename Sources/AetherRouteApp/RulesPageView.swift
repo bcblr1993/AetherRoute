@@ -129,9 +129,9 @@ struct RuleDistributionBar: View {
         Canvas { context, size in
             let total = CGFloat(max(totalCount, 1))
             let counts: [(Int, Color)] = [
-                (proxyCount, .indigo),
-                (directCount, .green),
-                (rejectCount, .red),
+                (proxyCount, AetherVisual.liquidAccentBlue),
+                (directCount, AetherVisual.instrumentInkMid),
+                (rejectCount, AetherVisual.tintBorder(.red)),
             ].filter { $0.0 > 0 }
             var x: CGFloat = 0
             for item in counts {

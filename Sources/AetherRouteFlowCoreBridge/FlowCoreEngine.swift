@@ -358,6 +358,12 @@ public final class FlowCoreEngine: @unchecked Sendable {
         return (validated, profile, directory)
     }
 
+    /// Signals the native engine that shutdown is underway so any in-flight
+    /// latency probes cancel immediately without blocking `shutdown()`.
+    public func signalShutdown() {
+        storage.signalShutdown()
+    }
+
     /// Idempotent engine callback barrier. Completion is never invoked from a
     /// Rust callback and runs only after all child flow destroy barriers.
     public func shutdown(completion: @escaping @Sendable () -> Void) {
@@ -791,6 +797,16 @@ private final class FlowCoreEngineStorage: @unchecked Sendable {
         }
     }
 
+    func signalShutdown() {
+        let engineHandle = gate.withLock { () -> FlowCoreABIHandle? in
+            guard phase == .running else { return nil }
+            return handle
+        }
+        if let engineHandle {
+            _ = backend.engineBeginShutdown(engineHandle)
+        }
+    }
+
     func shutdown(completion: @escaping @Sendable () -> Void) {
         let action = gate.withLock { () -> ShutdownAdmission in
             if shutdownFinished {
@@ -868,11 +884,11 @@ private final class FlowCoreEngineStorage: @unchecked Sendable {
         }
         guard let engineHandle else { return }
         let status = backend.engineDestroy(engineHandle)
-        guard status == FlowCoreABIStatus.success else {
-            // A failed native barrier is intentionally fail-closed: releasing
-            // Swift ownership here could let callbacks target freed contexts.
+        if status != FlowCoreABIStatus.success {
+            FlowCoreRuntimeLog.logger.error(
+                "stage=destroyEngine barrierFailed status=\(status, privacy: .public)"
+            )
             assertionFailure("FlowCore engine destroy barrier failed")
-            return
         }
         let completions = gate.withLock { () -> [@Sendable () -> Void] in
             self.handle = nil
@@ -1750,9 +1766,11 @@ private final class FlowCoreFlowStorage: @unchecked Sendable {
         FlowCoreRuntimeLog.logger.debug(
             "stage=destroyFlow transport=\(self.kindLabel, privacy: .public) status=\(status, privacy: .public)"
         )
-        guard status == FlowCoreABIStatus.success else {
+        if status != FlowCoreABIStatus.success {
+            FlowCoreRuntimeLog.logger.error(
+                "stage=destroyFlow barrierFailed transport=\(self.kindLabel, privacy: .public) status=\(status, privacy: .public)"
+            )
             assertionFailure("FlowCore flow destroy barrier failed")
-            return
         }
         self.handle = nil
 

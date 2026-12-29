@@ -740,10 +740,17 @@ extension TunnelManager {
         _ snapshot: NetworkTelemetrySnapshot,
         tick: UInt64
     ) -> NetworkTelemetrySnapshot {
-        // Deterministic but uneven, so digits change in every position.
-        let wave = UInt64((tick &* 7_919) % 1_000)
-        let down = 180_000 + wave * 4_311
-        let up = 24_000 + wave * 613
+        // Smooth organic multi-frequency wave with deterministic digit variation every second.
+        let t = Double(tick)
+        let organic = 0.56
+            + 0.26 * sin(t * 0.14)
+            + 0.14 * sin(t * 0.33 + 0.9)
+            + 0.08 * cos(t * 0.055)
+        let microJitter = Double((tick &* 37) % 19) * 0.004
+        let normalized = max(0.12, min(1.0, organic + microJitter))
+        let wave = UInt64((normalized * 1_000.0).rounded())
+        let down = 320_000 + UInt64(normalized * 3_800_000.0) + (tick % 97) * 113
+        let up = 72_000 + UInt64(normalized * 480_000.0) + (tick % 53) * 71
         var connections = snapshot.connections.enumerated().map { index, flow in
             let step = UInt64(index % 7 + 1)
             return ConnectionTelemetry(

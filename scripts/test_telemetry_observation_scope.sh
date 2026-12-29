@@ -38,10 +38,11 @@ grep -F 'ConnectionsView(telemetry: tunnel.telemetryViewModel)' "$CONTENT" \
   >/dev/null || fail "connections telemetry must be page-scoped"
 grep -F 'LiveTelemetryMetricValue(' "$CONTENT" \
   >/dev/null || fail "overview values must own telemetry observation"
-grep -F 'LiveMemoryWellValue(' "$CONTENT" \
-  >/dev/null || fail "overview memory well values must own leaf telemetry observation"
-grep -F 'LiveMemoryTotalFooter(' "$CONTENT" \
-  >/dev/null || fail "overview memory total footer must own leaf telemetry observation"
+INSTRUMENTS="$ROOT/Sources/AetherRouteApp/AetherInstrumentGraphics.swift"
+grep -F 'AetherMemoryRulerHeaderLeaf(' "$INSTRUMENTS" \
+  >/dev/null || fail "overview memory ruler header must own leaf telemetry observation"
+grep -F 'AetherMemoryTickRuler(' "$INSTRUMENTS" \
+  >/dev/null || fail "overview memory tick ruler must own leaf telemetry observation"
 # The overview's metric values and the sidebar's connection-count badge are
 # the only two observers; both are leaf views, never the window or a page.
 test "$(grep -Fc '@ObservedObject var telemetry: NetworkTelemetryViewModel' \

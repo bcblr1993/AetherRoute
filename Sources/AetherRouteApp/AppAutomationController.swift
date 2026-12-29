@@ -298,9 +298,14 @@ final class AppAutomationController: ObservableObject {
 
     func refreshCurrentNetworkEnvironment() {
         guard !isUIReviewMode else { return }
-        currentNetworkEnvironment = PhysicalUplinkDetector.currentNetworkEnvironment(
-            wifiSSIDProvider: { CWWiFiClient.shared().interface()?.ssid() }
-        )
+        Task { [weak self] in
+            let snapshot = await Task.detached(priority: .utility) {
+                PhysicalUplinkDetector.currentNetworkEnvironment(
+                    wifiSSIDProvider: { CWWiFiClient.shared().interface()?.ssid() }
+                )
+            }.value
+            self?.currentNetworkEnvironment = snapshot
+        }
     }
 
     func setNetworkAutomationEnabled(_ isEnabled: Bool) {
@@ -427,9 +432,24 @@ final class AppAutomationController: ObservableObject {
         environmentOverride: NetworkEnvironmentSnapshot? = nil
     ) {
         guard !isUIReviewMode || environmentOverride != nil else { return }
-        let snapshot = environmentOverride ?? PhysicalUplinkDetector.currentNetworkEnvironment(
-            wifiSSIDProvider: { CWWiFiClient.shared().interface()?.ssid() }
-        )
+        if let environmentOverride {
+            applyNetworkAutomationEvaluation(force: force, snapshot: environmentOverride)
+            return
+        }
+        Task { [weak self] in
+            let snapshot = await Task.detached(priority: .utility) {
+                PhysicalUplinkDetector.currentNetworkEnvironment(
+                    wifiSSIDProvider: { CWWiFiClient.shared().interface()?.ssid() }
+                )
+            }.value
+            self?.applyNetworkAutomationEvaluation(force: force, snapshot: snapshot)
+        }
+    }
+
+    private func applyNetworkAutomationEvaluation(
+        force: Bool,
+        snapshot: NetworkEnvironmentSnapshot?
+    ) {
         currentNetworkEnvironment = snapshot
         guard networkAutomationPreferences.isEnabled, let snapshot else { return }
         if !force, lastEvaluatedEnvironment == snapshot {

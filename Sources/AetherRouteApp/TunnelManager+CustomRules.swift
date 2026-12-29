@@ -519,7 +519,8 @@ extension TunnelManager {
         activeProfileSummaryGeneration &+= 1
         let generation = activeProfileSummaryGeneration
         guard let activeProfile else { return }
-        let rawProfileYAML = effectiveProfileYAML(for: activeProfile)
+        let rawProfileYAML = await effectiveProfileYAMLOffMainActor(for: activeProfile)
+        guard generation == activeProfileSummaryGeneration else { return }
         let effectiveRules = effectiveRuntimeCustomRules
         let remoteRules = compiledRemoteRulesCache
         let enableDomesticDirect = isDomesticOptimizationEnabled

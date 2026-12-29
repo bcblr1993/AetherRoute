@@ -10,8 +10,8 @@ import SwiftUI
 // `accessibilityReduceMotion`, and isolates high-frequency telemetry to leaf
 // views so page-level redraws remain zero.
 
-/// Concentric dashed theme-aware rotor with directional throughput arrow (`↓` / `↑`),
-/// flanking the mirrored Hero RX / TX readouts.
+/// Minimal Apple-native directional indicator (`↓` / `↑`) flanking the Hero RX / TX readouts.
+/// Replaces decorative concentric dashed rings with a single quiet hairline well and crisp arrow.
 struct AetherInstrumentRotorBadge: View {
     enum Direction {
         case down
@@ -34,33 +34,25 @@ struct AetherInstrumentRotorBadge: View {
             let center = CGPoint(x: w * 0.5, y: h * 0.5)
             guard r > 4 else { return }
 
-            let outerRect = CGRect(
-                x: center.x - r + 1,
-                y: center.y - r + 1,
-                width: (r - 1) * 2,
-                height: (r - 1) * 2
+            let wellRect = CGRect(
+                x: center.x - r + 1.5,
+                y: center.y - r + 1.5,
+                width: (r - 1.5) * 2,
+                height: (r - 1.5) * 2
+            )
+            let wellPath = Path(ellipseIn: wellRect)
+            context.fill(
+                wellPath,
+                with: .color(isActive ? accent.opacity(direction == .down ? 0.10 : 0.08) : AetherVisual.instrumentInkDim)
             )
             context.stroke(
-                Path(ellipseIn: outerRect),
-                with: .color(isActive ? accent.opacity(0.28) : AetherVisual.instrumentInkDim),
-                lineWidth: 1.15
+                wellPath,
+                with: .color(AetherVisual.subtleHairlineStroke),
+                lineWidth: 0.75
             )
 
-            let innerR = r * 0.69
-            let innerRect = CGRect(
-                x: center.x - innerR,
-                y: center.y - innerR,
-                width: innerR * 2,
-                height: innerR * 2
-            )
-            context.stroke(
-                Path(ellipseIn: innerRect),
-                with: .color(isActive ? accent.opacity(0.68) : AetherVisual.instrumentInkDim),
-                style: StrokeStyle(lineWidth: 1.15, dash: [3.2, 2.6])
-            )
-
-            let arm = r * 0.34
-            let tip = r * 0.19
+            let arm = r * 0.30
+            let tip = r * 0.18
             var arrow = Path()
             switch direction {
             case .down:
@@ -220,7 +212,9 @@ struct AetherAvailabilityCellMatrix: View {
     }
 
     private func resolvedCellStates() -> [CellTone] {
-        guard isConnected, let report else { return [] }
+        guard isConnected, let report else {
+            return Array(repeating: .idle, count: columns * 2)
+        }
         return (report.aiServices + report.streamingServices).map { item in
             switch item.status {
             case .available: .ready
@@ -582,17 +576,20 @@ private struct AetherInteractiveInstrumentCell<Header: View, Content: View>: Vie
     @State private var isHovered = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
         Button(action: action) {
             VStack(alignment: .leading, spacing: AetherVisual.s2) {
                 header(isHovered)
                 content()
             }
-            .padding(.horizontal, AetherVisual.s2)
-            .padding(.vertical, AetherVisual.sCompact)
-            .background(isHovered ? AetherVisual.interactiveRowHoverFill : Color.clear, in: shape)
+            .padding(AetherVisual.s3)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(isHovered ? AetherVisual.interactiveRowHoverFill : AetherVisual.insetTrayFill, in: shape)
             .overlay {
-                shape.strokeBorder(isHovered ? AetherVisual.interactiveRowHoverStroke : Color.clear, lineWidth: 0.5)
+                shape.strokeBorder(
+                    isHovered ? AetherVisual.interactiveRowHoverStroke : AetherVisual.subtleHairlineStroke,
+                    lineWidth: 0.5
+                )
             }
             .contentShape(shape)
         }
@@ -605,10 +602,12 @@ private struct AetherInteractiveInstrumentCell<Header: View, Content: View>: Vie
     }
 }
 
-/// v4.0 Fanito-style 2×3 borderless micro-instrument grid for `OverviewView`.
+/// Minimalist 4-card Overview Network Details matrix (Node Latency, Proxied Share,
+/// Routing Rules, Core / App Memory) — adapts cleanly from 1×4 on standard/wide
+/// windows to 2×2 at 780pt without duplicating the Egress & AI card below.
 struct AetherOverviewInstrumentMatrixView: View {
     @EnvironmentObject private var tunnel: TunnelManager
-    @ObservedObject var egressStore: EgressProbeStore
+    let egressStore: EgressProbeStore
     let telemetry: NetworkTelemetryViewModel
     let openProxies: () -> Void
     let openConnections: () -> Void
@@ -620,27 +619,22 @@ struct AetherOverviewInstrumentMatrixView: View {
         let members = AetherNodeSpectrumPillars.eligible(primaryGroup.map { group in
             tunnel.proxySelections[group.name]?.members ?? group.members
         } ?? (tunnel.activeProfileSummary?.proxies.map(\.name) ?? []))
-        let report = tunnel.isConnected && !egressStore.isProbing ? tunnel.latestEgressReportForCurrentNode() : nil
-        let exitCode = report?.identity?.countryCode?.uppercased()
-            ?? "—"
-        let purityText = report?.identity.map { "\($0.purity.score)/100" } ?? "—"
+        let readoutShape = RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
 
         LazyVGrid(
             columns: [
-                GridItem(.flexible(), spacing: AetherVisual.s4),
-                GridItem(.flexible(), spacing: AetherVisual.s4),
-                GridItem(.flexible(), spacing: AetherVisual.s4),
+                GridItem(.adaptive(minimum: 176), spacing: AetherVisual.s3),
             ],
             alignment: .leading,
             spacing: AetherVisual.s3
         ) {
-            // 1. Node Spectrum Pillars -> Open Proxies
+            // 1. Node Latency -> Open Proxies
             AetherInteractiveInstrumentCell(action: openProxies) { isHovered in
                 HStack(spacing: AetherVisual.s1) {
                     Image(systemName: "chart.bar.xaxis")
                         .font(.caption2)
                         .foregroundStyle(isHovered ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
-                    Text(AppLocalization.string("Node Spectrum"))
+                    Text(AppLocalization.string("Node Latency"))
                         .font(.caption.weight(isHovered ? .medium : .regular))
                         .foregroundStyle(isHovered ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
                         .lineLimit(1)
@@ -655,76 +649,23 @@ struct AetherOverviewInstrumentMatrixView: View {
                         .foregroundStyle(.primary)
                 }
             } content: {
-                AetherNodeSpectrumPillars(
-                    groupName: primaryGroup?.name,
-                    members: members,
-                    latencyStore: tunnel.latencyStore,
-                    pillarCount: 20,
-                    height: AetherVisual.rowTileSize
-                )
-            }
-
-            // 2. AI & Streaming Matrix -> Expand Egress Drawer
-            AetherInteractiveInstrumentCell(action: expandEgress) { isHovered in
-                HStack(spacing: AetherVisual.s1) {
-                    Image(systemName: "square.grid.3x2")
-                        .font(.caption2)
-                        .foregroundStyle(isHovered ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
-                    Text(AppLocalization.string("AI & Media Matrix"))
-                        .font(.caption.weight(isHovered ? .medium : .regular))
-                        .foregroundStyle(isHovered ? AnyShapeStyle(Color.primary) : AnyShapeStyle(AetherVisual.secondaryText))
-                        .lineLimit(1)
-                    Image(systemName: "arrow.up.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.primary)
-                        .opacity(isHovered ? 0.85 : 0)
-                        .offset(x: isHovered ? 1 : 0, y: isHovered ? -1 : 0)
-                    Spacer(minLength: AetherVisual.s1)
-                    Text(verbatim: availableCountText(report: report))
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.primary)
-                }
-            } content: {
-                AetherAvailabilityCellMatrix(
-                    report: report,
-                    isConnected: tunnel.isConnected,
-                    columns: 10,
-                    height: AetherVisual.iconTileSize
-                )
-            }
-
-            // 3. Egress Optical Lens (Readout Cell)
-            VStack(alignment: .leading, spacing: AetherVisual.s1) {
-                HStack(spacing: AetherVisual.s1) {
-                    Image(systemName: "circle.circle")
-                        .font(.caption2)
-                        .foregroundStyle(AetherVisual.secondaryText)
-                    Text(AppLocalization.string("Optical Egress"))
-                        .font(.caption)
-                        .foregroundStyle(AetherVisual.secondaryText)
-                        .lineLimit(1)
-                    Spacer(minLength: AetherVisual.s1)
-                    Text(verbatim: purityText)
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.primary)
-                }
-                if tunnel.isConnected && report == nil {
-                    Text(egressStore.isProbing ? AppLocalization.string("Checking…") : AppLocalization.string("Not checked yet"))
-                        .font(.caption2)
-                        .foregroundStyle(AetherVisual.tertiaryText)
-                        .frame(height: AetherVisual.rowTileSize)
-                } else {
-                    AetherOpticalEgressLens(
-                        sourceLabel: ":\(tunnel.localProxySettings.httpPort)",
-                        targetLabel: exitCode,
-                        isConnected: tunnel.isConnected
+                VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                    AetherNodeSpectrumPillars(
+                        groupName: primaryGroup?.name,
+                        members: members,
+                        latencyStore: tunnel.latencyStore,
+                        pillarCount: 16,
+                        height: AetherVisual.rowTileSize
+                    )
+                    AetherNodeLatencySummaryLeaf(
+                        groupName: primaryGroup?.name,
+                        members: members,
+                        latencyStore: tunnel.latencyStore
                     )
                 }
             }
-            .padding(.horizontal, AetherVisual.s2)
-            .padding(.vertical, AetherVisual.sCompact)
 
-            // 4. Traffic Split Pulse Dots -> Open Connections
+            // 2. Proxied Share -> Open Connections
             AetherInteractiveInstrumentCell(action: openConnections) { isHovered in
                 AetherTrafficSplitHeaderLeaf(
                     model: telemetry,
@@ -733,15 +674,20 @@ struct AetherOverviewInstrumentMatrixView: View {
                     isHovered: isHovered
                 )
             } content: {
-                AetherTrafficSplitDotMatrix(
-                    model: telemetry,
-                    isConnected: tunnel.isConnected,
-                    columns: 22,
-                    height: AetherVisual.s4
-                )
+                VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                    AetherTrafficSplitBarLeaf(
+                        model: telemetry,
+                        isConnected: tunnel.isConnected
+                    )
+                    .frame(height: AetherVisual.rowTileSize, alignment: .center)
+                    AetherTrafficSplitFooterLeaf(
+                        model: telemetry,
+                        isConnected: tunnel.isConnected
+                    )
+                }
             }
 
-            // 5. Rule Engine Coverage -> Open Rules
+            // 3. Routing Rules -> Open Rules
             AetherInteractiveInstrumentCell(action: openRules) { isHovered in
                 HStack(spacing: AetherVisual.s1) {
                     Image(systemName: "arrow.triangle.branch")
@@ -762,40 +708,205 @@ struct AetherOverviewInstrumentMatrixView: View {
                         .foregroundStyle(.primary)
                 }
             } content: {
-                if let summary = tunnel.activeProfileSummary {
-                    RuleDistributionBar(
-                        directCount: summary.directRuleCount,
-                        proxyCount: summary.proxyRuleCount,
-                        rejectCount: summary.rejectRuleCount,
-                        totalCount: summary.ruleCount,
-                        routingMode: tunnel.effectiveRoutingMode
-                    )
+                VStack(alignment: .leading, spacing: AetherVisual.s2) {
+                    Group {
+                        if let summary = tunnel.activeProfileSummary {
+                            RuleDistributionBar(
+                                directCount: summary.directRuleCount,
+                                proxyCount: summary.proxyRuleCount,
+                                rejectCount: summary.rejectRuleCount,
+                                totalCount: summary.ruleCount,
+                                routingMode: tunnel.effectiveRoutingMode
+                            )
+                        } else {
+                            Capsule(style: .continuous)
+                                .fill(AetherVisual.instrumentInkDim)
+                                .frame(height: AetherVisual.s1)
+                        }
+                    }
+                    .frame(height: AetherVisual.rowTileSize, alignment: .center)
+
+                    HStack(spacing: AetherVisual.s1) {
+                        if let summary = tunnel.activeProfileSummary {
+                            Text(verbatim: "\(AppLocalization.string("Proxy")) \(summary.proxyRuleCount) · \(AppLocalization.string("Direct")) \(summary.directRuleCount)")
+                                .lineLimit(1)
+                            Spacer(minLength: AetherVisual.s1)
+                            if summary.rejectRuleCount > 0 {
+                                Text(verbatim: "\(AppLocalization.string("Reject")) \(summary.rejectRuleCount)")
+                                    .lineLimit(1)
+                            }
+                        } else {
+                            Text(AppLocalization.string("No profile loaded"))
+                                .lineLimit(1)
+                        }
+                    }
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(AetherVisual.tertiaryText)
                 }
             }
 
-            // Relative core and application memory.
+            // 4. Core / App Memory (Readout Tray)
             VStack(alignment: .leading, spacing: AetherVisual.s2) {
                 AetherMemoryRulerHeaderLeaf(model: telemetry, isConnected: tunnel.isConnected)
                 AetherMemoryTickRuler(model: telemetry, isConnected: tunnel.isConnected)
+                    .frame(height: AetherVisual.rowTileSize, alignment: .center)
+                AetherMemoryFooterLeaf(model: telemetry, isConnected: tunnel.isConnected)
             }
-            .padding(.horizontal, AetherVisual.s2)
-            .padding(.vertical, AetherVisual.sCompact)
+            .padding(AetherVisual.s3)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(AetherVisual.insetTrayFill, in: readoutShape)
+            .overlay {
+                readoutShape.strokeBorder(AetherVisual.subtleHairlineStroke, lineWidth: 0.5)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(AppLocalization.string("Overview"))
         .accessibilityIdentifier("overview-instrument-matrix")
     }
+}
 
-    private func availableCountText(report: EgressProbeReport?) -> String {
-        if egressStore.isProbing { return AppLocalization.string("Checking…") }
-        guard let report else { return "—" }
-        let all = report.aiServices + report.streamingServices
-        guard tunnel.isConnected, !all.isEmpty else { return "—" }
-        let ok = all.filter {
-            if case .available = $0.status { return true }
-            return false
-        }.count
-        return "\(ok)/\(all.count)"
+private struct AetherNodeLatencySummaryLeaf: View {
+    let groupName: String?
+    let members: [String]
+    @ObservedObject var latencyStore: ProxyLatencyStore
+
+    var body: some View {
+        let map = groupName.flatMap { latencyStore.proxyLatencies[$0]?.resultsByMember } ?? [:]
+        var fast = 0
+        var moderate = 0
+        var bestMs: UInt32?
+        for name in members {
+            guard let item = map[name], let ms = item.delayMilliseconds, ms > 0 else { continue }
+            if ms <= 120 {
+                fast += 1
+            } else {
+                moderate += 1
+            }
+            if let currentBest = bestMs {
+                bestMs = min(currentBest, ms)
+            } else {
+                bestMs = ms
+            }
+        }
+        return HStack(spacing: AetherVisual.s1) {
+            if fast > 0 || moderate > 0 {
+                if fast > 0 && moderate > 0 {
+                    Text(verbatim: "\(fast) \(AppLocalization.string("fast")) · \(moderate) \(AppLocalization.string("ok"))")
+                        .lineLimit(1)
+                } else if fast > 0 {
+                    Text(verbatim: "\(fast) \(AppLocalization.string("fast"))")
+                        .lineLimit(1)
+                } else {
+                    Text(verbatim: "\(moderate) \(AppLocalization.string("measured"))")
+                        .lineLimit(1)
+                }
+                Spacer(minLength: AetherVisual.s1)
+                if let bestMs {
+                    Text(verbatim: "\(AppLocalization.string("Best")) \(bestMs) ms")
+                        .lineLimit(1)
+                }
+            } else {
+                Text(AppLocalization.string("Click to test nodes"))
+                    .lineLimit(1)
+            }
+        }
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(AetherVisual.tertiaryText)
+    }
+}
+
+private struct AetherTrafficSplitFooterLeaf: View {
+    @ObservedObject var model: NetworkTelemetryViewModel
+    let isConnected: Bool
+
+    var body: some View {
+        let counts = model.snapshotOutletCounts()
+        let routed = counts.proxied + counts.direct
+        let proxyPct = (isConnected && routed > 0) ? Int((Double(counts.proxied) / Double(routed) * 100).rounded()) : nil
+        return HStack(spacing: AetherVisual.s1) {
+            if let proxyPct {
+                Text(verbatim: "\(AppLocalization.string("Proxied")) \(proxyPct)%")
+                    .lineLimit(1)
+                Spacer(minLength: AetherVisual.s1)
+                Text(verbatim: "\(AppLocalization.string("Direct")) \(100 - proxyPct)%")
+                    .lineLimit(1)
+            } else {
+                Text(isConnected
+                     ? AppLocalization.string("No active traffic")
+                     : AppLocalization.string("Not connected"))
+                    .lineLimit(1)
+            }
+        }
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(AetherVisual.tertiaryText)
+        .aetherLiveValue()
+    }
+}
+
+private struct AetherTrafficSplitBarLeaf: View {
+    @Environment(\.aetherColorStudy) private var colorStudy
+    @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject var model: NetworkTelemetryViewModel
+    let isConnected: Bool
+
+    var body: some View {
+        let palette = AetherInstrumentPalette.resolve(colorStudy: colorStudy, colorScheme: colorScheme)
+        let counts = model.snapshotOutletCounts()
+        let routed = counts.proxied + counts.direct
+        let proxyFraction: CGFloat = (isConnected && routed > 0)
+            ? CGFloat(counts.proxied) / CGFloat(routed)
+            : 0
+        let directFraction: CGFloat = (isConnected && routed > 0)
+            ? CGFloat(counts.direct) / CGFloat(routed)
+            : 0
+
+        GeometryReader { proxy in
+            let w = max(0, proxy.size.width)
+            let h = AetherVisual.s1
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(AetherVisual.instrumentInkDim)
+                    .frame(height: h)
+                if isConnected && routed > 0 {
+                    HStack(spacing: 0) {
+                        if proxyFraction > 0 {
+                            Rectangle()
+                                .fill(palette.primary)
+                                .frame(width: w * proxyFraction, height: h)
+                        }
+                        if directFraction > 0 {
+                            Rectangle()
+                                .fill(palette.secondary)
+                                .frame(width: w * directFraction, height: h)
+                        }
+                    }
+                    .clipShape(Capsule(style: .continuous))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        }
+        .frame(height: AetherVisual.s1)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct AetherMemoryFooterLeaf: View {
+    @ObservedObject var model: NetworkTelemetryViewModel
+    let isConnected: Bool
+
+    var body: some View {
+        let coreMB = Double(isConnected ? model.snapshot.memoryBytes : 0) / 1_048_576.0
+        let appMB = Double(model.appMemoryBytes) / 1_048_576.0
+        return HStack(spacing: AetherVisual.s1) {
+            Text(verbatim: "\(AppLocalization.string("Core")) \(String(format: "%.1f MB", coreMB))")
+                .lineLimit(1)
+            Spacer(minLength: AetherVisual.s1)
+            Text(verbatim: "\(AppLocalization.string("App")) \(String(format: "%.1f MB", appMB))")
+                .lineLimit(1)
+        }
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(AetherVisual.tertiaryText)
+        .aetherLiveValue()
     }
 }
 
@@ -840,16 +951,17 @@ private struct AetherMemoryRulerHeaderLeaf: View {
     var body: some View {
         let coreMB = Double(isConnected ? model.snapshot.memoryBytes : 0) / 1_048_576.0
         let appMB = Double(model.appMemoryBytes) / 1_048_576.0
+        let totalMB = coreMB + appMB
         HStack(spacing: AetherVisual.s1) {
             Image(systemName: "memorychip")
                 .font(.caption2)
                 .foregroundStyle(AetherVisual.secondaryText)
-            Text(AppLocalization.string("Core / App"))
+            Text(AppLocalization.string("Memory"))
                 .font(.caption)
                 .foregroundStyle(AetherVisual.secondaryText)
                 .lineLimit(1)
             Spacer(minLength: AetherVisual.s1)
-            Text(verbatim: String(format: "%.1f / %.1f MB", coreMB, appMB))
+            Text(verbatim: String(format: "%.1f MB", totalMB))
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.primary)
                 .lineLimit(1)

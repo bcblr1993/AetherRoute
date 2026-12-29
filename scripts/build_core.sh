@@ -129,6 +129,7 @@ for SYMBOL in \
   clash_flow_status_message \
   clash_flow_engine_create \
   clash_flow_engine_set_routing_mode_v1 \
+  clash_flow_engine_begin_shutdown_v1 \
   clash_flow_engine_destroy \
   clash_flow_selector_snapshot_v1 \
   clash_flow_selector_select_v1 \
@@ -174,7 +175,7 @@ done
 # on the ABI surface: raising it should be a decision, not a side effect of
 # adding an export.
 FLOW_ABI_COUNT=$(printf '%s\n' "$FLOW_SYMBOLS" | grep -Ec '^_clash_flow_' || true)
-if [ "$FLOW_ABI_COUNT" -ne 32 ]; then
+if [ "$FLOW_ABI_COUNT" -ne 33 ]; then
   echo "Refusing core artifact with unexpected Flow ABI count: $FLOW_ABI_COUNT" >&2
   exit 1
 fi

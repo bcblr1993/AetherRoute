@@ -169,6 +169,30 @@ final class AppUninstallerTests: XCTestCase {
         XCTAssertEqual(exitCodes, [0])
     }
 
+    func testFinalizeUninstallSkipsDetachedCleanupAfterTrashRemovesBundle() {
+        let appURL = URL(fileURLWithPath: "/Applications/AetherRoute.app")
+        var exists = true
+        var spawnedCleanupCount = 0
+        var exitCodes: [Int32] = []
+
+        AppUninstaller.finalizeUninstall(
+            appURL: appURL,
+            pid: 4242,
+            fileExists: { _ in exists },
+            trashItem: { _ in exists = false },
+            removeItem: { _ in XCTFail("removeItem must not run when trashItem succeeded") },
+            spawnDetachedCleanup: { _, _ in
+                spawnedCleanupCount += 1
+                return true
+            },
+            revealInFinder: { _ in XCTFail("revealInFinder must not run when trashItem succeeded") },
+            exitProcess: { code in exitCodes.append(code) }
+        )
+
+        XCTAssertEqual(spawnedCleanupCount, 0)
+        XCTAssertEqual(exitCodes, [0])
+    }
+
     func testFinalizeUninstallRevealsInFinderOnlyWhenEveryRemovalPathFailsAndStillExitsImmediately() {
         let appURL = URL(fileURLWithPath: "/Applications/AetherRoute.app")
         var revealed: [URL] = []

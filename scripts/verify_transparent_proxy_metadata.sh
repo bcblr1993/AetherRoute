@@ -25,6 +25,7 @@ CORE_ARTIFACT="$ROOT/Core/Artifacts/macos-arm64/libclashrs.a"
 FLOW_ABI_SYMBOLS='clash_flow_status_message
 clash_flow_engine_create
 clash_flow_engine_set_routing_mode_v1
+clash_flow_engine_begin_shutdown_v1
 clash_flow_engine_destroy
 clash_flow_selector_snapshot_v1
 clash_flow_selector_select_v1
@@ -100,7 +101,7 @@ verify_privacy_manifest() {
     fail "NSPrivacyCollectedDataTypes must be an empty array in $manifest"
   assert_absent "$manifest" NSPrivacyTrackingDomains
   case "$accessed_api_policy" in
-    user-defaults)
+    app)
       test "$(plist_value "$manifest" \
         NSPrivacyAccessedAPITypes:0:NSPrivacyAccessedAPIType)" = \
         NSPrivacyAccessedAPICategoryUserDefaults || \
@@ -108,8 +109,45 @@ verify_privacy_manifest() {
       test "$(plist_value "$manifest" \
         NSPrivacyAccessedAPITypes:0:NSPrivacyAccessedAPITypeReasons:0)" = \
         CA92.1 || fail "UserDefaults reason CA92.1 is missing from $manifest"
+      test "$(plist_value "$manifest" \
+        NSPrivacyAccessedAPITypes:0:NSPrivacyAccessedAPITypeReasons:1)" = \
+        1C8F.1 || fail "UserDefaults reason 1C8F.1 is missing from $manifest"
+      test "$(plist_value "$manifest" \
+        NSPrivacyAccessedAPITypes:1:NSPrivacyAccessedAPIType)" = \
+        NSPrivacyAccessedAPICategorySystemBootTime || \
+        fail "SystemBootTime API category is missing from $manifest"
+      test "$(plist_value "$manifest" \
+        NSPrivacyAccessedAPITypes:1:NSPrivacyAccessedAPITypeReasons:0)" = \
+        35F9.1 || fail "SystemBootTime reason 35F9.1 is missing from $manifest"
       if /usr/libexec/PlistBuddy -c \
-        'Print :NSPrivacyAccessedAPITypes:1' "$manifest" >/dev/null 2>&1; then
+        'Print :NSPrivacyAccessedAPITypes:2' "$manifest" >/dev/null 2>&1; then
+        fail "unexpected additional accessed API category in $manifest"
+      fi
+      ;;
+    kit)
+      test "$(plist_value "$manifest" \
+        NSPrivacyAccessedAPITypes:0:NSPrivacyAccessedAPIType)" = \
+        NSPrivacyAccessedAPICategoryUserDefaults || \
+        fail "UserDefaults API category is missing from $manifest"
+      test "$(plist_value "$manifest" \
+        NSPrivacyAccessedAPITypes:0:NSPrivacyAccessedAPITypeReasons:0)" = \
+        CA92.1 || fail "UserDefaults reason CA92.1 is missing from $manifest"
+      test "$(plist_value "$manifest" \
+        NSPrivacyAccessedAPITypes:1:NSPrivacyAccessedAPIType)" = \
+        NSPrivacyAccessedAPICategorySystemBootTime || \
+        fail "SystemBootTime API category is missing from $manifest"
+      test "$(plist_value "$manifest" \
+        NSPrivacyAccessedAPITypes:1:NSPrivacyAccessedAPITypeReasons:0)" = \
+        35F9.1 || fail "SystemBootTime reason 35F9.1 is missing from $manifest"
+      test "$(plist_value "$manifest" \
+        NSPrivacyAccessedAPITypes:2:NSPrivacyAccessedAPIType)" = \
+        NSPrivacyAccessedAPICategoryFileTimestamp || \
+        fail "FileTimestamp API category is missing from $manifest"
+      test "$(plist_value "$manifest" \
+        NSPrivacyAccessedAPITypes:2:NSPrivacyAccessedAPITypeReasons:0)" = \
+        C617.1 || fail "FileTimestamp reason C617.1 is missing from $manifest"
+      if /usr/libexec/PlistBuddy -c \
+        'Print :NSPrivacyAccessedAPITypes:3' "$manifest" >/dev/null 2>&1; then
         fail "unexpected additional accessed API category in $manifest"
       fi
       ;;
@@ -152,8 +190,8 @@ verify_core_artifact() {
   done
   flow_symbol_count=$(awk '{print $NF}' \
     "$core_symbols_directory/symbols.txt" | grep -Ec '^_clash_flow_' || true)
-  # 27 since 1.7.1's network reset; 30 since 3.2.0; 32 since 3.7.0 (DNS queries + MITM notifications).
-  test "$flow_symbol_count" -eq 32 || \
+  # 27 since 1.7.1's network reset; 30 since 3.2.0; 32 since 3.7.0 (DNS queries + MITM notifications); 33 since 4.2.1 (begin_shutdown probe cancel).
+  test "$flow_symbol_count" -eq 33 || \
     fail "core artifact exposes an unexpected Flow ABI count: $flow_symbol_count"
   if awk '{print $NF}' "$core_symbols_directory/symbols.txt" \
     | grep -Eq '^_clash_(start|shutdown|packet_|push_packet_|install_packet_|uninstall_packet_|is_packet_)'; then
@@ -181,8 +219,8 @@ verify_core_artifact() {
 verify_source() {
   verify_core_artifact
   plutil -lint "$APP_INFO" "$EXTENSION_INFO" "$TRANSPARENT_INFO" >/dev/null
-  verify_privacy_manifest "$APP_PRIVACY" user-defaults
-  verify_privacy_manifest "$KIT_PRIVACY" user-defaults
+  verify_privacy_manifest "$APP_PRIVACY" app
+  verify_privacy_manifest "$KIT_PRIVACY" kit
   verify_privacy_manifest "$EXTENSION_PRIVACY"
   verify_privacy_manifest "$TRANSPARENT_PRIVACY"
   verify_release_metadata "$APP_INFO"
@@ -320,8 +358,8 @@ verify_built_products() {
   cmp -s "$KIT_PRIVACY" "$kit_manifest" || fail "kit packaged privacy manifest differs from source"
   cmp -s "$TRANSPARENT_PRIVACY" "$transparent_manifest" || \
     fail "transparent extension packaged privacy manifest differs from source"
-  verify_privacy_manifest "$app_manifest" user-defaults
-  verify_privacy_manifest "$kit_manifest" user-defaults
+  verify_privacy_manifest "$app_manifest" app
+  verify_privacy_manifest "$kit_manifest" kit
   verify_privacy_manifest "$transparent_manifest"
   verify_release_metadata "$app_built_info"
 

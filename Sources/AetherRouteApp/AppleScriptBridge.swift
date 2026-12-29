@@ -112,6 +112,9 @@ extension TunnelManager: AppleScriptAutomationHandling {
     }
 
     func handleAppleScriptConnect() -> String {
+        guard hasAcceptedPrivacyDisclosure, canPerformPrimaryAction else {
+            return appleScriptStateName
+        }
         if !isConnected {
             Task { @MainActor in
                 await self.setEnabled(true)
@@ -121,6 +124,9 @@ extension TunnelManager: AppleScriptAutomationHandling {
     }
 
     func handleAppleScriptDisconnect() -> String {
+        guard hasAcceptedPrivacyDisclosure, canPerformPrimaryAction else {
+            return appleScriptStateName
+        }
         if isEnabled || isConnected {
             Task { @MainActor in
                 await self.setEnabled(false)
@@ -130,6 +136,9 @@ extension TunnelManager: AppleScriptAutomationHandling {
     }
 
     func handleAppleScriptSetRoutingMode(_ mode: RoutingMode) -> String {
+        guard hasAcceptedPrivacyDisclosure, canChangeRoutingMode else {
+            return routingMode.rawValue
+        }
         Task { @MainActor in
             await self.setRoutingMode(mode)
         }
@@ -137,6 +146,9 @@ extension TunnelManager: AppleScriptAutomationHandling {
     }
 
     func handleAppleScriptSwitchProfile(_ identifier: String) throws -> String {
+        guard hasAcceptedPrivacyDisclosure, canActivateProfile else {
+            throw AppleScriptBridgeError.profileNotFound(identifier)
+        }
         let match: ManagedProfile?
         if let uuid = UUID(uuidString: identifier) {
             match = profiles.first(where: { $0.id == uuid })
@@ -156,6 +168,11 @@ extension TunnelManager: AppleScriptAutomationHandling {
     }
 
     func handleAppleScriptSelectProxy(group: String, node: String) throws -> String {
+        guard hasAcceptedPrivacyDisclosure,
+              let groupSummary = activeProfileSummary?.proxyGroups.first(where: { $0.name == group }),
+              groupSummary.members.contains(node) else {
+            throw AppleScriptBridgeError.proxySelectionFailed("\(group) -> \(node)")
+        }
         Task { @MainActor in
             await self.selectProxy(group: group, member: node)
         }

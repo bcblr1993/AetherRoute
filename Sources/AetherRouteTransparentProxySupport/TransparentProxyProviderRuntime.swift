@@ -70,10 +70,12 @@ public protocol TransparentProxyFlowEngine: AnyObject, Sendable {
     func mitmNotificationsJSON() throws -> Data
     func dnsQueriesJSON() throws -> Data
 
+    func signalShutdown()
     func shutdown(completion: @escaping @Sendable () -> Void)
 }
 
 public extension TransparentProxyFlowEngine {
+    func signalShutdown() {}
     func setRoutingMode(_: RoutingMode) throws {
         throw TransparentProxySelectionError.unsupported
     }
@@ -375,6 +377,7 @@ public final class TransparentProxyFlowRuntime: @unchecked Sendable {
             break
         case .awaitControlCalls:
             TransparentLifecycleLog.logger.info("stage=flowRuntimeStop awaitingControlCalls")
+            engine.signalShutdown()
         case .start:
             beginDrain()
         }

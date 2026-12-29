@@ -1393,6 +1393,14 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                             Self.runtimeLog.failure(
                                 "stage=handleHotReloadRules settingsFailed error=\(String(reflecting: settingsError))"
                             )
+                            if let previousRecipe {
+                                try? self.runtimeController.reloadRules(
+                                    profileYAML: previousRecipe.snapshot.profileYAML,
+                                    workingDirectory: input.runtimeDirectory,
+                                    reloadOutbounds: reloadOutbounds
+                                )
+                                try? self.runtimeController.setRoutingMode(previousRecipe.routingMode)
+                            }
                             completion(.failure(.internalFailure))
                             return
                         }

@@ -76,39 +76,45 @@ final class SystemExtensionActivationCoordinator: NSObject,
             throw SystemExtensionActivationError.requestAlreadyInProgress
         }
 
-        try await withCheckedThrowingContinuation { continuation in
-            pendingActivation = PendingActivation(
-                identifier: identifier,
-                continuation: continuation,
-                onApprovalRequired: onApprovalRequired,
-                expectedVersion: bundledVersion(identifier),
-                isSilentSiblingUpgrade: false
-            )
-            guard pendingActivation?.expectedVersion != nil else {
-                submitActivation()
-                return
-            }
-            // In System Extension developer mode macOS calls the replacement
-            // delegate even for identical versions. Query first so an ordinary
-            // app restart cannot replace a healthy extension and leave another
-            // copy waiting for removal after reboot.
-            let request = OSSystemExtensionRequest.propertiesRequest(
-                forExtensionWithIdentifier: identifier,
-                queue: .main
-            )
-            isCheckingProperties = true
-            propertiesTimeout = Task { @MainActor [weak self] in
-                guard let self else { return }
-                do {
-                    try await Task.sleep(for: propertiesTimeoutDuration)
-                } catch { return }
-                guard submittedRequest === request, isCheckingProperties else {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                pendingActivation = PendingActivation(
+                    identifier: identifier,
+                    continuation: continuation,
+                    onApprovalRequired: onApprovalRequired,
+                    expectedVersion: bundledVersion(identifier),
+                    isSilentSiblingUpgrade: false
+                )
+                guard pendingActivation?.expectedVersion != nil else {
+                    submitActivation()
                     return
                 }
-                Self.logger.info("stage=properties timeout; falling back to activation")
-                submitActivation()
+                // In System Extension developer mode macOS calls the replacement
+                // delegate even for identical versions. Query first so an ordinary
+                // app restart cannot replace a healthy extension and leave another
+                // copy waiting for removal after reboot.
+                let request = OSSystemExtensionRequest.propertiesRequest(
+                    forExtensionWithIdentifier: identifier,
+                    queue: .main
+                )
+                isCheckingProperties = true
+                propertiesTimeout = Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    do {
+                        try await Task.sleep(for: propertiesTimeoutDuration)
+                    } catch { return }
+                    guard submittedRequest === request, isCheckingProperties else {
+                        return
+                    }
+                    Self.logger.info("stage=properties timeout; falling back to activation")
+                    submitActivation()
+                }
+                submit(request)
             }
-            submit(request)
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelPendingActivation()
+            }
         }
     }
 

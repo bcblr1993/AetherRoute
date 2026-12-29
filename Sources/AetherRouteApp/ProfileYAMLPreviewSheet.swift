@@ -786,18 +786,27 @@ struct ProfileYAMLPreviewSheet: View {
         candidate.yamlMixin = mixinText
         candidate.isJSOverrideScriptEnabled = jsScriptEnabled
         candidate.jsOverrideScript = jsScriptText
-        let result = ProfileOverrideCompiler.apply(
-            candidate,
-            globalOverride: tunnel.loadGlobalProfileOverride(),
-            to: ProfileRuntimeYAML.canonicalize(currentManagedProfile.profile.yaml)
-        )
-        if result.diagnostics.isEmpty {
-            let lineCount = result.yaml.split(separator: "\n").count
-            overrideDryRunMessage = AppLocalization.format("Dry run succeeded (%lld lines compiled).", Int64(lineCount))
-            overrideDryRunIsError = false
-        } else {
-            overrideDryRunMessage = result.diagnostics.map(Self.diagnosticSummary).joined(separator: " · ")
-            overrideDryRunIsError = true
+        let frozenCandidate = candidate
+        let globalOverride = tunnel.loadGlobalProfileOverride()
+        let rawYAML = currentManagedProfile.profile.yaml
+        overrideDryRunMessage = AppLocalization.string("Running dry run…")
+        overrideDryRunIsError = false
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                ProfileOverrideCompiler.apply(
+                    frozenCandidate,
+                    globalOverride: globalOverride,
+                    to: ProfileRuntimeYAML.canonicalize(rawYAML)
+                )
+            }.value
+            if result.diagnostics.isEmpty {
+                let lineCount = result.yaml.split(separator: "\n").count
+                overrideDryRunMessage = AppLocalization.format("Dry run succeeded (%lld lines compiled).", Int64(lineCount))
+                overrideDryRunIsError = false
+            } else {
+                overrideDryRunMessage = result.diagnostics.map(Self.diagnosticSummary).joined(separator: " · ")
+                overrideDryRunIsError = true
+            }
         }
     }
 

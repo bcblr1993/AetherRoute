@@ -1716,26 +1716,26 @@ struct AtmosphereTests {
             "Live .aetherStageBackground() failed to visibly re-tint when switching from .classic to .velvetBordeaux on mounted NSHostingView (delta=\(cornerDelta), classic=\(classicCorner), bordeaux=\(bordeauxCorner))"
         )
 
-        // v4.0.1 regressions:
-        // 1. Distinct dual-hue RX vs TX traffic colors in both Light and Dark appearances.
+        // Option A Apple Native Pure Minimalist regressions:
+        // 1. Primary RX uses crisp single-accent Apple System Blue, while secondary TX uses calm
+        //    neutral slate (zero cyan/orange clash) and clearly separates from RX in both modes.
         let rxNS = NSColor(AetherVisual.trafficDownloadColor)
         let txNS = NSColor(AetherVisual.trafficUploadColor)
         for mode: NSAppearance.Name in [.aqua, .darkAqua] {
             let appearance = NSAppearance(named: mode)!
             var rxRGB: (Double, Double, Double) = (0, 0, 0)
-            var txRGB: (Double, Double, Double) = (0, 0, 0)
+            var txRGB: (Double, Double, Double, Double) = (0, 0, 0, 0)
             appearance.performAsCurrentDrawingAppearance {
                 let r = rxNS.usingColorSpace(.sRGB)!
                 let t = txNS.usingColorSpace(.sRGB)!
                 rxRGB = (Double(r.redComponent), Double(r.greenComponent), Double(r.blueComponent))
-                txRGB = (Double(t.redComponent), Double(t.greenComponent), Double(t.blueComponent))
+                txRGB = (Double(t.redComponent), Double(t.greenComponent), Double(t.blueComponent), Double(t.alphaComponent))
             }
-            let hueDistance = abs(rxRGB.0 - txRGB.0) + abs(rxRGB.1 - txRGB.1) + abs(rxRGB.2 - txRGB.2)
             let rxChroma = max(rxRGB.0, rxRGB.1, rxRGB.2) - min(rxRGB.0, rxRGB.1, rxRGB.2)
             let txChroma = max(txRGB.0, txRGB.1, txRGB.2) - min(txRGB.0, txRGB.1, txRGB.2)
             precondition(
-                hueDistance >= 0.60 && rxChroma >= 0.35 && txChroma >= 0.35,
-                "Traffic RX/TX colors must be clearly distinct and chromatic in \(mode.rawValue) (rx=\(rxRGB), tx=\(txRGB), dist=\(hueDistance))"
+                rxChroma >= 0.70 && rxRGB.2 > rxRGB.0 && txChroma <= 0.05 && txRGB.3 >= 0.30,
+                "Option A traffic palette must pair chromatic Apple Blue RX with neutral slate TX in \(mode.rawValue) (rx=\(rxRGB), tx=\(txRGB))"
             )
         }
 
@@ -1811,13 +1811,20 @@ struct AtmosphereTests {
                     colorScheme: scheme
                 )
                 precondition(
-                    chroma(p.downloadRGB) >= 0.45 && chroma(p.uploadRGB) >= 0.45 && rgbDist(p.downloadRGB, p.uploadRGB) >= 0.60,
-                    "Download/Upload colors must stay distinct and chromatic for \(style) in \(scheme)"
+                    chroma(p.downloadRGB) >= 0.70 && chroma(p.uploadRGB) <= 0.08 && rgbDist(p.downloadRGB, p.uploadRGB) >= 0.60,
+                    "Option A Download must stay chromatic Apple Blue while Upload stays neutral slate for \(style) in \(scheme)"
                 )
-                precondition(
-                    chroma(p.primaryRGB) >= 0.14 && chroma(p.secondaryRGB) >= 0.40 && chroma(p.tertiaryRGB) >= 0.40 && chroma(p.healthyRGB) >= 0.45,
-                    "Instrument palette slots must be chromatic for \(style) in \(scheme) (primary=\(p.primaryRGB), secondary=\(p.secondaryRGB), tertiary=\(p.tertiaryRGB), healthy=\(p.healthyRGB))"
-                )
+                if style.isSpectrumTheme && style != .silverNoir {
+                    precondition(
+                        chroma(p.primaryRGB) >= 0.14 && chroma(p.secondaryRGB) >= 0.40 && chroma(p.tertiaryRGB) >= 0.40 && chroma(p.healthyRGB) >= 0.45,
+                        "Instrument palette slots must be chromatic for \(style) in \(scheme) (primary=\(p.primaryRGB), secondary=\(p.secondaryRGB), tertiary=\(p.tertiaryRGB), healthy=\(p.healthyRGB))"
+                    )
+                } else {
+                    precondition(
+                        chroma(p.primaryRGB) >= 0.70 && chroma(p.secondaryRGB) <= 0.08 && chroma(p.tertiaryRGB) >= 0.45 && chroma(p.healthyRGB) >= 0.45,
+                        "Option A classic instrument palette must keep single Apple Blue primary + neutral slate secondary in \(scheme)"
+                    )
+                }
                 precondition(
                     rgbDist(p.primaryRGB, p.secondaryRGB) >= 0.45 && rgbDist(p.secondaryRGB, p.tertiaryRGB) >= 0.35,
                     "Instrument primary/secondary/tertiary must clearly contrast for \(style) in \(scheme)"

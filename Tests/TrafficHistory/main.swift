@@ -81,6 +81,16 @@ import Foundation
         let flatSeries = TrafficHistory.normalizedMemorySeries([48_000_000, 48_000_000, 48_000_000])
         precondition(flatSeries == [0.5, 0.5, 0.5], "Steady memory must render centered rather than pinned to 0 or 1")
 
-        print("Traffic history passed: 1s/3s/10s samples, 30s retention, time axis, gaps, coalescing, clock rollback, active-traffic detection, memory telemetry.")
+        // Extended 5-minute retention for 1m / 5m Overview windows.
+        var extended = TrafficHistory(retentionWindow: TrafficHistory.extendedRetentionWindow)
+        for sec in stride(from: 0, through: 420, by: 10) {
+            extended.append(download: Double(sec + 100), upload: 50, at: origin.addingTimeInterval(Double(sec)))
+        }
+        let end = origin.addingTimeInterval(420)
+        precondition(extended.samples.first?.date == origin.addingTimeInterval(120), "Extended retention must prune samples older than 5 minutes")
+        precondition(extended.visible(at: end, window: 60).count == 7, "1-minute window should expose 7 samples at 10s spacing")
+        precondition(extended.visible(at: end, window: 5 * 60).count == 31, "5-minute window should expose 31 samples at 10s spacing")
+
+        print("Traffic history passed: 1s/3s/10s samples, 30s/5m retention, time axis, gaps, coalescing, clock rollback, active-traffic detection, memory telemetry.")
     }
 }

@@ -6,7 +6,7 @@ import NetworkExtension
 import OSLog
 
 extension TunnelManager {
-    func importProfile(from url: URL) {
+    func importProfile(from url: URL, allowAutoActivate: Bool = true) {
         guard ensurePrivacyConsent() else {
             profileMessage = PrivacyConsentError.required.localizedDescription
             return
@@ -30,7 +30,7 @@ extension TunnelManager {
 
             do {
                 let store = try ProfileCatalogStore.applicationGroup()
-                let shouldActivate = !isEnabled || activeProfileID == nil
+                let shouldActivate = (allowAutoActivate && !isEnabled) || activeProfileID == nil
                 let outcome = try await ProfileFileImporter.importProfileWithOutcome(
                     from: url,
                     into: store,
@@ -292,6 +292,20 @@ extension TunnelManager {
         }
     }
 
+    func confirmPendingExternalFileImport() {
+        guard let url = pendingExternalFileImportURL else { return }
+        pendingExternalFileImportURL = nil
+        importProfile(from: url, allowAutoActivate: false)
+    }
+
+    func cancelPendingExternalFileImport() {
+        pendingExternalFileImportURL = nil
+    }
+
+    func cancelPendingExternalArchiveImport() {
+        pendingExternalArchiveURL = nil
+    }
+
     func reportPortableArchiveSaved() {
         profileMessage = AppLocalization.string("Portable archive saved securely.")
         profileMessageIsError = false
@@ -300,7 +314,14 @@ extension TunnelManager {
     func handleExternalURL(_ url: URL) {
         externalSubscriptionLinkError = nil
         if url.isFileURL {
-            importProfile(from: url)
+            if url.pathExtension.lowercased() == "aetherroute" {
+                pendingExternalFileImportURL = nil
+                pendingExternalArchiveURL = url
+            } else {
+                pendingExternalArchiveURL = nil
+                pendingExternalFileImportURL = url
+            }
+            AppWindowManager.shared.showMainWindow()
             return
         }
 
@@ -803,16 +824,19 @@ extension TunnelManager {
         isUpdatingRoutingResources = true
         defer { isUpdatingRoutingResources = false }
         let rawProfileYAML = targetProfile.yaml
-        let baseProfileYAML = effectiveProfileYAML(for: targetProfile)
         let requestedBypassPolicy = Self.sanitizeBypassPolicy(bypassPolicy)
         let currentCustomRules = Self.bypassDomainCustomRules(for: requestedBypassPolicy) + customRules
         let remoteRules = await ruleProviderEngine.compileActiveRules()
-        let profileYAML = DomesticRoutingOptimizer.optimizedProfile(
-            for: baseProfileYAML,
-            customRules: currentCustomRules,
-            remoteRules: remoteRules,
-            enableDomesticDirect: isDomesticOptimizationEnabled
-        )
+        let enableDomesticDirect = isDomesticOptimizationEnabled
+        let baseProfileYAML = await effectiveProfileYAMLOffMainActor(for: targetProfile)
+        let profileYAML = await Task.detached(priority: .userInitiated) {
+            DomesticRoutingOptimizer.optimizedProfile(
+                for: baseProfileYAML,
+                customRules: currentCustomRules,
+                remoteRules: remoteRules,
+                enableDomesticDirect: enableDomesticDirect
+            )
+        }.value
 #if AETHERROUTE_QA_AUTOMATION
         if let appGroupDir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppConstants.appGroup)?
             .appendingPathComponent("Library/Application Support/AetherRoute", isDirectory: true) {
@@ -2049,6 +2073,41 @@ extension TunnelManager {
 
     func effectiveProfileYAML(for profile: ActiveProfile) -> String {
         effectiveOverrideResult(for: profile).yaml
+    }
+
+    func effectiveOverrideResultOffMainActor(
+        for profile: ActiveProfile,
+        overrides overrideCandidate: ProfileOverride? = nil
+    ) async -> ProfileOverrideResult {
+        let globalOverride = loadGlobalProfileOverride()
+        let activeRuleProviders = isUIReviewMode ? [] : customRuleProviders.filter(\.isEnabled)
+        let effectivePerProfile = overrideCandidate ?? profile.overrides
+        let profileYAML = profile.yaml
+        let digest = SHA256.hash(data: Data(profileYAML.utf8))
+        let cacheKey = EffectiveProfileCompilationKey(
+            yamlDigest: digest,
+            profileOverrides: effectivePerProfile,
+            globalOverride: globalOverride,
+            enabledProviders: activeRuleProviders
+        )
+        if let cached = cachedEffectiveProfileCompilation, cached.key == cacheKey {
+            return cached.result
+        }
+        let compiled = await Task.detached(priority: .userInitiated) {
+            let canonicalYAML = ProfileRuntimeYAML.canonicalize(profileYAML)
+            return ProfileOverrideCompiler.apply(
+                effectivePerProfile,
+                globalOverride: globalOverride,
+                externalRuleProviders: activeRuleProviders,
+                to: canonicalYAML
+            )
+        }.value
+        cachedEffectiveProfileCompilation = (cacheKey, compiled)
+        return compiled
+    }
+
+    func effectiveProfileYAMLOffMainActor(for profile: ActiveProfile) async -> String {
+        await effectiveOverrideResultOffMainActor(for: profile).yaml
     }
 
     func loadGlobalProfileOverride() -> ProfileOverride {

@@ -10,6 +10,9 @@ extern int32_t clash_flow_engine_create(
     const clash_flow_engine_options_v1_t *,
     clash_flow_engine_t **
 );
+extern int32_t clash_flow_engine_begin_shutdown_v1(
+    clash_flow_engine_t *
+);
 extern int32_t clash_flow_engine_destroy(
     clash_flow_engine_t *
 );
@@ -782,6 +785,10 @@ int32_t aetherroute_flow_abi_load_v10(aetherroute_flow_abi_v10_t *output) {
     return 1;
 }
 
+static int32_t engine_begin_shutdown_v1_adapter(void *engine) {
+    return clash_flow_engine_begin_shutdown_v1((clash_flow_engine_t *)engine);
+}
+
 int32_t aetherroute_flow_abi_load_v11(aetherroute_flow_abi_v11_t *output) {
     if (output == NULL || output->struct_size != sizeof(*output)) {
         return 0;
@@ -797,5 +804,22 @@ int32_t aetherroute_flow_abi_load_v11(aetherroute_flow_abi_v11_t *output) {
     }
     output->mitm_notifications_json_v1 = mitm_notifications_json_v1_adapter;
     output->dns_queries_json_v1 = dns_queries_json_v1_adapter;
+    return 1;
+}
+
+int32_t aetherroute_flow_abi_load_v12(aetherroute_flow_abi_v12_t *output) {
+    if (output == NULL || output->struct_size != sizeof(*output)) {
+        return 0;
+    }
+    const uint32_t struct_size = output->struct_size;
+    memset(output, 0, sizeof(*output));
+    output->struct_size = struct_size;
+    output->v11.struct_size = sizeof(output->v11);
+    if (aetherroute_flow_abi_load_v11(&output->v11) != 1) {
+        memset(output, 0, sizeof(*output));
+        output->struct_size = struct_size;
+        return 0;
+    }
+    output->engine_begin_shutdown_v1 = engine_begin_shutdown_v1_adapter;
     return 1;
 }

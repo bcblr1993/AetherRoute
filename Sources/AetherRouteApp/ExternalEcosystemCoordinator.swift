@@ -22,6 +22,64 @@ final class ExternalEcosystemCoordinator: ObservableObject {
         }
     }
 
+    func importModuleFileAsync(from url: URL) {
+        let store = self.store
+        let existingModules = self.modules
+        Task { [weak self] in
+            do {
+                let outcome = try await Task.detached(priority: .userInitiated) {
+                    () throws -> (module: ImportedEcosystemModule?, report: ImportMigrationReport?, status: String, isError: Bool, updated: [ImportedEcosystemModule]?) in
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer {
+                        if accessed { url.stopAccessingSecurityScopedResource() }
+                    }
+                    let data = try Data(contentsOf: url, options: [.mappedIfSafe])
+                    guard let text = String(data: data, encoding: .utf8) else {
+                        return (nil, nil, AppLocalization.string("The selected file is not valid UTF-8 text."), true, nil)
+                    }
+                    let fallbackName = url.deletingPathExtension().lastPathComponent
+                    let ext = url.pathExtension.lowercased()
+                    let module: ImportedEcosystemModule
+                    switch ExternalEcosystemImporter.detectFormat(text: text, fileExtension: ext) {
+                    case .surgeModule:
+                        module = try ExternalEcosystemImporter.parseSurgeModule(text, fallbackName: fallbackName)
+                    case .stashOverride:
+                        module = try ExternalEcosystemImporter.parseStashOverride(text, fallbackName: fallbackName)
+                    case .surgeConf:
+                        let converted = try ExternalEcosystemImporter.convertSurgeConfig(text)
+                        if let extracted = converted.extractedModule {
+                            module = extracted
+                        } else {
+                            return (nil, converted.report, AppLocalization.string("Use Import Profile to import a full Surge configuration."), false, nil)
+                        }
+                    default:
+                        throw ExternalEcosystemImportError.invalidFormat(
+                            AppLocalization.string("Expected a Surge .sgmodule or Stash .stoverride file.")
+                        )
+                    }
+                    var next = existingModules
+                    next.removeAll { $0.name.caseInsensitiveCompare(module.name) == .orderedSame }
+                    next.insert(module, at: 0)
+                    try store?.save(next)
+                    return (module, module.report, AppLocalization.format("Imported module %@.", module.name), false, next)
+                }.value
+                guard let self else { return }
+                if let updated = outcome.updated {
+                    self.modules = updated
+                }
+                if let report = outcome.report {
+                    self.latestMigrationReport = report
+                }
+                self.statusMessage = outcome.status
+                self.statusIsError = outcome.isError
+            } catch {
+                guard let self else { return }
+                self.statusMessage = error.localizedDescription
+                self.statusIsError = true
+            }
+        }
+    }
+
     @discardableResult
     func importModuleFile(from url: URL) -> ImportedEcosystemModule? {
         let accessed = url.startAccessingSecurityScopedResource()

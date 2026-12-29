@@ -54,10 +54,10 @@ enum AetherVisual {
     /// A surface nested in a card: a selectable group row, a placeholder,
     /// a status callout.
     static let cardRadius: CGFloat = 10
-    /// Monochrome spectrum node card corner radius on the Proxies canvas.
-    static let proxyNodeCardRadius: CGFloat = 11
+    /// Apple native node card corner radius on the Proxies canvas.
+    static let proxyNodeCardRadius: CGFloat = 10
     /// Selected border width for an active proxy node card.
-    static let proxyNodeSelectedBorderWidth: CGFloat = 0.85
+    static let proxyNodeSelectedBorderWidth: CGFloat = 1.0
     /// Selected border width for an active proxy group tab in the inset dock.
     static let groupTabSelectedBorderWidth: CGFloat = 0.5
     /// Atmosphere layer heights and corner accent dimensions.
@@ -78,12 +78,12 @@ enum AetherVisual {
     static let atmosphereFrostRimWidth: CGFloat = 1.05
     static let atmosphereFrostStrokeWidth: CGFloat = 0.75
     static let atmosphereRippleStrokeWidth: CGFloat = 2
-    /// Every top-level card.
-    static let panelRadius: CGFloat = 18
+    /// Every top-level card (Option A concentric 14pt surface).
+    static let panelRadius: CGFloat = 14
     /// Glass groups on compact surfaces: the menu bar panel and the
-    /// Connections session bar, where 18 pt reads as a capsule.
-    static let compactPanelRadius: CGFloat = 14
-    static let sidebarRadius: CGFloat = 16
+    /// Connections session bar.
+    static let compactPanelRadius: CGFloat = 12
+    static let sidebarRadius: CGFloat = 14
 
     /// Tile colours of the three kinds of profile, shared by the profile
     /// list, the onboarding cards and the sheets that create each kind.
@@ -93,36 +93,36 @@ enum AetherVisual {
     static let iCloudTint = Color.blue
     static let directOutletTileTint = Color(red: 0.09, green: 0.50, blue: 0.24)
 
-    private static let stageCanvasLight = NSColor(srgbRed: 243.0 / 255.0, green: 243.0 / 255.0, blue: 246.0 / 255.0, alpha: 1.0)
-    private static let stageCanvasDark = NSColor(srgbRed: 16.0 / 255.0, green: 16.0 / 255.0, blue: 19.0 / 255.0, alpha: 1.0)
-    private static let liquidAccentBlueLight = NSColor(srgbRed: 50.0 / 255.0, green: 145.0 / 255.0, blue: 1.0, alpha: 1.0)
+    private static let stageCanvasLight = NSColor(srgbRed: 245.0 / 255.0, green: 245.0 / 255.0, blue: 247.0 / 255.0, alpha: 1.0)
+    private static let stageCanvasDark = NSColor(srgbRed: 20.0 / 255.0, green: 20.0 / 255.0, blue: 22.0 / 255.0, alpha: 1.0)
+    private static let liquidAccentBlueLight = NSColor(srgbRed: 0.0 / 255.0, green: 113.0 / 255.0, blue: 227.0 / 255.0, alpha: 1.0)
     private static let liquidAccentBlueDark = NSColor(srgbRed: 10.0 / 255.0, green: 132.0 / 255.0, blue: 1.0, alpha: 1.0)
-    private static let liquidConnectedGreenLight = NSColor(srgbRed: 52.0 / 255.0, green: 199.0 / 255.0, blue: 89.0 / 255.0, alpha: 1.0)
+    private static let liquidConnectedGreenLight = NSColor(srgbRed: 40.0 / 255.0, green: 167.0 / 255.0, blue: 69.0 / 255.0, alpha: 1.0)
     private static let liquidConnectedGreenDark = NSColor(srgbRed: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0, alpha: 1.0)
     private static let panelFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
-    private static let panelFillDark = NSColor(srgbRed: 23.0 / 255.0, green: 23.0 / 255.0, blue: 27.0 / 255.0, alpha: 1.0)
-    private static let glassPanelFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.72)
-    private static let glassPanelFillDark = NSColor(srgbRed: 22.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0, alpha: 0.52)
-    private static let glassPanelHoverFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.88)
-    private static let glassPanelHoverFillDark = NSColor(srgbRed: 32.0 / 255.0, green: 32.0 / 255.0, blue: 38.0 / 255.0, alpha: 0.64)
-    private static let popoverCardFillLight = NSColor(srgbRed: 247.0 / 255.0, green: 247.0 / 255.0, blue: 250.0 / 255.0, alpha: 0.96)
-    private static let popoverCardFillDark = NSColor(srgbRed: 22.0 / 255.0, green: 22.0 / 255.0, blue: 27.0 / 255.0, alpha: 0.96)
-    private static let controlGlassFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.92)
-    private static let controlGlassFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.12)
-    private static let popoverControlFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.84)
+    private static let panelFillDark = NSColor(srgbRed: 30.0 / 255.0, green: 30.0 / 255.0, blue: 34.0 / 255.0, alpha: 1.0)
+    private static let glassPanelFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.76)
+    private static let glassPanelFillDark = NSColor(srgbRed: 30.0 / 255.0, green: 30.0 / 255.0, blue: 34.0 / 255.0, alpha: 0.58)
+    private static let glassPanelHoverFillLight = NSColor(srgbRed: 242.0 / 255.0, green: 242.0 / 255.0, blue: 245.0 / 255.0, alpha: 0.90)
+    private static let glassPanelHoverFillDark = NSColor(srgbRed: 37.0 / 255.0, green: 37.0 / 255.0, blue: 42.0 / 255.0, alpha: 0.72)
+    private static let popoverCardFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.98)
+    private static let popoverCardFillDark = NSColor(srgbRed: 30.0 / 255.0, green: 30.0 / 255.0, blue: 34.0 / 255.0, alpha: 0.96)
+    private static let controlGlassFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.96)
+    private static let controlGlassFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.11)
+    private static let popoverControlFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.88)
     private static let popoverControlFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.11)
-    private static let windowBackdropTintLight = NSColor(srgbRed: 243.0 / 255.0, green: 243.0 / 255.0, blue: 246.0 / 255.0, alpha: 0.56)
-    private static let windowBackdropTintDark = NSColor(srgbRed: 16.0 / 255.0, green: 16.0 / 255.0, blue: 20.0 / 255.0, alpha: 0.64)
-    private static let cardFillLight = NSColor(srgbRed: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0, alpha: 0.028)
-    private static let cardFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.038)
-    private static let sidebarSelectionLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.96)
-    private static let sidebarSelectionDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.16)
-    private static let insetTrayLight = NSColor(srgbRed: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0, alpha: 0.025)
+    private static let windowBackdropTintLight = NSColor(srgbRed: 245.0 / 255.0, green: 245.0 / 255.0, blue: 247.0 / 255.0, alpha: 0.64)
+    private static let windowBackdropTintDark = NSColor(srgbRed: 20.0 / 255.0, green: 20.0 / 255.0, blue: 22.0 / 255.0, alpha: 0.68)
+    private static let cardFillLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.025)
+    private static let cardFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.035)
+    private static let sidebarSelectionLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.98)
+    private static let sidebarSelectionDark = NSColor(srgbRed: 44.0 / 255.0, green: 44.0 / 255.0, blue: 50.0 / 255.0, alpha: 0.96)
+    private static let insetTrayLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.025)
     private static let insetTrayDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.032)
-    private static let proxySelectedFillLight = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.98)
-    private static let proxySelectedFillDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.14)
-    private static let subtleHairlineLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.075)
-    private static let subtleHairlineDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.065)
+    private static let proxySelectedFillLight = NSColor(srgbRed: 0.0 / 255.0, green: 113.0 / 255.0, blue: 227.0 / 255.0, alpha: 0.085)
+    private static let proxySelectedFillDark = NSColor(srgbRed: 10.0 / 255.0, green: 132.0 / 255.0, blue: 1.0, alpha: 0.145)
+    private static let subtleHairlineLight = NSColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.08)
+    private static let subtleHairlineDark = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.085)
 
     /// Bounded lock-protected cache for snapshot-keyed dynamic `NSColor` and `Color` instances:
     /// returns the exact same pointer/value (`===` / `==`) across 1 Hz telemetry ticks and page
@@ -304,6 +304,140 @@ enum AetherVisual {
         ).prominentAccentRGB.color()
     }
 
+    /// Style A Sidebar Brand Icon color: classic Apple System Blue in `.classic`,
+    /// automatically harmonizing to each Color Study's calibrated pigment in Light
+    /// and luminous mineral tone in Dark mode.
+    static func brandIconColor(
+        for colorStudy: AetherColorStudySnapshot,
+        colorScheme: ColorScheme
+    ) -> Color {
+        let isDark = colorScheme == .dark
+        switch colorStudy.style {
+        case .classic:
+            return liquidAccentBlue
+        case .silverNoir:
+            return isDark
+                ? AetherSRGB(hex: 0xD8D9D6).color()
+                : AetherSRGB(hex: 0x3A3C40).color()
+        default:
+            let sample = AetherColorStudySpectrum.sample(
+                style: colorStudy.style,
+                position: colorStudy.position,
+                isDark: isDark
+            )
+            if isDark {
+                return sample.t2.mixed(with: sample.t1, by: 0.14).color()
+            }
+            return sample.t3.clampedMaxLuminance(0.24, toward: sample.t4).color()
+        }
+    }
+
+    /// Calibrated official brand colors & soft tile washes for AI / Streaming
+    /// availability badges in `OverviewEgressRow` (Light & Dark tuned).
+    enum EgressBrand {
+        static func tileWash(hex: UInt32, colorScheme: ColorScheme, lightAlpha: Double = 0.10, darkAlpha: Double = 0.18) -> Color {
+            let alpha = colorScheme == .dark ? darkAlpha : lightAlpha
+            return AetherSRGB(hex: hex).color(opacity: alpha)
+        }
+
+        static func chatGPTPrimary(_ scheme: ColorScheme) -> Color {
+            AetherSRGB(hex: scheme == .dark ? 0x19C37D : 0x10A37F).color()
+        }
+        static func chatGPTWash(_ scheme: ColorScheme) -> Color {
+            tileWash(hex: 0x10A37F, colorScheme: scheme, lightAlpha: 0.11, darkAlpha: 0.18)
+        }
+
+        static func claudePrimary(_ scheme: ColorScheme) -> Color {
+            AetherSRGB(hex: scheme == .dark ? 0xE68A6B : 0xD97757).color()
+        }
+        static func claudeWash(_ scheme: ColorScheme) -> Color {
+            tileWash(hex: 0xD97757, colorScheme: scheme, lightAlpha: 0.12, darkAlpha: 0.19)
+        }
+
+        static func geminiGradientColors(_ scheme: ColorScheme) -> [Color] {
+            if scheme == .dark {
+                return [
+                    AetherSRGB(hex: 0x5EA1FF).color(),
+                    AetherSRGB(hex: 0xA685FF).color(),
+                    AetherSRGB(hex: 0xF2778B).color(),
+                ]
+            }
+            return [
+                AetherSRGB(hex: 0x4285F4).color(),
+                AetherSRGB(hex: 0x8E6CFF).color(),
+                AetherSRGB(hex: 0xDF6375).color(),
+            ]
+        }
+        static func geminiWash(_ scheme: ColorScheme) -> Color {
+            tileWash(hex: 0x4285F4, colorScheme: scheme, lightAlpha: 0.10, darkAlpha: 0.18)
+        }
+
+        static func copilotFrame(_ scheme: ColorScheme) -> Color {
+            AetherSRGB(hex: scheme == .dark ? 0xF0F6FC : 0x24292F).color()
+        }
+        static func copilotAccent(_ scheme: ColorScheme) -> Color {
+            AetherSRGB(hex: scheme == .dark ? 0xA78BFA : 0x6E40C9).color()
+        }
+        static func copilotEye(_ scheme: ColorScheme) -> Color {
+            AetherSRGB(hex: scheme == .dark ? 0x58A6FF : 0x2F81F7).color()
+        }
+        static func copilotWash(_ scheme: ColorScheme) -> Color {
+            tileWash(hex: 0x6E40C9, colorScheme: scheme, lightAlpha: 0.09, darkAlpha: 0.18)
+        }
+
+        static func netflixStem(_ scheme: ColorScheme) -> Color {
+            AetherSRGB(hex: scheme == .dark ? 0xC20A14 : 0xB20710).color()
+        }
+        static func netflixRibbon(_ scheme: ColorScheme) -> Color {
+            AetherSRGB(hex: scheme == .dark ? 0xF6121D : 0xE50914).color()
+        }
+        static func netflixWash(_ scheme: ColorScheme) -> Color {
+            tileWash(hex: 0xE50914, colorScheme: scheme, lightAlpha: 0.09, darkAlpha: 0.16)
+        }
+
+        static func disneyGradientColors(_ scheme: ColorScheme) -> [Color] {
+            if scheme == .dark {
+                return [
+                    AetherSRGB(hex: 0x2B8BFF).color(),
+                    AetherSRGB(hex: 0x2AD6E2).color(),
+                ]
+            }
+            return [
+                AetherSRGB(hex: 0x0063E5).color(),
+                AetherSRGB(hex: 0x11B5C9).color(),
+            ]
+        }
+        static func disneyWash(_ scheme: ColorScheme) -> Color {
+            tileWash(hex: 0x0063E5, colorScheme: scheme, lightAlpha: 0.10, darkAlpha: 0.18)
+        }
+
+        static func youtubeRed(_ scheme: ColorScheme) -> Color {
+            AetherSRGB(hex: scheme == .dark ? 0xFF1F1F : 0xFF0000).color()
+        }
+        static func youtubePlayTriangle() -> Color {
+            AetherSRGB(hex: 0xFFFFFF).color()
+        }
+        static func youtubeWash(_ scheme: ColorScheme) -> Color {
+            tileWash(hex: 0xFF0000, colorScheme: scheme, lightAlpha: 0.09, darkAlpha: 0.16)
+        }
+
+        static func tiktokCyan() -> Color {
+            AetherSRGB(hex: 0x25F4EE).color()
+        }
+        static func tiktokMagenta() -> Color {
+            AetherSRGB(hex: 0xFE2C55).color()
+        }
+        static func tiktokCore(_ scheme: ColorScheme) -> Color {
+            AetherSRGB(hex: scheme == .dark ? 0xFFFFFF : 0x111114).color()
+        }
+        static func tiktokWash(_ scheme: ColorScheme) -> Color {
+            if scheme == .dark {
+                return AetherSRGB(hex: 0xFFFFFF).color(opacity: 0.10)
+            }
+            return AetherSRGB(hex: 0x111114).color(opacity: 0.06)
+        }
+    }
+
     /// Connected semantic accent (`#34C759` Light, `#30D158` Dark).
     static let liquidConnectedGreen = Color(
         nsColor: NSColor(name: NSColor.Name("AetherLiquidConnectedGreen")) { appearance in
@@ -418,12 +552,12 @@ enum AetherVisual {
             return sample.chipSelectedRGB.nsColor(alpha: isDark ? 0.32 : 0.92)
         }
     }
-    /// Monochrome silver-white / pure-ink active border for proxy node cards (zero loud blue outline).
+    /// Single-accent Apple System Blue active border for selected proxy node cards.
     static let proxyNodeSelectedStroke = Color(
         nsColor: NSColor(name: NSColor.Name("AetherProxyNodeSelectedStroke")) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.28)
-                : NSColor(srgbRed: 22.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0, alpha: 0.24)
+                ? liquidAccentBlueDark
+                : liquidAccentBlueLight
         }
     )
 
@@ -643,8 +777,7 @@ enum AetherVisual {
     static func medallionHaloGradient(for color: Color, radius: CGFloat) -> RadialGradient {
         RadialGradient(
             stops: [
-                .init(color: color.opacity(0.22), location: 0.0),
-                .init(color: color.opacity(0.06), location: 0.56),
+                .init(color: Color.clear, location: 0.0),
                 .init(color: Color.clear, location: 1.0),
             ],
             center: .center,
@@ -691,88 +824,85 @@ enum AetherVisual {
         endPoint: .bottomTrailing
     )
 
-    /// Calibrated colorblind-safe dual-hue waveform palette tuned for Light & Dark contrast:
-    /// Primary RX (Download) renders in crisp sapphire/ocean blue (`#0284C7` Light / `#38BDF8` Dark);
-    /// Secondary TX (Upload) renders in warm amber (`#D97706` Light / `#F59E0B` Dark).
+    /// Option A Apple Native Pure Minimalist traffic palette:
+    /// Primary RX (Download) uses the single global Apple System Blue (`#0071E3` Light / `#0A84FF` Dark);
+    /// Secondary TX (Upload) uses calm neutral slate (`#111113 @ 38%` Light / `#F5F5F7 @ 40%` Dark)
+    /// so charts stay serene with zero cyan/orange or blue/purple clash.
     static let trafficDownloadColor = Color(
         nsColor: NSColor(name: NSColor.Name("AetherTrafficDownloadColor")) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                ? NSColor(srgbRed: 56.0 / 255.0, green: 189.0 / 255.0, blue: 248.0 / 255.0, alpha: 1.0)
-                : NSColor(srgbRed: 2.0 / 255.0, green: 132.0 / 255.0, blue: 199.0 / 255.0, alpha: 1.0)
+                ? liquidAccentBlueDark
+                : liquidAccentBlueLight
         }
     )
     static let trafficUploadColor = Color(
         nsColor: NSColor(name: NSColor.Name("AetherTrafficUploadColor")) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                ? NSColor(srgbRed: 245.0 / 255.0, green: 158.0 / 255.0, blue: 11.0 / 255.0, alpha: 1.0)
-                : NSColor(srgbRed: 217.0 / 255.0, green: 119.0 / 255.0, blue: 6.0 / 255.0, alpha: 1.0)
+                ? NSColor(srgbRed: 245.0 / 255.0, green: 245.0 / 255.0, blue: 247.0 / 255.0, alpha: 0.42)
+                : NSColor(srgbRed: 17.0 / 255.0, green: 17.0 / 255.0, blue: 19.0 / 255.0, alpha: 0.38)
         }
     )
 
-    /// Refined translucent area wash under the RX (Download) curve.
+    /// Whisper-quiet translucent area wash under the RX (Download) curve (Style 1 Apple Silk).
     static let trafficDownloadAreaGradient = LinearGradient(
         stops: [
-            .init(color: trafficDownloadColor.opacity(0.16), location: 0.0),
-            .init(color: trafficDownloadColor.opacity(0.05), location: 0.45),
+            .init(color: trafficDownloadColor.opacity(0.14), location: 0.0),
+            .init(color: trafficDownloadColor.opacity(0.035), location: 0.55),
             .init(color: trafficDownloadColor.opacity(0.0), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
     )
 
-    /// Refined translucent area wash under the TX (Upload) curve.
+    /// Option A keeps TX (Upload) as a clean thin neutral line with zero competing area wash.
     static let trafficUploadAreaGradient = LinearGradient(
         stops: [
-            .init(color: trafficUploadColor.opacity(0.12), location: 0.0),
-            .init(color: trafficUploadColor.opacity(0.03), location: 0.45),
-            .init(color: trafficUploadColor.opacity(0.0), location: 1.0),
+            .init(color: Color.clear, location: 0.0),
+            .init(color: Color.clear, location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
     )
 
-    /// Crisp sapphire stroke gradient peaking at the live RX leading edge.
+    /// Crisp uniform Apple System Blue stroke for the RX (Download) curve.
     static let trafficDownloadStrokeGradient = LinearGradient(
         stops: [
-            .init(color: trafficDownloadColor.opacity(0.56), location: 0.0),
-            .init(color: trafficDownloadColor.opacity(0.92), location: 0.56),
+            .init(color: trafficDownloadColor, location: 0.0),
             .init(color: trafficDownloadColor, location: 1.0),
         ],
         startPoint: .leading,
         endPoint: .trailing
     )
 
-    /// Warm amber stroke gradient peaking at the live TX leading edge.
+    /// Crisp uniform neutral slate stroke for the TX (Upload) curve.
     static let trafficUploadStrokeGradient = LinearGradient(
         stops: [
-            .init(color: trafficUploadColor.opacity(0.50), location: 0.0),
-            .init(color: trafficUploadColor.opacity(0.88), location: 0.56),
+            .init(color: trafficUploadColor, location: 0.0),
             .init(color: trafficUploadColor, location: 1.0),
         ],
         startPoint: .leading,
         endPoint: .trailing
     )
 
-    /// Subtle specular companion stroke underneath the crisp RX curve (no blur pass).
-    static let trafficDownloadGlowStroke = trafficDownloadColor.opacity(0.16)
-    /// Subtle specular companion stroke underneath the crisp TX curve (no blur pass).
-    static let trafficUploadGlowStroke = trafficUploadColor.opacity(0.12)
+    /// Glow strokes disabled in Option A to eliminate fuzzy neon lines.
+    static let trafficDownloadGlowStroke = Color.clear
+    static let trafficUploadGlowStroke = Color.clear
     static let trafficDownloadTipColor = trafficDownloadColor
     static let trafficUploadTipColor = trafficUploadColor
     static let trafficTipCoreSize: CGFloat = 6
-    static let trafficTipHaloSize: CGFloat = 14
-    static let trafficRightInset: CGFloat = 6
+    static let trafficTipHaloSize: CGFloat = 15
+    static let trafficRightInset: CGFloat = 8
 
-    /// Radial beacon halo centered on a live traffic curve leading tip.
+    /// Restrained Apple Silk breathing ring around the live download leading tip.
     static func trafficLiveTipHalo(for color: Color) -> RadialGradient {
         RadialGradient(
             stops: [
-                .init(color: color.opacity(0.42), location: 0.0),
-                .init(color: color.opacity(0.14), location: 0.52),
-                .init(color: .clear, location: 1.0),
+                .init(color: color.opacity(0.20), location: 0.0),
+                .init(color: color.opacity(0.07), location: 0.62),
+                .init(color: Color.clear, location: 1.0),
             ],
             center: .center,
-            startRadius: 1,
+            startRadius: 2,
             endRadius: trafficTipHaloSize * 0.5
         )
     }
@@ -848,12 +978,11 @@ enum AetherVisual {
     static let switchPressedLensFill = Color.white.opacity(0.46)
     static let confirmTintBorder = Color.green.opacity(0.48)
 
-    /// Zero-blur soft ambient radial glow beneath prominent Liquid Glass CTA pills.
+    /// Option A removes outer radial glows beneath prominent CTA pills while preserving the token API.
     static func prominentAmbientHalo(for tint: Color) -> RadialGradient {
         RadialGradient(
             stops: [
-                .init(color: tint.opacity(0.14), location: 0.0),
-                .init(color: tint.opacity(0.04), location: 0.55),
+                .init(color: Color.clear, location: 0.0),
                 .init(color: Color.clear, location: 1.0),
             ],
             center: .center,
@@ -1121,31 +1250,23 @@ enum AetherVisual {
 
 struct AetherRouteBrandTile: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.aetherColorStudy) private var colorStudy
     var size: CGFloat = 32
     var isActive = false
 
     var body: some View {
-        let radius = size * 0.26
+        let radius = size * 0.27
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack {
             shape
-                .fill(
-                    colorScheme == .dark
-                        ? Color(nsColor: NSColor(srgbRed: 30.0 / 255.0, green: 30.0 / 255.0, blue: 36.0 / 255.0, alpha: 1.0))
-                        : Color(nsColor: NSColor(srgbRed: 24.0 / 255.0, green: 24.0 / 255.0, blue: 28.0 / 255.0, alpha: 1.0))
-                )
+                .fill(AetherVisual.dynamicPanelFill)
                 .overlay {
-                    shape.strokeBorder(
-                        colorScheme == .dark
-                            ? Color.white.opacity(0.20)
-                            : Color.black.opacity(0.12),
-                        lineWidth: 0.75
-                    )
+                    shape.strokeBorder(AetherVisual.subtleHairlineStroke, lineWidth: 0.75)
                 }
             Image(systemName: "paperplane.fill")
                 .font(.system(size: size * 0.44, weight: .semibold))
                 .symbolRenderingMode(.monochrome)
-                .foregroundStyle(Color.white.opacity(0.95))
+                .foregroundStyle(AetherVisual.brandIconColor(for: colorStudy, colorScheme: colorScheme))
                 .offset(x: -size * 0.015, y: size * 0.015)
         }
         .frame(width: size, height: size)
@@ -3915,7 +4036,7 @@ public struct AetherTrafficMiniGraph: View {
                     height: actualHeight,
                     maxVal: maxVal
                 )
-                drawSeries(points: uploadPoints, color: AetherVisual.trafficUploadColor, fillTopOpacity: 0.06, in: &context, height: actualHeight)
+                drawSeries(points: uploadPoints, color: AetherVisual.trafficUploadColor, fillTopOpacity: 0.0, in: &context, height: actualHeight)
             }
         }
         .frame(height: height)
@@ -3995,7 +4116,7 @@ public struct AetherTrafficMiniGraph: View {
         let normalizedDownload = finalizeWaveformPoints(&downloadPoints, width: width, needsSort: needsSort)
         let normalizedUpload = finalizeWaveformPoints(&uploadPoints, width: width, needsSort: needsSort)
         drawSeries(points: normalizedDownload, color: AetherVisual.trafficDownloadColor, fillTopOpacity: 0.10, in: &context, height: height)
-        drawSeries(points: normalizedUpload, color: AetherVisual.trafficUploadColor, fillTopOpacity: 0.06, in: &context, height: height)
+        drawSeries(points: normalizedUpload, color: AetherVisual.trafficUploadColor, fillTopOpacity: 0.0, in: &context, height: height)
     }
 
     private func finalizeWaveformPoints(_ rawPoints: inout [CGPoint], width: CGFloat, needsSort: Bool) -> [CGPoint] {
@@ -4603,27 +4724,24 @@ struct AetherPanelStrokeStyle: ShapeStyle, Equatable {
 
     private static let darkStandard = LinearGradient(
         stops: [
-            .init(color: Color.white.opacity(0.24), location: 0.0),
-            .init(color: Color.white.opacity(0.075), location: 0.24),
-            .init(color: Color.white.opacity(0.04), location: 1.0),
+            .init(color: Color.white.opacity(0.085), location: 0.0),
+            .init(color: Color.white.opacity(0.085), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
     )
     private static let darkIncreased = LinearGradient(
         stops: [
-            .init(color: Color.white.opacity(0.42), location: 0.0),
-            .init(color: Color.white.opacity(0.24), location: 0.35),
-            .init(color: Color.white.opacity(0.18), location: 1.0),
+            .init(color: Color.white.opacity(0.32), location: 0.0),
+            .init(color: Color.white.opacity(0.24), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
     )
     private static let lightStandard = LinearGradient(
         stops: [
-            .init(color: Color.white.opacity(0.96), location: 0.0),
-            .init(color: Color.black.opacity(0.05), location: 0.24),
-            .init(color: Color.black.opacity(0.095), location: 1.0),
+            .init(color: Color.black.opacity(0.08), location: 0.0),
+            .init(color: Color.black.opacity(0.08), location: 1.0),
         ],
         startPoint: .top,
         endPoint: .bottom
