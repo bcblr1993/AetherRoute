@@ -421,6 +421,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider,
                 profile: input.profile,
                 runtimeDirectory: input.runtimeDirectory,
                 configuration: FlowCoreEngineConfiguration(
+                    queueDepth: UDPBatchPolicy.maximumDatagrams,
                     routingMode: routingMode
                 )
             )

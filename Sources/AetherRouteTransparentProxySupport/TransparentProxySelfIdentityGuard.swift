@@ -58,6 +58,12 @@ public struct TransparentProxySelfIdentityGuard: Sendable {
         case codeSignatureAnchorMismatch
         /// A named source process that is not this extension.
         case signingIdentifierDiffers
+        /// Verified third-party overlay VPN daemon (e.g. Tailscale) bypassed at
+        /// kernel admission so its WireGuard transport stays on the native stack.
+        case trustedOverlayVPN
+        /// Another process claimed a trusted overlay VPN signing identifier
+        /// without a valid audit token or matching Apple Developer Team ID.
+        case spoofedOverlaySigningIdentifier
         /// No signing identifier, but the audit token named another process.
         case auditTokenDiffers
         /// Neither signal available. Apple documents this for system-process
@@ -81,6 +87,16 @@ public struct TransparentProxySelfIdentityGuard: Sendable {
     private let identityVerifier: any TransparentProxyFlowIdentityVerifying
     private let currentProcessIdentifier: @Sendable () -> pid_t
     private let selfSigningIdentifiers: Set<String>
+    /// Known macOS overlay VPN daemons whose encrypted WireGuard/overlay UDP
+    /// transport must bypass transparent-proxy interception at kernel admission
+    /// once cryptographically verified against the vendor's Apple Developer
+    /// Team ID.
+    private static let trustedOverlaySigningTeamIDs: [String: String] = [
+        "io.tailscale.ipn.macos.network-extension": "W5364U7YZB",
+        "io.tailscale.ipn.macsys.network-extension": "W5364U7YZB",
+        "io.tailscale.ipn.macos": "W5364U7YZB",
+        "io.tailscale.ipn.macsys": "W5364U7YZB",
+    ]
     /// Result of the one-time startup code-identity check. Diagnostic only: it
     /// deliberately does not gate any flow decision.
     public let selfCodeIdentityVerified: Bool
@@ -200,6 +216,33 @@ public struct TransparentProxySelfIdentityGuard: Sendable {
             )
         }
 
+        // 2b. Verified third-party overlay VPN daemon (e.g. Tailscale).
+        // Requires a kernel-supplied audit token plus strict code-signature
+        // and Apple Developer Team ID validation to prevent ad-hoc spoofing.
+        if let expectedTeamID = Self.trustedOverlaySigningTeamIDs[signingIdentifier] {
+            if sourcePID > 0,
+               let auditToken,
+               identityVerifier.verifyTrustedOverlayCodeIdentity(
+                   for: auditToken,
+                   expectedTeamIdentifier: expectedTeamID
+               ) {
+                return finish(
+                    .bypass,
+                    .trustedOverlayVPN,
+                    signingIdentifier: signingIdentifier,
+                    auditTokenByteCount: tokenByteCount,
+                    sourceProcessIdentifier: sourcePID
+                )
+            }
+            return finish(
+                .proxy,
+                .spoofedOverlaySigningIdentifier,
+                signingIdentifier: signingIdentifier,
+                auditTokenByteCount: tokenByteCount,
+                sourceProcessIdentifier: sourcePID
+            )
+        }
+
         // 3. A named source that is not us.
         if !signingIdentifier.isEmpty {
             return finish(
@@ -292,11 +335,22 @@ protocol TransparentProxyFlowIdentityVerifying: Sendable {
 
     func processIdentifier(from auditToken: Data) throws -> pid_t
     func verifySelfCodeIdentity(for auditToken: Data) -> Bool
+    func verifyTrustedOverlayCodeIdentity(
+        for auditToken: Data,
+        expectedTeamIdentifier: String
+    ) -> Bool
 }
 
 extension TransparentProxyFlowIdentityVerifying {
     func verifySelfCodeIdentity(for auditToken: Data) -> Bool {
         true
+    }
+
+    func verifyTrustedOverlayCodeIdentity(
+        for auditToken: Data,
+        expectedTeamIdentifier: String
+    ) -> Bool {
+        false
     }
 }
 
@@ -308,6 +362,8 @@ final class SecurityTransparentProxyFlowIdentityVerifier:
 
     private let cacheLock = NSLock()
     private var verifiedSelfAuditToken: Data?
+    private var verifiedOverlayTeamCache: [Data: String] = [:]
+    private static let maximumOverlayCacheEntries = 64
     private let selfAnchor: SelfCodeSignatureAnchor?
 
     init() {
@@ -398,6 +454,82 @@ final class SecurityTransparentProxyFlowIdentityVerifier:
             verifiedSelfAuditToken = auditToken
         }
         return true
+    }
+
+    func verifyTrustedOverlayCodeIdentity(
+        for auditToken: Data,
+        expectedTeamIdentifier: String
+    ) -> Bool {
+        guard auditToken.count == auditTokenByteCount,
+              !expectedTeamIdentifier.isEmpty else {
+            return false
+        }
+        if let cachedTeamID = cacheLock.withLock({ verifiedOverlayTeamCache[auditToken] }) {
+            return cachedTeamID == expectedTeamIdentifier
+        }
+
+        let resolvedTeamID = Self.resolveVerifiedTeamIdentifier(for: auditToken) ?? ""
+        cacheLock.withLock {
+            if verifiedOverlayTeamCache.count >= Self.maximumOverlayCacheEntries {
+                verifiedOverlayTeamCache.removeAll(keepingCapacity: true)
+            }
+            verifiedOverlayTeamCache[auditToken] = resolvedTeamID
+        }
+        return resolvedTeamID == expectedTeamIdentifier
+    }
+
+    private static func resolveVerifiedTeamIdentifier(for auditToken: Data) -> String? {
+        let attributes = [
+            kSecGuestAttributeAudit as String: auditToken as NSData
+        ] as CFDictionary
+        var guestCode: SecCode?
+        guard SecCodeCopyGuestWithAttributes(
+            nil,
+            attributes,
+            SecCSFlags(rawValue: 0),
+            &guestCode
+        ) == errSecSuccess, let guestCode else {
+            return nil
+        }
+
+        var guestStaticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(
+            guestCode,
+            SecCSFlags(rawValue: 0),
+            &guestStaticCode
+        ) == errSecSuccess, let guestStaticCode else {
+            return nil
+        }
+
+        var requirement: SecRequirement?
+        guard SecCodeCopyDesignatedRequirement(
+            guestStaticCode,
+            SecCSFlags(rawValue: 0),
+            &requirement
+        ) == errSecSuccess, let requirement else {
+            return nil
+        }
+
+        guard SecCodeCheckValidity(
+            guestCode,
+            SecCSFlags(rawValue: kSecCSStrictValidate),
+            requirement
+        ) == errSecSuccess else {
+            return nil
+        }
+
+        var rawInfo: CFDictionary?
+        guard SecCodeCopySigningInformation(
+            guestStaticCode,
+            SecCSFlags(rawValue: kSecCSSigningInformation),
+            &rawInfo
+        ) == errSecSuccess,
+              let info = rawInfo as? [String: Any],
+              let teamID = info[kSecCodeInfoTeamIdentifier as String] as? String,
+              !teamID.isEmpty else {
+            return nil
+        }
+        return teamID
     }
 
     /// One-time startup self check. Confirms this running extension satisfies

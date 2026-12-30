@@ -2756,8 +2756,8 @@
     }
   ],
   "coreArtifacts": {
-    "packetTunnel": "9c1f54394a74a512e38a9eca23c730f7db83df37f44f7eb66eba1cc8381fb3d1",
-    "transparentProxy": "c61ec8370db59ecc256d0ccae3570b485f2fd009b24f41f73f7a1b6c68e920b4"
+    "packetTunnel": "bf939a7620cf8a8c46e3f0a10a488f2b4ab0b0c44c2f6b15da9e0404e06b1903",
+    "transparentProxy": "4c73ea21731abdf846c40cea793ecdcc13ecd52be01b584e31ad732e77abe3c6"
   },
   "licenses": [
     {

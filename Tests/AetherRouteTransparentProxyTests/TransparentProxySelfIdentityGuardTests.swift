@@ -253,6 +253,75 @@ final class TransparentProxySelfIdentityGuardTests: XCTestCase {
         XCTAssertEqual(MemoryLayout<audit_token_t>.size, 32)
     }
 
+    // MARK: - Verified overlay VPN (Tailscale) kernel bypass
+
+    func testVerifiedTailscaleOverlayVPNBypassesTransparentProxy() {
+        let guardUnderTest = TransparentProxySelfIdentityGuard(
+            identityVerifier: StubIdentityVerifier(
+                mode: .success(pid: 777),
+                trustedOverlayTeamIDs: ["W5364U7YZB"]
+            ),
+            currentProcessIdentifier: { 41 },
+            selfSigningIdentifiers: [selfIdentifier]
+        )
+
+        for tailscaleID in [
+            "io.tailscale.ipn.macos.network-extension",
+            "io.tailscale.ipn.macsys.network-extension",
+            "io.tailscale.ipn.macos",
+            "io.tailscale.ipn.macsys",
+        ] {
+            let result = guardUnderTest.evaluate(
+                signingIdentifier: tailscaleID,
+                auditToken: validLengthToken()
+            )
+            XCTAssertEqual(
+                result.disposition,
+                .bypass,
+                "\(tailscaleID) with verified Tailscale Team ID must bypass Transparent Proxy at kernel admission"
+            )
+            XCTAssertEqual(result.reason, .trustedOverlayVPN)
+            XCTAssertTrue(result.shouldBypassProxy)
+        }
+    }
+
+    func testSpoofedTailscaleOverlayWithoutValidTeamAnchorIsProxied() {
+        let guardUnderTest = TransparentProxySelfIdentityGuard(
+            identityVerifier: StubIdentityVerifier(
+                mode: .success(pid: 777),
+                trustedOverlayTeamIDs: []
+            ),
+            currentProcessIdentifier: { 41 },
+            selfSigningIdentifiers: [selfIdentifier]
+        )
+
+        let result = guardUnderTest.evaluate(
+            signingIdentifier: "io.tailscale.ipn.macos.network-extension",
+            auditToken: validLengthToken()
+        )
+        XCTAssertEqual(result.disposition, .proxy)
+        XCTAssertEqual(result.reason, .spoofedOverlaySigningIdentifier)
+        XCTAssertFalse(result.shouldBypassProxy)
+    }
+
+    func testTailscaleOverlayWithoutAuditTokenMustNotBypass() {
+        let guardUnderTest = TransparentProxySelfIdentityGuard(
+            identityVerifier: StubIdentityVerifier(
+                mode: .success(pid: 777),
+                trustedOverlayTeamIDs: ["W5364U7YZB"]
+            ),
+            currentProcessIdentifier: { 41 },
+            selfSigningIdentifiers: [selfIdentifier]
+        )
+
+        let result = guardUnderTest.evaluate(
+            signingIdentifier: "io.tailscale.ipn.macos.network-extension",
+            auditToken: nil
+        )
+        XCTAssertEqual(result.disposition, .proxy)
+        XCTAssertFalse(result.shouldBypassProxy)
+    }
+
     private func makeGuard(
         pid: pid_t,
         currentPID: pid_t = 41
@@ -278,6 +347,7 @@ private struct StubIdentityVerifier: TransparentProxyFlowIdentityVerifying {
     let auditTokenByteCount = MemoryLayout<audit_token_t>.size
     let mode: Mode
     var codeIdentityValid: Bool = true
+    var trustedOverlayTeamIDs: Set<String> = []
 
     func processIdentifier(from auditToken: Data) throws -> pid_t {
         switch mode {
@@ -290,6 +360,13 @@ private struct StubIdentityVerifier: TransparentProxyFlowIdentityVerifying {
 
     func verifySelfCodeIdentity(for auditToken: Data) -> Bool {
         codeIdentityValid
+    }
+
+    func verifyTrustedOverlayCodeIdentity(
+        for auditToken: Data,
+        expectedTeamIdentifier: String
+    ) -> Bool {
+        trustedOverlayTeamIDs.contains(expectedTeamIdentifier)
     }
 
     private enum StubError: Error {

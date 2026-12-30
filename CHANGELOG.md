@@ -4,6 +4,28 @@ All notable changes to AetherRoute are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.3.1] - 2026-12-30
+
+### 问题修复
+- **修复开着 AetherRoute 时经 Tailscale 屏幕共享（如 Ferry UDP 5901）高频视频流严重丢包（[TransparentProxySelfIdentityGuard.swift](Sources/AetherRouteTransparentProxySupport/TransparentProxySelfIdentityGuard.swift)、[TransparentProxyProvider.swift](Sources/AetherRouteTransparentProxy/TransparentProxyProvider.swift)、[TransparentProxySelfIdentityGuardTests.swift](Tests/AetherRouteTransparentProxyTests/TransparentProxySelfIdentityGuardTests.swift)）**：
+  - 根因：仅在排除路由中放行 `100.64.0.0/10` 或在规则页配置 `DIRECT` 时，Tailscale 外层封装发往公网/DERP IP 的高码率 WireGuard UDP 流量仍会进入透明代理用户态；同时透明代理 FFI 原先每次仅回调单个 UDP 报文（`clash_flow_udp_read`），调度器每包重跑完整规则表，且 macOS 默认约 `9 KiB` 内核 `SO_SNDBUF` 与 `128/256` 内部队列在视频突发下迅速溢出丢包。
+  - 透明代理层新增基于 `SecCodeCopyGuestWithAttributes` + `kSecCSStrictValidate` + Apple Team ID（`W5364U7YZB`）严格校验的可信 Overlay VPN 内核直通放行（覆盖 `io.tailscale.ipn.macos(.network-extension)` / `io.tailscale.ipn.macsys(.network-extension)`，带 64 条有界 audit-token 缓存），同时拦截缺失 audit-token 或伪造签名进程，并将透明代理单流队列深度提升至 ABI 上限 `64`。
+- **Rust 双引擎高频 UDP 转发路径全面重构（`Core/Engine` `8c9fe48`：`dispatcher_impl.rs`、`embedded_flow.rs`、`flow_ffi.rs`、`tun/datagram.rs`、`socket_helpers.rs`）**：
+  - `Dispatcher` 新增有界 500ms TTL 的 `UdpFastPathEntry` 快速路径路由缓存（上限 512 条，跳过 UDP 443 与 Fake-IP，在 `RunMode` / `Router` / `OutboundManager` / `Sniffer` / `MITM` 变更或通道关闭时立即失效），消除高码率 UDP 逐包重跑完整规则表开销（TDD：`udp_fast_path_reuses_cached_route_for_high_rate_stream_and_invalidates_on_mode_change` 在旧代码上 500 包触发 500/500 次慢路径评估失败，修复后仅 1 次慢路径评估且模式切换即时失效）；
+  - `AppleFlowDatagramWriteSource::next_datagram_batch` 与 `clash_flow_udp_read` 升级为零聚合延迟批量出队回调，超出字节预算的报文暂存至 `pending` 槽零丢包；
+  - 桌面端 TUN UDP 队列（`128 → 2048`）与调度器 UDP 队列（`256 → 2048 / 1024`）扩容，出站 UDP 套接字尽力放大内核 `SO_SNDBUF`/`SO_RCVBUF` 至 `2 MiB`（回退 `512 KiB`）；iOS / `ios-memory-budget` 保持低内存红线。
+
+### 验证与性能指标
+- **本地回归与内核协议门禁**：双核心万包 UDP 完整性（`test_udp_integrity.sh`）均为 **`10000/10000` 零丢包、零重复**（RSS `9.95 MB` / `13.16 MB`）；`./scripts/test_fast_lane.sh` **20/20 PASS**（含引擎单测、能力清单、Mihomo 端到端对照与默认指纹 12 协议互通）；Chrome 指纹 12 协议互通 **12/12 PASS**（`matrix`：68 case passes / 34 certificate rejections）；Chrome 真实站点测试 `real_site_tests` **2/2 PASS**（`2.94s`）；`vm:macos27` 43 节点实网实验室对照 **43/43 满分一致**（`both_ok=43`、`ours_fail=0`、`ours_missing=0`、`mihomo_fail=0`）；全量 `./scripts/test.sh` **PASS**（24 分 50 秒）。
+- **`macos27` 虚拟机 6 维矩阵与远程源码门禁**：6 维引擎 × 路由矩阵 **6/6 全部通过**（`160/0/50`，零失败、零崩溃）；远程 arm64 完整源码门禁 **PASS**。
+- **600 秒 UI 卡顿与内存预算门禁（`vm:macos27`）**：
+  - 日常档（`showcase`，`n=420`）：切页 `p50 / p95 / max` 为 **`68.9 / 93.0 / 100.8 ms`**（预算 `<= 180 / 300 ms`），内存中位数 / 峰值 / 增长 **`85 / 89 / +0 MB`**；
+  - 大数据档（`large`，`n=420`）：切页 `p50 / p95 / max` 为 **`68.6 / 92.6 / 99.4 ms`**（预算 `<= 180 / 300 ms`），内存中位数 / 峰值 / 增长 **`83 / 86 / +0 MB`**。
+- **公证候选 DMG 6 项运行时证据（`vm:macos27`）**：TUN 与透明代理均通过 50 秒空闲复用与 2 MiB 大请求上传（TUN `3.10s`、透明代理 `25.19s`）；3 轮 6 次网卡断连/切换自动恢复耗时 **TUN `0/1/2/0/0/1` 秒、透明代理 `0/2/1/2/0/0` 秒**（均远低于 15 秒上限）。详见 [Docs/ReleaseExceptions/4.3.1.md](Docs/ReleaseExceptions/4.3.1.md)。
+
+### 发布
+- 纯净正式发布 DMG：`AetherRoute-4.3.1-build-2026123001-arm64.dmg`（`42116191` 字节，SHA-256 `d44647180af6f8211ec05210619a4445426ee3a5191f13ea7cddde9fb04360b2`，Developer ID 签名、Apple 官方公证与票据装订通过），同步更新 Sparkle `appcast.xml`、网站下载基线与 Homebrew Cask。
+
 ## [4.3.0] - 2026-12-29
 
 ### 新增功能
