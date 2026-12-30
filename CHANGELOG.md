@@ -4,6 +4,27 @@ All notable changes to AetherRoute are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.3.2] - 2026-12-30
+
+### 体验优化
+- **全应用延迟单位统一 `ms` 与三档语义分色（[Localizable.xcstrings](Sources/AetherRouteApp/Localizable.xcstrings)、[ProxiesPageView.swift](Sources/AetherRouteApp/ProxiesPageView.swift)、[AetherRouteApp.swift](Sources/AetherRouteApp/AetherRouteApp.swift)、[AetherRouteUITests.swift](Tests/AetherRouteUITests/AetherRouteUITests.swift)）**：
+  - 将中文延迟格式统一为 `%lld ms`，消除概览触发按钮显示 `ms` 而节点下拉框、菜单栏节点行与代理页显示 `毫秒` 的混用；
+  - 将 `ProxyLatencyText` 与 `MenuNodeLatency` 从旧版单阈值硬编码（`>= 260ms` 橙色，其余纯白/纯黑）升级为基于 `ProxyLatencyStatus.band` 的全应用三档语义分色（极速翠绿 / 一般暖橙 / 较慢及超时珊瑚红），菜单栏节点胶囊同步匹配柔和语义底色。
+- **菜单栏控制分组与极简底部仪表盘焕新（[AetherRouteApp.swift](Sources/AetherRouteApp/AetherRouteApp.swift)、[AetherInstrumentGraphics.swift](Sources/AetherRouteApp/AetherInstrumentGraphics.swift)、[MacUISmoothnessAndPolishTests.swift](Tests/AetherRouteTests/MacUISmoothnessAndPolishTests.swift)）**：
+  - 优化菜单栏「路由模式」与「网络引擎」两排分段控制组，移除夹在两枚分段胶囊间的分割线并增加上下呼吸间距；将展开区「关闭全部连接」升级为柔和红底胶囊与红色语义文字；
+  - 彻底移除菜单栏展开区遗留的旧版 4 格花哨组件（`节点光谱`、`AI 与流媒体` 匿名绿格、`代理占比` 40 点阵与 `出口透镜` 抽象眼睛图形），重构为与 v4.3 主界面对齐的独立圆角摘要卡片（双色细进度条「代理占比」＋ 含国家代码与语义进度条的「IP 纯净度」＋「活跃应用流量」），并补齐 `[V432-LATENCY-MENUBAR]` 回归守卫。
+
+### 验证与性能指标
+- **本地回归与内核协议门禁**：`./scripts/test_fast_lane.sh` **19/19 PASS**；默认指纹与 Chrome 指纹 6 路并发 12 协议互通 **24/24 PASS**（`matrix` 均为 `68 case passes / 34 certificate rejections`）；Chrome 真实站点测试 `real_site_tests` **2/2 PASS**（`3.40s`）；43 节点实网实验室沿用同日同核心提交 `8c9fe48` 的 `43/43` 满分结果；全量 `./scripts/test.sh` **PASS**（25 分 47 秒）。
+- **`macos27` 虚拟机 6 维矩阵与远程源码门禁**：6 维引擎 × 路由矩阵 **6/6 一次性全通过**（`159/0/51`，零失败、零崩溃）；远程 arm64 完整源码门禁 **PASS**。
+- **600 秒 UI 卡顿与内存预算门禁（`vm:macos27`）**：
+  - 日常档（`showcase`，`n=420`）：切页 `p50 / p95 / max` 为 **`68.5 / 95.9 / 221.5 ms`**（预算 `<= 180 / 300 ms`），内存中位数 / 峰值 / 增长 **`84 / 88 / +0 MB`**（较 4.3.1 再降 1 MB）；
+  - 大数据档（`large`，`n=420`）：切页 `p50 / p95 / max` 为 **`64.8 / 91.7 / 206.1 ms`**，内存中位数 / 峰值 / 增长 **`83 / 87 / +0 MB`**。
+- **公证候选 DMG 6 项运行时证据（`vm:macos27`）**：TUN 与透明代理均通过 50 秒空闲复用与 2 MiB 大请求上传（TUN `2.80s`、透明代理 `5.85s`）；3 轮 6 次网卡断连/切换自动恢复耗时 **TUN `1/1/1/2/1/2` 秒、透明代理 `2/1/1/2/2/2` 秒**（均远低于 15 秒上限）。详见 [Docs/ReleaseExceptions/4.3.2.md](Docs/ReleaseExceptions/4.3.2.md)。
+
+### 发布
+- 纯净正式发布 DMG：`AetherRoute-4.3.2-build-2026123002-arm64.dmg`（`42756273` 字节，SHA-256 `0bf1f65e830ac34d61c487d23c2a9beebc55e3c91df08afa7310e1db3a0ff2a8`，Developer ID 签名、Apple 官方公证与票据装订通过），同步更新 Sparkle `appcast.xml`、网站下载基线与 Homebrew Cask。
+
 ## [4.3.1] - 2026-12-30
 
 ### 问题修复

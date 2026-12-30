@@ -1195,7 +1195,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld 毫秒"
+            "value": "%lld ms"
           }
         }
       }

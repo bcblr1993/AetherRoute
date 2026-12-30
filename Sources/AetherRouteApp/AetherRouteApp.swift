@@ -1384,11 +1384,12 @@ private struct MenuBarContent: View {
             routeGroup
 
             if showsMenuDetails && isMenuVisible && tunnel.isConnected {
-                AetherInstrumentHairline()
                 AetherMenuInstrumentMatrixView(
                     egressStore: tunnel.egressProbeStore,
                     telemetry: telemetry
                 )
+                .padding(AetherVisual.s3)
+                .menuPopoverCard(cornerRadius: Self.groupRadius)
             }
 
             if tunnel.effectiveRoutingMode != .direct,
@@ -1656,39 +1657,43 @@ private struct MenuBarContent: View {
                 )
                 rowDivider
             }
-            panelRow(
-                symbol: "arrow.triangle.branch",
-                tint: .orange,
-                // "Routing mode" left too little room for the 3-segment control at 344pt in English.
-                title: AppLocalization.string("Routing (menu bar panel row)")
-            ) {
-                RoutingModeSegmentedControl(
-                    selection: Binding(
-                        get: { tunnel.effectiveRoutingMode },
-                        set: { mode in Task { await tunnel.setRoutingMode(mode) } }
-                    ),
-                    isEnabled: tunnel.canChangeRoutingMode,
-                    fillsWidth: true
-                )
-                .frame(width: 176)
-            }
+            VStack(spacing: AetherVisual.s2) {
+                panelRow(
+                    symbol: "arrow.triangle.branch",
+                    tint: .orange,
+                    // "Routing mode" left too little room for the 3-segment control at 344pt in English.
+                    title: AppLocalization.string("Routing (menu bar panel row)")
+                ) {
+                    RoutingModeSegmentedControl(
+                        selection: Binding(
+                            get: { tunnel.effectiveRoutingMode },
+                            set: { mode in Task { await tunnel.setRoutingMode(mode) } }
+                        ),
+                        isEnabled: tunnel.canChangeRoutingMode,
+                        fillsWidth: true
+                    )
+                    .frame(width: 176)
+                }
 #if AETHERROUTE_INDEPENDENT
-            rowDivider
-            panelRow(
-                symbol: tunnel.networkEngineMode == .tun ? "bolt.shield.fill" : "shield.fill",
-                tint: .blue,
-                // "Network engine" left no room for the control in English.
-                title: AppLocalization.string("Engine (menu bar panel row)")
-            ) {
-                NetworkEngineSegmentedControl(
-                    selection: networkEngineBinding,
-                    isEnabled: tunnel.canChangeNetworkEngine,
-                    usesShortTitles: true,
-                    fillsWidth: true
-                )
-                // Exact 176pt width aligns both leading and trailing edges with the Routing control above.
-                .frame(width: 176)
+                panelRow(
+                    symbol: tunnel.networkEngineMode == .tun ? "bolt.shield.fill" : "shield.fill",
+                    tint: .blue,
+                    // "Network engine" left no room for the control in English.
+                    title: AppLocalization.string("Engine (menu bar panel row)")
+                ) {
+                    NetworkEngineSegmentedControl(
+                        selection: networkEngineBinding,
+                        isEnabled: tunnel.canChangeNetworkEngine,
+                        usesShortTitles: true,
+                        fillsWidth: true
+                    )
+                    // Exact 176pt width aligns both leading and trailing edges with the Routing control above.
+                    .frame(width: 176)
+                }
+#endif
             }
+            .padding(.vertical, AetherVisual.s2)
+#if AETHERROUTE_INDEPENDENT
             rowDivider
 #endif
             Button {
@@ -2434,26 +2439,32 @@ private struct MenuNodeLatency: View {
     }
 
     private var foregroundStyle: AnyShapeStyle {
-        switch status {
-        case .untested, .testing:
-            return AnyShapeStyle(AetherVisual.secondaryText)
-        case let .responded(ms):
-            return ms >= 260
-                ? AnyShapeStyle(AetherReadableTint(color: .orange))
-                : AnyShapeStyle(Color.primary)
-        case .timedOut:
+        switch status.band {
+        case .fast:
+            return AnyShapeStyle(AetherReadableTint(color: .green))
+        case .moderate:
+            return AnyShapeStyle(AetherReadableTint(color: .orange))
+        case .slow:
             return AnyShapeStyle(AetherReadableTint(color: .red))
+        case nil:
+            return status == .timedOut
+                ? AnyShapeStyle(AetherReadableTint(color: .red))
+                : AnyShapeStyle(AetherVisual.secondaryText)
         }
     }
 
     private var pillBackground: Color {
-        switch status {
-        case .timedOut:
-            return AetherVisual.tintFill(.red)
-        case let .responded(ms) where ms >= 260:
+        switch status.band {
+        case .fast:
+            return AetherVisual.tintFill(.green)
+        case .moderate:
             return AetherVisual.tintFill(.orange)
-        default:
-            return AetherVisual.instrumentChipTrack
+        case .slow:
+            return AetherVisual.tintFill(.red)
+        case nil:
+            return status == .timedOut
+                ? AetherVisual.tintFill(.red)
+                : AetherVisual.instrumentChipTrack
         }
     }
 
@@ -3311,7 +3322,7 @@ private struct MenuInlineActionButtonStyle: ButtonStyle {
             if isHovered || isPressed {
                 return isDestructive ? AetherVisual.tintWash(.red) : AetherVisual.interactiveRowHoverFill
             }
-            return .clear
+            return isDestructive ? AetherVisual.tintFill(.red).opacity(0.65) : AetherVisual.subtleFill
         }()
         let stroke: Color = {
             if isConfirmed {
@@ -3326,7 +3337,7 @@ private struct MenuInlineActionButtonStyle: ButtonStyle {
             if isConfirmed {
                 return AnyShapeStyle(AetherVisual.actionConfirmText)
             }
-            if isDestructive && (isHovered || isPressed) {
+            if isDestructive {
                 return AnyShapeStyle(AetherReadableTint(color: .red))
             }
             if isHovered || isPressed {

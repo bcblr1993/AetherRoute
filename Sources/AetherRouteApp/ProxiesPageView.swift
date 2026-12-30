@@ -3844,16 +3844,17 @@ struct ProxyLatencyText: View {
     }
 
     private var foregroundStyle: AnyShapeStyle {
-        switch status {
-        case .untested, .testing:
-            return AnyShapeStyle(AetherVisual.secondaryText)
-        case let .responded(ms):
-            if ms >= 260 {
-                return AnyShapeStyle(AetherReadableTint(color: .orange))
-            }
-            return AnyShapeStyle(Color.primary)
-        case .timedOut:
+        switch status.band {
+        case .fast:
+            return AnyShapeStyle(AetherReadableTint(color: .green))
+        case .moderate:
+            return AnyShapeStyle(AetherReadableTint(color: .orange))
+        case .slow:
             return AnyShapeStyle(AetherReadableTint(color: .red))
+        case nil:
+            return status == .timedOut
+                ? AnyShapeStyle(AetherReadableTint(color: .red))
+                : AnyShapeStyle(AetherVisual.secondaryText)
         }
     }
 }

@@ -1294,7 +1294,7 @@ final class AetherRouteUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [enabledAgain], timeout: 5), .completed)
         // Each node's latency is a button labelled with its result.
         XCTAssertTrue(
-            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "毫秒"))
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "ms"))
                 .firstMatch.waitForExistence(timeout: 3)
         )
     }

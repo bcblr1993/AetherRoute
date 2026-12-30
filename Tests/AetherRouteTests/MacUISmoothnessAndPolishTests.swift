@@ -4929,6 +4929,44 @@ struct MacUISmoothnessAndPolishTests {
             )
         }
 
+        // [V432-LATENCY-MENUBAR]: Unified ms unit + 3-tier semantic latency tint + minimalist Menu Bar summary.
+        let proxiesSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/ProxiesPageView.swift")
+        if let latencyTextBlock = swiftBraceBlock(in: proxiesSrc, from: "struct ProxyLatencyText: View") {
+            check(
+                latencyTextBlock.contains("switch status.band")
+                    && latencyTextBlock.contains("AetherReadableTint(color: .green)")
+                    && latencyTextBlock.contains("AetherReadableTint(color: .orange)")
+                    && latencyTextBlock.contains("AetherReadableTint(color: .red)"),
+                "[V432-LATENCY-MENUBAR] ProxyLatencyText must color fast/moderate/slow latency via status.band"
+            )
+        }
+        if let menuLatencyBlock = swiftBraceBlock(in: appMainSrc, from: "private struct MenuNodeLatency: View") {
+            check(
+                menuLatencyBlock.contains("switch status.band")
+                    && menuLatencyBlock.contains("AetherVisual.tintFill(.green)")
+                    && menuLatencyBlock.contains("AetherVisual.tintFill(.orange)")
+                    && menuLatencyBlock.contains("AetherVisual.tintFill(.red)"),
+                "[V432-LATENCY-MENUBAR] MenuNodeLatency must color text and pill fill via status.band"
+            )
+        }
+        let instrumentSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/AetherInstrumentGraphics.swift")
+        if let menuMatrixBlock = swiftBraceBlock(in: instrumentSrc, from: "struct AetherMenuInstrumentMatrixView: View") {
+            check(
+                menuMatrixBlock.contains("AetherTrafficSplitBarLeaf(")
+                    && menuMatrixBlock.contains("AppLocalization.string(\"IP Purity\")")
+                    && !menuMatrixBlock.contains("AetherOpticalEgressLens(")
+                    && !menuMatrixBlock.contains("AetherNodeSpectrumPillars(")
+                    && !menuMatrixBlock.contains("AetherAvailabilityCellMatrix(")
+                    && !menuMatrixBlock.contains("AetherTrafficSplitDotMatrix("),
+                "[V432-LATENCY-MENUBAR] AetherMenuInstrumentMatrixView must use minimalist dual-tone proxy bar + IP Purity instead of legacy lens/spectrum/dot widgets"
+            )
+        }
+        let stringsSrc = try readRepoFile(rootURL, "Sources/AetherRouteApp/Localizable.xcstrings")
+        check(
+            !stringsSrc.contains("\"value\": \"%lld 毫秒\""),
+            "[V432-LATENCY-MENUBAR] Localizable.xcstrings must keep %lld ms unified in zh-Hans without 毫秒 drift"
+        )
+
         if !v.isEmpty {
             print("MacUISmoothnessAndPolishTests v4.0 full-app audit RED summary (\(v.count) failures):")
             for item in v {

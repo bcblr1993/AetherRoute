@@ -970,100 +970,53 @@ private struct AetherMemoryRulerHeaderLeaf: View {
     }
 }
 
-/// Compact 2×2 borderless micro-instrument grid for the 368pt Menu Bar Panel.
+/// Compact minimalist summary strip for the 368pt Menu Bar Panel, aligned with
+/// the v4.3 Apple-native Overview language (dual-tone proxy share bar, clear
+/// country & IP purity readout, and live active-app traffic breakdown).
 struct AetherMenuInstrumentMatrixView: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @ObservedObject var egressStore: EgressProbeStore
     let telemetry: NetworkTelemetryViewModel
 
     var body: some View {
-        let primaryGroup = tunnel.resolvedPrimaryNodeSelectionGroup()
-        let members = AetherNodeSpectrumPillars.eligible(primaryGroup.map { group in
-            tunnel.proxySelections[group.name]?.members ?? group.members
-        } ?? (tunnel.activeProfileSummary?.proxies.map(\.name) ?? []))
         let report = tunnel.isConnected && !egressStore.isProbing ? tunnel.latestEgressReportForCurrentNode() : nil
-        let exitCode = report?.identity?.countryCode?.uppercased() ?? "—"
-        let purityScore = report?.identity.map { "\($0.purity.score)%" } ?? "—"
+        let exitCode = report?.identity?.countryCode?.uppercased()
+        let purityScore = report?.identity?.purity.score
 
         VStack(alignment: .leading, spacing: AetherVisual.s2) {
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: AetherVisual.s4),
-                    GridItem(.flexible(), spacing: AetherVisual.s4),
-                ],
-                alignment: .leading,
-                spacing: AetherVisual.s2
-            ) {
-                VStack(alignment: .leading, spacing: AetherVisual.s1) {
-                    HStack(spacing: AetherVisual.s1) {
-                        Text(AppLocalization.string("Node Spectrum"))
-                            .font(.caption2)
-                            .foregroundStyle(AetherVisual.secondaryText)
-                        Spacer(minLength: AetherVisual.s1)
-                        Text(verbatim: "\(members.count)")
-                            .font(.caption2.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(.primary)
-                    }
-                    AetherNodeSpectrumPillars(
-                        groupName: primaryGroup?.name,
-                        members: members,
-                        latencyStore: tunnel.latencyStore,
-                        pillarCount: 15,
-                        height: AetherVisual.s4
-                    )
-                }
-
-                VStack(alignment: .leading, spacing: AetherVisual.s1) {
-                    HStack(spacing: AetherVisual.s1) {
-                        Text(AppLocalization.string("AI & Media"))
-                            .font(.caption2)
-                            .foregroundStyle(AetherVisual.secondaryText)
-                        Spacer(minLength: AetherVisual.s1)
-                        Text(verbatim: menuAvailableCount(report: report))
-                            .font(.caption2.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(.primary)
-                    }
-                    AetherAvailabilityCellMatrix(
-                        report: report,
-                        isConnected: tunnel.isConnected,
-                        columns: 8,
-                        height: AetherVisual.s4
-                    )
-                }
-
-                VStack(alignment: .leading, spacing: AetherVisual.s1) {
+            HStack(alignment: .top, spacing: AetherVisual.s4) {
+                VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
                     AetherTrafficSplitHeaderLeaf(model: telemetry, isConnected: tunnel.isConnected)
-                    AetherTrafficSplitDotMatrix(
-                        model: telemetry,
-                        isConnected: tunnel.isConnected,
-                        columns: 20,
-                        height: AetherVisual.s3
-                    )
+                    AetherTrafficSplitBarLeaf(model: telemetry, isConnected: tunnel.isConnected)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: AetherVisual.s1) {
+                VStack(alignment: .leading, spacing: AetherVisual.sCompact) {
                     HStack(spacing: AetherVisual.s1) {
-                        Text(AppLocalization.string("Optical Egress"))
+                        Image(systemName: "globe")
                             .font(.caption2)
                             .foregroundStyle(AetherVisual.secondaryText)
+                        Text(AppLocalization.string("IP Purity"))
+                            .font(.caption)
+                            .foregroundStyle(AetherVisual.secondaryText)
+                            .lineLimit(1)
                         Spacer(minLength: AetherVisual.s1)
-                        Text(verbatim: purityScore)
-                            .font(.caption2.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(.primary)
+                        if let score = purityScore {
+                            let label = exitCode.map { "\($0) · \(score)" } ?? "\(score)"
+                            Text(verbatim: label)
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(AetherReadableTint(color: purityColor(for: score)))
+                                .lineLimit(1)
+                        } else {
+                            Text(egressStore.isProbing ? AppLocalization.string("Checking…") : AppLocalization.string("Not checked yet"))
+                                .font(.caption2)
+                                .foregroundStyle(AetherVisual.tertiaryText)
+                                .lineLimit(1)
+                        }
                     }
-                    if tunnel.isConnected && report == nil {
-                        Text(egressStore.isProbing ? AppLocalization.string("Checking…") : AppLocalization.string("Not checked yet"))
-                            .font(.caption2)
-                            .foregroundStyle(AetherVisual.tertiaryText)
-                            .frame(height: AetherVisual.rowTileSize)
-                    } else {
-                        AetherOpticalEgressLens(
-                            sourceLabel: "Mac",
-                            targetLabel: exitCode,
-                            isConnected: tunnel.isConnected
-                        )
-                    }
+                    purityBar(score: purityScore)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             AetherTopAppsProportionStrip(
@@ -1076,15 +1029,31 @@ struct AetherMenuInstrumentMatrixView: View {
         .accessibilityIdentifier("menu-instrument-matrix")
     }
 
-    private func menuAvailableCount(report: EgressProbeReport?) -> String {
-        if egressStore.isProbing { return AppLocalization.string("Checking…") }
-        guard let report else { return "—" }
-        let all = report.aiServices + report.streamingServices
-        guard tunnel.isConnected, !all.isEmpty else { return "—" }
-        let ok = all.filter {
-            if case .available = $0.status { return true }
-            return false
-        }.count
-        return "\(ok)/\(all.count)"
+    private func purityColor(for score: Int) -> Color {
+        if score >= 75 { return .green }
+        if score >= 50 { return .orange }
+        return .red
+    }
+
+    private func purityBar(score: Int?) -> some View {
+        let fraction = score.map { CGFloat(max(0, min(100, $0))) / 100.0 } ?? 0
+        let fillColor = score.map { purityColor(for: $0) } ?? Color.clear
+        return GeometryReader { proxy in
+            let w = max(0, proxy.size.width)
+            let h = AetherVisual.s1
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(AetherVisual.instrumentInkDim)
+                    .frame(height: h)
+                if fraction > 0 {
+                    Capsule(style: .continuous)
+                        .fill(fillColor.opacity(0.82))
+                        .frame(width: max(h, w * fraction), height: h)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        }
+        .frame(height: AetherVisual.s1)
+        .accessibilityHidden(true)
     }
 }
